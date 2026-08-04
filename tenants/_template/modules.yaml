@@ -1,0 +1,15 @@
+# Шаблон модулей для клиентского тенанта (без internal_only).
+modules:
+  - id: content
+    name: Контент
+    sku: sellable
+    base_url: https://hub.example.com
+    menu_path: /
+    description: Content Hub
+  - id: board
+    name: Задачи
+    sku: sellable
+    base_url: https://board.example.com
+    menu_path: /
+    description: Доска задач
+  # CRM core modules добавляются позже (contacts, deals)

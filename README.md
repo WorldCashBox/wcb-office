@@ -1,0 +1,45 @@
+# WCB Office
+
+Единый вход и оболочка модулей WorldCashBox (dogfood модульной платформы).
+
+**Production:** https://office.worldcashbox.ru  
+**Техкарты:** https://office.worldcashbox.ru/kb
+
+## Локально
+
+```bash
+# 1. Postgres
+docker compose up -d postgres
+
+# 2. Env
+copy .env.example .env
+# сгенерировать ENCRYPTION_KEY:
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+
+# 3. API
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+set PYTHONPATH=apps\api
+python scripts\seed.py
+uvicorn app.main:app --reload --port 8010 --app-dir apps\api
+
+# 4. Web
+cd apps\web
+npm install
+npm run dev
+```
+
+- UI: http://localhost:3010  
+- API: http://localhost:8010/docs  
+- Login: `admin@worldcashbox.ru` / `changeme`
+
+## Контракты
+
+- [docs/auth-contract.md](docs/auth-contract.md) — JWT claims, cookies, проверка в Hub/Kanban
+- [docs/sku-modules.md](docs/sku-modules.md) — sellable vs internal_only
+- [docs/dogfood-tenant.md](docs/dogfood-tenant.md) — связь с modular CRM PRD
+
+## Модули
+
+`tenants/wcb/modules.yaml` — меню офиса. Клиентский шаблон: `tenants/_template/modules.yaml`.

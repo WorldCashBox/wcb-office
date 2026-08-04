@@ -1,0 +1,25 @@
+modules:
+  - id: knowledge
+    name: База
+    sku: internal_only
+    base_url: https://office.worldcashbox.ru/kb
+    menu_path: /kb
+    description: Техкарты — партнёры, ресурсы, доступы
+  - id: board
+    name: Доска
+    sku: internal
+    base_url: https://kanban.worldcashbox.ru
+    menu_path: /
+    description: Канбан задач команды
+  - id: content
+    name: Контент
+    sku: sellable
+    base_url: https://hub.worldcashbox.ru
+    menu_path: /
+    description: Content Hub — конвейер публикаций
+  - id: analytics
+    name: Аналитика
+    sku: sellable
+    base_url: https://hub.worldcashbox.ru/analytics
+    menu_path: /analytics
+    description: Метрики сайтов

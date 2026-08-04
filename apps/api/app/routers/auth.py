@@ -1,0 +1,101 @@
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.models import User
+from app.schemas import LoginRequest, PublicConfig, TokenResponse, UserOut
+from app.security import (
+    ACCESS_COOKIE,
+    REFRESH_COOKIE,
+    cookie_kwargs,
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    verify_password,
+)
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _set_auth_cookies(response: Response, access: str, refresh: str) -> None:
+    kw = cookie_kwargs()
+    response.set_cookie(
+        ACCESS_COOKIE,
+        access,
+        max_age=settings.access_token_expire_minutes * 60,
+        **kw,
+    )
+    response.set_cookie(
+        REFRESH_COOKIE,
+        refresh,
+        max_age=settings.refresh_token_expire_days * 24 * 3600,
+        **kw,
+    )
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(
+    payload: LoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    result = await db.execute(select(User).where(User.email == payload.email, User.deleted_at.is_(None)))
+    user = result.scalar_one_or_none()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    access = create_access_token(user)
+    refresh = create_refresh_token(user)
+    _set_auth_cookies(response, access, refresh)
+    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    token = request.cookies.get(REFRESH_COOKIE)
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
+    try:
+        payload = decode_token(token, expected_type="refresh")
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh") from None
+    result = await db.execute(select(User).where(User.id == payload["sub"], User.deleted_at.is_(None)))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    access = create_access_token(user)
+    new_refresh = create_refresh_token(user)
+    _set_auth_cookies(response, access, new_refresh)
+    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+
+
+@router.post("/logout")
+async def logout(response: Response) -> dict:
+    kw = cookie_kwargs()
+    response.delete_cookie(ACCESS_COOKIE, **{k: v for k, v in kw.items() if k != "max_age"})
+    response.delete_cookie(REFRESH_COOKIE, **{k: v for k, v in kw.items() if k != "max_age"})
+    return {"ok": True}
+
+
+@router.get("/me", response_model=UserOut)
+async def me(user: User = Depends(get_current_user)) -> UserOut:
+    return UserOut.model_validate(user)
+
+
+@router.get("/public-config", response_model=PublicConfig)
+async def public_config() -> PublicConfig:
+    return PublicConfig(
+        iss=settings.issuer,
+        cookie_domain=settings.cookie_domain,
+        audiences=settings.audiences,
+        access_cookie=ACCESS_COOKIE,
+        refresh_cookie=REFRESH_COOKIE,
+    )
