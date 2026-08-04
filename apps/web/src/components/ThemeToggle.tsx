@@ -24,14 +24,8 @@ export function ThemeToggle() {
   }
 
   return (
-    <button
-      type="button"
-      className="btn btn-ghost btn-icon"
-      onClick={toggle}
-      aria-label={theme === "light" ? "Включить тёмную тему" : "Включить светлую тему"}
-      title={theme === "light" ? "Тёмная тема" : "Светлая тема"}
-    >
-      {theme === "light" ? "☾" : "☀"}
+    <button type="button" className="theme-toggle" onClick={toggle}>
+      {theme === "light" ? "Тёмная тема" : "Светлая тема"}
     </button>
   );
 }

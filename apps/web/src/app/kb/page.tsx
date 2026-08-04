@@ -1,8 +1,10 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
+import { rememberRecent } from "@/lib/recent";
 
 type Counterparty = { id: string; name: string; type: string; contacts: string; notes: string };
 type Resource = {
@@ -24,13 +26,15 @@ type Access = {
   secret?: string | null;
 };
 
-export default function KnowledgePage() {
+function KnowledgeInner() {
+  const params = useSearchParams();
+  const initialQ = params.get("q") || "";
   const [user, setUser] = useState<User | null>(null);
   const [counterparties, setCounterparties] = useState<Counterparty[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [selected, setSelected] = useState<Resource | null>(null);
   const [accesses, setAccesses] = useState<Access[]>([]);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQ);
   const [error, setError] = useState("");
   const [cpName, setCpName] = useState("");
   const [resName, setResName] = useState("");
@@ -53,9 +57,12 @@ export default function KnowledgePage() {
       window.location.href = "/login?next=/kb";
       return;
     }
-    load().catch((e) => setError(e.message));
+    rememberRecent({ id: "knowledge", label: "База", href: "/kb", external: false });
+    const fromUrl = params.get("q") || "";
+    setQ(fromUrl);
+    load(fromUrl).catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [params]);
 
   async function openResource(r: Resource) {
     setSelected(r);
@@ -207,5 +214,13 @@ export default function KnowledgePage() {
         </section>
       ) : null}
     </Shell>
+  );
+}
+
+export default function KnowledgePage() {
+  return (
+    <Suspense fallback={<Shell><p className="empty-hint">Загрузка базы…</p></Shell>}>
+      <KnowledgeInner />
+    </Suspense>
   );
 }

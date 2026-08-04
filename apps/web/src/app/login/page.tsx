@@ -35,13 +35,13 @@ function LoginForm() {
 
   return (
     <div className="login-wrap">
-      <div style={{ position: "absolute", top: "1rem", right: "1rem", zIndex: 2 }}>
+      <div className="login-theme">
         <ThemeToggle />
       </div>
       <form className="login-card" onSubmit={onSubmit}>
         <BrandLockup href={null} showOfficeBadge />
         <h1>Вход в Офис</h1>
-        <p className="page-lead">Один аккаунт для модулей команды WorldCashbox.</p>
+        <p className="page-lead">Один аккаунт для модулей команды.</p>
         <label className="field">
           Email
           <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required autoComplete="username" />

@@ -1,21 +1,73 @@
 "use client";
 
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearToken } from "@/lib/api";
 import { BrandLockup } from "@/components/BrandLockup";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { rememberRecent } from "@/lib/recent";
 
-const LINKS = [
-  { href: "/", label: "Офис", external: false },
-  { href: "https://hub.worldcashbox.ru", label: "Контент", external: true },
-  { href: "https://kanban.worldcashbox.ru", label: "Доска", external: true },
-  { href: "/kb", label: "База", external: false },
+type NavItem = {
+  id: string;
+  href: string;
+  label: string;
+  hint: string;
+  external: boolean;
+  match?: (path: string) => boolean;
+};
+
+const NAV: NavItem[] = [
+  {
+    id: "office",
+    href: "/",
+    label: "Обзор",
+    hint: "Дашборд",
+    external: false,
+    match: (p) => p === "/",
+  },
+  {
+    id: "knowledge",
+    href: "/kb",
+    label: "База",
+    hint: "Техкарты",
+    external: false,
+    match: (p) => p.startsWith("/kb"),
+  },
+  {
+    id: "content",
+    href: "https://hub.worldcashbox.ru",
+    label: "Контент",
+    hint: "Content Hub",
+    external: true,
+  },
+  {
+    id: "board",
+    href: "https://kanban.worldcashbox.ru",
+    label: "Доска",
+    hint: "Канбан",
+    external: true,
+  },
 ];
 
 export function Shell({ children, userName }: { children: React.ReactNode; userName?: string }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const titleId = useId();
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenuOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
 
   async function logout() {
     try {
@@ -27,33 +79,107 @@ export function Shell({ children, userName }: { children: React.ReactNode; userN
     router.replace("/login");
   }
 
-  return (
-    <div className="shell">
-      <header className="topbar">
-        <BrandLockup showOfficeBadge />
-        <nav className="nav" aria-label="Модули">
-          {LINKS.map((l) =>
-            l.external ? (
-              <a key={l.label} href={l.href} target="_blank" rel="noreferrer">
-                {l.label}
-              </a>
-            ) : (
-              <Link key={l.label} href={l.href} className={pathname === l.href ? "active" : ""}>
-                {l.label}
+  function onNavClick(item: NavItem) {
+    rememberRecent({
+      id: item.id,
+      label: item.label,
+      href: item.href,
+      external: item.external,
+    });
+    setMenuOpen(false);
+  }
+
+  const nav = (
+    <nav className="side-nav" aria-labelledby={titleId}>
+      <p id={titleId} className="side-nav__label">
+        Модули
+      </p>
+      <ul className="side-nav__list">
+        {NAV.map((item) => {
+          const active = !item.external && item.match ? item.match(pathname) : false;
+          const className = `side-nav__link${active ? " is-active" : ""}`;
+          if (item.external) {
+            return (
+              <li key={item.id}>
+                <a
+                  className={className}
+                  href={item.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => onNavClick(item)}
+                >
+                  <span className="side-nav__name">{item.label}</span>
+                  <span className="side-nav__hint">{item.hint}</span>
+                </a>
+              </li>
+            );
+          }
+          return (
+            <li key={item.id}>
+              <Link className={className} href={item.href} onClick={() => onNavClick(item)}>
+                <span className="side-nav__name">{item.label}</span>
+                <span className="side-nav__hint">{item.hint}</span>
               </Link>
-            )
-          )}
-        </nav>
-        <div className="spacer" />
-        <div className="topbar-user">
-          <ThemeToggle />
-          {userName ? <span className="muted">{userName}</span> : null}
-          <button type="button" className="btn" onClick={logout}>
-            Выйти
-          </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+
+  return (
+    <div className={`shell${menuOpen ? " is-nav-open" : ""}`}>
+      <aside className="sidebar" aria-label="Навигация офиса">
+        <div className="sidebar__brand">
+          <BrandLockup showOfficeBadge />
         </div>
-      </header>
-      <main className="main">{children}</main>
+        {nav}
+        <div className="sidebar__foot">
+          <ThemeToggle />
+        </div>
+      </aside>
+
+      {menuOpen ? (
+        <button
+          type="button"
+          className="nav-backdrop"
+          aria-label="Закрыть меню"
+          onClick={() => setMenuOpen(false)}
+        />
+      ) : null}
+
+      <div className="shell-body">
+        <header className="topbar">
+          <button
+            type="button"
+            className="btn btn-ghost menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="office-sidebar-drawer"
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            Меню
+          </button>
+          <div className="topbar-user">
+            {userName ? <span className="topbar-user__name">{userName}</span> : null}
+            <button type="button" className="btn" onClick={logout}>
+              Выйти
+            </button>
+          </div>
+        </header>
+        <main className="main">{children}</main>
+      </div>
+
+      {menuOpen ? (
+        <div id="office-sidebar-drawer" className="sidebar-drawer" role="dialog" aria-modal="true" aria-label="Меню">
+          <div className="sidebar__brand">
+            <BrandLockup showOfficeBadge />
+          </div>
+          {nav}
+          <div className="sidebar__foot">
+            <ThemeToggle />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
