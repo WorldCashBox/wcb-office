@@ -302,35 +302,46 @@ function KnowledgeInner() {
               </label>
             </div>
             {addKind === "resource" ? (
-              <div className="kb-add__row">
-                <label className="field">
-                  URL
-                  <input value={url} onChange={(e) => setUrl(e.target.value)} />
-                </label>
-                <label className="field">
-                  Тип
-                  <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
-                    <option value="site">сайт</option>
-                    <option value="domain">домен</option>
-                    <option value="vps">сервер</option>
-                    <option value="panel">панель</option>
-                    <option value="bot">бот</option>
-                    <option value="bitrix">Битрикс</option>
-                    <option value="other">прочее</option>
-                  </select>
-                </label>
-                <label className="field">
-                  Проект
-                  <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                    <option value="">—</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+              <>
+                <div className="kb-add__row">
+                  <label className="field">
+                    Тип
+                    <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
+                      <option value="site">сайт</option>
+                      <option value="domain">домен</option>
+                      <option value="vps">сервер</option>
+                      <option value="panel">панель</option>
+                      <option value="bot">бот</option>
+                      <option value="bitrix">Битрикс</option>
+                      <option value="other">прочее</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    Проект
+                    <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                      <option value="">—</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <details className="kb-details">
+                  <summary>URL (необязательно)</summary>
+                  <div className="kb-details__body">
+                    <label className="field">
+                      URL
+                      <input
+                        value={url}
+                        onChange={(e) => setUrl(e.target.value)}
+                        placeholder="https://…"
+                      />
+                    </label>
+                  </div>
+                </details>
+              </>
             ) : null}
             {addKind === "project" ? (
               <label className="field">

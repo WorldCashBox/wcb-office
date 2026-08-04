@@ -25,6 +25,7 @@ from app.schemas import (
     AccessIn,
     AccessOut,
     AccessSecretOut,
+    AccessUpdateIn,
     CounterpartyDetailOut,
     CounterpartyIn,
     CounterpartyOut,
@@ -647,6 +648,27 @@ async def reveal_secret(
     if not row.secret_encrypted:
         return AccessSecretOut(secret="")
     return AccessSecretOut(secret=decrypt_secret(row.secret_encrypted))
+
+
+@router.patch("/accesses/{item_id}", response_model=AccessOut)
+async def update_access(
+    item_id: str,
+    payload: AccessUpdateIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> AccessOut:
+    row = await db.get(Access, item_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    row.label = payload.label
+    row.login = payload.login
+    row.url = payload.url
+    row.instructions = payload.instructions
+    if payload.secret is not None:
+        row.secret_encrypted = encrypt_secret(payload.secret) if payload.secret else ""
+    await db.commit()
+    await db.refresh(row)
+    return _access_out(row, reveal=True)
 
 
 @router.delete("/accesses/{item_id}")

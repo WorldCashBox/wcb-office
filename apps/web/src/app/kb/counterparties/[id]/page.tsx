@@ -1,11 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
-import { cpTypeLabel, CounterpartyDetail, liveMetaParts, roleLabel } from "@/lib/kb";
+import {
+  canEditKb,
+  CP_TYPE_OPTIONS,
+  cpTypeLabel,
+  CounterpartyDetail,
+  liveMetaParts,
+  roleLabel,
+} from "@/lib/kb";
 
 const LIVE_PROVIDERS: Record<string, "beget" | "regru" | "wazzup"> = {
   beget: "beget",
@@ -21,11 +28,20 @@ const LIVE_TITLES: Record<string, string> = {
 
 export default function CounterpartyDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const id = String(params.id || "");
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<CounterpartyDetail | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState("");
+  const [typeVal, setTypeVal] = useState("partner");
+  const [contacts, setContacts] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const editable = canEditKb(user?.role);
 
   const load = useCallback(async () => {
     const [u, detail] = await Promise.all([
@@ -50,6 +66,50 @@ export default function CounterpartyDetailPage() {
   }, [data?.name]);
 
   const providerKey = data ? LIVE_PROVIDERS[data.name.trim().toLowerCase()] : undefined;
+
+  function beginEdit() {
+    if (!data) return;
+    setName(data.name);
+    setTypeVal(data.type || "partner");
+    setContacts(data.contacts || "");
+    setNotes(data.notes || "");
+    setError("");
+    setEditing(true);
+  }
+
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await api(`/api/v1/knowledge/counterparties/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: name.trim(),
+          type: typeVal,
+          contacts: contacts.trim(),
+          notes: notes.trim(),
+        }),
+      });
+      await load();
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onDelete() {
+    if (!window.confirm(`Удалить контрагента «${data?.name}»?`)) return;
+    setError("");
+    try {
+      await api(`/api/v1/knowledge/counterparties/${id}`, { method: "DELETE" });
+      router.push("/kb?tab=counterparties");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   async function refreshLive() {
     if (!providerKey) return;
@@ -80,7 +140,10 @@ export default function CounterpartyDetailPage() {
 
   const cabinetUrl =
     providerKey === "wazzup"
-      ? String((data?.live?.payload as { partner_cabinet?: string } | undefined)?.partner_cabinet || "https://app.wazzup24.com")
+      ? String(
+          (data?.live?.payload as { partner_cabinet?: string } | undefined)?.partner_cabinet ||
+            "https://app.wazzup24.com"
+        )
       : providerKey === "beget"
         ? "https://cp.beget.com"
         : providerKey === "regru"
@@ -108,21 +171,84 @@ export default function CounterpartyDetailPage() {
 
       {data ? (
         <>
-          <header className="kb-detail-head">
-            <h1 className="page-title">{data.name}</h1>
-            <p className="kb-detail-meta">
-              {cpTypeLabel(data.type)}
-              {data.contacts ? ` · ${data.contacts}` : ""}
-              {cabinetUrl ? (
-                <>
-                  {" · "}
-                  <a href={cabinetUrl} target="_blank" rel="noreferrer">
-                    кабинет
-                  </a>
-                </>
-              ) : null}
-            </p>
-          </header>
+          {!editing ? (
+            <header className="kb-detail-head">
+              <div className="kb-detail-head__top">
+                <h1 className="page-title">{data.name}</h1>
+                {editable ? (
+                  <div className="kb-detail-actions">
+                    <button className="btn" type="button" onClick={beginEdit}>
+                      Изменить
+                    </button>
+                    <button className="btn btn-danger" type="button" onClick={() => onDelete()}>
+                      Удалить
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <p className="kb-detail-meta">
+                {cpTypeLabel(data.type)}
+                {data.contacts ? ` · ${data.contacts}` : ""}
+                {cabinetUrl ? (
+                  <>
+                    {" · "}
+                    <a href={cabinetUrl} target="_blank" rel="noreferrer">
+                      кабинет
+                    </a>
+                  </>
+                ) : null}
+              </p>
+            </header>
+          ) : (
+            <form className="kb-edit" onSubmit={onSave}>
+              <div className="kb-edit__quick">
+                <label className="field">
+                  Название
+                  <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+                </label>
+                <label className="field">
+                  Тип
+                  <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
+                    {CP_TYPE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <details className="kb-details">
+                <summary>Контакты и заметки</summary>
+                <div className="kb-details__body">
+                  <label className="field">
+                    Контакты
+                    <input
+                      value={contacts}
+                      onChange={(e) => setContacts(e.target.value)}
+                      placeholder="почта, телеграм…"
+                    />
+                  </label>
+                  <label className="field">
+                    Заметки
+                    <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
+                  </label>
+                </div>
+              </details>
+              <div className="kb-edit__actions">
+                <button className="btn btn-primary" type="submit" disabled={saving} aria-busy={saving}>
+                  {saving ? "Сохраняю…" : "Сохранить"}
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setEditing(false)}
+                >
+                  Отмена
+                </button>
+              </div>
+            </form>
+          )}
 
           {data.projects.length > 0 ? (
             <section className="kb-block">

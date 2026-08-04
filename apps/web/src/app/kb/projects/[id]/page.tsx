@@ -1,18 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
-import { kindLabel, ProjectDetail, resourceTypeLabel, roleLabel } from "@/lib/kb";
+import { canEditKb, KIND_OPTIONS, kindLabel, ProjectDetail, resourceTypeLabel, roleLabel } from "@/lib/kb";
 
 export default function ProjectDetailPage() {
   const params = useParams();
+  const router = useRouter();
   const id = String(params.id || "");
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<ProjectDetail | null>(null);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("other");
+  const [notes, setNotes] = useState("");
+
+  const editable = canEditKb(user?.role);
 
   const load = useCallback(async () => {
     const [u, detail] = await Promise.all([
@@ -36,6 +44,44 @@ export default function ProjectDetailPage() {
     document.title = data?.name ? `${data.name} · ${base}` : base;
   }, [data?.name]);
 
+  function beginEdit() {
+    if (!data) return;
+    setName(data.name);
+    setKind(data.kind || "other");
+    setNotes(data.notes || "");
+    setError("");
+    setEditing(true);
+  }
+
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await api(`/api/v1/knowledge/projects/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: name.trim(), kind, notes: notes.trim() }),
+      });
+      await load();
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onDelete() {
+    if (!window.confirm(`Удалить проект «${data?.name}»?`)) return;
+    setError("");
+    try {
+      await api(`/api/v1/knowledge/projects/${id}`, { method: "DELETE" });
+      router.push("/kb?tab=projects");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <Shell userName={user?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
@@ -57,10 +103,65 @@ export default function ProjectDetailPage() {
 
       {data ? (
         <>
-          <header className="kb-detail-head">
-            <h1 className="page-title">{data.name}</h1>
-            <p className="kb-detail-meta">{kindLabel(data.kind)}</p>
-          </header>
+          {!editing ? (
+            <header className="kb-detail-head">
+              <div className="kb-detail-head__top">
+                <h1 className="page-title">{data.name}</h1>
+                {editable ? (
+                  <div className="kb-detail-actions">
+                    <button className="btn" type="button" onClick={beginEdit}>
+                      Изменить
+                    </button>
+                    <button className="btn btn-danger" type="button" onClick={() => onDelete()}>
+                      Удалить
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <p className="kb-detail-meta">{kindLabel(data.kind)}</p>
+            </header>
+          ) : (
+            <form className="kb-edit" onSubmit={onSave}>
+              <div className="kb-edit__quick">
+                <label className="field">
+                  Название
+                  <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+                </label>
+                <label className="field">
+                  Тип
+                  <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                    {KIND_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <details className="kb-details">
+                <summary>Заметки</summary>
+                <div className="kb-details__body">
+                  <label className="field">
+                    Заметки
+                    <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
+                  </label>
+                </div>
+              </details>
+              <div className="kb-edit__actions">
+                <button className="btn btn-primary" type="submit" disabled={saving} aria-busy={saving}>
+                  {saving ? "Сохраняю…" : "Сохранить"}
+                </button>
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setEditing(false)}
+                >
+                  Отмена
+                </button>
+              </div>
+            </form>
+          )}
 
           <section className="kb-block">
             <h2 className="section-title">Ресурсы</h2>

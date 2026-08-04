@@ -113,6 +113,18 @@ export const CP_TYPE_LABELS: Record<string, string> = {
   other: "прочее",
 };
 
+export const KIND_OPTIONS = Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label }));
+export const RESOURCE_TYPE_OPTIONS = Object.entries(RESOURCE_TYPE_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+export const CP_TYPE_OPTIONS = Object.entries(CP_TYPE_LABELS).map(([value, label]) => ({ value, label }));
+export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
+
+export function canEditKb(role: string | undefined | null): boolean {
+  return role === "admin" || role === "manager";
+}
+
 export const STATUS_LABELS: Record<string, string> = {
   running: "работает",
   active: "активен",

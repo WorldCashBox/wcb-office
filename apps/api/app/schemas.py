@@ -147,6 +147,14 @@ class AccessIn(BaseModel):
     instructions: str = ""
 
 
+class AccessUpdateIn(BaseModel):
+    label: str
+    login: str = ""
+    secret: str | None = None  # None = не менять
+    url: str = ""
+    instructions: str = ""
+
+
 class AccessOut(BaseModel):
     id: str
     resource_id: str
