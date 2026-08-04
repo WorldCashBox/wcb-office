@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearToken } from "@/lib/api";
+import { BrandLockup } from "@/components/BrandLockup";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const LINKS = [
   { href: "/", label: "Офис", external: false },
@@ -28,8 +30,8 @@ export function Shell({ children, userName }: { children: React.ReactNode; userN
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand">WorldCash · Офис</div>
-        <nav className="nav">
+        <BrandLockup showOfficeBadge />
+        <nav className="nav" aria-label="Модули">
           {LINKS.map((l) =>
             l.external ? (
               <a key={l.label} href={l.href} target="_blank" rel="noreferrer">
@@ -43,10 +45,13 @@ export function Shell({ children, userName }: { children: React.ReactNode; userN
           )}
         </nav>
         <div className="spacer" />
-        {userName ? <span className="muted">{userName}</span> : null}
-        <button type="button" className="btn" onClick={logout}>
-          Выйти
-        </button>
+        <div className="topbar-user">
+          <ThemeToggle />
+          {userName ? <span className="muted">{userName}</span> : null}
+          <button type="button" className="btn" onClick={logout}>
+            Выйти
+          </button>
+        </div>
       </header>
       <main className="main">{children}</main>
     </div>

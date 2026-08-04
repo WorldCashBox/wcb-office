@@ -96,16 +96,19 @@ export default function KnowledgePage() {
 
   return (
     <Shell userName={user?.name}>
-      <h1>База · Техкарты</h1>
-      <p className="muted">Партнёрки, контрагенты и наши ресурсы — куда смотреть и чем заходить.</p>
+      <h1 className="page-title">База · Техкарты</h1>
+      <p className="page-lead">Партнёрки, контрагенты и наши ресурсы — куда смотреть и чем заходить.</p>
       {error ? <p className="error">{error}</p> : null}
 
-      <div className="row" style={{ margin: "1rem 0" }}>
+      <div className="kb-search">
         <input
-          placeholder="Поиск…"
+          className="input"
+          placeholder="Поиск по названию…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          style={{ flex: 1, minWidth: 180, background: "#0c1015", border: "1px solid var(--border)", borderRadius: 8, color: "var(--text)", padding: "0.55rem 0.7rem" }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") load().catch((err) => setError(err.message));
+          }}
         />
         <button className="btn" type="button" onClick={() => load().catch((e) => setError(e.message))}>
           Найти
@@ -114,7 +117,8 @@ export default function KnowledgePage() {
 
       <div className="grid-2">
         <section>
-          <h2>Контрагенты</h2>
+          <h2 className="section-title">Контрагенты</h2>
+          {counterparties.length === 0 ? <p className="empty-hint">Пока пусто — добавьте первого.</p> : null}
           {counterparties.map((c) => (
             <div key={c.id} className="card">
               <strong>{c.name}</strong> <span className="badge">{c.type}</span>
@@ -134,17 +138,17 @@ export default function KnowledgePage() {
         </section>
 
         <section>
-          <h2>Ресурсы</h2>
+          <h2 className="section-title">Ресурсы</h2>
+          {resources.length === 0 ? <p className="empty-hint">Добавьте сайт, бот или хостинг.</p> : null}
           {resources.map((r) => (
             <button
               key={r.id}
               type="button"
-              className="card"
-              style={{ width: "100%", textAlign: "left", cursor: "pointer", background: selected?.id === r.id ? "#243041" : undefined }}
+              className={`card card-btn${selected?.id === r.id ? " is-selected" : ""}`}
               onClick={() => openResource(r).catch((e) => setError(e.message))}
             >
               <strong>{r.name}</strong>{" "}
-              <span className="badge">{r.is_ours ? "наши" : r.type}</span>
+              <span className={`badge${r.is_ours ? " badge--ours" : ""}`}>{r.is_ours ? "наши" : r.type}</span>
               {r.url ? (
                 <p className="muted">
                   <a href={r.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
@@ -163,7 +167,7 @@ export default function KnowledgePage() {
               URL
               <input value={resUrl} onChange={(e) => setResUrl(e.target.value)} />
             </label>
-            <label className="row">
+            <label className="row" style={{ marginBottom: "0.85rem" }}>
               <input type="checkbox" checked={resOurs} onChange={(e) => setResOurs(e.target.checked)} />
               Наш ресурс
             </label>
@@ -175,9 +179,9 @@ export default function KnowledgePage() {
       </div>
 
       {selected ? (
-        <section style={{ marginTop: "1.5rem" }}>
-          <h2>Доступы · {selected.name}</h2>
-          {accesses.length === 0 ? <p className="muted">Пока нет записей доступа</p> : null}
+        <section style={{ marginTop: "1.75rem" }}>
+          <h2 className="section-title">Доступы · {selected.name}</h2>
+          {accesses.length === 0 ? <p className="empty-hint">Пока нет записей доступа</p> : null}
           {accesses.map((a) => (
             <div key={a.id} className="card">
               <strong>{a.label}</strong>
@@ -192,7 +196,7 @@ export default function KnowledgePage() {
               {a.instructions ? <p className="muted">{a.instructions}</p> : null}
               {a.has_secret ? (
                 <div className="row">
-                  {a.secret != null ? <code>{a.secret}</code> : <span className="muted">Секрет скрыт</span>}
+                  {a.secret != null ? <code className="secret-code">{a.secret}</code> : <span className="muted">Секрет скрыт</span>}
                   <button className="btn" type="button" onClick={() => reveal(a.id).catch((e) => setError(e.message))}>
                     Показать секрет
                   </button>

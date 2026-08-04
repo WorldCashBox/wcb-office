@@ -3,6 +3,8 @@
 import { FormEvent, Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, setToken } from "@/lib/api";
+import { BrandLockup } from "@/components/BrandLockup";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 function LoginForm() {
   const router = useRouter();
@@ -25,7 +27,7 @@ function LoginForm() {
       setToken(data.access_token);
       router.replace(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка входа");
+      setError(err instanceof Error ? err.message : "Не удалось войти. Проверьте email и пароль.");
     } finally {
       setLoading(false);
     }
@@ -33,11 +35,13 @@ function LoginForm() {
 
   return (
     <div className="login-wrap">
+      <div style={{ position: "absolute", top: "1rem", right: "1rem", zIndex: 2 }}>
+        <ThemeToggle />
+      </div>
       <form className="login-card" onSubmit={onSubmit}>
-        <p className="muted" style={{ marginTop: 0 }}>
-          WorldCash
-        </p>
-        <h1 style={{ marginTop: 0 }}>Вход в Офис</h1>
+        <BrandLockup href={null} showOfficeBadge />
+        <h1>Вход в Офис</h1>
+        <p className="page-lead">Один аккаунт для модулей команды WorldCashbox.</p>
         <label className="field">
           Email
           <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required autoComplete="username" />
