@@ -36,13 +36,13 @@
   --selection-fg: #1a2e05;
   --edge: color-mix(in srgb, var(--surface) 88%, var(--ink));
 
-  /* Tech-map entity tones (scan cues, not decoration) */
-  --kb-project: #4d7c0f;
-  --kb-project-soft: color-mix(in srgb, #84cc16 18%, var(--surface));
-  --kb-cp: #1d6b8a;
-  --kb-cp-soft: color-mix(in srgb, #38bdf8 16%, var(--surface));
-  --kb-resource: #9a6700;
-  --kb-resource-soft: color-mix(in srgb, #eab308 16%, var(--surface));
+  /* Tech-map entity tones — strong enough to scan at a glance */
+  --kb-project: #3f6d0b;
+  --kb-project-soft: color-mix(in srgb, #84cc16 28%, var(--surface));
+  --kb-cp: #0e7490;
+  --kb-cp-soft: color-mix(in srgb, #22d3ee 22%, var(--surface));
+  --kb-resource: #a16207;
+  --kb-resource-soft: color-mix(in srgb, #eab308 24%, var(--surface));
 
   --radius: 10px;
   --radius-sm: 7px;
@@ -86,12 +86,12 @@ html[data-theme="dark"] {
   --selection-fg: #e8efe0;
   --edge: color-mix(in srgb, var(--surface) 82%, white);
 
-  --kb-project: #a3e635;
-  --kb-project-soft: color-mix(in srgb, #84cc16 22%, var(--surface));
-  --kb-cp: #7dd3fc;
-  --kb-cp-soft: color-mix(in srgb, #38bdf8 18%, var(--surface));
+  --kb-project: #b8f04a;
+  --kb-project-soft: color-mix(in srgb, #84cc16 32%, var(--surface));
+  --kb-cp: #67e8f9;
+  --kb-cp-soft: color-mix(in srgb, #22d3ee 26%, var(--surface));
   --kb-resource: #fbbf24;
-  --kb-resource-soft: color-mix(in srgb, #eab308 18%, var(--surface));
+  --kb-resource-soft: color-mix(in srgb, #eab308 28%, var(--surface));
 
   --scrollbar-track: #0b100c;
   --scrollbar-thumb: #243024;
@@ -321,13 +321,19 @@ html[data-theme="dark"] .side-nav__link.is-active {
   padding: 1.5rem 1.25rem 3rem;
 }
 
-/* Analytics / tech maps need the full content column */
-.main:has(.an),
-.main:has(.kb-index),
-.main:has(.kb-crumb) {
+/* Analytics needs the full content column */
+.main:has(.an) {
   width: 100%;
   max-width: none;
   padding-inline: clamp(1rem, 2vw, 1.75rem);
+}
+
+/* Tech maps: slightly wider than default, not full-bleed empty */
+.main:has(.kb-index),
+.main:has(.kb-crumb) {
+  width: min(48rem, 100%);
+  max-width: none;
+  padding-inline: clamp(1rem, 2vw, 1.5rem);
 }
 
 .nav-backdrop,
@@ -702,7 +708,7 @@ html[data-theme="dark"] .badge--ours {
 
 /* —— Tech maps directory —— */
 .kb-index {
-  max-width: 72rem;
+  max-width: none;
 }
 
 .kb-index__head {
@@ -767,11 +773,11 @@ html[data-theme="dark"] .badge--ours {
 }
 
 .kb-seg__dot {
-  width: 0.45rem;
-  height: 0.45rem;
+  width: 0.55rem;
+  height: 0.55rem;
   border-radius: 999px;
   background: currentColor;
-  opacity: 0.35;
+  opacity: 0.4;
   flex-shrink: 0;
 }
 
@@ -825,32 +831,54 @@ html[data-theme="dark"] .badge--ours {
 
 .kb-row {
   display: grid;
-  grid-template-columns: 3px minmax(0, 1fr) auto;
-  gap: 0 0.9rem;
-  align-items: center;
-  min-height: 3rem;
-  padding: 0.55rem 0.95rem 0.55rem 0.65rem;
-  text-decoration: none;
-  color: inherit;
-  line-height: 1.3;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  background: var(--surface);
   transition: background-color 140ms var(--ease-color);
 }
 
-.kb-row:hover {
+.kb-row--project {
+  background: color-mix(in srgb, var(--kb-project-soft) 55%, var(--surface));
+}
+
+.kb-row--counterparty {
+  background: color-mix(in srgb, var(--kb-cp-soft) 55%, var(--surface));
+}
+
+.kb-row--resource {
+  background: color-mix(in srgb, var(--kb-resource-soft) 55%, var(--surface));
+}
+
+.kb-row:hover,
+.kb-row:has(.kb-row__main:hover),
+.kb-row:has(.kb-row__action:hover) {
   background: var(--nav-hover);
 }
 
-.kb-row:focus-visible {
+.kb-row__main {
+  display: grid;
+  grid-template-columns: 0.55rem minmax(0, 1fr) auto;
+  gap: 0 0.75rem;
+  align-items: center;
+  min-height: 3.1rem;
+  padding: 0.5rem 0.65rem 0.5rem 0.55rem;
+  text-decoration: none;
+  color: inherit;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.kb-row__main:focus-visible {
   outline: 2px solid var(--brand-500);
   outline-offset: -2px;
 }
 
 .kb-row__rail {
   align-self: stretch;
-  width: 3px;
-  border-radius: 2px;
+  width: 0.55rem;
+  border-radius: 3px;
   background: var(--border-strong);
-  margin-block: 0.15rem;
+  margin-block: 0.2rem;
 }
 
 .kb-row--project .kb-row__rail {
@@ -869,11 +897,11 @@ html[data-theme="dark"] .badge--ours {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.12rem;
+  gap: 0.1rem;
 }
 
 .kb-row__title {
-  font-weight: 600;
+  font-weight: 650;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -891,11 +919,11 @@ html[data-theme="dark"] .badge--ours {
 
 .kb-row__chip {
   justify-self: end;
-  font-size: 0.72rem;
-  font-weight: 600;
+  font-size: 0.74rem;
+  font-weight: 700;
   letter-spacing: 0.01em;
   line-height: 1;
-  padding: 0.35rem 0.55rem;
+  padding: 0.4rem 0.65rem;
   border-radius: 999px;
   white-space: nowrap;
   background: var(--surface-muted);
@@ -915,6 +943,36 @@ html[data-theme="dark"] .badge--ours {
 .kb-row--resource .kb-row__chip {
   background: var(--kb-resource-soft);
   color: var(--kb-resource);
+}
+
+.kb-row__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  margin-right: 0.65rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 140ms var(--ease-color), border-color 140ms var(--ease-color);
+}
+
+.kb-row__action:hover {
+  background: var(--surface-muted);
+  border-color: color-mix(in srgb, var(--brand-600) 35%, var(--border));
+}
+
+.kb-row__action:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
 }
 
 .kb-add {
@@ -1146,14 +1204,23 @@ a.card-btn {
   }
 
   .kb-row {
-    grid-template-columns: 3px minmax(0, 1fr) auto;
-    gap: 0 0.7rem;
-    padding: 0.55rem 0.75rem 0.55rem 0.5rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kb-row__action {
+    margin: 0 0.65rem 0.55rem;
+    justify-self: start;
+  }
+
+  .kb-row__main {
+    grid-template-columns: 0.55rem minmax(0, 1fr) auto;
+    gap: 0 0.65rem;
+    padding: 0.5rem 0.7rem 0.45rem 0.5rem;
   }
 
   .kb-row__chip {
-    font-size: 0.68rem;
-    padding: 0.3rem 0.45rem;
+    font-size: 0.7rem;
+    padding: 0.35rem 0.5rem;
   }
 
   .shell {

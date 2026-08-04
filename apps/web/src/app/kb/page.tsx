@@ -26,12 +26,20 @@ type Row = {
   chip: string;
   sub: string;
   label: string;
+  actionHref?: string;
+  actionLabel?: string;
 };
 
 const ENTITY_CHIP: Record<Entity, string> = {
   project: "проект",
   counterparty: "контрагент",
   resource: "ресурс",
+};
+
+const CP_CABINET: Record<string, { href: string; label: string }> = {
+  beget: { href: "https://cp.beget.com", label: "Кабинет" },
+  "reg.ru": { href: "https://www.reg.ru/user/", label: "Кабинет" },
+  wazzup: { href: "https://app.wazzup24.com", label: "Кабинет" },
 };
 
 function KnowledgeInner() {
@@ -166,6 +174,7 @@ function KnowledgeInner() {
     if (all || seg === "counterparties") {
       for (const c of counterparties) {
         const type = cpTypeLabel(c.type);
+        const cabinet = CP_CABINET[c.name.trim().toLowerCase()];
         out.push({
           key: `c-${c.id}`,
           href: `/kb/counterparties/${c.id}`,
@@ -174,6 +183,8 @@ function KnowledgeInner() {
           chip: all ? ENTITY_CHIP.counterparty : type,
           sub: all ? type : "",
           label: `контрагент, ${type}: ${c.name}`,
+          actionHref: cabinet?.href,
+          actionLabel: cabinet?.label,
         });
       }
     }
@@ -181,6 +192,7 @@ function KnowledgeInner() {
       for (const r of resources) {
         const type = resourceTypeLabel(r.type);
         const project = r.project_name || "";
+        const open = r.url?.trim() || "";
         out.push({
           key: `r-${r.id}`,
           href: `/kb/resources/${r.id}`,
@@ -189,6 +201,8 @@ function KnowledgeInner() {
           chip: all ? ENTITY_CHIP.resource : type,
           sub: all ? (project ? `${type} · ${project}` : type) : project,
           label: project ? `ресурс, ${type}, ${project}: ${r.name}` : `ресурс, ${type}: ${r.name}`,
+          actionHref: open || undefined,
+          actionLabel: open ? "Открыть" : undefined,
         });
       }
     }
@@ -354,13 +368,8 @@ function KnowledgeInner() {
         {rows.length > 0 ? (
           <ul className="kb-list">
             {rows.map((row) => (
-              <li key={row.key}>
-                <Link
-                  href={row.href}
-                  className={`kb-row kb-row--${row.entity}`}
-                  title={row.title}
-                  aria-label={row.label}
-                >
+              <li key={row.key} className={`kb-row kb-row--${row.entity}`}>
+                <Link href={row.href} className="kb-row__main" title={row.title} aria-label={row.label}>
                   <span className="kb-row__rail" aria-hidden="true" />
                   <span className="kb-row__body">
                     <span className="kb-row__title">{row.title}</span>
@@ -368,6 +377,17 @@ function KnowledgeInner() {
                   </span>
                   <span className="kb-row__chip">{row.chip}</span>
                 </Link>
+                {row.actionHref ? (
+                  <a
+                    className="kb-row__action"
+                    href={row.actionHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {row.actionLabel || "Открыть"}
+                  </a>
+                ) : null}
               </li>
             ))}
           </ul>
