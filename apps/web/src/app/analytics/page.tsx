@@ -51,7 +51,7 @@ function formatUserError(raw: string): string {
     return "Данные Вебмастера недоступны для этого сайта";
   }
   const cleaned = raw.replace(/^Webmaster:\s*/i, "").replace(/^Metrika:\s*/i, "");
-  if (cleaned.length > 100) return `${cleaned.slice(0, 97)}…`;
+  if (cleaned.length > 100) return `${cleaned.slice(0, 97)}...`;
   return cleaned;
 }
 
@@ -328,6 +328,9 @@ export default function AnalyticsPage() {
                         <span className="an-rail__domain">{site.domain}</span>
                         <span className="an-rail__metrics">
                           <span className="an-num">{formatNumber(site.metrika?.visits)}</span>
+                          <span className="an-rail__idx an-num" title="Страниц в индексе">
+                            {formatNumber(site.webmaster?.indexed)}
+                          </span>
                           <MiniSpark rows={site.metrika?.daily ?? []} />
                         </span>
                       </button>
@@ -376,6 +379,7 @@ export default function AnalyticsPage() {
                     <p className="an-note an-note--error">{formatUserError(selected.error)}</p>
                   ) : null}
 
+                  <div className="an-report__cols">
                   <section className="an-block" aria-labelledby="an-search-title">
                     <div className="an-block__head">
                       <h3 id="an-search-title" className="an-block__title">
@@ -483,6 +487,7 @@ export default function AnalyticsPage() {
                       </>
                     ) : null}
                   </section>
+                  </div>
                 </article>
               ) : null}
             </div>
