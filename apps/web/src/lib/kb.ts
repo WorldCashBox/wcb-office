@@ -43,12 +43,14 @@ export type ResourceLink = {
 
 export type Access = {
   id: string;
+  resource_id?: string;
   label: string;
   login: string;
   url: string;
   instructions: string;
   has_secret: boolean;
   secret?: string | null;
+  resource_name?: string | null;
 };
 
 export type LinkedByRole = { role: string; items: ResourceLink[] };
@@ -57,6 +59,7 @@ export type CounterpartyDetail = Counterparty & {
   owned_resources: Resource[];
   links_by_role: LinkedByRole[];
   projects: Project[];
+  accesses: Access[];
   live: {
     provider: string;
     fetched_at: string | null;
@@ -182,4 +185,19 @@ export function liveMetaParts(item: Record<string, unknown>): string[] {
     item.expiration_date ? `до ${item.expiration_date}` : "",
     statusLabel(item.state || item.status),
   ].filter(Boolean);
+}
+
+/** Human hint vs tech block. Seed uses `\\n---\\n` between them. */
+export function splitAccessInstructions(raw: string): { human: string; tech: string } {
+  const text = (raw || "").trim();
+  if (!text) return { human: "", tech: "" };
+  const sep = "\n---\n";
+  const idx = text.indexOf(sep);
+  if (idx >= 0) {
+    return { human: text.slice(0, idx).trim(), tech: text.slice(idx + sep.length).trim() };
+  }
+  if (/secrets\/|credentials\.local|CLI:|tools\/|\.py\b|~\/|\.worldcash\//i.test(text)) {
+    return { human: "", tech: text };
+  }
+  return { human: text, tech: "" };
 }

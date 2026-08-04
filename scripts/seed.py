@@ -473,9 +473,9 @@ async def main() -> None:
             login=beget_creds.get("login") or "kassavcz",
             url="https://cp.beget.com",
             instructions=(
-                "Панель Beget → Облако / сайты. "
-                "Cloud API token — в credentials (cloud_vps.api_token), не путать с паролем панели. "
-                "Источник: secrets/beget/credentials.local.json."
+                "Панель Beget → Облако / сайты. Не путать пароль панели с Cloud API token.\n"
+                "---\n"
+                "cloud_vps.api_token · secrets/beget/credentials.local.json · CLI tools/beget.py"
             ),
             secret=beget_creds.get("password"),
         )
@@ -500,8 +500,9 @@ async def main() -> None:
             login="root",
             url="ssh://root@45.11.92.217",
             instructions=(
-                "Ключ deploy_key проекта (не пароль). "
-                "Alias wcb-site / wcb-digital из deploy/ssh-config."
+                "SSH по ключу (не пароль). Alias: wcb-site / wcb-digital.\n"
+                "---\n"
+                "deploy/keys/deploy_key · worldcashbox_site или worldcashbox24/deploy/ssh-config"
             ),
         )
 
@@ -524,7 +525,11 @@ async def main() -> None:
             label="SSH root",
             login="root",
             url="ssh://root@155.212.132.213",
-            instructions="Ключ Content Hub/deploy/keys/deploy_key · alias wcb-hub.",
+            instructions=(
+                "SSH по ключу. Alias: wcb-hub.\n"
+                "---\n"
+                "Content Hub/deploy/keys/deploy_key · Content Hub/deploy/ssh-config"
+            ),
         )
 
         regru_panel = await ensure_resource(
@@ -543,8 +548,9 @@ async def main() -> None:
             login=regru_creds.get("login") or "avto24vl@mail.ru",
             url="https://www.reg.ru/user/",
             instructions=(
-                "Профиль wcb в ~/.secrets/regru/credentials.local.json "
-                "(на Office — secrets/regru/). CLI: regru.py."
+                "Кабинет Reg.ru, профиль компании (wcb).\n"
+                "---\n"
+                "~/.secrets/regru/credentials.local.json · Office secrets/regru/ · CLI regru.py"
             ),
             secret=regru_creds.get("password"),
         )
@@ -570,9 +576,9 @@ async def main() -> None:
             login="профиль wcb (api_key)",
             url="https://app.wazzup24.com",
             instructions=(
-                "Вход в кабинет — аккаунт партнёра Wazzup. "
-                "API key не светить в чатах; файл secrets/wazzup/credentials.local.json. "
-                "CLI: wazzup.py channels|webhooks|send."
+                "Кабинет партнёра Wazzup. API-ключ не светить в чатах.\n"
+                "---\n"
+                "secrets/wazzup/credentials.local.json · CLI wazzup.py channels|webhooks|send"
             ),
         )
 
@@ -641,8 +647,9 @@ async def main() -> None:
             login=saby_creds.get("login") or "(secrets/saby)",
             url="https://online.sbis.ru",
             instructions=(
-                "Панель online.sbis.ru. Пароль из secrets/saby/credentials.local.json "
-                "(скопирован с VPS сайта). Env на сайте: SABY_LOGIN/PASSWORD/THEME/REGULAMENT."
+                "Вход в online.sbis.ru (CRM и Контакт-центр).\n"
+                "---\n"
+                "secrets/saby/credentials.local.json · на сайте VPS: SABY_LOGIN/PASSWORD/THEME/REGULAMENT"
             ),
             secret=saby_creds.get("password"),
         )
@@ -683,9 +690,9 @@ async def main() -> None:
             login="worldcashbox.bitrix24.ru · user #689",
             url="https://worldcashbox.bitrix24.ru",
             instructions=(
-                "Вход — аккаунт Bitrix24 сотрудника. "
-                "Входящий вебхук: .worldcash/integrations/bitrix/credentials.local.json "
-                "(не коммитить). REST base: /rest/689/<code>/."
+                "Вход — аккаунт сотрудника Bitrix24.\n"
+                "---\n"
+                ".worldcash/integrations/bitrix/credentials.local.json · REST /rest/689/<code>/ · CLI bitrix.py"
             ),
         )
 
@@ -709,8 +716,9 @@ async def main() -> None:
             login="vl@worldcashbox.ru (2FA recovery в credentials)",
             url="https://b24-stk-standart.bitrix24.ru/",
             instructions=(
-                "Пароль и recovery codes — clients/stk-standart/credentials.local.json. "
-                "Когда кодов ≤2 — перевыпустить 2FA и обновить файл."
+                "Портал клиента + вход vl@. При окончании recovery codes — перевыпустить 2FA.\n"
+                "---\n"
+                "clients/stk-standart/credentials.local.json (пароль + recovery codes)"
             ),
         )
 
@@ -745,7 +753,11 @@ async def main() -> None:
             label="Ящик",
             login="vl@worldcashbox.ru",
             url="mailto:vl@worldcashbox.ru",
-            instructions="Пароль не в git. При смене — обновить Bitrix 2FA clients и этот Access.",
+            instructions=(
+                "Рабочая почта. При смене пароля — обновить Bitrix 2FA у клиентов.\n"
+                "---\n"
+                "Пароль не в git; при появлении в secrets — положить сюда."
+            ),
         )
 
         mail_digital = await ensure_resource(
@@ -761,7 +773,11 @@ async def main() -> None:
             label="Ящик",
             login="worldcashbox24@mail.ru",
             url="https://e.mail.ru",
-            instructions="Пароль — у ответственного; дописать сюда при появлении в secrets.",
+            instructions=(
+                "Ящик заявок digital. Пароль — у ответственного.\n"
+                "---\n"
+                "Дописать секрет в Access / secrets при появлении."
+            ),
         )
 
         # --- Sites ---
@@ -892,8 +908,9 @@ async def main() -> None:
             login="(кабинет Яндекса WCB)",
             url="https://metrika.yandex.ru/",
             instructions=(
-                "Секреты не хранить в Office. Токен: Dev/wcb/.yandex/credentials.local.json "
-                "и на VPS для /analytics (scripts/sync_yandex_token.py)."
+                "Кабинет Яндекса WCB. OAuth-токен в Office Access не класть.\n"
+                "---\n"
+                ".yandex/credentials.local.json · sync на VPS: scripts/sync_yandex_token.py · CLI yandex.py"
             ),
         )
 
@@ -916,7 +933,11 @@ async def main() -> None:
             label="OAuth / API",
             login="(кабинет Яндекса WCB)",
             url="https://webmaster.yandex.ru/",
-            instructions="Тот же OAuth, что для Метрики (.yandex/credentials.local.json).",
+            instructions=(
+                "Тот же кабинет Яндекса, что для Метрики.\n"
+                "---\n"
+                ".yandex/credentials.local.json"
+            ),
         )
 
         gsc = await ensure_resource(
@@ -940,7 +961,11 @@ async def main() -> None:
             label="Service account / OAuth",
             login="(Google Cloud WCB)",
             url="https://search.google.com/search-console",
-            instructions="Токены: Dev/wcb/.google/credentials.local.json. Не в Office Access.",
+            instructions=(
+                "Google Search Console — токен не в Access.\n"
+                "---\n"
+                ".google/credentials.local.json"
+            ),
         )
 
         ga4 = await ensure_resource(
@@ -964,7 +989,11 @@ async def main() -> None:
             label="Service account / OAuth",
             login="(Google Cloud WCB)",
             url="https://analytics.google.com/",
-            instructions="Те же credentials, что для GSC (.google/credentials.local.json).",
+            instructions=(
+                "GA4 — те же credentials, что для GSC.\n"
+                "---\n"
+                ".google/credentials.local.json"
+            ),
         )
 
         for site_name in ("worldcashbox.ru", "digital.worldcashbox.ru", "evoboxvl.ru"):

@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.crypto import decrypt_secret, encrypt_secret
 from app.database import get_db
-from app.dependencies import can_see_secrets, get_current_user, require_roles
+from app.dependencies import get_current_user, require_roles
 from app.models import (
     Access,
     Counterparty,
@@ -57,7 +57,7 @@ LIVE_PROVIDERS = ("beget", "regru", "wazzup")
 
 
 
-def _access_out(row: Access, *, reveal: bool) -> AccessOut:
+def _access_out(row: Access, *, reveal: bool, resource_name: str | None = None) -> AccessOut:
     return AccessOut(
         id=row.id,
         resource_id=row.resource_id,
@@ -67,6 +67,7 @@ def _access_out(row: Access, *, reveal: bool) -> AccessOut:
         instructions=row.instructions,
         has_secret=bool(row.secret_encrypted),
         secret=decrypt_secret(row.secret_encrypted) if reveal and row.secret_encrypted else None,
+        resource_name=resource_name,
         created_at=row.created_at,
     )
 
@@ -204,6 +205,24 @@ async def get_counterparty(
         if res.project and not res.project.deleted_at:
             project_map[res.project.id] = res.project
 
+    resource_by_id: dict[str, Resource] = {r.id: r for r in owned}
+    for link in links:
+        if link.resource and not link.resource.deleted_at:
+            resource_by_id[link.resource.id] = link.resource
+
+    access_rows: list[Access] = []
+    if resource_by_id:
+        access_rows = (
+            await db.execute(
+                select(Access)
+                .where(
+                    Access.deleted_at.is_(None),
+                    Access.resource_id.in_(list(resource_by_id.keys())),
+                )
+                .order_by(Access.label)
+            )
+        ).scalars().all()
+
     provider = PROVIDER_BY_CP_NAME.get(row.name.strip().lower())
     live: dict[str, Any] | None = None
     unmatched: list[dict[str, Any]] = []
@@ -235,6 +254,14 @@ async def get_counterparty(
         owned_resources=[_resource_out(r) for r in owned],
         links_by_role=[LinkedByRole(role=role, items=items) for role, items in sorted(by_role.items())],
         projects=[ProjectOut.model_validate(p) for p in sorted(project_map.values(), key=lambda p: p.name)],
+        accesses=[
+            _access_out(
+                a,
+                reveal=False,
+                resource_name=(resource_by_id[a.resource_id].name if a.resource_id in resource_by_id else None),
+            )
+            for a in access_rows
+        ],
         live=live,
         unmatched=unmatched,
     )
@@ -612,8 +639,8 @@ async def list_accesses(
         .order_by(Access.label)
     )
     rows = (await db.execute(stmt)).scalars().all()
-    reveal = can_see_secrets(user)
-    return [_access_out(r, reveal=reveal) for r in rows]
+    # Never inline secrets in list — only via GET /accesses/{id}/secret
+    return [_access_out(r, reveal=False) for r in rows]
 
 
 @router.post("/accesses", response_model=AccessOut)
@@ -633,7 +660,7 @@ async def create_access(
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    return _access_out(row, reveal=True)
+    return _access_out(row, reveal=False)
 
 
 @router.get("/accesses/{item_id}/secret", response_model=AccessSecretOut)
@@ -668,7 +695,7 @@ async def update_access(
         row.secret_encrypted = encrypt_secret(payload.secret) if payload.secret else ""
     await db.commit()
     await db.refresh(row)
-    return _access_out(row, reveal=True)
+    return _access_out(row, reveal=False)
 
 
 @router.delete("/accesses/{item_id}")

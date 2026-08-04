@@ -4,8 +4,10 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
+import { AccessCards } from "@/components/AccessCards";
 import { api, User } from "@/lib/api";
 import {
+  Access,
   canEditKb,
   CP_TYPE_OPTIONS,
   cpTypeLabel,
@@ -43,6 +45,7 @@ export default function CounterpartyDetailPage() {
   const [typeVal, setTypeVal] = useState("partner");
   const [contacts, setContacts] = useState("");
   const [notes, setNotes] = useState("");
+  const [accesses, setAccesses] = useState<Access[]>([]);
 
   const editable = canEditKb(user?.role);
 
@@ -53,6 +56,7 @@ export default function CounterpartyDetailPage() {
     ]);
     setUser(u);
     setData(detail);
+    setAccesses(detail.accesses || []);
   }, [id]);
 
   useEffect(() => {
@@ -137,6 +141,15 @@ export default function CounterpartyDetailPage() {
     }
   }
 
+  async function revealAccess(accessId: string) {
+    const data = await api<{ secret: string }>(`/api/v1/knowledge/accesses/${accessId}/secret`);
+    setAccesses((prev) => prev.map((a) => (a.id === accessId ? { ...a, secret: data.secret } : a)));
+  }
+
+  function hideAccess(accessId: string) {
+    setAccesses((prev) => prev.map((a) => (a.id === accessId ? { ...a, secret: null } : a)));
+  }
+
   const liveItems = (() => {
     const payload = data?.live?.payload;
     if (!payload || typeof payload !== "object") return [] as Array<Record<string, unknown>>;
@@ -217,14 +230,7 @@ export default function CounterpartyDetailPage() {
                   </a>
                 ) : null}
               </p>
-              {data.notes ? (
-                <details className="kb-details kb-mt">
-                  <summary>Заметки</summary>
-                  <div className="kb-details__body">
-                    <p className="muted kb-notes">{data.notes}</p>
-                  </div>
-                </details>
-              ) : null}
+              {data.notes ? <p className="muted kb-notes kb-mt">{data.notes}</p> : null}
               {confirmDelete ? (
                 <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
                   <p className="kb-confirm__text">Удалить контрагента «{data.name}»?</p>
@@ -284,6 +290,19 @@ export default function CounterpartyDetailPage() {
               </div>
             </form>
           )}
+
+          {accesses.length > 0 ? (
+            <section className="kb-block">
+              <h2 className="section-title">Доступы</h2>
+              <AccessCards
+                accesses={accesses}
+                showResource
+                onReveal={revealAccess}
+                onHide={hideAccess}
+                onError={(msg) => setError(msg)}
+              />
+            </section>
+          ) : null}
 
           {data.projects.length > 0 ? (
             <section className="kb-block">

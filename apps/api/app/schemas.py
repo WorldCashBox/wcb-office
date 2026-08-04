@@ -124,10 +124,24 @@ class LinkedByRole(BaseModel):
     items: list[ResourceLinkOut]
 
 
+class AccessOut(BaseModel):
+    id: str
+    resource_id: str
+    label: str
+    login: str
+    url: str
+    instructions: str
+    has_secret: bool = False
+    secret: str | None = None
+    resource_name: str | None = None
+    created_at: datetime | None = None
+
+
 class CounterpartyDetailOut(CounterpartyOut):
     owned_resources: list[ResourceOut] = Field(default_factory=list)
     links_by_role: list[LinkedByRole] = Field(default_factory=list)
     projects: list[ProjectOut] = Field(default_factory=list)
+    accesses: list[AccessOut] = Field(default_factory=list)
     live: dict[str, Any] | None = None
     unmatched: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -153,18 +167,6 @@ class AccessUpdateIn(BaseModel):
     secret: str | None = None  # None = не менять
     url: str = ""
     instructions: str = ""
-
-
-class AccessOut(BaseModel):
-    id: str
-    resource_id: str
-    label: str
-    login: str
-    url: str
-    instructions: str
-    has_secret: bool = False
-    secret: str | None = None
-    created_at: datetime | None = None
 
 
 class AccessSecretOut(BaseModel):

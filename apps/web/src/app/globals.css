@@ -1416,6 +1416,53 @@ html[data-theme="dark"] .kb-plain-list a:hover {
   font-size: 0.94rem;
 }
 
+.kb-access__hint {
+  margin: 0.45rem 0 0;
+  font-size: 0.9rem;
+}
+
+.kb-access__secret {
+  margin-top: 0.55rem;
+  align-items: center;
+}
+
+.kb-tech {
+  margin-top: 0.65rem;
+  border-top: 1px dashed var(--border);
+  padding-top: 0.45rem;
+}
+
+.kb-tech > summary {
+  cursor: pointer;
+  font-size: 0.86rem;
+  color: var(--muted);
+  font-weight: 500;
+  list-style: none;
+}
+
+.kb-tech > summary::-webkit-details-marker {
+  display: none;
+}
+
+.kb-tech > summary::before {
+  content: "▸ ";
+  color: var(--muted);
+}
+
+.kb-tech[open] > summary::before {
+  content: "▾ ";
+}
+
+.kb-tech__body {
+  margin-top: 0.4rem;
+}
+
+.kb-tech__body .kb-notes {
+  white-space: pre-wrap;
+  margin: 0;
+  font-size: 0.86rem;
+}
+
 .kb-live__head {
   display: flex;
   align-items: center;

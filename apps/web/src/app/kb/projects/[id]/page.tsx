@@ -141,14 +141,7 @@ export default function ProjectDetailPage() {
               <p className="kb-detail-meta">
                 <span className="kb-entity-chip kb-entity-chip--project">{kindLabel(data.kind)}</span>
               </p>
-              {data.notes ? (
-                <details className="kb-details kb-mt">
-                  <summary>Заметки</summary>
-                  <div className="kb-details__body">
-                    <p className="muted kb-notes">{data.notes}</p>
-                  </div>
-                </details>
-              ) : null}
+              {data.notes ? <p className="muted kb-notes kb-mt">{data.notes}</p> : null}
               {confirmDelete ? (
                 <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
                   <p className="kb-confirm__text">Удалить проект «{data.name}»?</p>

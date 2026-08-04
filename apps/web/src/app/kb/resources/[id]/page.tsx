@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
+import { AccessCards } from "@/components/AccessCards";
 import { api, User } from "@/lib/api";
 import {
   Access,
@@ -195,6 +196,10 @@ export default function ResourceDetailPage() {
     setAccesses((prev) => prev.map((a) => (a.id === accessId ? { ...a, secret: data.secret } : a)));
   }
 
+  function hideSecret(accessId: string) {
+    setAccesses((prev) => prev.map((a) => (a.id === accessId ? { ...a, secret: null } : a)));
+  }
+
   function resetAccessForm() {
     setEditingAccessId(null);
     setAccessLabel("");
@@ -344,14 +349,7 @@ export default function ResourceDetailPage() {
                   </a>
                 ) : null}
               </p>
-              {resource.notes ? (
-                <details className="kb-details kb-mt">
-                  <summary>Заметки</summary>
-                  <div className="kb-details__body">
-                    <p className="muted kb-notes">{resource.notes}</p>
-                  </div>
-                </details>
-              ) : null}
+              {resource.notes ? <p className="muted kb-notes kb-mt">{resource.notes}</p> : null}
               {pendingDelete?.kind === "resource" ? (
                 <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
                   <p className="kb-confirm__text">Удалить ресурс «{resource.name}»?</p>
@@ -564,71 +562,19 @@ export default function ResourceDetailPage() {
               ) : null}
             </div>
             {accesses.length === 0 && !addingAccess ? <p className="empty-hint">Нет записей.</p> : null}
-            <ul className="kb-access-list">
-              {accesses.map((a) => (
-                <li key={a.id} className="kb-access">
-                  <div className="kb-access__top">
-                    <strong>{a.label}</strong>
-                    {a.url ? (
-                      <a href={a.url} target="_blank" rel="noreferrer">
-                        кабинет
-                      </a>
-                    ) : null}
-                  </div>
-                  {a.login ? <p className="kb-access__line">Логин: {a.login}</p> : null}
-                  {a.instructions ? <p className="muted">{a.instructions}</p> : null}
-                  {a.has_secret ? (
-                    <div className="row">
-                      {a.secret != null ? (
-                        <code className="secret-code">{a.secret}</code>
-                      ) : (
-                        <span className="muted">Секрет скрыт</span>
-                      )}
-                      <button
-                        className="btn btn-primary"
-                        type="button"
-                        onClick={() => reveal(a.id).catch((e) => setError(e.message))}
-                      >
-                        Показать
-                      </button>
-                    </div>
-                  ) : null}
-                  {editable ? (
-                    <div className="kb-access__actions">
-                      <button className="btn" type="button" onClick={() => startAccessEdit(a)}>
-                        Править
-                      </button>
-                      <button
-                        className="btn btn-danger"
-                        type="button"
-                        onClick={() => setPendingDelete({ kind: "access", id: a.id, label: a.label })}
-                      >
-                        Удалить
-                      </button>
-                    </div>
-                  ) : null}
-                  {pendingDelete?.kind === "access" && pendingDelete.id === a.id ? (
-                    <div className="kb-confirm" role="group">
-                      <p className="kb-confirm__text">Удалить доступ «{a.label}»?</p>
-                      <button
-                        className="btn btn-danger-solid"
-                        type="button"
-                        onClick={() => confirmDelete()}
-                      >
-                        Удалить
-                      </button>
-                      <button
-                        className="btn btn-ghost"
-                        type="button"
-                        onClick={() => setPendingDelete(null)}
-                      >
-                        Отмена
-                      </button>
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+            <AccessCards
+              accesses={accesses}
+              emptyHint=""
+              editable={editable}
+              pendingDeleteId={pendingDelete?.kind === "access" ? pendingDelete.id : null}
+              onReveal={reveal}
+              onHide={hideSecret}
+              onEdit={startAccessEdit}
+              onAskDelete={(a) => setPendingDelete({ kind: "access", id: a.id, label: a.label })}
+              onConfirmDelete={() => confirmDelete()}
+              onCancelDelete={() => setPendingDelete(null)}
+              onError={(msg) => setError(msg)}
+            />
 
             {addingAccess ? (
               <form
