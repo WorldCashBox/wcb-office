@@ -96,6 +96,23 @@ export const KIND_LABELS: Record<string, string> = {
   other: "прочее",
 };
 
+export const RESOURCE_TYPE_LABELS: Record<string, string> = {
+  site: "сайт",
+  domain: "домен",
+  vps: "VPS",
+  panel: "панель",
+  bot: "бот",
+  bitrix: "битрикс",
+  hosting: "хостинг",
+  other: "прочее",
+};
+
+export const CP_TYPE_LABELS: Record<string, string> = {
+  partner: "партнёр",
+  contractor: "подрядчик",
+  other: "прочее",
+};
+
 export function roleLabel(role: string, reverse = false): string {
   return (reverse ? ROLE_REVERSE[role] : ROLE_LABELS[role]) || role;
 }

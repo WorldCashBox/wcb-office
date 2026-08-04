@@ -156,18 +156,8 @@ async def main() -> None:
 
         beget = await ensure_cp("Beget", "partner", "support.beget.com", "Хостинг / VPS WorldCash")
         regru = await ensure_cp("Reg.ru", "partner", "www.reg.ru", "Домены WCB (профиль API wcb)")
-        wazzup = await ensure_cp(
-            "Wazzup",
-            "partner",
-            "wazzup24.com",
-            "Мессенджеры WA/TG/MAX. Live: каналы API. Биллинг/рефералки — кабинет партнёра.",
-        )
-        p_wazzup = await ensure_project(
-            "Wazzup партнёрка",
-            "partner",
-            "Рефералки и партнёрский счёт — только в кабинете Wazzup (API v3 не отдаёт биллинг). "
-            "Кабинет: https://app.wazzup24.com · вкладка «Оплата рефералов».",
-        )
+        wazzup = await ensure_cp("Wazzup", "partner", "wazzup24.com", "WA / TG / MAX")
+        p_wazzup = await ensure_project("Wazzup партнёрка", "partner", "Кабинет: https://app.wazzup24.com")
         saby = await ensure_cp("СБИС (Saby)", "partner", "online.sbis.ru", "CRM и Контакт-центр")
         await ensure_cp("АТОЛ", "contractor", "atol.ru", "Онлайн-кассы / ОФД партнёрка")
         await ensure_cp("Tele2", "contractor", "", "Корпоративная связь")
@@ -230,7 +220,7 @@ async def main() -> None:
             name="Wazzup кабинет",
             type_="panel",
             url="https://app.wazzup24.com",
-            notes="Каналы WA/TG/MAX; партнёрка/рефералки в кабинете партнёра; API-ключ один на интеграцию",
+            notes="API + кабинет",
             is_ours=True,
             counterparty_id=wazzup.id,
             project_id=p_wazzup.id,
@@ -240,7 +230,7 @@ async def main() -> None:
             name="Telegram @WorldCashBox_manager",
             type_="bot",
             url="https://t.me/WorldCashBox_manager",
-            notes="Линия WorldCashBox в Контакт-центре через Wazzup",
+            notes="Контакт-центр",
             is_ours=True,
             project_id=p_wazzup.id,
         )

@@ -86,8 +86,4 @@ def fetch_channels(profile: str | None = None) -> dict[str, Any]:
         "count": len(items),
         "active": active,
         "partner_cabinet": "https://app.wazzup24.com",
-        "partner_note": (
-            "Биллинг и рефералки — в кабинете партнёра Wazzup (не в user API v3). "
-            "Ссылка: Партнёрский кабинет / Оплата рефералов."
-        ),
     }

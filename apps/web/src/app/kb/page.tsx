@@ -1,44 +1,72 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
 import { rememberRecent } from "@/lib/recent";
-import { Counterparty, KIND_LABELS, Project, Resource } from "@/lib/kb";
+import {
+  CP_TYPE_LABELS,
+  Counterparty,
+  KIND_LABELS,
+  Project,
+  RESOURCE_TYPE_LABELS,
+  Resource,
+} from "@/lib/kb";
+
+type Seg = "all" | "projects" | "counterparties" | "resources";
+
+type Row = {
+  key: string;
+  href: string;
+  title: string;
+  kind: string;
+  meta: string;
+};
 
 function KnowledgeInner() {
   const params = useSearchParams();
+  const router = useRouter();
   const initialQ = params.get("q") || "";
+  const initialSeg = (params.get("tab") as Seg) || "all";
   const [user, setUser] = useState<User | null>(null);
   const [counterparties, setCounterparties] = useState<Counterparty[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
-  const [selected, setSelected] = useState<Resource | null>(null);
   const [q, setQ] = useState(initialQ);
+  const [seg, setSeg] = useState<Seg>(
+    ["all", "projects", "counterparties", "resources"].includes(initialSeg) ? initialSeg : "all"
+  );
   const [error, setError] = useState("");
-  const [cpName, setCpName] = useState("");
-  const [projName, setProjName] = useState("");
-  const [projKind, setProjKind] = useState("site");
-  const [resName, setResName] = useState("");
-  const [resUrl, setResUrl] = useState("");
-  const [resOurs, setResOurs] = useState(true);
-  const [resProjectId, setResProjectId] = useState("");
-  const [resType, setResType] = useState("site");
+  const [adding, setAdding] = useState(false);
+  const [addKind, setAddKind] = useState<"project" | "counterparty" | "resource">("resource");
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [typeVal, setTypeVal] = useState("site");
+  const [projectId, setProjectId] = useState("");
+  const [loading, setLoading] = useState(true);
 
   async function load(search = q) {
+    setLoading(true);
     const qs = search ? `?q=${encodeURIComponent(search)}` : "";
-    const [u, cps, projs, res] = await Promise.all([
-      api<User>("/api/v1/auth/me"),
-      api<Counterparty[]>(`/api/v1/knowledge/counterparties${qs}`),
-      api<Project[]>(`/api/v1/knowledge/projects${qs}`),
-      api<Resource[]>(`/api/v1/knowledge/resources${qs}`),
-    ]);
-    setUser(u);
-    setCounterparties(cps);
-    setProjects(projs);
-    setResources(res);
+    try {
+      const [u, cps, projs, res] = await Promise.all([
+        api<User>("/api/v1/auth/me"),
+        api<Counterparty[]>(`/api/v1/knowledge/counterparties${qs}`),
+        api<Project[]>(`/api/v1/knowledge/projects${qs}`),
+        api<Resource[]>(`/api/v1/knowledge/resources${qs}`),
+      ]);
+      setUser(u);
+      setCounterparties(cps);
+      setProjects(projs);
+      setResources(res);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -48,315 +76,278 @@ function KnowledgeInner() {
     }
     rememberRecent({ id: "knowledge", label: "База", href: "/kb", external: false });
     const fromUrl = params.get("q") || "";
+    const tab = (params.get("tab") as Seg) || "all";
     setQ(fromUrl);
-    load(fromUrl).catch((e) => setError(e.message));
+    if (["all", "projects", "counterparties", "resources"].includes(tab)) setSeg(tab);
+    load(fromUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
-  async function addCounterparty(e: FormEvent) {
+  function syncUrl(nextQ: string, nextSeg: Seg) {
+    const sp = new URLSearchParams();
+    if (nextQ.trim()) sp.set("q", nextQ.trim());
+    if (nextSeg !== "all") sp.set("tab", nextSeg);
+    const s = sp.toString();
+    router.replace(s ? `/kb?${s}` : "/kb");
+  }
+
+  function onSearch(e: FormEvent) {
     e.preventDefault();
-    await api("/api/v1/knowledge/counterparties", {
-      method: "POST",
-      body: JSON.stringify({ name: cpName, type: "partner" }),
-    });
-    setCpName("");
+    syncUrl(q, seg);
+    load(q).catch((err) => setError(err.message));
+  }
+
+  function changeSeg(next: Seg) {
+    setSeg(next);
+    syncUrl(q, next);
+  }
+
+  async function onAdd(e: FormEvent) {
+    e.preventDefault();
+    if (addKind === "project") {
+      await api("/api/v1/knowledge/projects", {
+        method: "POST",
+        body: JSON.stringify({ name, kind: typeVal }),
+      });
+    } else if (addKind === "counterparty") {
+      await api("/api/v1/knowledge/counterparties", {
+        method: "POST",
+        body: JSON.stringify({ name, type: typeVal || "partner" }),
+      });
+    } else {
+      await api("/api/v1/knowledge/resources", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          url,
+          type: typeVal,
+          is_ours: true,
+          project_id: projectId || null,
+        }),
+      });
+    }
+    setName("");
+    setUrl("");
+    setProjectId("");
+    setAdding(false);
     await load();
   }
 
-  async function addProject(e: FormEvent) {
-    e.preventDefault();
-    await api("/api/v1/knowledge/projects", {
-      method: "POST",
-      body: JSON.stringify({ name: projName, kind: projKind }),
-    });
-    setProjName("");
-    await load();
-  }
+  const rows: Row[] = useMemo(() => {
+    const out: Row[] = [];
+    if (seg === "all" || seg === "projects") {
+      for (const p of projects) {
+        out.push({
+          key: `p-${p.id}`,
+          href: `/kb/projects/${p.id}`,
+          title: p.name,
+          kind: KIND_LABELS[p.kind] || p.kind,
+          meta: "проект",
+        });
+      }
+    }
+    if (seg === "all" || seg === "counterparties") {
+      for (const c of counterparties) {
+        out.push({
+          key: `c-${c.id}`,
+          href: `/kb/counterparties/${c.id}`,
+          title: c.name,
+          kind: CP_TYPE_LABELS[c.type] || c.type,
+          meta: "контрагент",
+        });
+      }
+    }
+    if (seg === "all" || seg === "resources") {
+      for (const r of resources) {
+        out.push({
+          key: `r-${r.id}`,
+          href: `/kb/resources/${r.id}`,
+          title: r.name,
+          kind: RESOURCE_TYPE_LABELS[r.type] || r.type,
+          meta: r.project_name || "ресурс",
+        });
+      }
+    }
+    out.sort((a, b) => a.title.localeCompare(b.title, "ru"));
+    return out;
+  }, [seg, projects, counterparties, resources]);
 
-  async function addResource(e: FormEvent) {
-    e.preventDefault();
-    await api("/api/v1/knowledge/resources", {
-      method: "POST",
-      body: JSON.stringify({
-        name: resName,
-        url: resUrl,
-        type: resType,
-        is_ours: resOurs,
-        project_id: resProjectId || null,
-      }),
-    });
-    setResName("");
-    setResUrl("");
-    await load();
-  }
+  const counts = {
+    all: projects.length + counterparties.length + resources.length,
+    projects: projects.length,
+    counterparties: counterparties.length,
+    resources: resources.length,
+  };
 
   return (
     <Shell userName={user?.name}>
-      <h1 className="page-title">База · Техкарты</h1>
-      <p className="page-lead">
-        Проекты, контрагенты и ресурсы — как связано и чем заходить.
-      </p>
-      {error ? <p className="error">{error}</p> : null}
+      <div className="kb-index">
+        <header className="kb-index__head">
+          <h1 className="page-title">Техкарты</h1>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => setAdding((v) => !v)}
+            aria-expanded={adding}
+          >
+            {adding ? "Отмена" : "Добавить"}
+          </button>
+        </header>
 
-      <div className="kb-search">
-        <input
-          className="input"
-          placeholder="Поиск: Beget, worldcashbox, Kanban…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") load().catch((err) => setError(err.message));
-          }}
-        />
-        <button className="btn" type="button" onClick={() => load().catch((e) => setError(e.message))}>
-          Найти
-        </button>
-      </div>
+        {error ? <p className="error">{error}</p> : null}
 
-      <div className="grid-3">
-        <section>
-          <h2 className="section-title">Проекты</h2>
-          {projects.length === 0 ? <p className="empty-hint">Пока пусто.</p> : null}
-          {projects.map((p) => (
-            <Link key={p.id} href={`/kb/projects/${p.id}`} className="card card-btn">
-              <strong>{p.name}</strong>{" "}
-              <span className="badge">{KIND_LABELS[p.kind] || p.kind}</span>
-              {p.notes ? <p className="muted">{p.notes}</p> : null}
-            </Link>
-          ))}
-          <form onSubmit={addProject} className="card">
-            <label className="field">
-              Новый проект
-              <input value={projName} onChange={(e) => setProjName(e.target.value)} required />
-            </label>
-            <label className="field">
-              Тип
-              <select value={projKind} onChange={(e) => setProjKind(e.target.value)}>
-                <option value="site">сайт</option>
-                <option value="bitrix">битрикс</option>
-                <option value="app">приложение</option>
-                <option value="partner">партнёрка</option>
-                <option value="other">прочее</option>
-              </select>
-            </label>
-            <button className="btn btn-primary" type="submit">
-              Добавить
-            </button>
-          </form>
-        </section>
+        <form className="kb-toolbar" onSubmit={onSearch} role="search">
+          <label className="visually-hidden" htmlFor="kb-q">
+            Поиск
+          </label>
+          <input
+            id="kb-q"
+            className="input"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Beget, worldcashbox, Wazzup…"
+            autoComplete="off"
+          />
+          <button className="btn btn-primary" type="submit">
+            Найти
+          </button>
+        </form>
 
-        <section>
-          <h2 className="section-title">Контрагенты</h2>
-          {counterparties.length === 0 ? <p className="empty-hint">Пока пусто.</p> : null}
-          {counterparties.map((c) => (
-            <Link key={c.id} href={`/kb/counterparties/${c.id}`} className="card card-btn">
-              <strong>{c.name}</strong> <span className="badge">{c.type}</span>
-              {c.contacts ? <p className="muted">{c.contacts}</p> : null}
-              {c.notes ? <p className="muted">{c.notes}</p> : null}
-            </Link>
-          ))}
-          <form onSubmit={addCounterparty} className="card">
-            <label className="field">
-              Новый контрагент
-              <input value={cpName} onChange={(e) => setCpName(e.target.value)} required />
-            </label>
-            <button className="btn btn-primary" type="submit">
-              Добавить
-            </button>
-          </form>
-        </section>
-
-        <section>
-          <h2 className="section-title">Ресурсы</h2>
-          {resources.length === 0 ? <p className="empty-hint">Добавьте сайт, бот или хостинг.</p> : null}
-          {resources.map((r) => (
+        <div className="kb-segs" role="tablist" aria-label="Разделы">
+          {(
+            [
+              ["all", "Все"],
+              ["projects", "Проекты"],
+              ["counterparties", "Контрагенты"],
+              ["resources", "Ресурсы"],
+            ] as const
+          ).map(([id, label]) => (
             <button
-              key={r.id}
+              key={id}
               type="button"
-              className={`card card-btn${selected?.id === r.id ? " is-selected" : ""}`}
-              onClick={() => setSelected(r)}
+              role="tab"
+              aria-selected={seg === id}
+              className={`kb-seg${seg === id ? " is-active" : ""}`}
+              onClick={() => changeSeg(id)}
             >
-              <strong>{r.name}</strong>{" "}
-              <span className={`badge${r.is_ours ? " badge--ours" : ""}`}>
-                {r.is_ours ? "наши" : r.type}
-              </span>
-              {r.project_name ? <p className="muted">Проект: {r.project_name}</p> : null}
-              {r.url ? (
-                <p className="muted">
-                  <a href={r.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                    {r.url}
-                  </a>
-                </p>
-              ) : null}
+              {label}
+              <span className="kb-seg__n">{counts[id]}</span>
             </button>
           ))}
-          <form onSubmit={addResource} className="card">
-            <label className="field">
-              Новый ресурс
-              <input value={resName} onChange={(e) => setResName(e.target.value)} required />
-            </label>
-            <label className="field">
-              URL
-              <input value={resUrl} onChange={(e) => setResUrl(e.target.value)} />
-            </label>
-            <label className="field">
-              Тип
-              <select value={resType} onChange={(e) => setResType(e.target.value)}>
-                <option value="site">сайт</option>
-                <option value="domain">домен</option>
-                <option value="vps">VPS</option>
-                <option value="panel">панель</option>
-                <option value="bot">бот</option>
-                <option value="bitrix">битрикс</option>
-                <option value="other">прочее</option>
-              </select>
-            </label>
-            <label className="field">
-              Проект
-              <select value={resProjectId} onChange={(e) => setResProjectId(e.target.value)}>
-                <option value="">— без проекта —</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="row" style={{ marginBottom: "0.85rem" }}>
-              <input type="checkbox" checked={resOurs} onChange={(e) => setResOurs(e.target.checked)} />
-              Наш ресурс
-            </label>
+        </div>
+
+        {adding ? (
+          <form className="kb-add" onSubmit={onAdd}>
+            <div className="kb-add__row">
+              <label className="field">
+                Что
+                <select
+                  value={addKind}
+                  onChange={(e) => {
+                    const v = e.target.value as typeof addKind;
+                    setAddKind(v);
+                    setTypeVal(v === "counterparty" ? "partner" : "site");
+                  }}
+                >
+                  <option value="resource">Ресурс</option>
+                  <option value="project">Проект</option>
+                  <option value="counterparty">Контрагент</option>
+                </select>
+              </label>
+              <label className="field">
+                Название
+                <input value={name} onChange={(e) => setName(e.target.value)} required />
+              </label>
+            </div>
+            {addKind === "resource" ? (
+              <div className="kb-add__row">
+                <label className="field">
+                  URL
+                  <input value={url} onChange={(e) => setUrl(e.target.value)} />
+                </label>
+                <label className="field">
+                  Тип
+                  <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
+                    <option value="site">сайт</option>
+                    <option value="domain">домен</option>
+                    <option value="vps">VPS</option>
+                    <option value="panel">панель</option>
+                    <option value="bot">бот</option>
+                    <option value="bitrix">битрикс</option>
+                    <option value="other">прочее</option>
+                  </select>
+                </label>
+                <label className="field">
+                  Проект
+                  <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                    <option value="">—</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ) : null}
+            {addKind === "project" ? (
+              <label className="field">
+                Тип
+                <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
+                  <option value="site">сайт</option>
+                  <option value="bitrix">битрикс</option>
+                  <option value="app">приложение</option>
+                  <option value="partner">партнёрка</option>
+                  <option value="other">прочее</option>
+                </select>
+              </label>
+            ) : null}
+            {addKind === "counterparty" ? (
+              <label className="field">
+                Тип
+                <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
+                  <option value="partner">партнёр</option>
+                  <option value="contractor">подрядчик</option>
+                  <option value="other">прочее</option>
+                </select>
+              </label>
+            ) : null}
             <button className="btn btn-primary" type="submit">
-              Добавить
+              Сохранить
             </button>
           </form>
-        </section>
-      </div>
+        ) : null}
 
-      {selected ? (
-        <ResourceAccessPanel
-          resource={selected}
-          onError={(msg) => setError(msg)}
-          onClose={() => setSelected(null)}
-        />
-      ) : null}
+        {loading && rows.length === 0 ? <p className="empty-hint">Загрузка…</p> : null}
+        {!loading && rows.length === 0 ? <p className="empty-hint">Ничего не найдено.</p> : null}
+
+        {rows.length > 0 ? (
+          <ul className="kb-list">
+            {rows.map((row) => (
+              <li key={row.key}>
+                <Link href={row.href} className="kb-row">
+                  <span className="kb-row__title">{row.title}</span>
+                  <span className="kb-row__kind">{row.kind}</span>
+                  <span className="kb-row__meta">{row.meta}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
     </Shell>
-  );
-}
-
-function ResourceAccessPanel({
-  resource,
-  onError,
-  onClose,
-}: {
-  resource: Resource;
-  onError: (msg: string) => void;
-  onClose: () => void;
-}) {
-  const [accesses, setAccesses] = useState<
-    Array<{
-      id: string;
-      label: string;
-      login: string;
-      url: string;
-      instructions: string;
-      has_secret: boolean;
-      secret?: string | null;
-    }>
-  >([]);
-  const [links, setLinks] = useState<
-    Array<{ id: string; role: string; counterparty_name?: string | null; counterparty_id?: string | null }>
-  >([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      api<typeof accesses>(`/api/v1/knowledge/resources/${resource.id}/accesses`),
-      api<typeof links>(`/api/v1/knowledge/resources/${resource.id}/links`),
-    ])
-      .then(([a, l]) => {
-        if (cancelled) return;
-        setAccesses(a);
-        setLinks(l);
-      })
-      .catch((e) => {
-        if (!cancelled) onError(e.message);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resource.id]);
-
-  async function reveal(id: string) {
-    const data = await api<{ secret: string }>(`/api/v1/knowledge/accesses/${id}/secret`);
-    setAccesses((prev) => prev.map((a) => (a.id === id ? { ...a, secret: data.secret } : a)));
-  }
-
-  return (
-    <section style={{ marginTop: "1.75rem" }}>
-      <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
-        <h2 className="section-title" style={{ margin: 0 }}>
-          {resource.name}
-        </h2>
-        <button className="btn btn-ghost" type="button" onClick={onClose}>
-          Закрыть
-        </button>
-      </div>
-      {resource.project_id && resource.project_name ? (
-        <p className="muted">
-          Проект:{" "}
-          <Link href={`/kb/projects/${resource.project_id}`}>{resource.project_name}</Link>
-        </p>
-      ) : null}
-      {links.length > 0 ? (
-        <div className="kb-links" style={{ marginBottom: "1rem" }}>
-          {links.map((l) => (
-            <span key={l.id} className="badge">
-              {l.role}
-              {l.counterparty_id ? (
-                <>
-                  :{" "}
-                  <Link href={`/kb/counterparties/${l.counterparty_id}`}>
-                    {l.counterparty_name || "контрагент"}
-                  </Link>
-                </>
-              ) : null}
-            </span>
-          ))}
-        </div>
-      ) : null}
-      <h3 className="section-title">Доступы</h3>
-      {accesses.length === 0 ? <p className="empty-hint">Пока нет записей доступа</p> : null}
-      {accesses.map((a) => (
-        <div key={a.id} className="card">
-          <strong>{a.label}</strong>
-          {a.login ? <p>Логин: {a.login}</p> : null}
-          {a.url ? (
-            <p>
-              <a href={a.url} target="_blank" rel="noreferrer">
-                {a.url}
-              </a>
-            </p>
-          ) : null}
-          {a.instructions ? <p className="muted">{a.instructions}</p> : null}
-          {a.has_secret ? (
-            <div className="row">
-              {a.secret != null ? <code className="secret-code">{a.secret}</code> : <span className="muted">Секрет скрыт</span>}
-              <button className="btn" type="button" onClick={() => reveal(a.id).catch((e) => onError(e.message))}>
-                Показать секрет
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ))}
-    </section>
   );
 }
 
 export default function KnowledgePage() {
   return (
-    <Suspense fallback={<Shell><p className="empty-hint">Загрузка базы…</p></Shell>}>
+    <Suspense
+      fallback={
+        <Shell>
+          <p className="empty-hint">Загрузка…</p>
+        </Shell>
+      }
+    >
       <KnowledgeInner />
     </Suspense>
   );
