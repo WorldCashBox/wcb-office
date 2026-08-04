@@ -36,6 +36,14 @@
   --selection-fg: #1a2e05;
   --edge: color-mix(in srgb, var(--surface) 88%, var(--ink));
 
+  /* Tech-map entity tones (scan cues, not decoration) */
+  --kb-project: #4d7c0f;
+  --kb-project-soft: color-mix(in srgb, #84cc16 18%, var(--surface));
+  --kb-cp: #1d6b8a;
+  --kb-cp-soft: color-mix(in srgb, #38bdf8 16%, var(--surface));
+  --kb-resource: #9a6700;
+  --kb-resource-soft: color-mix(in srgb, #eab308 16%, var(--surface));
+
   --radius: 10px;
   --radius-sm: 7px;
   --font: "Onest", ui-sans-serif, system-ui, sans-serif;
@@ -77,6 +85,14 @@ html[data-theme="dark"] {
   --selection-bg: color-mix(in srgb, #a3e635 35%, transparent);
   --selection-fg: #e8efe0;
   --edge: color-mix(in srgb, var(--surface) 82%, white);
+
+  --kb-project: #a3e635;
+  --kb-project-soft: color-mix(in srgb, #84cc16 22%, var(--surface));
+  --kb-cp: #7dd3fc;
+  --kb-cp-soft: color-mix(in srgb, #38bdf8 18%, var(--surface));
+  --kb-resource: #fbbf24;
+  --kb-resource-soft: color-mix(in srgb, #eab308 18%, var(--surface));
+
   --scrollbar-track: #0b100c;
   --scrollbar-thumb: #243024;
   --scrollbar-thumb-hover: #65a30d;
@@ -305,8 +321,10 @@ html[data-theme="dark"] .side-nav__link.is-active {
   padding: 1.5rem 1.25rem 3rem;
 }
 
-/* Analytics needs the full content column: table + chart waste space at 920px */
-.main:has(.an) {
+/* Analytics / tech maps need the full content column */
+.main:has(.an),
+.main:has(.kb-index),
+.main:has(.kb-crumb) {
   width: 100%;
   max-width: none;
   padding-inline: clamp(1rem, 2vw, 1.75rem);
@@ -683,12 +701,16 @@ html[data-theme="dark"] .badge--ours {
 }
 
 /* —— Tech maps directory —— */
+.kb-index {
+  max-width: 72rem;
+}
+
 .kb-index__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  margin-bottom: 1.15rem;
+  margin-bottom: 1rem;
 }
 
 .kb-index__head .page-title {
@@ -701,7 +723,7 @@ html[data-theme="dark"] .badge--ours {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
-  margin-bottom: 0.95rem;
+  margin-bottom: 0.85rem;
 }
 
 .kb-toolbar .input {
@@ -712,8 +734,8 @@ html[data-theme="dark"] .badge--ours {
 .kb-segs {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.15rem;
-  margin-bottom: 1.1rem;
+  gap: 0.2rem;
+  margin-bottom: 1rem;
 }
 
 .kb-seg {
@@ -724,12 +746,13 @@ html[data-theme="dark"] .badge--ours {
   font: inherit;
   font-size: 0.92rem;
   font-weight: 500;
-  min-height: 2.75rem;
-  padding: 0.55rem 0.85rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.8rem;
   cursor: pointer;
   border-radius: var(--radius-sm);
   display: inline-flex;
   align-items: center;
+  gap: 0.4rem;
 }
 
 .kb-seg:hover {
@@ -743,15 +766,47 @@ html[data-theme="dark"] .badge--ours {
   background: var(--surface-muted);
 }
 
+.kb-seg__dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.35;
+  flex-shrink: 0;
+}
+
+.kb-seg--project.is-active {
+  background: var(--kb-project-soft);
+  color: var(--kb-project);
+}
+
+.kb-seg--counterparty.is-active {
+  background: var(--kb-cp-soft);
+  color: var(--kb-cp);
+}
+
+.kb-seg--resource.is-active {
+  background: var(--kb-resource-soft);
+  color: var(--kb-resource);
+}
+
+.kb-seg--project.is-active .kb-seg__dot,
+.kb-seg--counterparty.is-active .kb-seg__dot,
+.kb-seg--resource.is-active .kb-seg__dot {
+  opacity: 1;
+  background: currentColor;
+}
+
 .kb-seg__n {
-  margin-left: 0.35rem;
+  margin-left: 0.15rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   font-weight: 500;
 }
 
 .kb-seg.is-active .kb-seg__n {
-  color: var(--ink-secondary);
+  color: inherit;
+  opacity: 0.75;
 }
 
 .kb-list {
@@ -770,19 +825,15 @@ html[data-theme="dark"] .badge--ours {
 
 .kb-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  column-gap: 1rem;
-  row-gap: 0.15rem;
-  align-items: baseline;
-  padding: 0.72rem 1rem;
+  grid-template-columns: 3px minmax(0, 1fr) auto;
+  gap: 0 0.9rem;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0.55rem 0.95rem 0.55rem 0.65rem;
   text-decoration: none;
   color: inherit;
-  line-height: 1.4;
+  line-height: 1.3;
   transition: background-color 140ms var(--ease-color);
-}
-
-.kb-row--single {
-  grid-template-columns: minmax(0, 1fr) max-content;
 }
 
 .kb-row:hover {
@@ -794,26 +845,76 @@ html[data-theme="dark"] .badge--ours {
   outline-offset: -2px;
 }
 
+.kb-row__rail {
+  align-self: stretch;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  margin-block: 0.15rem;
+}
+
+.kb-row--project .kb-row__rail {
+  background: var(--kb-project);
+}
+
+.kb-row--counterparty .kb-row__rail {
+  background: var(--kb-cp);
+}
+
+.kb-row--resource .kb-row__rail {
+  background: var(--kb-resource);
+}
+
+.kb-row__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
 .kb-row__title {
-  font-weight: 560;
+  font-weight: 600;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.kb-row__kind,
-.kb-row__meta {
-  font-size: 0.86rem;
+.kb-row__sub {
+  font-size: 0.8rem;
   color: var(--muted);
-  white-space: nowrap;
   font-weight: 450;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.kb-row__meta {
-  min-width: 0;
-  text-align: right;
+.kb-row__chip {
+  justify-self: end;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  padding: 0.35rem 0.55rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: var(--surface-muted);
   color: var(--ink-secondary);
+}
+
+.kb-row--project .kb-row__chip {
+  background: var(--kb-project-soft);
+  color: var(--kb-project);
+}
+
+.kb-row--counterparty .kb-row__chip {
+  background: var(--kb-cp-soft);
+  color: var(--kb-cp);
+}
+
+.kb-row--resource .kb-row__chip {
+  background: var(--kb-resource-soft);
+  color: var(--kb-resource);
 }
 
 .kb-add {
@@ -1045,14 +1146,14 @@ a.card-btn {
   }
 
   .kb-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.25rem 0.75rem;
+    grid-template-columns: 3px minmax(0, 1fr) auto;
+    gap: 0 0.7rem;
+    padding: 0.55rem 0.75rem 0.55rem 0.5rem;
   }
 
-  .kb-row__meta {
-    grid-column: 1 / -1;
-    text-align: left;
-    min-width: 0;
+  .kb-row__chip {
+    font-size: 0.68rem;
+    padding: 0.3rem 0.45rem;
   }
 
   .shell {

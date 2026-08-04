@@ -16,14 +16,22 @@ import {
 } from "@/lib/kb";
 
 type Seg = "all" | "projects" | "counterparties" | "resources";
+type Entity = "project" | "counterparty" | "resource";
 
 type Row = {
   key: string;
   href: string;
   title: string;
-  kind: string;
-  meta: string;
+  entity: Entity;
+  chip: string;
+  sub: string;
   label: string;
+};
+
+const ENTITY_CHIP: Record<Entity, string> = {
+  project: "проект",
+  counterparty: "контрагент",
+  resource: "ресурс",
 };
 
 function KnowledgeInner() {
@@ -148,8 +156,9 @@ function KnowledgeInner() {
           key: `p-${p.id}`,
           href: `/kb/projects/${p.id}`,
           title: p.name,
-          kind: all ? "проект" : type,
-          meta: all ? type : "",
+          entity: "project",
+          chip: all ? ENTITY_CHIP.project : type,
+          sub: all ? type : "",
           label: `проект, ${type}: ${p.name}`,
         });
       }
@@ -161,8 +170,9 @@ function KnowledgeInner() {
           key: `c-${c.id}`,
           href: `/kb/counterparties/${c.id}`,
           title: c.name,
-          kind: all ? "контрагент" : type,
-          meta: all ? type : "",
+          entity: "counterparty",
+          chip: all ? ENTITY_CHIP.counterparty : type,
+          sub: all ? type : "",
           label: `контрагент, ${type}: ${c.name}`,
         });
       }
@@ -175,8 +185,9 @@ function KnowledgeInner() {
           key: `r-${r.id}`,
           href: `/kb/resources/${r.id}`,
           title: r.name,
-          kind: all ? "ресурс" : type,
-          meta: all ? (project ? `${type} · ${project}` : type) : project,
+          entity: "resource",
+          chip: all ? ENTITY_CHIP.resource : type,
+          sub: all ? (project ? `${type} · ${project}` : type) : project,
           label: project ? `ресурс, ${type}, ${project}: ${r.name}` : `ресурс, ${type}: ${r.name}`,
         });
       }
@@ -233,19 +244,20 @@ function KnowledgeInner() {
         <div className="kb-segs" role="group" aria-label="Фильтр раздела">
           {(
             [
-              ["all", "Все"],
-              ["projects", "Проекты"],
-              ["counterparties", "Контрагенты"],
-              ["resources", "Ресурсы"],
+              ["all", "Все", ""],
+              ["projects", "Проекты", "kb-seg--project"],
+              ["counterparties", "Контрагенты", "kb-seg--counterparty"],
+              ["resources", "Ресурсы", "kb-seg--resource"],
             ] as const
-          ).map(([id, label]) => (
+          ).map(([id, label, tone]) => (
             <button
               key={id}
               type="button"
               aria-pressed={seg === id}
-              className={`kb-seg${seg === id ? " is-active" : ""}`}
+              className={`kb-seg${tone ? ` ${tone}` : ""}${seg === id ? " is-active" : ""}`}
               onClick={() => changeSeg(id)}
             >
+              {tone ? <span className="kb-seg__dot" aria-hidden="true" /> : null}
               {label}
               <span className="kb-seg__n">{counts[id]}</span>
             </button>
@@ -345,13 +357,16 @@ function KnowledgeInner() {
               <li key={row.key}>
                 <Link
                   href={row.href}
-                  className={`kb-row${row.meta ? "" : " kb-row--single"}`}
+                  className={`kb-row kb-row--${row.entity}`}
                   title={row.title}
                   aria-label={row.label}
                 >
-                  <span className="kb-row__title">{row.title}</span>
-                  <span className="kb-row__kind">{row.kind}</span>
-                  {row.meta ? <span className="kb-row__meta">{row.meta}</span> : null}
+                  <span className="kb-row__rail" aria-hidden="true" />
+                  <span className="kb-row__body">
+                    <span className="kb-row__title">{row.title}</span>
+                    {row.sub ? <span className="kb-row__sub">{row.sub}</span> : null}
+                  </span>
+                  <span className="kb-row__chip">{row.chip}</span>
                 </Link>
               </li>
             ))}
