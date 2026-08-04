@@ -44,6 +44,11 @@ export default function CounterpartyDetailPage() {
     load().catch((e) => setError(e.message));
   }, [id, load]);
 
+  useEffect(() => {
+    const base = "Техкарты · WorldCashbox Офис";
+    document.title = data?.name ? `${data.name} · ${base}` : base;
+  }, [data?.name]);
+
   const providerKey = data ? LIVE_PROVIDERS[data.name.trim().toLowerCase()] : undefined;
 
   async function refreshLive() {
@@ -68,6 +73,11 @@ export default function CounterpartyDetailPage() {
     return Array.isArray(items) ? (items as Array<Record<string, unknown>>) : [];
   })();
 
+  const linkedResourceIds = new Set(
+    (data?.links_by_role || []).flatMap((g) => g.items.map((i) => i.resource_id))
+  );
+  const ownedExtra = (data?.owned_resources || []).filter((r) => !linkedResourceIds.has(r.id));
+
   const cabinetUrl =
     providerKey === "wazzup"
       ? String((data?.live?.payload as { partner_cabinet?: string } | undefined)?.partner_cabinet || "https://app.wazzup24.com")
@@ -79,14 +89,22 @@ export default function CounterpartyDetailPage() {
 
   return (
     <Shell userName={user?.name}>
-      <nav className="kb-crumb">
+      <nav className="kb-crumb" aria-label="Навигация">
         <Link href="/kb?tab=counterparties">Техкарты</Link>
         <span aria-hidden="true">/</span>
-        <span>{data?.name || "…"}</span>
+        <span aria-current="page">{data?.name || "…"}</span>
       </nav>
 
-      {!data && !error ? <p className="empty-hint">Загрузка…</p> : null}
-      {error ? <p className="error">{error}</p> : null}
+      {!data && !error ? (
+        <p className="empty-hint" aria-live="polite">
+          Загрузка…
+        </p>
+      ) : null}
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {data ? (
         <>
@@ -121,7 +139,7 @@ export default function CounterpartyDetailPage() {
 
           <section className="kb-block">
             <h2 className="section-title">Связи</h2>
-            {data.links_by_role.length === 0 && data.owned_resources.length === 0 ? (
+            {data.links_by_role.length === 0 && ownedExtra.length === 0 ? (
               <p className="empty-hint">Пока пусто.</p>
             ) : null}
             {data.links_by_role.map((group) => (
@@ -139,11 +157,11 @@ export default function CounterpartyDetailPage() {
                 </ul>
               </div>
             ))}
-            {data.owned_resources.length > 0 ? (
+            {ownedExtra.length > 0 ? (
               <div className="kb-group">
-                <h3 className="kb-group__title">кабинеты</h3>
+                <h3 className="kb-group__title">свои ресурсы</h3>
                 <ul className="kb-plain-list">
-                  {data.owned_resources.map((r) => (
+                  {ownedExtra.map((r) => (
                     <li key={r.id}>
                       <Link href={`/kb/resources/${r.id}`}>{r.name}</Link>
                     </li>
@@ -159,8 +177,15 @@ export default function CounterpartyDetailPage() {
                 <h2 className="section-title" style={{ margin: 0 }}>
                   {LIVE_TITLES[providerKey]}
                 </h2>
-                <button className="btn" type="button" disabled={refreshing} onClick={() => refreshLive()}>
-                  {refreshing ? "…" : "Обновить"}
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={refreshing}
+                  aria-busy={refreshing}
+                  aria-label={refreshing ? "Обновляю данные" : "Обновить данные"}
+                  onClick={() => refreshLive()}
+                >
+                  {refreshing ? "Обновляю…" : "Обновить"}
                 </button>
               </div>
               {data.live?.fetched_at ? (

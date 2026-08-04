@@ -23,20 +23,28 @@ export default function ResourceDetailPage() {
   const [accesses, setAccesses] = useState<Access[]>([]);
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const [u, list, a, l] = await Promise.all([
-      api<User>("/api/v1/auth/me"),
-      api<Resource[]>(`/api/v1/knowledge/resources`),
-      api<Access[]>(`/api/v1/knowledge/resources/${id}/accesses`),
-      api<LinkRow[]>(`/api/v1/knowledge/resources/${id}/links`),
-    ]);
-    const found = list.find((r) => r.id === id) || null;
-    setUser(u);
-    setResource(found);
-    setAccesses(a);
-    setLinks(l);
-    if (!found) setError("Ресурс не найден");
+    setLoading(true);
+    setError("");
+    try {
+      const [u, found, a, l] = await Promise.all([
+        api<User>("/api/v1/auth/me"),
+        api<Resource>(`/api/v1/knowledge/resources/${id}`),
+        api<Access[]>(`/api/v1/knowledge/resources/${id}/accesses`),
+        api<LinkRow[]>(`/api/v1/knowledge/resources/${id}/links`),
+      ]);
+      setUser(u);
+      setResource(found);
+      setAccesses(a);
+      setLinks(l);
+    } catch (e) {
+      setResource(null);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
   useEffect(() => {
@@ -44,8 +52,13 @@ export default function ResourceDetailPage() {
       window.location.href = `/login?next=/kb/resources/${id}`;
       return;
     }
-    load().catch((e) => setError(e.message));
+    load();
   }, [id, load]);
+
+  useEffect(() => {
+    const base = "Техкарты · WorldCashbox Офис";
+    document.title = resource?.name ? `${resource.name} · ${base}` : base;
+  }, [resource?.name]);
 
   async function reveal(accessId: string) {
     const data = await api<{ secret: string }>(`/api/v1/knowledge/accesses/${accessId}/secret`);
@@ -54,14 +67,22 @@ export default function ResourceDetailPage() {
 
   return (
     <Shell userName={user?.name}>
-      <nav className="kb-crumb">
-        <Link href="/kb">Техкарты</Link>
+      <nav className="kb-crumb" aria-label="Навигация">
+        <Link href="/kb?tab=resources">Техкарты</Link>
         <span aria-hidden="true">/</span>
-        <span>{resource?.name || "…"}</span>
+        <span aria-current="page">{resource?.name || "…"}</span>
       </nav>
 
-      {error ? <p className="error">{error}</p> : null}
-      {!resource && !error ? <p className="empty-hint">Загрузка…</p> : null}
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {loading && !resource ? (
+        <p className="empty-hint" aria-live="polite">
+          Загрузка…
+        </p>
+      ) : null}
 
       {resource ? (
         <>

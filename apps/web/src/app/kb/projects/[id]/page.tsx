@@ -31,16 +31,29 @@ export default function ProjectDetailPage() {
     load().catch((e) => setError(e.message));
   }, [id, load]);
 
+  useEffect(() => {
+    const base = "Техкарты · WorldCashbox Офис";
+    document.title = data?.name ? `${data.name} · ${base}` : base;
+  }, [data?.name]);
+
   return (
     <Shell userName={user?.name}>
-      <nav className="kb-crumb">
+      <nav className="kb-crumb" aria-label="Навигация">
         <Link href="/kb?tab=projects">Техкарты</Link>
         <span aria-hidden="true">/</span>
-        <span>{data?.name || "…"}</span>
+        <span aria-current="page">{data?.name || "…"}</span>
       </nav>
 
-      {!data && !error ? <p className="empty-hint">Загрузка…</p> : null}
-      {error ? <p className="error">{error}</p> : null}
+      {!data && !error ? (
+        <p className="empty-hint" aria-live="polite">
+          Загрузка…
+        </p>
+      ) : null}
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       {data ? (
         <>

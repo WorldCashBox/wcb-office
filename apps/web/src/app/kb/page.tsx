@@ -23,6 +23,7 @@ type Row = {
   title: string;
   kind: string;
   meta: string;
+  label: string;
 };
 
 function KnowledgeInner() {
@@ -83,6 +84,10 @@ function KnowledgeInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
+  useEffect(() => {
+    document.title = "Техкарты · WorldCashbox Офис";
+  }, []);
+
   function syncUrl(nextQ: string, nextSeg: Seg) {
     const sp = new URLSearchParams();
     if (nextQ.trim()) sp.set("q", nextQ.trim());
@@ -135,36 +140,44 @@ function KnowledgeInner() {
 
   const rows: Row[] = useMemo(() => {
     const out: Row[] = [];
-    if (seg === "all" || seg === "projects") {
+    const all = seg === "all";
+    if (all || seg === "projects") {
       for (const p of projects) {
+        const type = kindLabel(p.kind);
         out.push({
           key: `p-${p.id}`,
           href: `/kb/projects/${p.id}`,
           title: p.name,
-          kind: kindLabel(p.kind),
-          meta: "проект",
+          kind: all ? "проект" : type,
+          meta: all ? type : "",
+          label: `проект, ${type}: ${p.name}`,
         });
       }
     }
-    if (seg === "all" || seg === "counterparties") {
+    if (all || seg === "counterparties") {
       for (const c of counterparties) {
+        const type = cpTypeLabel(c.type);
         out.push({
           key: `c-${c.id}`,
           href: `/kb/counterparties/${c.id}`,
           title: c.name,
-          kind: cpTypeLabel(c.type),
-          meta: "контрагент",
+          kind: all ? "контрагент" : type,
+          meta: all ? type : "",
+          label: `контрагент, ${type}: ${c.name}`,
         });
       }
     }
-    if (seg === "all" || seg === "resources") {
+    if (all || seg === "resources") {
       for (const r of resources) {
+        const type = resourceTypeLabel(r.type);
+        const project = r.project_name || "";
         out.push({
           key: `r-${r.id}`,
           href: `/kb/resources/${r.id}`,
           title: r.name,
-          kind: resourceTypeLabel(r.type),
-          meta: r.project_name || "ресурс",
+          kind: all ? "ресурс" : type,
+          meta: all ? (project ? `${type} · ${project}` : type) : project,
+          label: project ? `ресурс, ${type}, ${project}: ${r.name}` : `ресурс, ${type}: ${r.name}`,
         });
       }
     }
@@ -194,7 +207,11 @@ function KnowledgeInner() {
           </button>
         </header>
 
-        {error ? <p className="error">{error}</p> : null}
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
 
         <form className="kb-toolbar" onSubmit={onSearch} role="search">
           <label className="visually-hidden" htmlFor="kb-q">
@@ -213,7 +230,7 @@ function KnowledgeInner() {
           </button>
         </form>
 
-        <div className="kb-segs" role="tablist" aria-label="Разделы">
+        <div className="kb-segs" role="group" aria-label="Фильтр раздела">
           {(
             [
               ["all", "Все"],
@@ -225,8 +242,7 @@ function KnowledgeInner() {
             <button
               key={id}
               type="button"
-              role="tab"
-              aria-selected={seg === id}
+              aria-pressed={seg === id}
               className={`kb-seg${seg === id ? " is-active" : ""}`}
               onClick={() => changeSeg(id)}
             >
@@ -318,17 +334,24 @@ function KnowledgeInner() {
           </form>
         ) : null}
 
-        {loading && rows.length === 0 ? <p className="empty-hint">Загрузка…</p> : null}
-        {!loading && rows.length === 0 ? <p className="empty-hint">Ничего не найдено.</p> : null}
+        <div aria-live="polite">
+          {loading && rows.length === 0 ? <p className="empty-hint">Загрузка…</p> : null}
+          {!loading && rows.length === 0 ? <p className="empty-hint">Ничего не найдено.</p> : null}
+        </div>
 
         {rows.length > 0 ? (
           <ul className="kb-list">
             {rows.map((row) => (
               <li key={row.key}>
-                <Link href={row.href} className="kb-row">
+                <Link
+                  href={row.href}
+                  className={`kb-row${row.meta ? "" : " kb-row--single"}`}
+                  title={row.title}
+                  aria-label={row.label}
+                >
                   <span className="kb-row__title">{row.title}</span>
                   <span className="kb-row__kind">{row.kind}</span>
-                  <span className="kb-row__meta">{row.meta}</span>
+                  {row.meta ? <span className="kb-row__meta">{row.meta}</span> : null}
                 </Link>
               </li>
             ))}
@@ -344,7 +367,9 @@ export default function KnowledgePage() {
     <Suspense
       fallback={
         <Shell>
-          <p className="empty-hint">Загрузка…</p>
+          <p className="empty-hint" aria-live="polite">
+            Загрузка…
+          </p>
         </Shell>
       }
     >

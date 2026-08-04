@@ -416,6 +416,29 @@ async def list_resources(
     return [_resource_out(r) for r in rows]
 
 
+@router.get("/resources/{item_id}", response_model=ResourceOut)
+async def get_resource(
+    item_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ResourceOut:
+    try:
+        row = (
+            await db.execute(
+                select(Resource)
+                .where(Resource.id == item_id, Resource.deleted_at.is_(None))
+                .options(selectinload(Resource.project), selectinload(Resource.counterparty))
+            )
+        ).scalar_one_or_none()
+    except Exception:
+        # Invalid UUID / DB cast errors → not found instead of 500
+        await db.rollback()
+        raise HTTPException(status_code=404, detail="Not found") from None
+    if not row:
+        raise HTTPException(status_code=404, detail="Not found")
+    return _resource_out(row)
+
+
 @router.post("/resources", response_model=ResourceOut)
 async def create_resource(
     payload: ResourceIn,
