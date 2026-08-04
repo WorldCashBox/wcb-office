@@ -5,7 +5,10 @@ __pycache__/
 node_modules/
 .next/
 data/
+secrets/
 *.local.json
 apps/web/next-env.d.ts
+_deploy.tgz
+output/
 
 apps/web/tsconfig.tsbuildinfo

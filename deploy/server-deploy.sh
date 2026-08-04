@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-APP=/opt/wcb-office
+APP="${APP_DIR:-/opt/wcb-office}"
 cd "$APP"
+
+export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -i /root/.ssh/github_office -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new}"
+
+if [[ -d .git ]]; then
+  echo "==> Pull latest"
+  git fetch origin main
+  git reset --hard origin/main
+fi
 
 # Generate secrets if missing
 if [[ ! -f .env ]]; then
@@ -22,8 +30,6 @@ SEED_ADMIN_EMAIL=admin@worldcashbox.ru
 SEED_ADMIN_PASSWORD=changeme
 TENANT_MODULES_PATH=tenants/wcb/modules.yaml
 CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://kanban.worldcashbox.ru
-# Optional after first deploy: sync Metrika token
-#   python scripts/sync_yandex_token.py
 EOF
   echo "Wrote .env — save OFFICE_JWT_SECRET for hub/kanban:"
   grep OFFICE_JWT_SECRET .env
@@ -50,4 +56,4 @@ pm2 delete wcb-office-web 2>/dev/null || true
 pm2 start npm --name wcb-office-web --cwd /opt/wcb-office/apps/web -- start
 cd "$APP"
 pm2 save
-echo "Office deployed (api :8011, web :3020)"
+echo "Office deployed (api :8011, web :3020) @ $(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
