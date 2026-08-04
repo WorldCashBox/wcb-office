@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -23,13 +23,31 @@ class CounterpartyType(str, enum.Enum):
     OTHER = "other"
 
 
+class ProjectKind(str, enum.Enum):
+    SITE = "site"
+    BITRIX = "bitrix"
+    PARTNER = "partner"
+    APP = "app"
+    OTHER = "other"
+
+
 class ResourceType(str, enum.Enum):
     SITE = "site"
     BOT = "bot"
     HOSTING = "hosting"
     DOMAIN = "domain"
     PANEL = "panel"
+    BITRIX = "bitrix"
+    VPS = "vps"
     OTHER = "other"
+
+
+class LinkRole(str, enum.Enum):
+    HOSTED_AT = "hosted_at"
+    REGISTERED_AT = "registered_at"
+    USES = "uses"
+    DNS_AT = "dns_at"
+    ACCOUNT_OF = "account_of"
 
 
 class User(Base):
@@ -58,6 +76,20 @@ class Counterparty(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     resources: Mapped[list["Resource"]] = relationship(back_populates="counterparty")
+    links: Mapped[list["ResourceLink"]] = relationship(back_populates="counterparty")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str] = mapped_column(String(50), default=ProjectKind.OTHER.value)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    resources: Mapped[list["Resource"]] = relationship(back_populates="project")
 
 
 class Resource(Base):
@@ -65,6 +97,7 @@ class Resource(Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     counterparty_id: Mapped[str | None] = mapped_column(ForeignKey("counterparties.id"), nullable=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id"), nullable=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     type: Mapped[str] = mapped_column(String(50), default=ResourceType.OTHER.value)
     url: Mapped[str] = mapped_column(String(500), default="")
@@ -74,7 +107,40 @@ class Resource(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     counterparty: Mapped[Counterparty | None] = relationship(back_populates="resources")
+    project: Mapped[Project | None] = relationship(back_populates="resources")
     accesses: Mapped[list["Access"]] = relationship(back_populates="resource")
+    links: Mapped[list["ResourceLink"]] = relationship(
+        back_populates="resource",
+        foreign_keys="ResourceLink.resource_id",
+    )
+
+
+class ResourceLink(Base):
+    __tablename__ = "resource_links"
+    __table_args__ = (
+        UniqueConstraint(
+            "resource_id",
+            "role",
+            "counterparty_id",
+            "target_resource_id",
+            name="uq_resource_link_edge",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    resource_id: Mapped[str] = mapped_column(ForeignKey("resources.id"), nullable=False)
+    counterparty_id: Mapped[str | None] = mapped_column(ForeignKey("counterparties.id"), nullable=True)
+    target_resource_id: Mapped[str | None] = mapped_column(ForeignKey("resources.id"), nullable=True)
+    role: Mapped[str] = mapped_column(String(50), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    resource: Mapped[Resource] = relationship(
+        back_populates="links",
+        foreign_keys=[resource_id],
+    )
+    counterparty: Mapped[Counterparty | None] = relationship(back_populates="links")
+    target_resource: Mapped[Resource | None] = relationship(foreign_keys=[target_resource_id])
 
 
 class Access(Base):
@@ -91,6 +157,20 @@ class Access(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     resource: Mapped[Resource] = relationship(back_populates="accesses")
+
+
+class IntegrationSnapshot(Base):
+    __tablename__ = "integration_snapshots"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    provider: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class Tag(Base):

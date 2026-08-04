@@ -6,13 +6,18 @@ import { Shell } from "@/components/Shell";
 import { api, ModuleItem, User, getToken } from "@/lib/api";
 import { readRecent, rememberRecent, RecentItem } from "@/lib/recent";
 
+const LOCAL_MODULES: Record<string, string> = {
+  knowledge: "/kb",
+  analytics: "/analytics",
+};
+
 function moduleHref(m: ModuleItem) {
-  if (m.id === "knowledge") return "/kb";
+  if (LOCAL_MODULES[m.id]) return LOCAL_MODULES[m.id];
   return m.base_url + (m.menu_path === "/" ? "" : m.menu_path);
 }
 
 function isExternal(m: ModuleItem) {
-  return m.id !== "knowledge";
+  return !(m.id in LOCAL_MODULES);
 }
 
 export default function HomePage() {

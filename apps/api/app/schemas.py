@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 
 class LoginRequest(BaseModel):
@@ -57,6 +57,19 @@ class CounterpartyOut(CounterpartyIn):
     model_config = {"from_attributes": True}
 
 
+class ProjectIn(BaseModel):
+    name: str
+    kind: str = "other"
+    notes: str = ""
+
+
+class ProjectOut(ProjectIn):
+    id: str
+    created_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
 class ResourceIn(BaseModel):
     name: str
     type: str = "other"
@@ -64,13 +77,65 @@ class ResourceIn(BaseModel):
     notes: str = ""
     is_ours: bool = False
     counterparty_id: str | None = None
+    project_id: str | None = None
 
 
 class ResourceOut(ResourceIn):
     id: str
     created_at: datetime | None = None
+    project_name: str | None = None
+    counterparty_name: str | None = None
 
     model_config = {"from_attributes": True}
+
+
+class ResourceLinkIn(BaseModel):
+    role: str
+    counterparty_id: str | None = None
+    target_resource_id: str | None = None
+
+    @model_validator(mode="after")
+    def exactly_one_target(self) -> "ResourceLinkIn":
+        has_cp = bool(self.counterparty_id)
+        has_res = bool(self.target_resource_id)
+        if has_cp == has_res:
+            raise ValueError("Укажите ровно одно: counterparty_id или target_resource_id")
+        return self
+
+
+class ResourceLinkOut(BaseModel):
+    id: str
+    resource_id: str
+    role: str
+    counterparty_id: str | None = None
+    target_resource_id: str | None = None
+    resource_name: str | None = None
+    resource_type: str | None = None
+    resource_url: str | None = None
+    project_id: str | None = None
+    project_name: str | None = None
+    counterparty_name: str | None = None
+    target_resource_name: str | None = None
+    created_at: datetime | None = None
+
+
+class LinkedByRole(BaseModel):
+    role: str
+    items: list[ResourceLinkOut]
+
+
+class CounterpartyDetailOut(CounterpartyOut):
+    owned_resources: list[ResourceOut] = Field(default_factory=list)
+    links_by_role: list[LinkedByRole] = Field(default_factory=list)
+    projects: list[ProjectOut] = Field(default_factory=list)
+    live: dict[str, Any] | None = None
+    unmatched: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ProjectDetailOut(ProjectOut):
+    resources: list[ResourceOut] = Field(default_factory=list)
+    counterparties: list[CounterpartyOut] = Field(default_factory=list)
+    links: list[ResourceLinkOut] = Field(default_factory=list)
 
 
 class AccessIn(BaseModel):
@@ -96,3 +161,65 @@ class AccessOut(BaseModel):
 
 class AccessSecretOut(BaseModel):
     secret: str
+
+
+class IntegrationSnapshotOut(BaseModel):
+    provider: str
+    fetched_at: datetime | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+    error: str = ""
+
+    model_config = {"from_attributes": True}
+
+
+class YandexProblemOut(BaseModel):
+    code: str
+    severity: str
+    updated: str | None = None
+
+
+class YandexWebmasterOut(BaseModel):
+    url: str
+    verified: bool
+    indexed: int | None = None
+    excluded: int | None = None
+    sqi: int | None = None
+    problems: list[YandexProblemOut] = Field(default_factory=list)
+
+
+class YandexMetrikaDayOut(BaseModel):
+    date: str
+    visits: int
+    users: int
+    pageviews: int
+    bounce_rate: float | None = None
+
+
+class YandexMetrikaOut(BaseModel):
+    counter_id: int
+    counter_name: str
+    visits: int
+    users: int
+    pageviews: int
+    bounce_rate: float | None = None
+    daily: list[YandexMetrikaDayOut] = Field(default_factory=list)
+
+
+class YandexSiteOut(BaseModel):
+    key: str
+    label: str
+    domain: str
+    webmaster: YandexWebmasterOut | None = None
+    metrika: YandexMetrikaOut | None = None
+    error: str | None = None
+
+
+class YandexSiteListItem(BaseModel):
+    key: str
+    label: str
+    domain: str
+
+
+class YandexOverviewOut(BaseModel):
+    days: int
+    sites: list[YandexSiteOut]

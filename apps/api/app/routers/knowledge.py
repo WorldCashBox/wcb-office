@@ -1,24 +1,54 @@
-from datetime import UTC, datetime
+from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from collections import defaultdict
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.crypto import decrypt_secret, encrypt_secret
 from app.database import get_db
 from app.dependencies import can_see_secrets, get_current_user, require_roles
-from app.models import Access, Counterparty, Resource, User
+from app.models import (
+    Access,
+    Counterparty,
+    IntegrationSnapshot,
+    Project,
+    Resource,
+    ResourceLink,
+    User,
+)
 from app.schemas import (
     AccessIn,
     AccessOut,
     AccessSecretOut,
+    CounterpartyDetailOut,
     CounterpartyIn,
     CounterpartyOut,
+    IntegrationSnapshotOut,
+    LinkedByRole,
+    ProjectDetailOut,
+    ProjectIn,
+    ProjectOut,
     ResourceIn,
+    ResourceLinkIn,
+    ResourceLinkOut,
     ResourceOut,
 )
+from app.services import beget as beget_svc
+from app.services import match as match_svc
+from app.services import regru as regru_svc
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
+
+PROVIDER_BY_CP_NAME = {
+    "beget": "beget",
+    "reg.ru": "regru",
+    "regru": "regru",
+}
 
 
 def _access_out(row: Access, *, reveal: bool) -> AccessOut:
@@ -33,6 +63,69 @@ def _access_out(row: Access, *, reveal: bool) -> AccessOut:
         secret=decrypt_secret(row.secret_encrypted) if reveal and row.secret_encrypted else None,
         created_at=row.created_at,
     )
+
+
+def _resource_out(row: Resource) -> ResourceOut:
+    return ResourceOut(
+        id=row.id,
+        name=row.name,
+        type=row.type,
+        url=row.url,
+        notes=row.notes,
+        is_ours=row.is_ours,
+        counterparty_id=row.counterparty_id,
+        project_id=row.project_id,
+        created_at=row.created_at,
+        project_name=row.project.name if row.project else None,
+        counterparty_name=row.counterparty.name if row.counterparty else None,
+    )
+
+
+def _link_out(link: ResourceLink) -> ResourceLinkOut:
+    res = link.resource
+    return ResourceLinkOut(
+        id=link.id,
+        resource_id=link.resource_id,
+        role=link.role,
+        counterparty_id=link.counterparty_id,
+        target_resource_id=link.target_resource_id,
+        resource_name=res.name if res else None,
+        resource_type=res.type if res else None,
+        resource_url=res.url if res else None,
+        project_id=res.project_id if res else None,
+        project_name=res.project.name if res and res.project else None,
+        counterparty_name=link.counterparty.name if link.counterparty else None,
+        target_resource_name=link.target_resource.name if link.target_resource else None,
+        created_at=link.created_at,
+    )
+
+
+async def _get_snapshot(db: AsyncSession, provider: str) -> IntegrationSnapshot | None:
+    return (
+        await db.execute(select(IntegrationSnapshot).where(IntegrationSnapshot.provider == provider))
+    ).scalar_one_or_none()
+
+
+async def _upsert_snapshot(
+    db: AsyncSession,
+    provider: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    error: str = "",
+) -> IntegrationSnapshot:
+    row = await _get_snapshot(db, provider)
+    if not row:
+        row = IntegrationSnapshot(provider=provider)
+        db.add(row)
+    row.fetched_at = datetime.now(UTC)
+    row.payload = payload or {}
+    row.error = error
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+# —— Counterparties ——
 
 
 @router.get("/counterparties", response_model=list[CounterpartyOut])
@@ -60,6 +153,83 @@ async def create_counterparty(
     await db.commit()
     await db.refresh(row)
     return CounterpartyOut.model_validate(row)
+
+
+@router.get("/counterparties/{item_id}", response_model=CounterpartyDetailOut)
+async def get_counterparty(
+    item_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CounterpartyDetailOut:
+    row = await db.get(Counterparty, item_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    owned = (
+        await db.execute(
+            select(Resource)
+            .where(Resource.deleted_at.is_(None), Resource.counterparty_id == item_id)
+            .options(selectinload(Resource.project), selectinload(Resource.counterparty))
+            .order_by(Resource.name)
+        )
+    ).scalars().all()
+
+    links = (
+        await db.execute(
+            select(ResourceLink)
+            .where(ResourceLink.deleted_at.is_(None), ResourceLink.counterparty_id == item_id)
+            .options(
+                selectinload(ResourceLink.resource).selectinload(Resource.project),
+                selectinload(ResourceLink.counterparty),
+                selectinload(ResourceLink.target_resource),
+            )
+            .order_by(ResourceLink.role, ResourceLink.created_at)
+        )
+    ).scalars().all()
+
+    by_role: dict[str, list[ResourceLinkOut]] = defaultdict(list)
+    project_map: dict[str, Project] = {}
+    for link in links:
+        by_role[link.role].append(_link_out(link))
+        if link.resource and link.resource.project and not link.resource.project.deleted_at:
+            project_map[link.resource.project.id] = link.resource.project
+
+    for res in owned:
+        if res.project and not res.project.deleted_at:
+            project_map[res.project.id] = res.project
+
+    provider = PROVIDER_BY_CP_NAME.get(row.name.strip().lower())
+    live: dict[str, Any] | None = None
+    unmatched: list[dict[str, Any]] = []
+    if provider:
+        snap = await _get_snapshot(db, provider)
+        if snap:
+            live = {
+                "provider": snap.provider,
+                "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
+                "error": snap.error,
+                "payload": snap.payload or {},
+            }
+            items = (snap.payload or {}).get("items") or []
+            linked_resources = [link.resource for link in links if link.resource] + list(owned)
+            if provider == "regru":
+                unmatched = match_svc.unmatched_regru(items, linked_resources)
+            elif provider == "beget":
+                unmatched = match_svc.unmatched_beget(items, linked_resources)
+
+    return CounterpartyDetailOut(
+        id=row.id,
+        name=row.name,
+        type=row.type,
+        contacts=row.contacts,
+        notes=row.notes,
+        created_at=row.created_at,
+        owned_resources=[_resource_out(r) for r in owned],
+        links_by_role=[LinkedByRole(role=role, items=items) for role, items in sorted(by_role.items())],
+        projects=[ProjectOut.model_validate(p) for p in sorted(project_map.values(), key=lambda p: p.name)],
+        live=live,
+        unmatched=unmatched,
+    )
 
 
 @router.patch("/counterparties/{item_id}", response_model=CounterpartyOut)
@@ -93,24 +263,150 @@ async def delete_counterparty(
     return {"ok": True}
 
 
+# —— Projects ——
+
+
+@router.get("/projects", response_model=list[ProjectOut])
+async def list_projects(
+    q: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ProjectOut]:
+    stmt = select(Project).where(Project.deleted_at.is_(None)).order_by(Project.name)
+    if q:
+        like = f"%{q}%"
+        stmt = stmt.where(or_(Project.name.ilike(like), Project.notes.ilike(like)))
+    rows = (await db.execute(stmt)).scalars().all()
+    return [ProjectOut.model_validate(r) for r in rows]
+
+
+@router.post("/projects", response_model=ProjectOut)
+async def create_project(
+    payload: ProjectIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectOut:
+    row = Project(**payload.model_dump())
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return ProjectOut.model_validate(row)
+
+
+@router.get("/projects/{item_id}", response_model=ProjectDetailOut)
+async def get_project(
+    item_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectDetailOut:
+    row = await db.get(Project, item_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    resources = (
+        await db.execute(
+            select(Resource)
+            .where(Resource.deleted_at.is_(None), Resource.project_id == item_id)
+            .options(selectinload(Resource.project), selectinload(Resource.counterparty))
+            .order_by(Resource.name)
+        )
+    ).scalars().all()
+
+    resource_ids = [r.id for r in resources]
+    links: list[ResourceLink] = []
+    if resource_ids:
+        links = (
+            await db.execute(
+                select(ResourceLink)
+                .where(ResourceLink.deleted_at.is_(None), ResourceLink.resource_id.in_(resource_ids))
+                .options(
+                    selectinload(ResourceLink.resource).selectinload(Resource.project),
+                    selectinload(ResourceLink.counterparty),
+                    selectinload(ResourceLink.target_resource),
+                )
+            )
+        ).scalars().all()
+
+    cp_map: dict[str, Counterparty] = {}
+    for res in resources:
+        if res.counterparty and not res.counterparty.deleted_at:
+            cp_map[res.counterparty.id] = res.counterparty
+    for link in links:
+        if link.counterparty and not link.counterparty.deleted_at:
+            cp_map[link.counterparty.id] = link.counterparty
+
+    return ProjectDetailOut(
+        id=row.id,
+        name=row.name,
+        kind=row.kind,
+        notes=row.notes,
+        created_at=row.created_at,
+        resources=[_resource_out(r) for r in resources],
+        counterparties=[CounterpartyOut.model_validate(c) for c in sorted(cp_map.values(), key=lambda c: c.name)],
+        links=[_link_out(l) for l in links],
+    )
+
+
+@router.patch("/projects/{item_id}", response_model=ProjectOut)
+async def update_project(
+    item_id: str,
+    payload: ProjectIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectOut:
+    row = await db.get(Project, item_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    for k, v in payload.model_dump().items():
+        setattr(row, k, v)
+    await db.commit()
+    await db.refresh(row)
+    return ProjectOut.model_validate(row)
+
+
+@router.delete("/projects/{item_id}")
+async def delete_project(
+    item_id: str,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = await db.get(Project, item_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    row.deleted_at = datetime.now(UTC)
+    await db.commit()
+    return {"ok": True}
+
+
+# —— Resources ——
+
+
 @router.get("/resources", response_model=list[ResourceOut])
 async def list_resources(
     q: str | None = None,
     ours: bool | None = None,
     counterparty_id: str | None = None,
+    project_id: str | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ResourceOut]:
-    stmt = select(Resource).where(Resource.deleted_at.is_(None)).order_by(Resource.name)
+    stmt = (
+        select(Resource)
+        .where(Resource.deleted_at.is_(None))
+        .options(selectinload(Resource.project), selectinload(Resource.counterparty))
+        .order_by(Resource.name)
+    )
     if ours is not None:
         stmt = stmt.where(Resource.is_ours.is_(ours))
     if counterparty_id:
         stmt = stmt.where(Resource.counterparty_id == counterparty_id)
+    if project_id:
+        stmt = stmt.where(Resource.project_id == project_id)
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(Resource.name.ilike(like), Resource.notes.ilike(like), Resource.url.ilike(like)))
     rows = (await db.execute(stmt)).scalars().all()
-    return [ResourceOut.model_validate(r) for r in rows]
+    return [_resource_out(r) for r in rows]
 
 
 @router.post("/resources", response_model=ResourceOut)
@@ -122,8 +418,16 @@ async def create_resource(
     row = Resource(**payload.model_dump())
     db.add(row)
     await db.commit()
-    await db.refresh(row)
-    return ResourceOut.model_validate(row)
+    await db.refresh(row, attribute_names=["project", "counterparty"])
+    # reload relations
+    row = (
+        await db.execute(
+            select(Resource)
+            .where(Resource.id == row.id)
+            .options(selectinload(Resource.project), selectinload(Resource.counterparty))
+        )
+    ).scalar_one()
+    return _resource_out(row)
 
 
 @router.patch("/resources/{item_id}", response_model=ResourceOut)
@@ -139,8 +443,14 @@ async def update_resource(
     for k, v in payload.model_dump().items():
         setattr(row, k, v)
     await db.commit()
-    await db.refresh(row)
-    return ResourceOut.model_validate(row)
+    row = (
+        await db.execute(
+            select(Resource)
+            .where(Resource.id == item_id)
+            .options(selectinload(Resource.project), selectinload(Resource.counterparty))
+        )
+    ).scalar_one()
+    return _resource_out(row)
 
 
 @router.delete("/resources/{item_id}")
@@ -155,6 +465,108 @@ async def delete_resource(
     row.deleted_at = datetime.now(UTC)
     await db.commit()
     return {"ok": True}
+
+
+# —— Links ——
+
+
+@router.get("/resources/{resource_id}/links", response_model=list[ResourceLinkOut])
+async def list_resource_links(
+    resource_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ResourceLinkOut]:
+    res = await db.get(Resource, resource_id)
+    if not res or res.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    links = (
+        await db.execute(
+            select(ResourceLink)
+            .where(ResourceLink.deleted_at.is_(None), ResourceLink.resource_id == resource_id)
+            .options(
+                selectinload(ResourceLink.resource).selectinload(Resource.project),
+                selectinload(ResourceLink.counterparty),
+                selectinload(ResourceLink.target_resource),
+            )
+        )
+    ).scalars().all()
+    return [_link_out(l) for l in links]
+
+
+@router.post("/resources/{resource_id}/links", response_model=ResourceLinkOut)
+async def create_resource_link(
+    resource_id: str,
+    payload: ResourceLinkIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> ResourceLinkOut:
+    res = await db.get(Resource, resource_id)
+    if not res or res.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    if payload.counterparty_id:
+        cp = await db.get(Counterparty, payload.counterparty_id)
+        if not cp or cp.deleted_at:
+            raise HTTPException(status_code=400, detail="Counterparty not found")
+    if payload.target_resource_id:
+        target = await db.get(Resource, payload.target_resource_id)
+        if not target or target.deleted_at:
+            raise HTTPException(status_code=400, detail="Target resource not found")
+    existing_stmt = select(ResourceLink).where(
+        ResourceLink.resource_id == resource_id,
+        ResourceLink.role == payload.role,
+    )
+    if payload.counterparty_id:
+        existing_stmt = existing_stmt.where(ResourceLink.counterparty_id == payload.counterparty_id)
+    else:
+        existing_stmt = existing_stmt.where(ResourceLink.counterparty_id.is_(None))
+    if payload.target_resource_id:
+        existing_stmt = existing_stmt.where(ResourceLink.target_resource_id == payload.target_resource_id)
+    else:
+        existing_stmt = existing_stmt.where(ResourceLink.target_resource_id.is_(None))
+    existing = (await db.execute(existing_stmt)).scalar_one_or_none()
+    if existing:
+        if existing.deleted_at is None:
+            raise HTTPException(status_code=409, detail="Link already exists")
+        existing.deleted_at = None
+        link = existing
+    else:
+        link = ResourceLink(
+            resource_id=resource_id,
+            role=payload.role,
+            counterparty_id=payload.counterparty_id,
+            target_resource_id=payload.target_resource_id,
+        )
+        db.add(link)
+    await db.commit()
+    link = (
+        await db.execute(
+            select(ResourceLink)
+            .where(ResourceLink.id == link.id)
+            .options(
+                selectinload(ResourceLink.resource).selectinload(Resource.project),
+                selectinload(ResourceLink.counterparty),
+                selectinload(ResourceLink.target_resource),
+            )
+        )
+    ).scalar_one()
+    return _link_out(link)
+
+
+@router.delete("/links/{link_id}")
+async def delete_link(
+    link_id: str,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = await db.get(ResourceLink, link_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    row.deleted_at = datetime.now(UTC)
+    await db.commit()
+    return {"ok": True}
+
+
+# —— Accesses ——
 
 
 @router.get("/resources/{resource_id}/accesses", response_model=list[AccessOut])
@@ -219,3 +631,93 @@ async def delete_access(
     row.deleted_at = datetime.now(UTC)
     await db.commit()
     return {"ok": True}
+
+
+# —— Integrations (WCB live) ——
+
+
+@router.get("/integrations/regru/domains")
+async def regru_domains(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    snap = await _get_snapshot(db, "regru")
+    if snap and snap.payload and not snap.error:
+        return {
+            "cached": True,
+            "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
+            "error": snap.error,
+            **(snap.payload or {}),
+        }
+    try:
+        payload = regru_svc.fetch_domains()
+        snap = await _upsert_snapshot(db, "regru", payload=payload, error="")
+        return {
+            "cached": False,
+            "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
+            "error": "",
+            **payload,
+        }
+    except Exception as exc:
+        await _upsert_snapshot(db, "regru", payload=(snap.payload if snap else {}), error=str(exc))
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/integrations/beget/inventory")
+async def beget_inventory(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    snap = await _get_snapshot(db, "beget")
+    if snap and snap.payload and not snap.error:
+        return {
+            "cached": True,
+            "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
+            "error": snap.error,
+            **(snap.payload or {}),
+        }
+    try:
+        payload = beget_svc.fetch_inventory()
+        snap = await _upsert_snapshot(db, "beget", payload=payload, error="")
+        return {
+            "cached": False,
+            "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
+            "error": "",
+            **payload,
+        }
+    except Exception as exc:
+        await _upsert_snapshot(db, "beget", payload=(snap.payload if snap else {}), error=str(exc))
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/integrations/{provider}/refresh", response_model=IntegrationSnapshotOut)
+async def refresh_integration(
+    provider: str,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> IntegrationSnapshotOut:
+    if provider not in ("beget", "regru"):
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    try:
+        if provider == "regru":
+            payload = regru_svc.fetch_domains()
+        else:
+            payload = beget_svc.fetch_inventory()
+        snap = await _upsert_snapshot(db, provider, payload=payload, error="")
+    except Exception as exc:
+        snap = await _upsert_snapshot(db, provider, payload={}, error=str(exc))
+    return IntegrationSnapshotOut.model_validate(snap)
+
+
+@router.get("/integrations/{provider}/snapshot", response_model=IntegrationSnapshotOut)
+async def get_integration_snapshot(
+    provider: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> IntegrationSnapshotOut:
+    if provider not in ("beget", "regru"):
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    snap = await _get_snapshot(db, provider)
+    if not snap:
+        return IntegrationSnapshotOut(provider=provider, payload={}, error="")
+    return IntegrationSnapshotOut.model_validate(snap)

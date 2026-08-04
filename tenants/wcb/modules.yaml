@@ -5,6 +5,12 @@ modules:
     base_url: https://office.worldcashbox.ru/kb
     menu_path: /kb
     description: Техкарты — партнёры, ресурсы, доступы
+  - id: analytics
+    name: Аналитика
+    sku: sellable
+    base_url: https://office.worldcashbox.ru/analytics
+    menu_path: /analytics
+    description: Метрика и Вебмастер по сайтам
   - id: board
     name: Доска
     sku: internal
@@ -17,9 +23,3 @@ modules:
     base_url: https://hub.worldcashbox.ru
     menu_path: /
     description: Content Hub — конвейер публикаций
-  - id: analytics
-    name: Аналитика
-    sku: sellable
-    base_url: https://hub.worldcashbox.ru/analytics
-    menu_path: /analytics
-    description: Метрики сайтов

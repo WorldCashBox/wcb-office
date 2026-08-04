@@ -35,6 +35,14 @@ const NAV: NavItem[] = [
     match: (p) => p.startsWith("/kb"),
   },
   {
+    id: "analytics",
+    href: "/analytics",
+    label: "Аналитика",
+    hint: "Метрика",
+    external: false,
+    match: (p) => p.startsWith("/analytics"),
+  },
+  {
     id: "content",
     href: "https://hub.worldcashbox.ru",
     label: "Контент",

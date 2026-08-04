@@ -1,9 +1,11 @@
-"""Create tables + seed admin and sample tech cards."""
+"""Create tables + seed admin and WCB tech-map graph."""
 from __future__ import annotations
 
 import asyncio
 import sys
 from pathlib import Path
+
+from sqlalchemy import text
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
@@ -14,8 +16,22 @@ from sqlalchemy import select
 from app.config import settings
 from app.crypto import encrypt_secret
 from app.database import SessionLocal, engine
-from app.models import Access, Base, Counterparty, Resource, User
+from app.models import Access, Base, Counterparty, Project, Resource, ResourceLink, User
 from app.security import hash_password
+
+
+async def ensure_schema() -> None:
+    """create_all + additive columns for existing DBs (no Alembic yet)."""
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(
+            text(
+                """
+                ALTER TABLE resources
+                ADD COLUMN IF NOT EXISTS project_id UUID REFERENCES projects(id)
+                """
+            )
+        )
 
 
 async def main() -> None:
@@ -24,15 +40,16 @@ async def main() -> None:
         env_path = ROOT / ".env"
         if not env_path.exists():
             example = (ROOT / ".env.example").read_text(encoding="utf-8")
-            env_path.write_text(example.replace("ENCRYPTION_KEY=\n", f"ENCRYPTION_KEY={key}\n"), encoding="utf-8")
-            print(f"Wrote .env with ENCRYPTION_KEY")
+            env_path.write_text(
+                example.replace("ENCRYPTION_KEY=\n", f"ENCRYPTION_KEY={key}\n"),
+                encoding="utf-8",
+            )
+            print("Wrote .env with ENCRYPTION_KEY")
         else:
             print(f"Set ENCRYPTION_KEY={key} in .env and re-run")
-            # continue with ephemeral for this run
             settings.encryption_key = key
 
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    await ensure_schema()
 
     async with SessionLocal() as db:
         existing = (
@@ -60,6 +77,17 @@ async def main() -> None:
             await db.flush()
             return row
 
+        async def ensure_project(name: str, kind: str, notes: str) -> Project:
+            row = (await db.execute(select(Project).where(Project.name == name))).scalar_one_or_none()
+            if row:
+                row.kind = kind
+                row.notes = notes
+                return row
+            row = Project(name=name, kind=kind, notes=notes)
+            db.add(row)
+            await db.flush()
+            return row
+
         async def ensure_resource(
             *,
             name: str,
@@ -68,9 +96,18 @@ async def main() -> None:
             notes: str,
             is_ours: bool,
             counterparty_id: str | None = None,
+            project_id: str | None = None,
         ) -> Resource:
             row = (await db.execute(select(Resource).where(Resource.name == name))).scalar_one_or_none()
             if row:
+                row.type = type_
+                row.url = url
+                row.notes = notes
+                row.is_ours = is_ours
+                if counterparty_id is not None:
+                    row.counterparty_id = counterparty_id
+                if project_id is not None:
+                    row.project_id = project_id
                 return row
             row = Resource(
                 name=name,
@@ -79,26 +116,70 @@ async def main() -> None:
                 notes=notes,
                 is_ours=is_ours,
                 counterparty_id=counterparty_id,
+                project_id=project_id,
             )
             db.add(row)
             await db.flush()
             return row
 
+        async def ensure_link(
+            *,
+            resource_id: str,
+            role: str,
+            counterparty_id: str | None = None,
+            target_resource_id: str | None = None,
+        ) -> None:
+            stmt = select(ResourceLink).where(
+                ResourceLink.resource_id == resource_id,
+                ResourceLink.role == role,
+            )
+            if counterparty_id:
+                stmt = stmt.where(ResourceLink.counterparty_id == counterparty_id)
+            else:
+                stmt = stmt.where(ResourceLink.counterparty_id.is_(None))
+            if target_resource_id:
+                stmt = stmt.where(ResourceLink.target_resource_id == target_resource_id)
+            else:
+                stmt = stmt.where(ResourceLink.target_resource_id.is_(None))
+            existing_link = (await db.execute(stmt)).scalar_one_or_none()
+            if existing_link:
+                existing_link.deleted_at = None
+                return
+            db.add(
+                ResourceLink(
+                    resource_id=resource_id,
+                    role=role,
+                    counterparty_id=counterparty_id,
+                    target_resource_id=target_resource_id,
+                )
+            )
+
         beget = await ensure_cp("Beget", "partner", "support.beget.com", "Хостинг / VPS WorldCash")
-        regru = await ensure_cp("Reg.ru", "partner", "www.reg.ru", "Домены")
+        regru = await ensure_cp("Reg.ru", "partner", "www.reg.ru", "Домены WCB (профиль API wcb)")
         wazzup = await ensure_cp("Wazzup", "partner", "wazzup24.com", "Мессенджеры WhatsApp / Telegram / MAX")
         saby = await ensure_cp("СБИС (Saby)", "partner", "online.sbis.ru", "CRM и Контакт-центр")
         await ensure_cp("АТОЛ", "contractor", "atol.ru", "Онлайн-кассы / ОФД партнёрка")
         await ensure_cp("Tele2", "contractor", "", "Корпоративная связь")
 
+        p_main = await ensure_project("WorldCashBox сайт", "site", "Корпоративный сайт worldcashbox.ru")
+        p_digital = await ensure_project("Digital", "site", "digital.worldcashbox.ru")
+        p_office = await ensure_project("Office", "app", "office.worldcashbox.ru — SSO и техкарты")
+        p_kanban = await ensure_project("Kanban", "app", "Доска задач команды")
+        p_evobox = await ensure_project("EvoBox", "site", "evoboxvl.ru")
+        p_gym = await ensure_project("GymRoom", "site", "Клиентский gymroom.ru")
+        p_matskova = await ensure_project("Matskova", "site", "Клиентские matskova.ru / .com")
+        p_dobro = await ensure_project("Dobrozal", "site", "Клиентские dobrozal.ru / bobrozal.ru")
+
         beget_panel = await ensure_resource(
             name="Beget панель",
             type_="panel",
             url="https://cp.beget.com",
-            notes="VPS и сайты",
+            notes="VPS и сайты WCB",
             is_ours=True,
             counterparty_id=beget.id,
         )
+        await ensure_link(resource_id=beget_panel.id, role="account_of", counterparty_id=beget.id)
+
         if not (
             await db.execute(select(Access).where(Access.resource_id == beget_panel.id))
         ).scalar_one_or_none():
@@ -113,14 +194,27 @@ async def main() -> None:
                 )
             )
 
-        await ensure_resource(
+        beget_vps = await ensure_resource(
+            name="Beget VPS 45.11.92.217",
+            type_="vps",
+            url="",
+            notes="IP 45.11.92.217 — worldcashbox.ru, digital",
+            is_ours=True,
+            counterparty_id=beget.id,
+            project_id=p_main.id,
+        )
+        await ensure_link(resource_id=beget_vps.id, role="hosted_at", counterparty_id=beget.id)
+
+        regru_panel = await ensure_resource(
             name="Reg.ru кабинет",
             type_="domain",
             url="https://www.reg.ru/user/",
-            notes="Домены компании",
+            notes="Домены компании (API профиль wcb)",
             is_ours=True,
             counterparty_id=regru.id,
         )
+        await ensure_link(resource_id=regru_panel.id, role="account_of", counterparty_id=regru.id)
+
         await ensure_resource(
             name="Wazzup кабинет",
             type_="panel",
@@ -137,43 +231,55 @@ async def main() -> None:
             is_ours=True,
             counterparty_id=saby.id,
         )
-        await ensure_resource(
-            name="worldcashbox.ru",
+
+        sites = [
+            ("worldcashbox.ru", "https://worldcashbox.ru", p_main, "Корпоративный сайт, формы → сделки", True, True),
+            ("digital.worldcashbox.ru", "https://digital.worldcashbox.ru", p_digital, "Digital-направление", True, True),
+            ("office.worldcashbox.ru", "https://office.worldcashbox.ru", p_office, "Office SSO + техкарты", False, True),
+            ("kanban.worldcashbox.ru", "https://kanban.worldcashbox.ru", p_kanban, "Доска задач команды", False, True),
+            ("evoboxvl.ru", "https://evoboxvl.ru", p_evobox, "EvoBox", False, False),
+            ("gymroom.ru", "https://gymroom.ru", p_gym, "Клиентский; IP 185.215.4.51", False, True),
+            ("matskova.ru", "https://matskova.ru", p_matskova, "Клиентский; IP 95.163.244.136", False, True),
+            ("matskova.com", "https://matskova.com", p_matskova, "Клиентский; IP 176.57.67.172", False, True),
+            ("dobrozal.ru", "https://dobrozal.ru", p_dobro, "Клиентский; IP 176.57.66.36", False, True),
+            ("bobrozal.ru", "https://bobrozal.ru", p_dobro, "Клиентский; IP 95.163.244.138", False, True),
+        ]
+
+        for name, url, project, notes, on_beget, on_regru in sites:
+            res = await ensure_resource(
+                name=name,
+                type_="site",
+                url=url,
+                notes=notes,
+                is_ours=True,
+                project_id=project.id,
+            )
+            if on_beget:
+                await ensure_link(resource_id=res.id, role="hosted_at", counterparty_id=beget.id)
+            if on_regru:
+                await ensure_link(resource_id=res.id, role="registered_at", counterparty_id=regru.id)
+
+        # hub / kanban live on ИИ VPS, not Beget — still registered at Reg.ru via parent domain
+        hub = await ensure_resource(
+            name="hub.worldcashbox.ru",
             type_="site",
-            url="https://worldcashbox.ru",
-            notes="Корпоративный сайт, формы → сделки",
+            url="https://hub.worldcashbox.ru",
+            notes="Content Hub; IP 155.212.132.213",
             is_ours=True,
+            project_id=p_office.id,
         )
-        await ensure_resource(
-            name="digital.worldcashbox.ru",
-            type_="site",
-            url="https://digital.worldcashbox.ru",
-            notes="Digital-направление",
-            is_ours=True,
-        )
-        await ensure_resource(
-            name="evoboxvl.ru",
-            type_="site",
-            url="https://evoboxvl.ru",
-            notes="EvoBox",
-            is_ours=True,
-        )
-        await ensure_resource(
-            name="kanban.worldcashboxvl.ru",
-            type_="site",
-            url="https://kanban.worldcashboxvl.ru",
-            notes="Доска задач команды",
-            is_ours=True,
-        )
+        await ensure_link(resource_id=hub.id, role="registered_at", counterparty_id=regru.id)
+
         await ensure_resource(
             name="Telegram @WorldCashBox_manager",
             type_="bot",
             url="https://t.me/WorldCashBox_manager",
             notes="Линия WorldCashBox в Контакт-центре",
             is_ours=True,
+            project_id=p_main.id,
         )
-        print("Seeded / updated counterparties and resources")
 
+        print("Seeded / updated counterparties, projects, resources, links")
         await db.commit()
     print("Done")
 

@@ -5,6 +5,9 @@
 **Production:** https://office.worldcashbox.ru  
 **Техкарты:** https://office.worldcashbox.ru/kb
 
+Связность: проекты ↔ ресурсы ↔ контрагенты (роли `hosted_at` / `registered_at` / …). На карточках Beget и Reg.ru — live-инвентарь API (только WCB). Credentials: см. `deploy/README.md` и `.env.example`.
+**Аналитика:** https://office.worldcashbox.ru/analytics
+
 ## Локально
 
 ```bash

@@ -18,6 +18,53 @@ export type User = {
   modules: string[];
 };
 
+export type YandexProblem = {
+  code: string;
+  severity: string;
+  updated: string | null;
+};
+
+export type YandexWebmaster = {
+  url: string;
+  verified: boolean;
+  indexed: number | null;
+  excluded: number | null;
+  sqi: number | null;
+  problems: YandexProblem[];
+};
+
+export type YandexMetrikaDay = {
+  date: string;
+  visits: number;
+  users: number;
+  pageviews: number;
+  bounce_rate: number | null;
+};
+
+export type YandexMetrika = {
+  counter_id: number;
+  counter_name: string;
+  visits: number;
+  users: number;
+  pageviews: number;
+  bounce_rate: number | null;
+  daily: YandexMetrikaDay[];
+};
+
+export type YandexSiteAnalytics = {
+  key: string;
+  label: string;
+  domain: string;
+  webmaster: YandexWebmaster | null;
+  metrika: YandexMetrika | null;
+  error: string | null;
+};
+
+export type YandexOverview = {
+  days: number;
+  sites: YandexSiteAnalytics[];
+};
+
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem(TOKEN_KEY);

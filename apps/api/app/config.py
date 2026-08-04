@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     tenant_modules_path: str = "tenants/wcb/modules.yaml"
     cors_origins: str = "http://localhost:3010"
 
+    # WCB integrations for tech-map live inventory (paths only; secrets stay on disk)
+    regru_credentials_path: str = ""
+    regru_profile: str = "wcb"
+    beget_credentials_path: str = ""
+    yandex_oauth_token: str = ""
+
     @property
     def issuer(self) -> str:
         return self.public_url.rstrip("/")

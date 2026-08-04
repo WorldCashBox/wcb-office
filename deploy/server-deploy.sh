@@ -22,6 +22,8 @@ SEED_ADMIN_EMAIL=admin@worldcashbox.ru
 SEED_ADMIN_PASSWORD=changeme
 TENANT_MODULES_PATH=tenants/wcb/modules.yaml
 CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://kanban.worldcashbox.ru
+# Optional after first deploy: sync Metrika token
+#   python scripts/sync_yandex_token.py
 EOF
   echo "Wrote .env — save OFFICE_JWT_SECRET for hub/kanban:"
   grep OFFICE_JWT_SECRET .env
