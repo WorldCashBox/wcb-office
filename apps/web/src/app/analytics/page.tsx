@@ -15,7 +15,7 @@ import { rememberRecent } from "@/lib/recent";
 const DAY_OPTIONS = [7, 14, 30] as const;
 
 function formatNumber(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "—";
+  if (value === null || value === undefined) return "-";
   return value.toLocaleString("ru-RU");
 }
 
@@ -26,10 +26,7 @@ function formatTime(date: Date): string {
 function formatChartDate(iso: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   if (match) {
-    const year = Number(match[1]);
-    const month = Number(match[2]) - 1;
-    const day = Number(match[3]);
-    const date = new Date(year, month, day);
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
     return date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
   }
   const date = new Date(iso);
@@ -48,7 +45,7 @@ function formatUserError(raw: string): string {
     return "Сайт ещё не подключён в Вебмастере";
   }
   if (raw.includes("HTTP 403")) {
-    return "Нет доступа к API Яндекса — проверьте токен";
+    return "Нет доступа к API Яндекса: проверьте токен";
   }
   if (raw.includes("HTTP 404") && raw.toLowerCase().includes("webmaster")) {
     return "Данные Вебмастера недоступны для этого сайта";
@@ -56,21 +53,6 @@ function formatUserError(raw: string): string {
   const cleaned = raw.replace(/^Webmaster:\s*/i, "").replace(/^Metrika:\s*/i, "");
   if (cleaned.length > 100) return `${cleaned.slice(0, 97)}…`;
   return cleaned;
-}
-
-function problemCountLabel(count: number): string {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${count} проблема`;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${count} проблемы`;
-  return `${count} проблем`;
-}
-
-function severityTone(severity: string): "default" | "attention" {
-  if (severity === "CRITICAL" || severity === "FATAL" || severity === "POSSIBLE_PROBLEM") {
-    return "attention";
-  }
-  return "default";
 }
 
 function severityLabel(severity: string): string {
@@ -94,17 +76,15 @@ function problemLabel(code: string): string {
   return labels[code] ?? code.replace(/_/g, " ").toLowerCase();
 }
 
-function siteDataStatusLabel(site: YandexSiteAnalytics): string {
-  const traffic = site.metrika ? "доступен" : "недоступен";
-  const search = site.webmaster ? "доступен" : "недоступен";
-  return `Трафик ${traffic}, поиск ${search}`;
+function isSevere(severity: string): boolean {
+  return severity === "CRITICAL" || severity === "FATAL" || severity === "POSSIBLE_PROBLEM";
 }
 
 function metrikaDashboardUrl(counterId: number): string {
   return `https://metrika.yandex.ru/dashboard?id=${counterId}`;
 }
 
-function handleTabListKeyDown(
+function handleListKeyDown(
   e: KeyboardEvent<HTMLDivElement>,
   siteKeys: string[],
   selectedKey: string,
@@ -114,10 +94,10 @@ function handleTabListKeyDown(
   if (idx === -1) return;
 
   let next = -1;
-  if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+  if (e.key === "ArrowDown" || e.key === "ArrowRight") {
     e.preventDefault();
     next = (idx + 1) % siteKeys.length;
-  } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+  } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
     e.preventDefault();
     next = (idx - 1 + siteKeys.length) % siteKeys.length;
   } else if (e.key === "Home") {
@@ -131,162 +111,47 @@ function handleTabListKeyDown(
   if (next === -1) return;
   const key = siteKeys[next];
   onSelect(key);
-  document.getElementById(`analytics-tab-${key}`)?.focus();
+  document.getElementById(`analytics-site-${key}`)?.focus();
 }
 
-function SiteCard({
-  site,
-  selected,
-  onSelect,
-  tabId,
-  panelId,
-}: {
-  site: YandexSiteAnalytics;
-  selected: boolean;
-  onSelect: () => void;
-  tabId: string;
-  panelId: string;
-}) {
-  const hasProblems = (site.webmaster?.problems.length ?? 0) > 0;
+function MiniSpark({ rows }: { rows: YandexMetrikaDay[] }) {
+  if (!rows.length) return <span className="an-mini-spark an-mini-spark--empty" aria-hidden="true" />;
+  const chronological = [...rows].reverse();
+  const max = Math.max(...chronological.map((r) => r.visits), 1);
   return (
-    <div
-      id={tabId}
-      role="tab"
-      tabIndex={selected ? 0 : -1}
-      aria-selected={selected}
-      aria-controls={panelId}
-      className={`analytics-site-card${selected ? " is-selected" : ""}`}
-      onClick={onSelect}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
-    >
-      <div className="analytics-site-card__head">
-        <span className="analytics-site-card__domain">{site.domain}</span>
-        <span className="analytics-site-card__badges">
-          {selected ? <span className="analytics-site-card__selected">Выбран</span> : null}
-          {site.webmaster?.verified ? <span className="analytics-site-card__badge">Вебмастер</span> : null}
-        </span>
-      </div>
-      <p className="analytics-site-card__label">{site.label}</p>
-      <div className="analytics-site-card__metrics">
-        <span>
-          <strong>{formatNumber(site.metrika?.visits)}</strong> визитов
-        </span>
-        <span>
-          <strong>{formatNumber(site.webmaster?.indexed)}</strong> в индексе
-        </span>
-        <span>
-          <abbr title="индекс качества сайта" className="analytics-abbr">
-            ИКС
-          </abbr>{" "}
-          <strong>{formatNumber(site.webmaster?.sqi)}</strong>
-        </span>
-      </div>
-      {site.error ? (
-        <details
-          className="analytics-site-card__error-details"
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <summary className="analytics-site-card__error">{formatUserError(site.error)}</summary>
-          <p className="analytics-site-card__error-text">{site.error}</p>
-        </details>
-      ) : null}
-      {hasProblems && !site.error ? (
-        <p className="analytics-site-card__warn">{problemCountLabel(site.webmaster!.problems.length)}</p>
-      ) : null}
-    </div>
+    <span className="an-mini-spark" aria-hidden="true">
+      {chronological.map((row) => (
+        <span
+          key={row.date}
+          className="an-mini-spark__bar"
+          style={{ height: `${Math.max(12, (row.visits / max) * 100)}%` }}
+        />
+      ))}
+    </span>
   );
 }
 
-function TrafficSparkline({ rows }: { rows: YandexMetrikaDay[] }) {
+function TrafficChart({ rows }: { rows: YandexMetrikaDay[] }) {
   const chronological = [...rows].reverse();
   const maxVisits = Math.max(...chronological.map((row) => row.visits), 1);
-  const showLabels = chronological.length <= 14;
 
   return (
-    <div className="analytics-sparkline" aria-hidden="true">
+    <div className="an-chart" role="img" aria-label="Визиты по дням">
       {chronological.map((row) => (
         <div
           key={row.date}
-          className="analytics-sparkline__col"
-          title={`${formatChartDate(row.date)}: ${row.visits} визитов`}
+          className="an-chart__col"
+          title={`${formatChartDate(row.date)}: ${row.visits.toLocaleString("ru-RU")} визитов`}
         >
           <div
-            className="analytics-sparkline__bar"
-            style={{ height: `${Math.max(4, (row.visits / maxVisits) * 100)}%` }}
+            className="an-chart__bar"
+            style={{ height: `${Math.max(3, (row.visits / maxVisits) * 100)}%` }}
           />
-          {showLabels ? (
-            <span className="analytics-sparkline__label">{formatChartDate(row.date)}</span>
+          {chronological.length <= 14 ? (
+            <span className="an-chart__label">{formatChartDate(row.date)}</span>
           ) : null}
         </div>
       ))}
-    </div>
-  );
-}
-
-function DailyTable({ daily }: { daily: YandexSiteAnalytics["metrika"] }) {
-  if (!daily || daily.daily.length === 0) {
-    return <p className="muted">Нет данных за выбранный период</p>;
-  }
-
-  const maxVisits = Math.max(...daily.daily.map((row) => row.visits ?? 0));
-
-  return (
-    <>
-      <TrafficSparkline rows={daily.daily} />
-      <div className="analytics-table-wrap">
-        <table className="analytics-table">
-          <caption className="visually-hidden">Трафик по дням</caption>
-          <thead>
-            <tr>
-              <th scope="col">Дата</th>
-              <th scope="col">Визиты</th>
-              <th scope="col">Пользователи</th>
-              <th scope="col">Просмотры</th>
-              <th scope="col">Отказы</th>
-            </tr>
-          </thead>
-          <tbody>
-            {daily.daily.map((row) => {
-              const isPeak = maxVisits > 0 && row.visits === maxVisits;
-              return (
-                <tr key={row.date} className={isPeak ? "analytics-table__row--peak" : undefined}>
-                  <td>{formatChartDate(row.date)}</td>
-                  <td>{formatNumber(row.visits)}</td>
-                  <td>{formatNumber(row.users)}</td>
-                  <td>{formatNumber(row.pageviews)}</td>
-                  <td>{row.bounce_rate != null ? `${row.bounce_rate.toFixed(1)}%` : "—"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  hint,
-  tone,
-}: {
-  label: string;
-  value: string | number;
-  hint?: string;
-  tone?: "default" | "success" | "attention";
-}) {
-  return (
-    <div className={`analytics-stat${tone && tone !== "default" ? ` analytics-stat--${tone}` : ""}`}>
-      <span className="analytics-stat__label">{label}</span>
-      <span className="analytics-stat__value">{value}</span>
-      {hint ? <span className="analytics-stat__hint">{hint}</span> : null}
     </div>
   );
 }
@@ -349,58 +214,40 @@ export default function AnalyticsPage() {
   const selected = sites.find((s) => s.key === selectedKey);
   const sitesWithMetrika = sites.filter((s) => s.metrika);
   const totalVisits = sitesWithMetrika.reduce((sum, s) => sum + (s.metrika?.visits ?? 0), 0);
-  const visitsHint =
-    sitesWithMetrika.length > 0 && sitesWithMetrika.length < sites.length
-      ? `из ${sitesWithMetrika.length} сайтов с Метрикой`
-      : sitesWithMetrika.length === 0
-        ? "нет данных Метрики"
-        : undefined;
   const sitesWithIndex = sites.filter((s) => s.webmaster?.indexed != null);
   const totalIndexed = sitesWithIndex.reduce((sum, s) => sum + (s.webmaster?.indexed ?? 0), 0);
-  const indexedHint =
-    sitesWithIndex.length > 0 && sitesWithIndex.length < sites.length
-      ? `из ${sitesWithIndex.length} сайтов с данными`
-      : sitesWithIndex.length === 0
-        ? "нет данных Вебмастера"
-        : undefined;
   const problemCount = sites.reduce((sum, s) => sum + (s.webmaster?.problems.length ?? 0), 0);
   const initialLoading = loading && sites.length === 0;
   const isRefreshing = (loading || refreshing) && sites.length > 0;
-  const selectedPanelId = selected ? `analytics-panel-${selected.key}` : undefined;
+  const panelId = selected ? `analytics-panel-${selected.key}` : undefined;
+  const peakVisits = selected?.metrika
+    ? Math.max(...selected.metrika.daily.map((r) => r.visits ?? 0), 0)
+    : 0;
 
   return (
     <Shell userName={user?.name}>
-      <div className="analytics-page">
-        <header className="analytics-page__header">
-          <div>
-            <p className="eyebrow">Маркетинг</p>
+      <div className={`an${isRefreshing ? " is-refreshing" : ""}`}>
+        <header className="an-top">
+          <div className="an-top__title">
             <h1 className="page-title">Аналитика</h1>
-            <p className="page-lead">Трафик и поиск по сайтам · Метрика · Вебмастер</p>
+            <p className="page-lead">Метрика и Вебмастер по сайтам WCB</p>
           </div>
-          <div className="analytics-toolbar">
-            <label className="analytics-toolbar__days">
-              Период
-              <select
-                className="input"
-                value={days}
-                onChange={(e) => setDays(Number(e.target.value))}
-                disabled={loading || refreshing}
-              >
-                {DAY_OPTIONS.map((d) => (
-                  <option key={d} value={d}>
-                    {d} дн.
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="analytics-toolbar__status" aria-live="polite">
-              {isRefreshing ? <span className="analytics-spinner" aria-hidden="true" /> : null}
-              {(loading || refreshing) && !lastUpdated ? (
-                <span className="analytics-toolbar__updated">Загрузка…</span>
-              ) : lastUpdated ? (
-                <span className="analytics-toolbar__updated">Обновлено {formatTime(lastUpdated)}</span>
-              ) : null}
-            </span>
+
+          <div className="an-top__controls">
+            <div className="an-period" role="group" aria-label="Период">
+              {DAY_OPTIONS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className={`an-period__btn${days === d ? " is-active" : ""}`}
+                  aria-pressed={days === d}
+                  disabled={loading || refreshing}
+                  onClick={() => setDays(d)}
+                >
+                  {d} дн.
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               className="btn"
@@ -409,6 +256,10 @@ export default function AnalyticsPage() {
             >
               {refreshing ? "Обновление…" : "Обновить"}
             </button>
+            <span className="an-top__meta" aria-live="polite">
+              {isRefreshing ? <span className="an-spinner" aria-hidden="true" /> : null}
+              {lastUpdated ? `обновлено ${formatTime(lastUpdated)}` : loading ? "загрузка…" : null}
+            </span>
           </div>
         </header>
 
@@ -421,166 +272,221 @@ export default function AnalyticsPage() {
         {initialLoading ? (
           <p className="empty-hint">Загружаем…</p>
         ) : sites.length === 0 ? (
-          <p className="empty-hint">Нет данных. Проверьте подключение к Яндекс API и настройки сайтов.</p>
+          <p className="empty-hint">
+            Нет данных. Проверьте OAuth-токен Яндекса и список сайтов в tenants/wcb.
+          </p>
         ) : (
-          <div
-            className={`analytics-content${isRefreshing ? " is-refreshing" : ""}`}
-            aria-busy={isRefreshing}
-          >
-            <div className="analytics-stats" aria-live="polite">
-              <StatCard label="Сайтов" value={sites.length} />
-              <StatCard
-                label={`Визитов за ${days} дн.`}
-                value={sitesWithMetrika.length > 0 ? formatNumber(totalVisits) : "—"}
-                hint={visitsHint}
-                tone="success"
-              />
-              <StatCard
-                label="Страниц в индексе"
-                value={sitesWithIndex.length > 0 ? formatNumber(totalIndexed) : "—"}
-                hint={indexedHint}
-              />
-              <StatCard
-                label="Проблем Вебмастера"
-                value={problemCount}
-                tone={problemCount > 0 ? "attention" : "default"}
-              />
-            </div>
+          <>
+            <p className="an-summary" aria-live="polite">
+              <span>
+                <strong className="an-num">{formatNumber(totalVisits)}</strong> визитов
+              </span>
+              <span className="an-summary__sep" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                <strong className="an-num">{formatNumber(totalIndexed)}</strong> в индексе
+              </span>
+              <span className="an-summary__sep" aria-hidden="true">
+                ·
+              </span>
+              <span className={problemCount > 0 ? "an-summary__warn" : undefined}>
+                <strong className="an-num">{formatNumber(problemCount)}</strong>{" "}
+                {problemCount === 1 ? "проблема" : problemCount > 1 && problemCount < 5 ? "проблемы" : "проблем"}
+              </span>
+              <span className="an-summary__sep" aria-hidden="true">
+                ·
+              </span>
+              <span>
+                <strong className="an-num">{sites.length}</strong> сайтов
+              </span>
+            </p>
 
-            <section className="analytics-panel" aria-labelledby="analytics-sites-heading">
-              <h2 id="analytics-sites-heading" className="section-title">
-                Сайты
-              </h2>
-              <div
-                className="analytics-site-grid"
-                role="tablist"
-                aria-orientation="horizontal"
-                aria-labelledby="analytics-sites-heading"
-                onKeyDown={(e) => handleTabListKeyDown(e, siteKeys, selectedKey, setSelectedKey)}
-              >
-                {sites.map((site) => (
-                  <SiteCard
-                    key={site.key}
-                    site={site}
-                    selected={site.key === selectedKey}
-                    onSelect={() => setSelectedKey(site.key)}
-                    tabId={`analytics-tab-${site.key}`}
-                    panelId={`analytics-panel-${site.key}`}
-                  />
-                ))}
-              </div>
-            </section>
-
-            {selected && selectedPanelId ? (
-              <div
-                id={selectedPanelId}
-                role="tabpanel"
-                aria-labelledby={`analytics-tab-${selected.key}`}
-                className="analytics-detail"
-              >
-                <p
-                  className="analytics-detail__status muted"
-                  aria-label={siteDataStatusLabel(selected)}
+            <div className="an-split">
+              <nav className="an-rail" aria-label="Сайты">
+                <div
+                  className="an-rail__list"
+                  role="tablist"
+                  aria-orientation="vertical"
+                  onKeyDown={(e) => handleListKeyDown(e, siteKeys, selectedKey, setSelectedKey)}
                 >
-                  <span aria-hidden="true">
-                    {selected.metrika ? "Трафик ✓" : "Трафик —"} ·{" "}
-                    {selected.webmaster ? "Поиск ✓" : "Поиск —"}
-                  </span>
-                </p>
-
-                <section className="analytics-panel">
-                  <div className="analytics-panel-head">
-                    <h2 className="section-title">Поиск — {selected.domain}</h2>
-                    {selected.webmaster?.url ? (
-                      <a
-                        href={selected.webmaster.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-ghost"
-                        aria-label={`Открыть ${selected.domain} в Яндекс Вебмастере`}
+                  {sites.map((site) => {
+                    const selectedSite = site.key === selectedKey;
+                    const problems = site.webmaster?.problems.length ?? 0;
+                    return (
+                      <button
+                        key={site.key}
+                        id={`analytics-site-${site.key}`}
+                        type="button"
+                        role="tab"
+                        tabIndex={selectedSite ? 0 : -1}
+                        aria-selected={selectedSite}
+                        aria-controls={`analytics-panel-${site.key}`}
+                        className={`an-rail__item${selectedSite ? " is-active" : ""}${site.error ? " has-error" : ""}${problems > 0 && !site.error ? " has-warn" : ""}`}
+                        onClick={() => setSelectedKey(site.key)}
                       >
-                        Вебмастер ↗
-                      </a>
-                    ) : null}
-                  </div>
-                  {selected.webmaster ? (
-                    <>
-                      <p className="muted">
-                        {selected.webmaster.excluded != null ? (
-                          <>Исключено из индекса: {formatNumber(selected.webmaster.excluded)} · </>
-                        ) : null}
-                        Верификация: {selected.webmaster.verified ? "пройдена" : "не пройдена"}
-                        {selected.webmaster.sqi != null ? (
-                          <>
-                            {" "}
-                            ·{" "}
-                            <abbr title="индекс качества сайта" className="analytics-abbr">
-                              ИКС
-                            </abbr>{" "}
-                            {formatNumber(selected.webmaster.sqi)}
-                          </>
-                        ) : null}
-                      </p>
-                      {selected.webmaster.problems.length > 0 ? (
-                        <ul className="analytics-problems">
-                          {selected.webmaster.problems.map((p) => (
-                            <li
-                              key={p.code}
-                              className={`analytics-problem analytics-problem--${severityTone(p.severity)}`}
-                            >
-                              <span className="analytics-problem__severity">
-                                {severityLabel(p.severity)}
-                              </span>
-                              <span className="analytics-problem__code">{problemLabel(p.code)}</span>
-                              {p.updated ? (
-                                <span className="analytics-problem__date">
-                                  {new Date(p.updated).toLocaleDateString("ru-RU")}
-                                </span>
-                              ) : null}
-                            </li>
-                          ))}
-                        </ul>
+                        <span className="an-rail__domain">{site.domain}</span>
+                        <span className="an-rail__metrics">
+                          <span className="an-num">{formatNumber(site.metrika?.visits)}</span>
+                          <MiniSpark rows={site.metrika?.daily ?? []} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </nav>
+
+              {selected && panelId ? (
+                <article
+                  id={panelId}
+                  role="tabpanel"
+                  aria-labelledby={`analytics-site-${selected.key}`}
+                  className="an-report"
+                >
+                  <header className="an-report__head">
+                    <div>
+                      <h2 className="an-report__domain">{selected.domain}</h2>
+                      <p className="an-report__label">{selected.label}</p>
+                    </div>
+                    <div className="an-report__links">
+                      {selected.webmaster?.url ? (
+                        <a
+                          href={selected.webmaster.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="an-ext"
+                        >
+                          Вебмастер
+                        </a>
+                      ) : null}
+                      {selected.metrika ? (
+                        <a
+                          href={metrikaDashboardUrl(selected.metrika.counter_id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="an-ext"
+                        >
+                          Метрика
+                        </a>
+                      ) : null}
+                    </div>
+                  </header>
+
+                  {selected.error ? (
+                    <p className="an-note an-note--error">{formatUserError(selected.error)}</p>
+                  ) : null}
+
+                  <section className="an-block" aria-labelledby="an-search-title">
+                    <div className="an-block__head">
+                      <h3 id="an-search-title" className="an-block__title">
+                        Поиск
+                      </h3>
+                      {selected.webmaster ? (
+                        <p className="an-block__meta">
+                          <span className="an-num">{formatNumber(selected.webmaster.indexed)}</span> в
+                          индексе
+                          {selected.webmaster.excluded != null ? (
+                            <>
+                              {" "}
+                              · исключено{" "}
+                              <span className="an-num">{formatNumber(selected.webmaster.excluded)}</span>
+                            </>
+                          ) : null}
+                          {selected.webmaster.sqi != null ? (
+                            <>
+                              {" "}
+                              · ИКС <span className="an-num">{formatNumber(selected.webmaster.sqi)}</span>
+                            </>
+                          ) : null}
+                          {" · "}
+                          {selected.webmaster.verified ? "верифицирован" : "без верификации"}
+                        </p>
                       ) : (
-                        <p className="muted">Активных проблем нет</p>
+                        <p className="an-block__meta">Нет данных Вебмастера</p>
                       )}
-                    </>
-                  ) : (
-                    <p className="muted">
-                      {selected.error ? formatUserError(selected.error) : "Данные Вебмастера недоступны"}
-                    </p>
-                  )}
-                </section>
+                    </div>
 
-                <section className="analytics-panel">
-                  <div className="analytics-panel-head">
-                    <h2 className="section-title">Трафик — {selected.domain}</h2>
-                    {selected.metrika ? (
-                      <a
-                        href={metrikaDashboardUrl(selected.metrika.counter_id)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-ghost"
-                        aria-label={`Открыть счётчик ${selected.domain} в Яндекс Метрике`}
-                      >
-                        Метрика ↗
-                      </a>
+                    {selected.webmaster && selected.webmaster.problems.length > 0 ? (
+                      <ul className="an-issues">
+                        {selected.webmaster.problems.map((p) => (
+                          <li
+                            key={p.code}
+                            className={`an-issues__item${isSevere(p.severity) ? " is-severe" : ""}`}
+                          >
+                            <span className="an-issues__sev">{severityLabel(p.severity)}</span>
+                            <span className="an-issues__name">{problemLabel(p.code)}</span>
+                            {p.updated ? (
+                              <time className="an-issues__date" dateTime={p.updated}>
+                                {new Date(p.updated).toLocaleDateString("ru-RU")}
+                              </time>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : selected.webmaster ? (
+                      <p className="an-block__ok">Активных проблем нет</p>
                     ) : null}
-                  </div>
-                  {selected.metrika ? (
-                    <>
-                      <p className="muted">
-                        Счётчик {selected.metrika.counter_id} — {selected.metrika.counter_name} ·{" "}
-                        {formatNumber(selected.metrika.visits)} визитов за период
-                      </p>
-                      <DailyTable daily={selected.metrika} />
-                    </>
-                  ) : (
-                    <p className="muted">Счётчик Метрики не настроен для этого сайта</p>
-                  )}
-                </section>
-              </div>
-            ) : null}
-          </div>
+                  </section>
+
+                  <section className="an-block" aria-labelledby="an-traffic-title">
+                    <div className="an-block__head">
+                      <h3 id="an-traffic-title" className="an-block__title">
+                        Трафик
+                      </h3>
+                      {selected.metrika ? (
+                        <p className="an-block__meta">
+                          <span className="an-num">{formatNumber(selected.metrika.visits)}</span> визитов
+                          за период · счётчик {selected.metrika.counter_id}
+                        </p>
+                      ) : (
+                        <p className="an-block__meta">Счётчик Метрики не настроен</p>
+                      )}
+                    </div>
+
+                    {selected.metrika && selected.metrika.daily.length > 0 ? (
+                      <>
+                        <TrafficChart rows={selected.metrika.daily} />
+                        <div className="an-table-wrap">
+                          <table className="an-table">
+                            <caption className="visually-hidden">Трафик по дням</caption>
+                            <thead>
+                              <tr>
+                                <th scope="col">Дата</th>
+                                <th scope="col">Визиты</th>
+                                <th scope="col">Пользователи</th>
+                                <th scope="col">Просмотры</th>
+                                <th scope="col">Отказы</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {selected.metrika.daily.map((row) => (
+                                <tr
+                                  key={row.date}
+                                  className={
+                                    peakVisits > 0 && row.visits === peakVisits
+                                      ? "is-peak"
+                                      : undefined
+                                  }
+                                >
+                                  <td>{formatChartDate(row.date)}</td>
+                                  <td className="an-num">{formatNumber(row.visits)}</td>
+                                  <td className="an-num">{formatNumber(row.users)}</td>
+                                  <td className="an-num">{formatNumber(row.pageviews)}</td>
+                                  <td className="an-num">
+                                    {row.bounce_rate != null ? `${row.bounce_rate.toFixed(1)}%` : "-"}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    ) : null}
+                  </section>
+                </article>
+              ) : null}
+            </div>
+          </>
         )}
       </div>
     </Shell>
