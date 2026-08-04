@@ -11,7 +11,7 @@ from app.config import ROOT_DIR, settings
 DEFAULT_BEGET_PATH = (
     ROOT_DIR.parent / ".worldcash" / "integrations" / "beget" / "credentials.local.json"
 )
-VPS_LIST_URL = "https://api.beget.com/v1/vps/server"
+VPS_LIST_URL = "https://api.beget.com/v1/vps/server/list"
 
 
 def credentials_path() -> Path:
@@ -54,20 +54,30 @@ def fetch_inventory() -> dict[str, Any]:
     """Return normalized VPS inventory for Office live block."""
     token = load_token()
     data = _api_get(VPS_LIST_URL, token)
-    servers = data.get("servers") or data.get("vps") or data.get("result") or []
+    servers = data.get("vps") or data.get("servers") or data.get("result") or []
     if isinstance(servers, dict):
-        servers = servers.get("servers") or servers.get("list") or []
+        servers = servers.get("servers") or servers.get("list") or servers.get("vps") or []
     items: list[dict[str, Any]] = []
     for row in servers if isinstance(servers, list) else []:
         if not isinstance(row, dict):
             continue
         ip = row.get("ip") or row.get("ip_address") or ""
         if not ip and isinstance(row.get("network"), dict):
-            ip = row["network"].get("ip") or ""
+            ip = row["network"].get("ip") or row["network"].get("ipv4") or ""
+        if not ip and isinstance(row.get("ip_address"), list) and row["ip_address"]:
+            first = row["ip_address"][0]
+            ip = first.get("ip") if isinstance(first, dict) else str(first)
+        name = (
+            row.get("display_name")
+            or row.get("name")
+            or row.get("hostname")
+            or row.get("slug")
+            or "VPS"
+        )
         items.append(
             {
                 "id": str(row.get("id") or row.get("uuid") or ""),
-                "name": str(row.get("name") or row.get("display_name") or row.get("hostname") or "VPS"),
+                "name": str(name),
                 "ip": str(ip),
                 "status": str(row.get("status") or row.get("state") or ""),
                 "configuration": row.get("configuration") or row.get("slug") or "",
