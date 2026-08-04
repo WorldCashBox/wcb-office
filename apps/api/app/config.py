@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     regru_credentials_path: str = ""
     regru_profile: str = "wcb"
     beget_credentials_path: str = ""
+    wazzup_credentials_path: str = ""
+    wazzup_profile: str = "wcb"
     yandex_oauth_token: str = ""
 
     @property

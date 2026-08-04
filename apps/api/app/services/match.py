@@ -60,3 +60,33 @@ def unmatched_beget(servers: list[dict[str, Any]], resources: list[Any]) -> list
             continue
         out.append({"kind": "vps", "label": item.get("name") or ip or "VPS", **item})
     return out
+
+
+def unmatched_wazzup(channels: list[dict[str, Any]], resources: list[Any]) -> list[dict[str, Any]]:
+    known: set[str] = set()
+    for r in resources:
+        known |= resource_keys(getattr(r, "name", ""), getattr(r, "url", ""))
+        notes = (getattr(r, "notes", "") or "").lower()
+        known.add(notes)
+        for part in notes.replace(",", " ").replace("/", " ").split():
+            if part:
+                known.add(part)
+    out: list[dict[str, Any]] = []
+    for item in channels:
+        cid = str(item.get("channelId") or "").lower()
+        plain = str(item.get("plainId") or "").lower()
+        transport = str(item.get("transport") or "").lower()
+        name = str(item.get("name") or "").lower()
+        needles = {cid, plain, name, f"{transport}:{plain}".strip(":")}
+        if any(n and n in known for n in needles):
+            continue
+        if any(n and n in " ".join(known) for n in (cid, plain) if n):
+            continue
+        out.append(
+            {
+                "kind": "channel",
+                "label": item.get("name") or item.get("plainId") or item.get("channelId") or "channel",
+                **item,
+            }
+        )
+    return out

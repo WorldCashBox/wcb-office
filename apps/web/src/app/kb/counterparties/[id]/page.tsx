@@ -7,9 +7,16 @@ import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
 import { CounterpartyDetail, KIND_LABELS, roleLabel } from "@/lib/kb";
 
-const LIVE_PROVIDERS: Record<string, "beget" | "regru"> = {
+const LIVE_PROVIDERS: Record<string, "beget" | "regru" | "wazzup"> = {
   beget: "beget",
   "reg.ru": "regru",
+  wazzup: "wazzup",
+};
+
+const LIVE_TITLES: Record<string, string> = {
+  beget: "Beget API",
+  regru: "Reg.ru API (wcb)",
+  wazzup: "Wazzup API · каналы",
 };
 
 export default function CounterpartyDetailPage() {
@@ -142,7 +149,7 @@ export default function CounterpartyDetailPage() {
             <section style={{ marginTop: "1.75rem" }} className="kb-live">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
                 <h2 className="section-title" style={{ margin: 0 }}>
-                  Live · {providerKey === "beget" ? "Beget API" : "Reg.ru API (wcb)"}
+                  Live · {LIVE_TITLES[providerKey] || providerKey}
                 </h2>
                 <button className="btn" type="button" disabled={refreshing} onClick={() => refreshLive()}>
                   {refreshing ? "Обновляю…" : "Обновить"}
@@ -155,12 +162,30 @@ export default function CounterpartyDetailPage() {
               )}
               {data.live?.error ? <p className="error">API: {data.live.error}</p> : null}
 
+              {providerKey === "wazzup" && data.live?.payload ? (
+                <p className="muted" style={{ marginTop: "0.5rem" }}>
+                  {(data.live.payload as { partner_note?: string }).partner_note ||
+                    "Биллинг и рефералки — в кабинете партнёра (не в API)."}{" "}
+                  <a
+                    href={String((data.live.payload as { partner_cabinet?: string }).partner_cabinet || "https://app.wazzup24.com")}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Открыть кабинет
+                  </a>
+                </p>
+              ) : null}
+
               {liveItems.length > 0 ? (
                 <div className="kb-live-list">
                   {liveItems.map((item, idx) => {
-                    const label =
-                      String(item.domain || item.name || item.label || item.ip || `#${idx + 1}`);
+                    const label = String(
+                      item.domain || item.name || item.label || item.plainId || item.ip || `#${idx + 1}`
+                    );
                     const meta = [
+                      item.transport ? String(item.transport) : "",
+                      item.plainId && item.plainId !== label ? String(item.plainId) : "",
+                      item.channelId ? `id ${item.channelId}` : "",
                       item.ip ? `IP ${item.ip}` : "",
                       item.expiration_date ? `до ${item.expiration_date}` : "",
                       item.state ? String(item.state) : "",
@@ -169,7 +194,7 @@ export default function CounterpartyDetailPage() {
                       .filter(Boolean)
                       .join(" · ");
                     return (
-                      <div key={label + String(idx)} className="card">
+                      <div key={label + String(item.channelId || idx)} className="card">
                         <strong>{label}</strong>
                         {meta ? <p className="muted">{meta}</p> : null}
                       </div>
@@ -182,7 +207,7 @@ export default function CounterpartyDetailPage() {
                 <div style={{ marginTop: "1rem" }}>
                   <h3 className="kb-role-title">Есть в API, нет в техкартах</h3>
                   {data.unmatched.map((item, idx) => (
-                    <div key={String(item.label || idx)} className="card">
+                    <div key={String(item.label || item.channelId || idx)} className="card">
                       <strong>{String(item.label || item.domain || item.name || "—")}</strong>
                       <p className="muted">Не привязано к ресурсу — добавьте вручную и поставьте связь.</p>
                     </div>

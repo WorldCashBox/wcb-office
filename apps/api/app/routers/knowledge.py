@@ -41,6 +41,7 @@ from app.schemas import (
 from app.services import beget as beget_svc
 from app.services import match as match_svc
 from app.services import regru as regru_svc
+from app.services import wazzup as wazzup_svc
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -48,7 +49,11 @@ PROVIDER_BY_CP_NAME = {
     "beget": "beget",
     "reg.ru": "regru",
     "regru": "regru",
+    "wazzup": "wazzup",
 }
+
+LIVE_PROVIDERS = ("beget", "regru", "wazzup")
+
 
 
 def _access_out(row: Access, *, reveal: bool) -> AccessOut:
@@ -216,6 +221,8 @@ async def get_counterparty(
                 unmatched = match_svc.unmatched_regru(items, linked_resources)
             elif provider == "beget":
                 unmatched = match_svc.unmatched_beget(items, linked_resources)
+            elif provider == "wazzup":
+                unmatched = match_svc.unmatched_wazzup(items, linked_resources)
 
     return CounterpartyDetailOut(
         id=row.id,
@@ -690,19 +697,53 @@ async def beget_inventory(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.get("/integrations/wazzup/channels")
+async def wazzup_channels(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    snap = await _get_snapshot(db, "wazzup")
+    if snap and snap.payload and not snap.error:
+        return {
+            "cached": True,
+            "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
+            "error": snap.error,
+            **(snap.payload or {}),
+        }
+    try:
+        payload = wazzup_svc.fetch_channels()
+        snap = await _upsert_snapshot(db, "wazzup", payload=payload, error="")
+        return {
+            "cached": False,
+            "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
+            "error": "",
+            **payload,
+        }
+    except Exception as exc:
+        await _upsert_snapshot(db, "wazzup", payload=(snap.payload if snap else {}), error=str(exc))
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+def _fetch_provider_payload(provider: str) -> dict[str, Any]:
+    if provider == "regru":
+        return regru_svc.fetch_domains()
+    if provider == "beget":
+        return beget_svc.fetch_inventory()
+    if provider == "wazzup":
+        return wazzup_svc.fetch_channels()
+    raise ValueError(provider)
+
+
 @router.post("/integrations/{provider}/refresh", response_model=IntegrationSnapshotOut)
 async def refresh_integration(
     provider: str,
     user: User = Depends(require_roles("admin", "manager")),
     db: AsyncSession = Depends(get_db),
 ) -> IntegrationSnapshotOut:
-    if provider not in ("beget", "regru"):
+    if provider not in LIVE_PROVIDERS:
         raise HTTPException(status_code=404, detail="Unknown provider")
     try:
-        if provider == "regru":
-            payload = regru_svc.fetch_domains()
-        else:
-            payload = beget_svc.fetch_inventory()
+        payload = _fetch_provider_payload(provider)
         snap = await _upsert_snapshot(db, provider, payload=payload, error="")
     except Exception as exc:
         snap = await _upsert_snapshot(db, provider, payload={}, error=str(exc))
@@ -715,7 +756,7 @@ async def get_integration_snapshot(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IntegrationSnapshotOut:
-    if provider not in ("beget", "regru"):
+    if provider not in LIVE_PROVIDERS:
         raise HTTPException(status_code=404, detail="Unknown provider")
     snap = await _get_snapshot(db, provider)
     if not snap:
