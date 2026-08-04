@@ -26,6 +26,7 @@ export type YandexProblem = {
 
 export type YandexWebmaster = {
   url: string;
+  site_url: string;
   verified: boolean;
   indexed: number | null;
   excluded: number | null;

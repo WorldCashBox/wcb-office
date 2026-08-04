@@ -114,7 +114,8 @@ def fetch_site_analytics(site_key: str, days: int = 7) -> dict[str, Any]:
             for code, severity, updated in active_problems(diagnostics)
         ]
         result["webmaster"] = {
-            "url": url,
+            "url": f"https://webmaster.yandex.ru/site/{host_id}/",
+            "site_url": str(url),
             "verified": bool(host.get("verified")),
             "indexed": summary.get("searchable_pages_count"),
             "excluded": summary.get("excluded_pages_count"),

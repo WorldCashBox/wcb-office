@@ -180,6 +180,7 @@ class YandexProblemOut(BaseModel):
 
 class YandexWebmasterOut(BaseModel):
     url: str
+    site_url: str = ""
     verified: bool
     indexed: int | None = None
     excluded: int | None = None

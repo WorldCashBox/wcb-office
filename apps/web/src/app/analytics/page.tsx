@@ -93,6 +93,12 @@ function metrikaDashboardUrl(counterId: number): string {
   return `https://metrika.yandex.ru/dashboard?id=${counterId}`;
 }
 
+function sitePublicUrl(site: YandexSiteAnalytics): string {
+  const fromWm = site.webmaster?.site_url?.trim();
+  if (fromWm) return fromWm;
+  return `https://${site.domain}`;
+}
+
 function handleListKeyDown(
   e: KeyboardEvent<HTMLDivElement>,
   siteKeys: string[],
@@ -408,6 +414,14 @@ export default function AnalyticsPage() {
                       <p className="an-report__label">{selected.label}</p>
                     </div>
                     <div className="an-report__links">
+                      <a
+                        href={sitePublicUrl(selected)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="an-ext"
+                      >
+                        Сайт
+                      </a>
                       {selected.webmaster?.url ? (
                         <a
                           href={selected.webmaster.url}
