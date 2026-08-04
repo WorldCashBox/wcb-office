@@ -578,17 +578,6 @@ html[data-theme="dark"] .dash-row__action {
   color: var(--ink);
 }
 
-.btn-danger {
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
-}
-
-.btn-danger:hover {
-  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
-  color: var(--danger);
-}
-
 .theme-toggle {
   width: 100%;
   text-align: left;
@@ -1032,6 +1021,25 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
 
 .kb-detail-head {
   margin-bottom: 1.5rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.kb-detail-head--project {
+  background: color-mix(in srgb, var(--kb-project-soft) 75%, var(--surface));
+  border-color: color-mix(in srgb, var(--kb-project) 22%, var(--border));
+}
+
+.kb-detail-head--counterparty {
+  background: color-mix(in srgb, var(--kb-cp-soft) 75%, var(--surface));
+  border-color: color-mix(in srgb, var(--kb-cp) 22%, var(--border));
+}
+
+.kb-detail-head--resource {
+  background: color-mix(in srgb, var(--kb-resource-soft) 75%, var(--surface));
+  border-color: color-mix(in srgb, var(--kb-resource) 22%, var(--border));
 }
 
 .kb-detail-head__top {
@@ -1052,6 +1060,7 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
   flex-wrap: wrap;
   gap: 0.4rem;
   flex-shrink: 0;
+  align-items: center;
 }
 
 .kb-detail-head .page-title {
@@ -1061,17 +1070,64 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
 }
 
 .kb-detail-meta {
-  margin: 0.4rem 0 0;
+  margin: 0.45rem 0 0;
   color: var(--muted);
   font-size: 0.95rem;
   line-height: 1.45;
   text-wrap: pretty;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+}
+
+.kb-entity-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.55rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.kb-entity-chip--project {
+  background: var(--kb-project-soft);
+  color: var(--kb-project);
+}
+
+.kb-entity-chip--counterparty {
+  background: var(--kb-cp-soft);
+  color: var(--kb-cp);
+}
+
+.kb-entity-chip--resource {
+  background: var(--kb-resource-soft);
+  color: var(--kb-resource);
+}
+
+html[data-theme="dark"] .kb-entity-chip--project,
+html[data-theme="dark"] .kb-entity-chip--counterparty,
+html[data-theme="dark"] .kb-entity-chip--resource {
+  color: var(--ink);
+}
+
+.kb-edit-eyebrow {
+  margin: 0 0 0.35rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
 }
 
 .kb-edit {
   margin: 0 0 1.5rem;
   display: grid;
   gap: 0.85rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .kb-edit__quick {
@@ -1092,6 +1148,13 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
   align-items: center;
 }
 
+.kb-status {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 560;
+  color: var(--ok);
+}
+
 .kb-details {
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1102,7 +1165,12 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
 .kb-details > summary {
   list-style: none;
   cursor: pointer;
-  padding: 0.85rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.7rem 1rem;
   font-size: 0.92rem;
   font-weight: 600;
   color: var(--ink-secondary);
@@ -1114,14 +1182,18 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
 }
 
 .kb-details > summary::after {
-  content: "▾";
-  float: right;
-  color: var(--muted);
-  font-weight: 500;
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+  flex-shrink: 0;
+  transition: transform 140ms var(--ease-out);
 }
 
 .kb-details[open] > summary::after {
-  content: "▴";
+  transform: rotate(225deg);
 }
 
 .kb-details > summary:hover {
@@ -1129,7 +1201,7 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
 }
 
 .kb-details > summary:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--brand-500));
+  outline: 2px solid var(--brand-500);
   outline-offset: -2px;
   border-radius: var(--radius);
 }
@@ -1146,12 +1218,26 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
   margin: 0;
 }
 
-.kb-inline-form {
-  display: grid;
-  gap: 0.65rem;
-  padding: 0.85rem 0 0;
-  border-top: 1px dashed var(--border);
-  margin-top: 0.35rem;
+.kb-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.6rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.kb-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+}
+
+.kb-section-head .section-title {
+  margin: 0;
 }
 
 .kb-access__actions {
@@ -1165,12 +1251,71 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
   margin-left: auto;
   display: flex;
   gap: 0.35rem;
+  align-items: center;
 }
 
 .kb-plain-list__actions .btn {
-  min-height: 2rem;
-  padding: 0.25rem 0.55rem;
-  font-size: 0.82rem;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.86rem;
+}
+
+.kb-plain-list > li .kb-confirm {
+  flex: 1 1 100%;
+  margin-top: 0.35rem;
+}
+
+.kb-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.65rem;
+  margin-top: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  font-size: 0.9rem;
+}
+
+.kb-confirm__text {
+  flex: 1 1 10rem;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.kb-mt {
+  margin-top: 0.85rem;
+}
+
+.kb-notes {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.btn-danger {
+  color: var(--danger);
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn-danger:hover {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.btn-danger-solid {
+  color: #fff;
+  background: var(--danger);
+  border-color: transparent;
+}
+
+.btn-danger-solid:hover {
+  filter: brightness(0.92);
+  color: #fff;
 }
 
 .kb-block {
@@ -1277,6 +1422,10 @@ html[data-theme="dark"] .kb-plain-list a:hover {
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 0.55rem;
+}
+
+.kb-live__title {
+  margin: 0;
 }
 
 .kb-live {

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
@@ -25,10 +25,17 @@ type LinkRow = {
   target_resource_name?: string | null;
 };
 
+type PendingDelete =
+  | { kind: "resource" }
+  | { kind: "access"; id: string; label: string }
+  | { kind: "link"; id: string }
+  | null;
+
 export default function ResourceDetailPage() {
   const params = useParams();
   const router = useRouter();
   const id = String(params.id || "");
+  const editBtnRef = useRef<HTMLButtonElement>(null);
   const [user, setUser] = useState<User | null>(null);
   const [resource, setResource] = useState<Resource | null>(null);
   const [accesses, setAccesses] = useState<Access[]>([]);
@@ -36,9 +43,13 @@ export default function ResourceDetailPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [counterparties, setCounterparties] = useState<Counterparty[]>([]);
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [addingLink, setAddingLink] = useState(false);
+  const [addingAccess, setAddingAccess] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null);
   const [name, setName] = useState("");
   const [typeVal, setTypeVal] = useState("site");
   const [projectId, setProjectId] = useState("");
@@ -101,6 +112,11 @@ export default function ResourceDetailPage() {
     document.title = resource?.name ? `${resource.name} · ${base}` : base;
   }, [resource?.name]);
 
+  function flash(msg: string) {
+    setStatus(msg);
+    window.setTimeout(() => setStatus(""), 2200);
+  }
+
   function beginEdit() {
     if (!resource) return;
     setName(resource.name);
@@ -111,8 +127,15 @@ export default function ResourceDetailPage() {
     setIsOurs(resource.is_ours);
     setCounterpartyId(resource.counterparty_id || "");
     setEditingAccessId(null);
+    setPendingDelete(null);
     setError("");
     setEditing(true);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    setError("");
+    requestAnimationFrame(() => editBtnRef.current?.focus());
   }
 
   async function onSave(e: FormEvent) {
@@ -135,6 +158,8 @@ export default function ResourceDetailPage() {
       });
       setResource(updated);
       setEditing(false);
+      flash("Сохранено");
+      requestAnimationFrame(() => editBtnRef.current?.focus());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -142,12 +167,24 @@ export default function ResourceDetailPage() {
     }
   }
 
-  async function onDelete() {
-    if (!window.confirm(`Удалить ресурс «${resource?.name}»?`)) return;
+  async function confirmDelete() {
+    if (!pendingDelete) return;
     setError("");
     try {
-      await api(`/api/v1/knowledge/resources/${id}`, { method: "DELETE" });
-      router.push("/kb?tab=resources");
+      if (pendingDelete.kind === "resource") {
+        await api(`/api/v1/knowledge/resources/${id}`, { method: "DELETE" });
+        router.push("/kb?tab=resources");
+        return;
+      }
+      if (pendingDelete.kind === "access") {
+        await api(`/api/v1/knowledge/accesses/${pendingDelete.id}`, { method: "DELETE" });
+        flash("Доступ удалён");
+      } else {
+        await api(`/api/v1/knowledge/links/${pendingDelete.id}`, { method: "DELETE" });
+        flash("Связь убрана");
+      }
+      setPendingDelete(null);
+      await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -156,6 +193,15 @@ export default function ResourceDetailPage() {
   async function reveal(accessId: string) {
     const data = await api<{ secret: string }>(`/api/v1/knowledge/accesses/${accessId}/secret`);
     setAccesses((prev) => prev.map((a) => (a.id === accessId ? { ...a, secret: data.secret } : a)));
+  }
+
+  function resetAccessForm() {
+    setEditingAccessId(null);
+    setAccessLabel("");
+    setAccessLogin("");
+    setAccessSecret("");
+    setAccessUrl("");
+    setAccessHint("");
   }
 
   async function addAccess(e: FormEvent) {
@@ -173,11 +219,9 @@ export default function ResourceDetailPage() {
           instructions: accessHint.trim(),
         }),
       });
-      setAccessLabel("");
-      setAccessLogin("");
-      setAccessSecret("");
-      setAccessUrl("");
-      setAccessHint("");
+      resetAccessForm();
+      setAddingAccess(false);
+      flash("Доступ добавлен");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -199,12 +243,9 @@ export default function ResourceDetailPage() {
           instructions: accessHint.trim(),
         }),
       });
-      setEditingAccessId(null);
-      setAccessLabel("");
-      setAccessLogin("");
-      setAccessSecret("");
-      setAccessUrl("");
-      setAccessHint("");
+      resetAccessForm();
+      setAddingAccess(false);
+      flash("Доступ сохранён");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -218,17 +259,8 @@ export default function ResourceDetailPage() {
     setAccessSecret("");
     setAccessUrl(a.url || "");
     setAccessHint(a.instructions || "");
-  }
-
-  async function removeAccess(accessId: string, label: string) {
-    if (!window.confirm(`Удалить доступ «${label}»?`)) return;
-    setError("");
-    try {
-      await api(`/api/v1/knowledge/accesses/${accessId}`, { method: "DELETE" });
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+    setAddingAccess(true);
+    setPendingDelete(null);
   }
 
   async function addLink(e: FormEvent) {
@@ -241,22 +273,18 @@ export default function ResourceDetailPage() {
         body: JSON.stringify({ role: linkRole, counterparty_id: linkCpId }),
       });
       setLinkCpId("");
+      setAddingLink(false);
+      flash("Связь добавлена");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }
 
-  async function removeLink(linkId: string) {
-    if (!window.confirm("Убрать связь?")) return;
-    setError("");
-    try {
-      await api(`/api/v1/knowledge/links/${linkId}`, { method: "DELETE" });
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }
+  const siteLabel =
+    resource?.type === "panel" || resource?.type === "hosting" || resource?.type === "domain"
+      ? "Кабинет"
+      : "Сайт";
 
   return (
     <Shell userName={user?.name}>
@@ -271,6 +299,11 @@ export default function ResourceDetailPage() {
           {error}
         </p>
       ) : null}
+      {status ? (
+        <p className="kb-status" role="status" aria-live="polite">
+          {status}
+        </p>
+      ) : null}
       {loading && !resource ? (
         <p className="empty-hint" aria-live="polite">
           Загрузка…
@@ -280,47 +313,61 @@ export default function ResourceDetailPage() {
       {resource ? (
         <>
           {!editing ? (
-            <header className="kb-detail-head">
+            <header className="kb-detail-head kb-detail-head--resource">
               <div className="kb-detail-head__top">
                 <h1 className="page-title">{resource.name}</h1>
                 {editable ? (
                   <div className="kb-detail-actions">
-                    <button className="btn" type="button" onClick={beginEdit}>
+                    <button ref={editBtnRef} className="btn" type="button" onClick={beginEdit}>
                       Изменить
                     </button>
-                    <button className="btn btn-danger" type="button" onClick={() => onDelete()}>
+                    <button
+                      className="btn btn-danger"
+                      type="button"
+                      onClick={() => setPendingDelete({ kind: "resource" })}
+                    >
                       Удалить
                     </button>
                   </div>
                 ) : null}
               </div>
               <p className="kb-detail-meta">
-                {resourceTypeLabel(resource.type)}
+                <span className="kb-entity-chip kb-entity-chip--resource">
+                  {resourceTypeLabel(resource.type)}
+                </span>
                 {resource.project_id && resource.project_name ? (
-                  <>
-                    {" · "}
-                    <Link href={`/kb/projects/${resource.project_id}`}>{resource.project_name}</Link>
-                  </>
+                  <Link href={`/kb/projects/${resource.project_id}`}>{resource.project_name}</Link>
+                ) : null}
+                {resource.url ? (
+                  <a href={resource.url} target="_blank" rel="noreferrer">
+                    {siteLabel}
+                  </a>
                 ) : null}
               </p>
-              {resource.url || resource.notes ? (
-                <details className="kb-details" style={{ marginTop: "0.85rem" }}>
-                  <summary>Ссылка и заметки</summary>
+              {resource.notes ? (
+                <details className="kb-details kb-mt">
+                  <summary>Заметки</summary>
                   <div className="kb-details__body">
-                    {resource.url ? (
-                      <p className="kb-detail-meta" style={{ margin: 0 }}>
-                        <a href={resource.url} target="_blank" rel="noreferrer">
-                          {resource.url}
-                        </a>
-                      </p>
-                    ) : null}
-                    {resource.notes ? <p className="muted" style={{ margin: 0 }}>{resource.notes}</p> : null}
+                    <p className="muted kb-notes">{resource.notes}</p>
                   </div>
                 </details>
+              ) : null}
+              {pendingDelete?.kind === "resource" ? (
+                <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
+                  <p className="kb-confirm__text">Удалить ресурс «{resource.name}»?</p>
+                  <button className="btn btn-danger-solid" type="button" onClick={() => confirmDelete()}>
+                    Удалить
+                  </button>
+                  <button className="btn btn-ghost" type="button" onClick={() => setPendingDelete(null)}>
+                    Отмена
+                  </button>
+                </div>
               ) : null}
             </header>
           ) : (
             <form className="kb-edit" onSubmit={onSave}>
+              <p className="kb-edit-eyebrow">Правка ресурса</p>
+              <h1 className="page-title">{resource.name}</h1>
               <div className="kb-edit__quick">
                 <label className="field">
                   Название
@@ -377,19 +424,13 @@ export default function ResourceDetailPage() {
                         ))}
                       </select>
                     </label>
-                    <label className="field" style={{ justifyContent: "flex-end" }}>
-                      <span className="visually-hidden">Наш ресурс</span>
-                      <span className="row" style={{ minHeight: "2.6rem" }}>
-                        <input
-                          type="checkbox"
-                          checked={isOurs}
-                          onChange={(e) => setIsOurs(e.target.checked)}
-                          id="res-ours"
-                        />
-                        <label htmlFor="res-ours" style={{ fontWeight: 500 }}>
-                          наш ресурс
-                        </label>
-                      </span>
+                    <label className="kb-check">
+                      <input
+                        type="checkbox"
+                        checked={isOurs}
+                        onChange={(e) => setIsOurs(e.target.checked)}
+                      />
+                      наш ресурс
                     </label>
                   </div>
                 </div>
@@ -399,12 +440,7 @@ export default function ResourceDetailPage() {
                 <button className="btn btn-primary" type="submit" disabled={saving} aria-busy={saving}>
                   {saving ? "Сохраняю…" : "Сохранить"}
                 </button>
-                <button
-                  className="btn btn-ghost"
-                  type="button"
-                  disabled={saving}
-                  onClick={() => setEditing(false)}
-                >
+                <button className="btn btn-ghost" type="button" disabled={saving} onClick={cancelEdit}>
                   Отмена
                 </button>
               </div>
@@ -412,8 +448,15 @@ export default function ResourceDetailPage() {
           )}
 
           <section className="kb-block">
-            <h2 className="section-title">Связи</h2>
-            {links.length === 0 ? <p className="empty-hint">Нет связей.</p> : null}
+            <div className="kb-section-head">
+              <h2 className="section-title">Связи</h2>
+              {editable && !addingLink ? (
+                <button className="btn" type="button" onClick={() => setAddingLink(true)}>
+                  Добавить
+                </button>
+              ) : null}
+            </div>
+            {links.length === 0 && !addingLink ? <p className="empty-hint">Нет связей.</p> : null}
             {links.length > 0 ? (
               <ul className="kb-plain-list">
                 {links.map((l) => (
@@ -431,18 +474,37 @@ export default function ResourceDetailPage() {
                         <button
                           className="btn btn-ghost"
                           type="button"
-                          onClick={() => removeLink(l.id)}
+                          onClick={() => setPendingDelete({ kind: "link", id: l.id })}
                         >
                           Убрать
                         </button>
                       </span>
                     ) : null}
+                    {pendingDelete?.kind === "link" && pendingDelete.id === l.id ? (
+                      <div className="kb-confirm" role="group">
+                        <p className="kb-confirm__text">Убрать связь?</p>
+                        <button
+                          className="btn btn-danger-solid"
+                          type="button"
+                          onClick={() => confirmDelete()}
+                        >
+                          Убрать
+                        </button>
+                        <button
+                          className="btn btn-ghost"
+                          type="button"
+                          onClick={() => setPendingDelete(null)}
+                        >
+                          Отмена
+                        </button>
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>
             ) : null}
-            {editable ? (
-              <form className="kb-inline-form" onSubmit={addLink}>
+            {addingLink ? (
+              <form className="kb-edit kb-mt" onSubmit={addLink}>
                 <div className="kb-add__row">
                   <label className="field">
                     Роль
@@ -456,11 +518,7 @@ export default function ResourceDetailPage() {
                   </label>
                   <label className="field">
                     Контрагент
-                    <select
-                      value={linkCpId}
-                      onChange={(e) => setLinkCpId(e.target.value)}
-                      required
-                    >
+                    <select value={linkCpId} onChange={(e) => setLinkCpId(e.target.value)} required>
                       <option value="">—</option>
                       {counterparties.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -470,16 +528,42 @@ export default function ResourceDetailPage() {
                     </select>
                   </label>
                 </div>
-                <button className="btn" type="submit">
-                  Добавить связь
-                </button>
+                <div className="kb-edit__actions">
+                  <button className="btn btn-primary" type="submit">
+                    Добавить связь
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    onClick={() => {
+                      setAddingLink(false);
+                      setLinkCpId("");
+                    }}
+                  >
+                    Отмена
+                  </button>
+                </div>
               </form>
             ) : null}
           </section>
 
           <section className="kb-block">
-            <h2 className="section-title">Доступы</h2>
-            {accesses.length === 0 ? <p className="empty-hint">Нет записей.</p> : null}
+            <div className="kb-section-head">
+              <h2 className="section-title">Доступы</h2>
+              {editable && !addingAccess ? (
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    resetAccessForm();
+                    setAddingAccess(true);
+                  }}
+                >
+                  Добавить
+                </button>
+              ) : null}
+            </div>
+            {accesses.length === 0 && !addingAccess ? <p className="empty-hint">Нет записей.</p> : null}
             <ul className="kb-access-list">
               {accesses.map((a) => (
                 <li key={a.id} className="kb-access">
@@ -501,7 +585,7 @@ export default function ResourceDetailPage() {
                         <span className="muted">Секрет скрыт</span>
                       )}
                       <button
-                        className="btn"
+                        className="btn btn-primary"
                         type="button"
                         onClick={() => reveal(a.id).catch((e) => setError(e.message))}
                       >
@@ -517,9 +601,28 @@ export default function ResourceDetailPage() {
                       <button
                         className="btn btn-danger"
                         type="button"
-                        onClick={() => removeAccess(a.id, a.label)}
+                        onClick={() => setPendingDelete({ kind: "access", id: a.id, label: a.label })}
                       >
                         Удалить
+                      </button>
+                    </div>
+                  ) : null}
+                  {pendingDelete?.kind === "access" && pendingDelete.id === a.id ? (
+                    <div className="kb-confirm" role="group">
+                      <p className="kb-confirm__text">Удалить доступ «{a.label}»?</p>
+                      <button
+                        className="btn btn-danger-solid"
+                        type="button"
+                        onClick={() => confirmDelete()}
+                      >
+                        Удалить
+                      </button>
+                      <button
+                        className="btn btn-ghost"
+                        type="button"
+                        onClick={() => setPendingDelete(null)}
+                      >
+                        Отмена
                       </button>
                     </div>
                   ) : null}
@@ -527,81 +630,71 @@ export default function ResourceDetailPage() {
               ))}
             </ul>
 
-            {editable ? (
-              <details className="kb-details" style={{ marginTop: "0.85rem" }} open={!!editingAccessId}>
-                <summary>{editingAccessId ? "Правка доступа" : "Добавить доступ"}</summary>
-                <form
-                  className="kb-details__body"
-                  onSubmit={editingAccessId ? saveAccessEdit : addAccess}
-                >
-                  <div className="kb-add__row">
-                    <label className="field">
-                      Название
-                      <input
-                        value={accessLabel}
-                        onChange={(e) => setAccessLabel(e.target.value)}
-                        required
-                        placeholder="Основной вход"
-                      />
-                    </label>
-                    <label className="field">
-                      Логин
-                      <input value={accessLogin} onChange={(e) => setAccessLogin(e.target.value)} />
-                    </label>
-                  </div>
-                  <details className="kb-details">
-                    <summary>Пароль, URL кабинета, подсказка</summary>
-                    <div className="kb-details__body">
-                      <label className="field">
-                        {editingAccessId ? "Новый пароль (пусто — не менять)" : "Пароль / секрет"}
-                        <input
-                          type="password"
-                          value={accessSecret}
-                          onChange={(e) => setAccessSecret(e.target.value)}
-                          autoComplete="new-password"
-                        />
-                      </label>
-                      <label className="field">
-                        URL кабинета
-                        <input
-                          value={accessUrl}
-                          onChange={(e) => setAccessUrl(e.target.value)}
-                          placeholder="https://…"
-                        />
-                      </label>
-                      <label className="field">
-                        Подсказка
-                        <input
-                          value={accessHint}
-                          onChange={(e) => setAccessHint(e.target.value)}
-                          placeholder="где лежит, 2FA…"
-                        />
-                      </label>
-                    </div>
-                  </details>
-                  <div className="kb-edit__actions">
-                    <button className="btn btn-primary" type="submit">
-                      {editingAccessId ? "Сохранить доступ" : "Добавить доступ"}
-                    </button>
-                    {editingAccessId ? (
-                      <button
-                        className="btn btn-ghost"
-                        type="button"
-                        onClick={() => {
-                          setEditingAccessId(null);
-                          setAccessLabel("");
-                          setAccessLogin("");
-                          setAccessSecret("");
-                          setAccessUrl("");
-                          setAccessHint("");
-                        }}
-                      >
-                        Отмена
-                      </button>
-                    ) : null}
-                  </div>
-                </form>
-              </details>
+            {addingAccess ? (
+              <form
+                className="kb-edit kb-mt"
+                onSubmit={editingAccessId ? saveAccessEdit : addAccess}
+              >
+                <p className="kb-edit-eyebrow">
+                  {editingAccessId ? "Правка доступа" : "Новый доступ"}
+                </p>
+                <div className="kb-add__row">
+                  <label className="field">
+                    Название
+                    <input
+                      value={accessLabel}
+                      onChange={(e) => setAccessLabel(e.target.value)}
+                      required
+                      placeholder="Основной вход"
+                      autoFocus
+                    />
+                  </label>
+                  <label className="field">
+                    Логин
+                    <input value={accessLogin} onChange={(e) => setAccessLogin(e.target.value)} />
+                  </label>
+                </div>
+                <label className="field">
+                  {editingAccessId ? "Новый пароль (пусто — не менять)" : "Пароль / секрет"}
+                  <input
+                    type="password"
+                    value={accessSecret}
+                    onChange={(e) => setAccessSecret(e.target.value)}
+                    autoComplete="new-password"
+                  />
+                </label>
+                <label className="field">
+                  URL кабинета
+                  <input
+                    value={accessUrl}
+                    onChange={(e) => setAccessUrl(e.target.value)}
+                    placeholder="https://…"
+                  />
+                </label>
+                <label className="field">
+                  Подсказка
+                  <input
+                    value={accessHint}
+                    onChange={(e) => setAccessHint(e.target.value)}
+                    placeholder="где лежит, 2FA…"
+                  />
+                </label>
+                <div className="kb-edit__actions">
+                  <button className="btn btn-primary" type="submit">
+                    {editingAccessId ? "Сохранить доступ" : "Добавить доступ"}
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    onClick={() => {
+                      resetAccessForm();
+                      setAddingAccess(false);
+                    }}
+                  >
+                    Отмена
+                  </button>
+                </div>
+              </form>
             ) : null}
           </section>
         </>

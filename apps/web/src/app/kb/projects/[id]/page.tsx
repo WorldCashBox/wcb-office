@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
@@ -11,11 +11,14 @@ export default function ProjectDetailPage() {
   const params = useParams();
   const router = useRouter();
   const id = String(params.id || "");
+  const editBtnRef = useRef<HTMLButtonElement>(null);
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<ProjectDetail | null>(null);
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState("other");
   const [notes, setNotes] = useState("");
@@ -40,13 +43,24 @@ export default function ProjectDetailPage() {
     document.title = data?.name ? `${data.name} · ${base}` : base;
   }, [data?.name]);
 
+  function flash(msg: string) {
+    setStatus(msg);
+    window.setTimeout(() => setStatus(""), 2200);
+  }
+
   function beginEdit() {
     if (!data) return;
     setName(data.name);
     setKind(data.kind || "other");
     setNotes(data.notes || "");
+    setConfirmDelete(false);
     setError("");
     setEditing(true);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    requestAnimationFrame(() => editBtnRef.current?.focus());
   }
 
   async function onSave(e: FormEvent) {
@@ -60,6 +74,8 @@ export default function ProjectDetailPage() {
       });
       await load();
       setEditing(false);
+      flash("Сохранено");
+      requestAnimationFrame(() => editBtnRef.current?.focus());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -68,7 +84,6 @@ export default function ProjectDetailPage() {
   }
 
   async function onDelete() {
-    if (!window.confirm(`Удалить проект «${data?.name}»?`)) return;
     setError("");
     try {
       await api(`/api/v1/knowledge/projects/${id}`, { method: "DELETE" });
@@ -96,28 +111,60 @@ export default function ProjectDetailPage() {
           {error}
         </p>
       ) : null}
+      {status ? (
+        <p className="kb-status" role="status" aria-live="polite">
+          {status}
+        </p>
+      ) : null}
 
       {data ? (
         <>
           {!editing ? (
-            <header className="kb-detail-head">
+            <header className="kb-detail-head kb-detail-head--project">
               <div className="kb-detail-head__top">
                 <h1 className="page-title">{data.name}</h1>
                 {editable ? (
                   <div className="kb-detail-actions">
-                    <button className="btn" type="button" onClick={beginEdit}>
+                    <button ref={editBtnRef} className="btn" type="button" onClick={beginEdit}>
                       Изменить
                     </button>
-                    <button className="btn btn-danger" type="button" onClick={() => onDelete()}>
+                    <button
+                      className="btn btn-danger"
+                      type="button"
+                      onClick={() => setConfirmDelete(true)}
+                    >
                       Удалить
                     </button>
                   </div>
                 ) : null}
               </div>
-              <p className="kb-detail-meta">{kindLabel(data.kind)}</p>
+              <p className="kb-detail-meta">
+                <span className="kb-entity-chip kb-entity-chip--project">{kindLabel(data.kind)}</span>
+              </p>
+              {data.notes ? (
+                <details className="kb-details kb-mt">
+                  <summary>Заметки</summary>
+                  <div className="kb-details__body">
+                    <p className="muted kb-notes">{data.notes}</p>
+                  </div>
+                </details>
+              ) : null}
+              {confirmDelete ? (
+                <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
+                  <p className="kb-confirm__text">Удалить проект «{data.name}»?</p>
+                  <button className="btn btn-danger-solid" type="button" onClick={() => onDelete()}>
+                    Удалить
+                  </button>
+                  <button className="btn btn-ghost" type="button" onClick={() => setConfirmDelete(false)}>
+                    Отмена
+                  </button>
+                </div>
+              ) : null}
             </header>
           ) : (
             <form className="kb-edit" onSubmit={onSave}>
+              <p className="kb-edit-eyebrow">Правка проекта</p>
+              <h1 className="page-title">{data.name}</h1>
               <div className="kb-edit__quick">
                 <label className="field">
                   Название
@@ -147,12 +194,7 @@ export default function ProjectDetailPage() {
                 <button className="btn btn-primary" type="submit" disabled={saving} aria-busy={saving}>
                   {saving ? "Сохраняю…" : "Сохранить"}
                 </button>
-                <button
-                  className="btn btn-ghost"
-                  type="button"
-                  disabled={saving}
-                  onClick={() => setEditing(false)}
-                >
+                <button className="btn btn-ghost" type="button" disabled={saving} onClick={cancelEdit}>
                   Отмена
                 </button>
               </div>

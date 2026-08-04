@@ -219,7 +219,7 @@ function KnowledgeInner() {
         <header className="kb-index__head">
           <h1 className="page-title">Техкарты</h1>
           <button
-            className="btn"
+            className="btn btn-primary"
             type="button"
             onClick={() => setAdding((v) => !v)}
             aria-expanded={adding}
@@ -246,7 +246,7 @@ function KnowledgeInner() {
             placeholder="Beget, worldcashbox, Wazzup…"
             autoComplete="off"
           />
-          <button className="btn btn-primary" type="submit">
+          <button className="btn" type="submit">
             Найти
           </button>
         </form>

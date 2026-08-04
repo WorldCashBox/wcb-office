@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
@@ -30,12 +30,15 @@ export default function CounterpartyDetailPage() {
   const params = useParams();
   const router = useRouter();
   const id = String(params.id || "");
+  const editBtnRef = useRef<HTMLButtonElement>(null);
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<CounterpartyDetail | null>(null);
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [name, setName] = useState("");
   const [typeVal, setTypeVal] = useState("partner");
   const [contacts, setContacts] = useState("");
@@ -63,14 +66,25 @@ export default function CounterpartyDetailPage() {
 
   const providerKey = data ? LIVE_PROVIDERS[data.name.trim().toLowerCase()] : undefined;
 
+  function flash(msg: string) {
+    setStatus(msg);
+    window.setTimeout(() => setStatus(""), 2200);
+  }
+
   function beginEdit() {
     if (!data) return;
     setName(data.name);
     setTypeVal(data.type || "partner");
     setContacts(data.contacts || "");
     setNotes(data.notes || "");
+    setConfirmDelete(false);
     setError("");
     setEditing(true);
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    requestAnimationFrame(() => editBtnRef.current?.focus());
   }
 
   async function onSave(e: FormEvent) {
@@ -89,6 +103,8 @@ export default function CounterpartyDetailPage() {
       });
       await load();
       setEditing(false);
+      flash("Сохранено");
+      requestAnimationFrame(() => editBtnRef.current?.focus());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -97,7 +113,6 @@ export default function CounterpartyDetailPage() {
   }
 
   async function onDelete() {
-    if (!window.confirm(`Удалить контрагента «${data?.name}»?`)) return;
     setError("");
     try {
       await api(`/api/v1/knowledge/counterparties/${id}`, { method: "DELETE" });
@@ -164,39 +179,68 @@ export default function CounterpartyDetailPage() {
           {error}
         </p>
       ) : null}
+      {status ? (
+        <p className="kb-status" role="status" aria-live="polite">
+          {status}
+        </p>
+      ) : null}
 
       {data ? (
         <>
           {!editing ? (
-            <header className="kb-detail-head">
+            <header className="kb-detail-head kb-detail-head--counterparty">
               <div className="kb-detail-head__top">
                 <h1 className="page-title">{data.name}</h1>
                 {editable ? (
                   <div className="kb-detail-actions">
-                    <button className="btn" type="button" onClick={beginEdit}>
+                    <button ref={editBtnRef} className="btn" type="button" onClick={beginEdit}>
                       Изменить
                     </button>
-                    <button className="btn btn-danger" type="button" onClick={() => onDelete()}>
+                    <button
+                      className="btn btn-danger"
+                      type="button"
+                      onClick={() => setConfirmDelete(true)}
+                    >
                       Удалить
                     </button>
                   </div>
                 ) : null}
               </div>
               <p className="kb-detail-meta">
-                {cpTypeLabel(data.type)}
-                {data.contacts ? ` · ${data.contacts}` : ""}
+                <span className="kb-entity-chip kb-entity-chip--counterparty">
+                  {cpTypeLabel(data.type)}
+                </span>
+                {data.contacts ? <span>{data.contacts}</span> : null}
                 {cabinetUrl ? (
-                  <>
-                    {" · "}
-                    <a href={cabinetUrl} target="_blank" rel="noreferrer">
-                      кабинет
-                    </a>
-                  </>
+                  <a href={cabinetUrl} target="_blank" rel="noreferrer">
+                    Кабинет
+                  </a>
                 ) : null}
               </p>
+              {data.notes ? (
+                <details className="kb-details kb-mt">
+                  <summary>Заметки</summary>
+                  <div className="kb-details__body">
+                    <p className="muted kb-notes">{data.notes}</p>
+                  </div>
+                </details>
+              ) : null}
+              {confirmDelete ? (
+                <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
+                  <p className="kb-confirm__text">Удалить контрагента «{data.name}»?</p>
+                  <button className="btn btn-danger-solid" type="button" onClick={() => onDelete()}>
+                    Удалить
+                  </button>
+                  <button className="btn btn-ghost" type="button" onClick={() => setConfirmDelete(false)}>
+                    Отмена
+                  </button>
+                </div>
+              ) : null}
             </header>
           ) : (
             <form className="kb-edit" onSubmit={onSave}>
+              <p className="kb-edit-eyebrow">Правка контрагента</p>
+              <h1 className="page-title">{data.name}</h1>
               <div className="kb-edit__quick">
                 <label className="field">
                   Название
@@ -234,12 +278,7 @@ export default function CounterpartyDetailPage() {
                 <button className="btn btn-primary" type="submit" disabled={saving} aria-busy={saving}>
                   {saving ? "Сохраняю…" : "Сохранить"}
                 </button>
-                <button
-                  className="btn btn-ghost"
-                  type="button"
-                  disabled={saving}
-                  onClick={() => setEditing(false)}
-                >
+                <button className="btn btn-ghost" type="button" disabled={saving} onClick={cancelEdit}>
                   Отмена
                 </button>
               </div>
@@ -296,9 +335,7 @@ export default function CounterpartyDetailPage() {
           {providerKey ? (
             <section className="kb-block kb-live">
               <div className="kb-live__head">
-                <h2 className="section-title" style={{ margin: 0 }}>
-                  {LIVE_TITLES[providerKey]}
-                </h2>
+                <h2 className="section-title kb-live__title">{LIVE_TITLES[providerKey]}</h2>
                 <button
                   className="btn"
                   type="button"
