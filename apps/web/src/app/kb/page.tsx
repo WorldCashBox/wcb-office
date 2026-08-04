@@ -206,6 +206,25 @@ function KnowledgeInner() {
     return out;
   }, [seg, projects, counterparties, resources]);
 
+  const sections = useMemo(() => {
+    const byTitle = (a: Row, b: Row) => a.title.localeCompare(b.title, "ru");
+    if (seg !== "all") {
+      return rows.length ? [{ key: seg, title: "", rows }] : [];
+    }
+    const order: { key: Entity; title: string }[] = [
+      { key: "project", title: "Проекты" },
+      { key: "counterparty", title: "Контрагенты" },
+      { key: "resource", title: "Ресурсы" },
+    ];
+    return order
+      .map(({ key, title }) => ({
+        key,
+        title,
+        rows: rows.filter((r) => r.entity === key).sort(byTitle),
+      }))
+      .filter((s) => s.rows.length > 0);
+  }, [seg, rows]);
+
   const counts = {
     all: projects.length + counterparties.length + resources.length,
     projects: projects.length,
@@ -373,31 +392,45 @@ function KnowledgeInner() {
         </div>
 
         {rows.length > 0 ? (
-          <ul className="kb-list">
-            {rows.map((row) => (
-              <li key={row.key} className={`kb-row kb-row--${row.entity}`}>
-                <Link href={row.href} className="kb-row__main" title={row.title} aria-label={row.label}>
-                  <span className="kb-row__body">
-                    <span className="kb-row__title">{row.title}</span>
-                    {row.sub ? <span className="kb-row__sub">{row.sub}</span> : null}
-                  </span>
-                </Link>
-                {row.actionHref ? (
-                  <a
-                    className="kb-row__action"
-                    href={row.actionHref}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {row.actionLabel}
-                  </a>
-                ) : (
-                  <span className="kb-row__action kb-row__action--empty" aria-hidden="true" />
-                )}
-                <span className="kb-row__chip">{row.chip}</span>
-              </li>
+          <div className="kb-index__sections">
+            {sections.map((section) => (
+              <section key={section.key} className="kb-index-section">
+                {section.title ? (
+                  <h2 className="kb-index-section__title">{section.title}</h2>
+                ) : null}
+                <ul className="kb-list">
+                  {section.rows.map((row) => (
+                    <li key={row.key} className={`kb-row kb-row--${row.entity}`}>
+                      <Link
+                        href={row.href}
+                        className="kb-row__main"
+                        title={row.title}
+                        aria-label={row.label}
+                      >
+                        <span className="kb-row__body">
+                          <span className="kb-row__title">{row.title}</span>
+                          {row.sub ? <span className="kb-row__sub">{row.sub}</span> : null}
+                        </span>
+                      </Link>
+                      {row.actionHref ? (
+                        <a
+                          className="kb-row__action"
+                          href={row.actionHref}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {row.actionLabel}
+                        </a>
+                      ) : (
+                        <span className="kb-row__action kb-row__action--empty" aria-hidden="true" />
+                      )}
+                      <span className="kb-row__chip">{row.chip}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         ) : null}
       </div>
     </Shell>
