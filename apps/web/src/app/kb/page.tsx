@@ -370,13 +370,11 @@ function KnowledgeInner() {
             {rows.map((row) => (
               <li key={row.key} className={`kb-row kb-row--${row.entity}`}>
                 <Link href={row.href} className="kb-row__main" title={row.title} aria-label={row.label}>
-                  <span className="kb-row__rail" aria-hidden="true" />
                   <span className="kb-row__body">
                     <span className="kb-row__title">{row.title}</span>
                     {row.sub ? <span className="kb-row__sub">{row.sub}</span> : null}
                   </span>
                 </Link>
-                <span className="kb-row__chip">{row.chip}</span>
                 {row.actionHref ? (
                   <a
                     className="kb-row__action"
@@ -389,6 +387,7 @@ function KnowledgeInner() {
                 ) : (
                   <span className="kb-row__action kb-row__action--empty" aria-hidden="true" />
                 )}
+                <span className="kb-row__chip">{row.chip}</span>
               </li>
             ))}
           </ul>

@@ -86,12 +86,12 @@ html[data-theme="dark"] {
   --selection-fg: #e8efe0;
   --edge: color-mix(in srgb, var(--surface) 82%, white);
 
-  --kb-project: #a3e635;
-  --kb-project-soft: color-mix(in srgb, #84cc16 24%, var(--surface));
-  --kb-cp: #7dbeb0;
-  --kb-cp-soft: color-mix(in srgb, #5d9b88 22%, var(--surface));
-  --kb-resource: #d4b45a;
-  --kb-resource-soft: color-mix(in srgb, #c4a035 20%, var(--surface));
+  --kb-project: #b8e86a;
+  --kb-project-soft: color-mix(in srgb, #365314 42%, var(--surface));
+  --kb-cp: #9dccc0;
+  --kb-cp-soft: color-mix(in srgb, #244f44 48%, var(--surface));
+  --kb-resource: #e2c56e;
+  --kb-resource-soft: color-mix(in srgb, #5c4a12 45%, var(--surface));
 
   --scrollbar-track: #0b100c;
   --scrollbar-thumb: #243024;
@@ -831,7 +831,7 @@ html[data-theme="dark"] .badge--ours {
 
 .kb-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 7.5rem 5.75rem;
+  grid-template-columns: minmax(0, 1fr) 5.75rem 7.5rem;
   align-items: center;
   column-gap: 0.55rem;
   background: var(--surface);
@@ -840,15 +840,15 @@ html[data-theme="dark"] .badge--ours {
 }
 
 .kb-row--project {
-  background: color-mix(in srgb, var(--kb-project-soft) 45%, var(--surface));
+  background: color-mix(in srgb, var(--kb-project-soft) 70%, var(--surface));
 }
 
 .kb-row--counterparty {
-  background: color-mix(in srgb, var(--kb-cp-soft) 45%, var(--surface));
+  background: color-mix(in srgb, var(--kb-cp-soft) 70%, var(--surface));
 }
 
 .kb-row--resource {
-  background: color-mix(in srgb, var(--kb-resource-soft) 45%, var(--surface));
+  background: color-mix(in srgb, var(--kb-resource-soft) 70%, var(--surface));
 }
 
 .kb-row:hover,
@@ -858,12 +858,9 @@ html[data-theme="dark"] .badge--ours {
 }
 
 .kb-row__main {
-  display: grid;
-  grid-template-columns: 0.5rem minmax(0, 1fr);
-  gap: 0 0.7rem;
-  align-items: center;
+  display: block;
   min-height: 3.1rem;
-  padding: 0.5rem 0.15rem 0.5rem 0.55rem;
+  padding: 0.55rem 0.25rem 0.55rem 0.95rem;
   text-decoration: none;
   color: inherit;
   line-height: 1.3;
@@ -875,31 +872,13 @@ html[data-theme="dark"] .badge--ours {
   outline-offset: -2px;
 }
 
-.kb-row__rail {
-  align-self: stretch;
-  width: 0.5rem;
-  border-radius: 3px;
-  background: var(--border-strong);
-  margin-block: 0.25rem;
-}
-
-.kb-row--project .kb-row__rail {
-  background: var(--kb-project);
-}
-
-.kb-row--counterparty .kb-row__rail {
-  background: var(--kb-cp);
-}
-
-.kb-row--resource .kb-row__rail {
-  background: var(--kb-resource);
-}
-
 .kb-row__body {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 0.1rem;
+  min-height: 2rem;
 }
 
 .kb-row__title {
@@ -984,6 +963,24 @@ a.kb-row__action:focus-visible {
   background: transparent;
   pointer-events: none;
   visibility: hidden;
+}
+
+html[data-theme="dark"] .kb-row--project .kb-row__chip,
+html[data-theme="dark"] .kb-row--counterparty .kb-row__chip,
+html[data-theme="dark"] .kb-row--resource .kb-row__chip {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+html[data-theme="dark"] a.kb-row__action {
+  background: color-mix(in srgb, var(--surface) 72%, black);
+  border-color: var(--border);
+}
+
+html[data-theme="dark"] .kb-seg--project.is-active,
+html[data-theme="dark"] .kb-seg--counterparty.is-active,
+html[data-theme="dark"] .kb-seg--resource.is-active {
+  color: var(--ink);
 }
 
 .kb-add {
@@ -1217,8 +1214,8 @@ a.card-btn {
   .kb-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      "main chip"
-      "main action";
+      "main action"
+      "main chip";
     padding: 0.15rem 0.55rem 0.45rem 0;
     column-gap: 0.45rem;
     row-gap: 0.25rem;
@@ -1226,21 +1223,20 @@ a.card-btn {
 
   .kb-row__main {
     grid-area: main;
-    grid-template-columns: 0.5rem minmax(0, 1fr);
     min-height: 2.75rem;
-    padding: 0.45rem 0.1rem 0.35rem 0.5rem;
-  }
-
-  .kb-row__chip {
-    grid-area: chip;
-    justify-self: end;
-    max-width: 7rem;
+    padding: 0.5rem 0.1rem 0.4rem 0.85rem;
   }
 
   .kb-row__action {
     grid-area: action;
     justify-self: end;
     min-width: 5.25rem;
+  }
+
+  .kb-row__chip {
+    grid-area: chip;
+    justify-self: end;
+    max-width: 7rem;
   }
 
   .kb-row__action--empty {
