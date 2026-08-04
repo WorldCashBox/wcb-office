@@ -16,7 +16,8 @@ const DAY_OPTIONS = [7, 14, 30] as const;
 
 function formatNumber(value: number | null | undefined): string {
   if (value === null || value === undefined) return "-";
-  return value.toLocaleString("ru-RU");
+  // ru-RU uses wide NBSP as thousands separator; thin space keeps digits readable
+  return value.toLocaleString("ru-RU").replace(/[\u00A0\u202F\s]/g, "\u2009");
 }
 
 function formatTime(date: Date): string {
@@ -32,6 +33,14 @@ function formatChartDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+}
+
+function dayNum(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (match) return String(Number(match[3]));
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return String(date.getDate());
 }
 
 function formatUserError(raw: string): string {
@@ -132,26 +141,73 @@ function MiniSpark({ rows }: { rows: YandexMetrikaDay[] }) {
 }
 
 function TrafficChart({ rows }: { rows: YandexMetrikaDay[] }) {
-  const chronological = [...rows].reverse();
-  const maxVisits = Math.max(...chronological.map((row) => row.visits), 1);
+  const data = [...rows].reverse();
+  const maxVisits = Math.max(...data.map((row) => row.visits), 1);
+  const mid = Math.round(maxVisits / 2);
+  const w = 720;
+  const h = 168;
+  const padL = 40;
+  const padR = 10;
+  const padT = 10;
+  const padB = 22;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const n = data.length;
+  const slot = plotW / n;
+  const barW = Math.max(4, slot * 0.62);
+  const yAt = (v: number) => padT + plotH - (v / maxVisits) * plotH;
+
+  const ticks = [
+    { v: maxVisits, label: formatNumber(maxVisits) },
+    { v: mid, label: formatNumber(mid) },
+    { v: 0, label: "0" },
+  ];
 
   return (
-    <div className="an-chart" role="img" aria-label="Визиты по дням">
-      {chronological.map((row) => (
-        <div
-          key={row.date}
-          className="an-chart__col"
-          title={`${formatChartDate(row.date)}: ${row.visits.toLocaleString("ru-RU")} визитов`}
-        >
-          <div
-            className="an-chart__bar"
-            style={{ height: `${Math.max(3, (row.visits / maxVisits) * 100)}%` }}
-          />
-          {chronological.length <= 14 ? (
-            <span className="an-chart__label">{formatChartDate(row.date)}</span>
-          ) : null}
-        </div>
-      ))}
+    <div className="an-chart">
+      <svg
+        className="an-chart__svg"
+        viewBox={`0 0 ${w} ${h}`}
+        role="img"
+        aria-label="Визиты по дням"
+      >
+        {ticks.map((t) => (
+          <g key={t.v}>
+            <line
+              className="an-chart__grid"
+              x1={padL}
+              x2={w - padR}
+              y1={yAt(t.v)}
+              y2={yAt(t.v)}
+            />
+            <text className="an-chart__ytick" x={padL - 6} y={yAt(t.v)} dy="0.35em" textAnchor="end">
+              {t.label}
+            </text>
+          </g>
+        ))}
+        {data.map((row, i) => {
+          const x = padL + i * slot + (slot - barW) / 2;
+          const barH = Math.max(2, (row.visits / maxVisits) * plotH);
+          const y = padT + plotH - barH;
+          const isPeak = row.visits === maxVisits && maxVisits > 0;
+          return (
+            <g key={row.date}>
+              <title>{`${formatChartDate(row.date)}: ${formatNumber(row.visits)} визитов`}</title>
+              <rect
+                className={`an-chart__bar${isPeak ? " is-peak" : ""}`}
+                x={x}
+                y={y}
+                width={barW}
+                height={barH}
+                rx={2}
+              />
+              <text className="an-chart__xtick" x={x + barW / 2} y={h - 6} textAnchor="middle">
+                {dayNum(row.date)}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
     </div>
   );
 }
