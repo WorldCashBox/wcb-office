@@ -1215,23 +1215,36 @@ a.card-btn {
   }
 
   .kb-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .kb-row__action {
-    margin: 0 0.65rem 0.55rem;
-    justify-self: start;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "main chip"
+      "main action";
+    padding: 0.15rem 0.55rem 0.45rem 0;
+    column-gap: 0.45rem;
+    row-gap: 0.25rem;
   }
 
   .kb-row__main {
-    grid-template-columns: 0.55rem minmax(0, 1fr) auto;
-    gap: 0 0.65rem;
-    padding: 0.5rem 0.7rem 0.45rem 0.5rem;
+    grid-area: main;
+    grid-template-columns: 0.5rem minmax(0, 1fr);
+    min-height: 2.75rem;
+    padding: 0.45rem 0.1rem 0.35rem 0.5rem;
   }
 
   .kb-row__chip {
-    font-size: 0.7rem;
-    padding: 0.35rem 0.5rem;
+    grid-area: chip;
+    justify-self: end;
+    max-width: 7rem;
+  }
+
+  .kb-row__action {
+    grid-area: action;
+    justify-self: end;
+    min-width: 5.25rem;
+  }
+
+  .kb-row__action--empty {
+    display: none;
   }
 
   .shell {

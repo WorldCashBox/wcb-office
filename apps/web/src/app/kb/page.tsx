@@ -202,7 +202,7 @@ function KnowledgeInner() {
           sub: all ? (project ? `${type} · ${project}` : type) : project,
           label: project ? `ресурс, ${type}, ${project}: ${r.name}` : `ресурс, ${type}: ${r.name}`,
           actionHref: open || undefined,
-          actionLabel: open ? "Открыть" : undefined,
+          actionLabel: open ? "Сайт" : undefined,
         });
       }
     }
@@ -375,19 +375,20 @@ function KnowledgeInner() {
                     <span className="kb-row__title">{row.title}</span>
                     {row.sub ? <span className="kb-row__sub">{row.sub}</span> : null}
                   </span>
-                  <span className="kb-row__chip">{row.chip}</span>
                 </Link>
+                <span className="kb-row__chip">{row.chip}</span>
                 {row.actionHref ? (
                   <a
                     className="kb-row__action"
                     href={row.actionHref}
                     target="_blank"
                     rel="noreferrer"
-                    onClick={(e) => e.stopPropagation()}
                   >
-                    {row.actionLabel || "Открыть"}
+                    {row.actionLabel}
                   </a>
-                ) : null}
+                ) : (
+                  <span className="kb-row__action kb-row__action--empty" aria-hidden="true" />
+                )}
               </li>
             ))}
           </ul>
