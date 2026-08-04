@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import text
 
@@ -18,6 +20,98 @@ from app.crypto import encrypt_secret
 from app.database import SessionLocal, engine
 from app.models import Access, Base, Counterparty, Project, Resource, ResourceLink, User
 from app.security import hash_password
+
+WCB_ROOT = ROOT.parent
+SECRETS_DIR = ROOT / "secrets"
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    if not path or not path.exists() or not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _first_json(*candidates: Path) -> tuple[dict[str, Any] | None, Path | None]:
+    for path in candidates:
+        if not path:
+            continue
+        data = _read_json(path)
+        if data is not None:
+            return data, path
+    return None, None
+
+
+def load_beget_hosting() -> dict[str, str]:
+    raw_env = (settings.beget_credentials_path or "").strip()
+    data, _ = _first_json(
+        Path(raw_env) if raw_env else Path(),
+        SECRETS_DIR / "beget" / "credentials.local.json",
+        WCB_ROOT / ".worldcash" / "integrations" / "beget" / "credentials.local.json",
+    )
+    if not data:
+        return {}
+    hosting = data.get("hosting") or {}
+    return {
+        "login": str(hosting.get("login") or "").strip(),
+        "password": str(hosting.get("password") or "").strip(),
+        "ftp_host": str(hosting.get("ftp_host") or "").strip(),
+    }
+
+
+def load_regru_wcb() -> dict[str, str]:
+    raw_env = (settings.regru_credentials_path or "").strip()
+    data, _ = _first_json(
+        Path(raw_env) if raw_env else Path(),
+        SECRETS_DIR / "regru" / "credentials.local.json",
+        Path.home() / ".secrets" / "regru" / "credentials.local.json",
+    )
+    if not data:
+        return {}
+    profiles = data.get("profiles") or {}
+    profile = profiles.get(settings.regru_profile or "wcb") or profiles.get("wcb") or {}
+    return {
+        "login": str(profile.get("username") or "").strip(),
+        "password": str(profile.get("password") or "").strip(),
+    }
+
+
+def load_saby() -> dict[str, str]:
+    data, _ = _first_json(
+        SECRETS_DIR / "saby" / "credentials.local.json",
+        Path.home() / ".secrets" / "saby" / "credentials.local.json",
+    )
+    if not data:
+        return {}
+    return {
+        "login": str(data.get("login") or "").strip(),
+        "password": str(data.get("password") or "").strip(),
+        "theme_name": str(data.get("theme_name") or "").strip(),
+        "regulament_id": str(data.get("regulament_id") or "").strip(),
+        "bridge_channels": str(data.get("bridge_channels") or "").strip(),
+    }
+
+
+def load_wazzup_meta() -> dict[str, str]:
+    raw_env = (settings.wazzup_credentials_path or "").strip()
+    data, path = _first_json(
+        Path(raw_env) if raw_env else Path(),
+        SECRETS_DIR / "wazzup" / "credentials.local.json",
+        Path.home() / ".secrets" / "wazzup" / "credentials.local.json",
+    )
+    if not data:
+        return {}
+    profile_name = (settings.wazzup_profile or "wcb").strip()
+    profile = (data.get("profiles") or {}).get(profile_name) or {}
+    return {
+        "profile": profile_name,
+        "has_api_key": "yes" if str(profile.get("api_key") or "").strip() else "no",
+        "path": str(path) if path else "",
+        "default_chat_type": str(profile.get("default_chat_type") or "whatsapp"),
+    }
 
 
 async def ensure_schema() -> None:
@@ -51,6 +145,11 @@ async def main() -> None:
 
     await ensure_schema()
 
+    beget_creds = load_beget_hosting()
+    regru_creds = load_regru_wcb()
+    saby_creds = load_saby()
+    wazzup_meta = load_wazzup_meta()
+
     async with SessionLocal() as db:
         existing = (
             await db.execute(select(User).where(User.email == settings.seed_admin_email))
@@ -74,6 +173,7 @@ async def main() -> None:
                 row.type = type_
                 row.contacts = contacts
                 row.notes = notes
+                row.deleted_at = None
                 return row
             row = Counterparty(name=name, type=type_, contacts=contacts, notes=notes)
             db.add(row)
@@ -85,6 +185,7 @@ async def main() -> None:
             if row:
                 row.kind = kind
                 row.notes = notes
+                row.deleted_at = None
                 return row
             row = Project(name=name, kind=kind, notes=notes)
             db.add(row)
@@ -107,6 +208,7 @@ async def main() -> None:
                 row.url = url
                 row.notes = notes
                 row.is_ours = is_ours
+                row.deleted_at = None
                 if counterparty_id is not None:
                     row.counterparty_id = counterparty_id
                 if project_id is not None:
@@ -164,6 +266,7 @@ async def main() -> None:
             login: str,
             url: str,
             instructions: str,
+            secret: str | None = None,
         ) -> None:
             row = (
                 await db.execute(
@@ -173,143 +276,503 @@ async def main() -> None:
                     )
                 )
             ).scalar_one_or_none()
+            secret_value = (secret or "").strip()
             if row:
                 row.login = login
                 row.url = url
                 row.instructions = instructions
+                row.deleted_at = None
+                if secret_value and secret_value != "replace-me":
+                    row.secret_encrypted = encrypt_secret(secret_value)
                 return
             db.add(
                 Access(
                     resource_id=resource_id,
                     label=label,
                     login=login,
-                    secret_encrypted=encrypt_secret("replace-me"),
+                    secret_encrypted=encrypt_secret(secret_value or "replace-me"),
                     url=url,
                     instructions=instructions,
                 )
             )
 
-        beget = await ensure_cp("Beget", "partner", "support.beget.com", "Хостинг / VPS WorldCash")
-        regru = await ensure_cp("Reg.ru", "partner", "www.reg.ru", "Домены WCB (профиль API wcb)")
-        wazzup = await ensure_cp("Wazzup", "partner", "wazzup24.com", "WA / TG / MAX")
-        p_wazzup = await ensure_project("Wazzup партнёрка", "partner", "Кабинет: https://app.wazzup24.com")
-        saby = await ensure_cp("СБИС (Saby)", "partner", "online.sbis.ru", "CRM и Контакт-центр")
-        await ensure_cp("АТОЛ", "contractor", "atol.ru", "Онлайн-кассы / ОФД партнёрка")
-        await ensure_cp("Tele2", "contractor", "", "Корпоративная связь")
-
+        # --- Counterparties ---
+        beget = await ensure_cp(
+            "Beget",
+            "partner",
+            "cp.beget.com · support.beget.com · API developer.beget.com",
+            "Хостинг + Cloud VPS WCB. Панель cp.beget.com, shared login + Cloud API token. "
+            "CLI: tools/beget.py. Секреты: .worldcash/integrations/beget/credentials.local.json "
+            "(на Office VPS — secrets/beget/).",
+        )
+        regru = await ensure_cp(
+            "Reg.ru",
+            "partner",
+            "www.reg.ru · API api.reg.ru",
+            "Домены WCB (профиль API wcb). CLI: ~/.hub/integrations/regru/regru.py. "
+            "Секреты: ~/.secrets/regru/credentials.local.json (Office: secrets/regru/).",
+        )
+        wazzup = await ensure_cp(
+            "Wazzup",
+            "partner",
+            "app.wazzup24.com · api.wazzup24.com/v3 · wazzup24.com",
+            "Мессенджеры WA / Telegram / MAX. Кабинет партнёра + API v3. "
+            "CLI: ~/.hub/integrations/wazzup/wazzup.py. Секреты: ~/.secrets/wazzup/. "
+            "Мост MAX→Saby: worldcashbox.ru/admin/wazzup (WAZZUP_BRIDGE.md).",
+        )
+        saby = await ensure_cp(
+            "СБИС (Saby)",
+            "partner",
+            "online.sbis.ru · тема «CRM и Телефония»",
+            "CRM компании + Контакт-центр (WhatsApp/Telegram через Wazzup). "
+            "Заявки worldcashbox.ru / evoboxvl.ru → сделки (SABY_* на VPS сайта). "
+            "MAX в КЦ не тянется — мост Wazzup→Saby. Уведомления менеджерам — в настройках СБИС.",
+        )
+        bitrix = await ensure_cp(
+            "Bitrix24",
+            "partner",
+            "worldcashbox.bitrix24.ru",
+            "CRM внедрений / лицензий B24 (не путать с СБИС). "
+            "Вебхук WCB: .worldcash/integrations/bitrix/credentials.local.json. "
+            "CLI: tools/bitrix.py. Клиентские порталы — clients/<slug>/.",
+        )
+        await ensure_cp(
+            "АТОЛ",
+            "contractor",
+            "atol.ru · партнёрский кабинет",
+            "Онлайн-кассы / ОФД. Официальный партнёр WCB (см. worldcashbox.ru).",
+        )
+        await ensure_cp(
+            "Эвотор",
+            "contractor",
+            "evotor.ru",
+            "Смарт-терминалы. Официальный партнёр WCB.",
+        )
+        await ensure_cp(
+            "POSCenter",
+            "contractor",
+            "poscenter.ru",
+            "POS-оборудование. Официальный партнёр WCB.",
+        )
+        await ensure_cp(
+            "DataMobile",
+            "contractor",
+            "scanport.ru / datamobile",
+            "ТСД / ПО для склада. Партнёр WCB.",
+        )
+        await ensure_cp(
+            "Tele2",
+            "contractor",
+            "tele2.ru · корп. кабинет",
+            "Корпоративная связь компании. Логин/пароль — уточнить у ответственного и дописать в Access.",
+        )
+        await ensure_cp(
+            "Билайн Cloud PBX",
+            "contractor",
+            "cloud.beeline.ru",
+            "Облачная АТС для клиентских внедрений Bitrix (СТК и др.). "
+            "База: .worldcash/integrations/bitrix/kb/beeline-sip-bitrix.md.",
+        )
         yandex = await ensure_cp(
             "Яндекс",
             "partner",
             "metrika.yandex.ru · webmaster.yandex.ru",
             "Метрика + Вебмастер. CLI: tools/yandex.py, tools/marketing.py. "
-            "Токены: .yandex/credentials.local.json (не в Office Access).",
+            "Токены: .yandex/credentials.local.json (не класть OAuth в Access).",
         )
         google = await ensure_cp(
             "Google",
             "partner",
             "search.google.com/search-console · analytics.google.com",
             "GSC + GA4. CLI: tools/google.py. "
-            "Токены: .google/credentials.local.json (не в Office Access).",
+            "Токены: .google/credentials.local.json (не в Access).",
+        )
+        stk_cp = await ensure_cp(
+            "СТК-Стандарт",
+            "contractor",
+            "b24-stk-standart.bitrix24.ru · сделка WCB #527",
+            "Клиент: внедрение Bitrix24 + Билайн SIP + Farpost. "
+            "Хаба: .worldcash/integrations/bitrix/clients/stk-standart/ "
+            "(TELEPHONY.md, FARPOST.md, credentials.local.json).",
+        )
+        aserebro_cp = await ensure_cp(
+            "ASerebro Group",
+            "contractor",
+            "b24-b52f48.bitrix24.ru · сделка WCB #641",
+            "Клиент: внедрение Bitrix24 (ремонт/отделка). "
+            "Код: Dev/work/aserebro-group. Хаба: clients/aserebro-group/.",
+        )
+        await ensure_cp(
+            "Автокартель (ИП Иванов)",
+            "contractor",
+            "сделка WCB #533 · компания CRM #179",
+            "Клиент на продлении лицензии Bitrix (воронка cat 7). "
+            "Карточка: worldcashbox.bitrix24.ru/crm/deal/details/533/",
         )
 
+        # --- Projects ---
+        p_wazzup = await ensure_project(
+            "Wazzup партнёрка",
+            "partner",
+            "Кабинет https://app.wazzup24.com · каналы на +7 994 010-72-72 (WA/TG/MAX).",
+        )
         p_main = await ensure_project("WorldCashBox сайт", "site", "Корпоративный сайт worldcashbox.ru")
         p_digital = await ensure_project("Digital", "site", "digital.worldcashbox.ru")
         p_office = await ensure_project("Office", "app", "office.worldcashbox.ru — SSO и техкарты")
-        p_kanban = await ensure_project("Kanban", "app", "Доска задач команды")
+        p_hub = await ensure_project("Content Hub", "app", "hub.worldcashbox.ru — контент")
+        p_kanban = await ensure_project("Kanban", "app", "Доска задач команды · kanban.worldcashbox.ru")
         p_evobox = await ensure_project("EvoBox", "site", "evoboxvl.ru")
         p_gym = await ensure_project("GymRoom", "site", "Клиентский gymroom.ru")
         p_matskova = await ensure_project("Matskova", "site", "Клиентские matskova.ru / .com")
         p_dobro = await ensure_project("Dobrozal", "site", "Клиентские dobrozal.ru / bobrozal.ru")
+        p_bitrix = await ensure_project(
+            "Bitrix24 CRM WCB",
+            "bitrix",
+            "Портал https://worldcashbox.bitrix24.ru · воронки 0 (внедрение) и 7 (лицензии).",
+        )
+        p_stk = await ensure_project(
+            "СТК Bitrix + телефония",
+            "bitrix",
+            "Портал клиента b24-stk-standart · Farpost на ИИ VPS /var/www/farpost-bitrix.",
+        )
+        p_aserebro = await ensure_project(
+            "ASerebro Bitrix",
+            "bitrix",
+            "Портал клиента b24-b52f48.bitrix24.ru",
+        )
         p_marketing = await ensure_project(
             "Маркетинг",
             "other",
-            "SEO / Метрика / Вебмастер / GSC / GA4. Сводка сайтов: worldcashbox, digital, evoboxvl. "
-            "Живые цифры — модуль Аналитика (/analytics). CLI: tools/marketing.py status|report. "
-            "Корень: marketing/ (AGENTS.md).",
+            "SEO / Метрика / Вебмастер / GSC / GA4. Живые цифры — /analytics. "
+            "CLI: tools/marketing.py. Корень: marketing/.",
+        )
+        p_infra = await ensure_project(
+            "Инфра WCB",
+            "other",
+            "VPS Beget: 45.11.92.217 (сайты) и 155.212.132.213 (Hub/Office/Kanban). "
+            "См. .worldcash/deploy/servers.json.",
         )
 
+        # --- Infra / panels ---
         beget_panel = await ensure_resource(
             name="Beget панель",
             type_="panel",
             url="https://cp.beget.com",
-            notes="VPS и сайты WCB",
+            notes=(
+                "VPS и сайты WCB. Shared hosting login + Cloud VPS API. "
+                f"FTP: {beget_creds.get('ftp_host') or 'kassavcz.beget.tech'}."
+            ),
             is_ours=True,
             counterparty_id=beget.id,
+            project_id=p_infra.id,
         )
         await ensure_link(resource_id=beget_panel.id, role="account_of", counterparty_id=beget.id)
-
-        if not (
-            await db.execute(select(Access).where(Access.resource_id == beget_panel.id))
-        ).scalar_one_or_none():
-            db.add(
-                Access(
-                    resource_id=beget_panel.id,
-                    label="Основной логин",
-                    login="(указать в Office)",
-                    secret_encrypted=encrypt_secret("replace-me"),
-                    url="https://cp.beget.com",
-                    instructions="Панель Beget → VPS / сайты",
-                )
-            )
+        await ensure_access(
+            resource_id=beget_panel.id,
+            label="Основной логин",
+            login=beget_creds.get("login") or "kassavcz",
+            url="https://cp.beget.com",
+            instructions=(
+                "Панель Beget → Облако / сайты. "
+                "Cloud API token — в credentials (cloud_vps.api_token), не путать с паролем панели. "
+                "Источник: secrets/beget/credentials.local.json."
+            ),
+            secret=beget_creds.get("password"),
+        )
 
         beget_vps = await ensure_resource(
             name="Beget VPS 45.11.92.217",
             type_="vps",
-            url="",
-            notes="IP 45.11.92.217 — worldcashbox.ru, digital",
+            url="ssh://root@45.11.92.217",
+            notes=(
+                "Основной VPS (Beget Cloud): worldcashbox.ru → /var/www/worldcashbox, "
+                "digital.worldcashbox.ru → /var/www/digital.worldcashbox.ru. "
+                "SSH: ssh -F worldcashbox_site/deploy/ssh-config wcb-site (или wcb-digital)."
+            ),
             is_ours=True,
             counterparty_id=beget.id,
-            project_id=p_main.id,
+            project_id=p_infra.id,
         )
         await ensure_link(resource_id=beget_vps.id, role="hosted_at", counterparty_id=beget.id)
+        await ensure_access(
+            resource_id=beget_vps.id,
+            label="SSH root",
+            login="root",
+            url="ssh://root@45.11.92.217",
+            instructions=(
+                "Ключ deploy_key проекта (не пароль). "
+                "Alias wcb-site / wcb-digital из deploy/ssh-config."
+            ),
+        )
+
+        vps_ai = await ensure_resource(
+            name="ИИ VPS 155.212.132.213",
+            type_="vps",
+            url="ssh://root@155.212.132.213",
+            notes=(
+                "Hub / Office / Kanban / Farpost-bitrix. "
+                "Пути: /opt/wcb-content-hub, /opt/wcb-office, /var/www/kanban, "
+                "/var/www/farpost-bitrix. SSH: Content Hub/deploy/ssh-config → wcb-hub."
+            ),
+            is_ours=True,
+            counterparty_id=beget.id,
+            project_id=p_infra.id,
+        )
+        await ensure_link(resource_id=vps_ai.id, role="hosted_at", counterparty_id=beget.id)
+        await ensure_access(
+            resource_id=vps_ai.id,
+            label="SSH root",
+            login="root",
+            url="ssh://root@155.212.132.213",
+            instructions="Ключ Content Hub/deploy/keys/deploy_key · alias wcb-hub.",
+        )
 
         regru_panel = await ensure_resource(
             name="Reg.ru кабинет",
             type_="domain",
             url="https://www.reg.ru/user/",
-            notes="Домены компании (API профиль wcb)",
+            notes="Домены компании. API профиль wcb (не personal). Whitelist IP Office: 155.212.132.213.",
             is_ours=True,
             counterparty_id=regru.id,
+            project_id=p_infra.id,
         )
         await ensure_link(resource_id=regru_panel.id, role="account_of", counterparty_id=regru.id)
+        await ensure_access(
+            resource_id=regru_panel.id,
+            label="Кабинет / API wcb",
+            login=regru_creds.get("login") or "avto24vl@mail.ru",
+            url="https://www.reg.ru/user/",
+            instructions=(
+                "Профиль wcb в ~/.secrets/regru/credentials.local.json "
+                "(на Office — secrets/regru/). CLI: regru.py."
+            ),
+            secret=regru_creds.get("password"),
+        )
 
         wazzup_panel = await ensure_resource(
             name="Wazzup кабинет",
             type_="panel",
             url="https://app.wazzup24.com",
-            notes="API + кабинет",
+            notes=(
+                "API + кабинет. Каналы (активные): WhatsApp / Telegram / MAX — plainId 79940107272. "
+                "Webhook сайта: POST https://worldcashbox.ru/api/wazzup/webhook. "
+                f"API key профиль {wazzup_meta.get('profile') or 'wcb'}: "
+                f"{'есть' if wazzup_meta.get('has_api_key') == 'yes' else 'нет в secrets'}."
+            ),
             is_ours=True,
             counterparty_id=wazzup.id,
             project_id=p_wazzup.id,
         )
         await ensure_link(resource_id=wazzup_panel.id, role="account_of", counterparty_id=wazzup.id)
+        await ensure_access(
+            resource_id=wazzup_panel.id,
+            label="API / кабинет",
+            login="профиль wcb (api_key)",
+            url="https://app.wazzup24.com",
+            instructions=(
+                "Вход в кабинет — аккаунт партнёра Wazzup. "
+                "API key не светить в чатах; файл secrets/wazzup/credentials.local.json. "
+                "CLI: wazzup.py channels|webhooks|send."
+            ),
+        )
+
+        for ch_name, ch_type, ch_url, ch_notes in (
+            (
+                "WhatsApp Wazzup 79940107272",
+                "bot",
+                "https://app.wazzup24.com",
+                "transport=whatsapp · channelId 886433eb-8342-4b8c-a358-2dbd04b577e4 · в Контакт-центре Saby.",
+            ),
+            (
+                "Telegram Wazzup 79940107272",
+                "bot",
+                "https://t.me/WorldCashBox_manager",
+                "transport=tgapi · channelId feedf547-7918-4f4c-a033-625e7a0b9cdc · линия @WorldCashBox_manager.",
+            ),
+            (
+                "MAX Wazzup 79940107272",
+                "bot",
+                "https://worldcashbox.ru/admin/wazzup",
+                "transport=max · channelId 72f458f2-81b5-4150-a227-8b7b0ed22b7c · "
+                "в Saby КЦ не тянется → мост WAZZUP_BRIDGE (каналы max,maxgroup).",
+            ),
+        ):
+            ch = await ensure_resource(
+                name=ch_name,
+                type_=ch_type,
+                url=ch_url,
+                notes=ch_notes,
+                is_ours=True,
+                counterparty_id=wazzup.id,
+                project_id=p_wazzup.id,
+            )
+            await ensure_link(resource_id=ch.id, role="uses", counterparty_id=wazzup.id)
+
         tg_bot = await ensure_resource(
             name="Telegram @WorldCashBox_manager",
             type_="bot",
             url="https://t.me/WorldCashBox_manager",
-            notes="Контакт-центр",
+            notes="Публичная TG-линия контакт-центра (тот же канал Wazzup tgapi).",
             is_ours=True,
             project_id=p_wazzup.id,
         )
         await ensure_link(resource_id=tg_bot.id, role="uses", counterparty_id=wazzup.id)
-        await ensure_resource(
+
+        saby_panel = await ensure_resource(
             name="СБИС online",
             type_="panel",
             url="https://online.sbis.ru",
-            notes="CRM, Контакт-центр, сделки",
+            notes=(
+                "CRM + Контакт-центр + сделки. "
+                f"Тема: {saby_creds.get('theme_name') or 'CRM и Телефония'}. "
+                f"Регламент ID: {saby_creds.get('regulament_id') or '24517567'}. "
+                "Интеграция сайта: SABY_* в /var/www/worldcashbox/.env.production. "
+                "Мост MAX: WAZZUP_BRIDGE_SABY=true, каналы max,maxgroup. "
+                "Админка моста: https://worldcashbox.ru/admin/wazzup."
+            ),
             is_ours=True,
             counterparty_id=saby.id,
+            project_id=p_main.id,
+        )
+        await ensure_link(resource_id=saby_panel.id, role="account_of", counterparty_id=saby.id)
+        await ensure_access(
+            resource_id=saby_panel.id,
+            label="Логин CRM",
+            login=saby_creds.get("login") or "(secrets/saby)",
+            url="https://online.sbis.ru",
+            instructions=(
+                "Панель online.sbis.ru. Пароль из secrets/saby/credentials.local.json "
+                "(скопирован с VPS сайта). Env на сайте: SABY_LOGIN/PASSWORD/THEME/REGULAMENT."
+            ),
+            secret=saby_creds.get("password"),
         )
 
+        wazzup_admin = await ensure_resource(
+            name="Wazzup→Saby admin",
+            type_="panel",
+            url="https://worldcashbox.ru/admin/wazzup",
+            notes=(
+                "UI ответа по MAX/мосту. Webhook POST /api/wazzup/webhook. "
+                "Дока: worldcashbox_site/WAZZUP_BRIDGE.md. Стор data/wazzup-bridge.json."
+            ),
+            is_ours=True,
+            counterparty_id=wazzup.id,
+            project_id=p_main.id,
+        )
+        await ensure_link(resource_id=wazzup_admin.id, role="uses", counterparty_id=saby.id)
+        await ensure_link(resource_id=wazzup_admin.id, role="uses", counterparty_id=wazzup.id)
+
+        bitrix_portal = await ensure_resource(
+            name="Bitrix24 WCB",
+            type_="bitrix",
+            url="https://worldcashbox.bitrix24.ru",
+            notes=(
+                "Портал CRM внедрений. Webhook user #689 (Дмитрий Лаумец). "
+                "Воронки: 0 Общая (внедрение), 7 Продления лицензий. "
+                "CLI: bitrix.py status|search|deal. "
+                "Известные сделки: Автокартель #533, СТК #527, ASerebro #641."
+            ),
+            is_ours=True,
+            counterparty_id=bitrix.id,
+            project_id=p_bitrix.id,
+        )
+        await ensure_link(resource_id=bitrix_portal.id, role="account_of", counterparty_id=bitrix.id)
+        await ensure_access(
+            resource_id=bitrix_portal.id,
+            label="Портал / webhook",
+            login="worldcashbox.bitrix24.ru · user #689",
+            url="https://worldcashbox.bitrix24.ru",
+            instructions=(
+                "Вход — аккаунт Bitrix24 сотрудника. "
+                "Входящий вебхук: .worldcash/integrations/bitrix/credentials.local.json "
+                "(не коммитить). REST base: /rest/689/<code>/."
+            ),
+        )
+
+        stk_portal = await ensure_resource(
+            name="Bitrix СТК-Стандарт",
+            type_="bitrix",
+            url="https://b24-stk-standart.bitrix24.ru/",
+            notes=(
+                "Клиентский портал. Телефония Билайн SIP + Farpost (SOURCE FARPOST1…4). "
+                "Сделка WCB #527. Секреты/SIP: clients/stk-standart/credentials.local.json. "
+                "Farpost VPS: 155.212.132.213 /var/www/farpost-bitrix."
+            ),
+            is_ours=False,
+            counterparty_id=stk_cp.id,
+            project_id=p_stk.id,
+        )
+        await ensure_link(resource_id=stk_portal.id, role="uses", counterparty_id=bitrix.id)
+        await ensure_access(
+            resource_id=stk_portal.id,
+            label="Портал + vl@",
+            login="vl@worldcashbox.ru (2FA recovery в credentials)",
+            url="https://b24-stk-standart.bitrix24.ru/",
+            instructions=(
+                "Пароль и recovery codes — clients/stk-standart/credentials.local.json. "
+                "Когда кодов ≤2 — перевыпустить 2FA и обновить файл."
+            ),
+        )
+
+        aserebro_portal = await ensure_resource(
+            name="Bitrix ASerebro",
+            type_="bitrix",
+            url="https://b24-b52f48.bitrix24.ru/",
+            notes=(
+                "Клиентский портал. Сделка WCB #641. "
+                "Интеграторы: vl@worldcashbox.ru, laumetsdima@mail.ru. "
+                "Webhook: clients/aserebro-group/credentials.local.json."
+            ),
+            is_ours=False,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
+        await ensure_link(resource_id=aserebro_portal.id, role="uses", counterparty_id=bitrix.id)
+
+        mail_vl = await ensure_resource(
+            name="Почта vl@worldcashbox.ru",
+            type_="other",
+            url="mailto:vl@worldcashbox.ru",
+            notes=(
+                "Основная рабочая почта / заявки evobox. Также вход в клиентские Bitrix. "
+                "Пароль — у ответственного / в клиентских credentials при необходимости."
+            ),
+            is_ours=True,
+            project_id=p_infra.id,
+        )
+        await ensure_access(
+            resource_id=mail_vl.id,
+            label="Ящик",
+            login="vl@worldcashbox.ru",
+            url="mailto:vl@worldcashbox.ru",
+            instructions="Пароль не в git. При смене — обновить Bitrix 2FA clients и этот Access.",
+        )
+
+        mail_digital = await ensure_resource(
+            name="Почта worldcashbox24@mail.ru",
+            type_="other",
+            url="mailto:worldcashbox24@mail.ru",
+            notes="Заявки с digital.worldcashbox.ru.",
+            is_ours=True,
+            project_id=p_digital.id,
+        )
+        await ensure_access(
+            resource_id=mail_digital.id,
+            label="Ящик",
+            login="worldcashbox24@mail.ru",
+            url="https://e.mail.ru",
+            instructions="Пароль — у ответственного; дописать сюда при появлении в secrets.",
+        )
+
+        # --- Sites ---
         sites = [
             (
                 "worldcashbox.ru",
                 "https://worldcashbox.ru",
                 p_main,
-                "Metrika 49121116. Цели: lead_form (+ funnel add_to_cart/product_view/cart_open/"
-                "assistant_open/order_start, ecommerce). Формы → Saby CRM. "
-                "lead_form с сервера (Measurement Protocol) после успешного лида — "
-                "не теряется при блокировке ym. Живые цифры: /analytics.",
+                "Metrika 49121116. Цели: lead_form (+ funnel). Формы → Saby CRM. "
+                "lead_form Measurement Protocol после лида. Wazzup bridge /admin/wazzup. "
+                "VPS 45.11.92.217 /var/www/worldcashbox. Живые цифры: /analytics.",
                 True,
                 True,
             ),
@@ -317,9 +780,8 @@ async def main() -> None:
                 "digital.worldcashbox.ru",
                 "https://digital.worldcashbox.ru",
                 p_digital,
-                "Metrika 110560112. Цели: lead_form, assistant_open, assistant_message, phone_click; "
-                "автоцель Form submission. Заявки → почта worldcashbox24@mail.ru. "
-                "Живые цифры: /analytics.",
+                "Metrika 110560112. Заявки → worldcashbox24@mail.ru. "
+                "VPS 45.11.92.217 /var/www/digital.worldcashbox.ru. Живые цифры: /analytics.",
                 True,
                 True,
             ),
@@ -327,7 +789,7 @@ async def main() -> None:
                 "office.worldcashbox.ru",
                 "https://office.worldcashbox.ru",
                 p_office,
-                "Office SSO + техкарты",
+                "SSO issuer + техкарты / knowledge. ИИ VPS /opt/wcb-office. Autodeploy push main.",
                 False,
                 True,
             ),
@@ -335,7 +797,7 @@ async def main() -> None:
                 "kanban.worldcashbox.ru",
                 "https://kanban.worldcashbox.ru",
                 p_kanban,
-                "Доска задач команды",
+                "Доска задач. Legacy kanban.worldcashboxvl.ru → 301. ИИ VPS /var/www/kanban.",
                 False,
                 True,
             ),
@@ -343,8 +805,7 @@ async def main() -> None:
                 "evoboxvl.ru",
                 "https://evoboxvl.ru",
                 p_evobox,
-                "Metrika 110560113. Цель: lead_form. Заявки → vl@worldcashbox.ru + SBIS CRM. "
-                "Живые цифры: /analytics.",
+                "Metrika 110560113. Заявки → vl@worldcashbox.ru + Saby CRM. Живые цифры: /analytics.",
                 False,
                 False,
             ),
@@ -371,16 +832,40 @@ async def main() -> None:
             if on_regru:
                 await ensure_link(resource_id=res.id, role="registered_at", counterparty_id=regru.id)
 
-        # hub / kanban live on ИИ VPS, not Beget — still registered at Reg.ru via parent domain
+        await ensure_link(resource_id=site_by_name["worldcashbox.ru"].id, role="uses", counterparty_id=saby.id)
+        await ensure_link(resource_id=site_by_name["worldcashbox.ru"].id, role="uses", counterparty_id=wazzup.id)
+        await ensure_link(resource_id=site_by_name["evoboxvl.ru"].id, role="uses", counterparty_id=saby.id)
+        await ensure_link(
+            resource_id=site_by_name["office.worldcashbox.ru"].id,
+            role="hosted_at",
+            target_resource_id=vps_ai.id,
+        )
+        await ensure_link(
+            resource_id=site_by_name["kanban.worldcashbox.ru"].id,
+            role="hosted_at",
+            target_resource_id=vps_ai.id,
+        )
+
         hub = await ensure_resource(
             name="hub.worldcashbox.ru",
             type_="site",
             url="https://hub.worldcashbox.ru",
-            notes="Content Hub; IP 155.212.132.213",
+            notes="Content Hub; ИИ VPS /opt/wcb-content-hub · IP 155.212.132.213",
             is_ours=True,
-            project_id=p_office.id,
+            project_id=p_hub.id,
         )
         await ensure_link(resource_id=hub.id, role="registered_at", counterparty_id=regru.id)
+        await ensure_link(resource_id=hub.id, role="hosted_at", target_resource_id=vps_ai.id)
+
+        # soft-hide legacy alias if still in DB
+        legacy = (
+            await db.execute(select(Resource).where(Resource.name == "kanban.worldcashboxvl.ru"))
+        ).scalar_one_or_none()
+        if legacy and not legacy.deleted_at:
+            legacy.notes = (
+                "LEGACY → 301 на kanban.worldcashbox.ru. Не использовать как основной URL."
+            )
+            legacy.url = "https://kanban.worldcashbox.ru"
 
         # --- Marketing panels ---
         metrika = await ensure_resource(
@@ -393,7 +878,7 @@ async def main() -> None:
                 "• digital.worldcashbox.ru — 110560112\n"
                 "• evoboxvl.ru — 110560113\n"
                 "Цели JS: lead_form (+ site-specific). "
-                "worldcashbox: lead_form также через Measurement Protocol с API после Saby. "
+                "worldcashbox: lead_form также через Measurement Protocol после Saby. "
                 "CLI: yandex.py metrika <site>; marketing.py status."
             ),
             is_ours=True,
@@ -408,8 +893,7 @@ async def main() -> None:
             url="https://metrika.yandex.ru/",
             instructions=(
                 "Секреты не хранить в Office. Токен: Dev/wcb/.yandex/credentials.local.json "
-                "и на VPS для /analytics (scripts/sync_yandex_token.py). "
-                "Обход по тегу Метрики в Вебмастере — только вручную в кабинете."
+                "и на VPS для /analytics (scripts/sync_yandex_token.py)."
             ),
         )
 
@@ -420,8 +904,6 @@ async def main() -> None:
             notes=(
                 "Хосты: https://worldcashbox.ru, https://digital.worldcashbox.ru, "
                 "https://evoboxvl.ru (.yandex/sites.json). "
-                "Sitemap + verification на сайтах. "
-                "Обход счётчика Метрики по тегу — ручной шаг (нет API). "
                 "CLI: yandex.py webmaster <site>."
             ),
             is_ours=True,
@@ -434,7 +916,7 @@ async def main() -> None:
             label="OAuth / API",
             login="(кабинет Яндекса WCB)",
             url="https://webmaster.yandex.ru/",
-            instructions="Тот же OAuth, что для Метрики (.yandex/credentials.local.json). Не класть токен в Access.",
+            instructions="Тот же OAuth, что для Метрики (.yandex/credentials.local.json).",
         )
 
         gsc = await ensure_resource(
@@ -446,7 +928,7 @@ async def main() -> None:
                 "• https://worldcashbox.ru/\n"
                 "• https://digital.worldcashbox.ru/\n"
                 "• https://evoboxvl.ru/\n"
-                "Источник: .google/sites.json. CLI: google.py gsc <site>; google.py status."
+                "Источник: .google/sites.json. CLI: google.py gsc <site>."
             ),
             is_ours=True,
             counterparty_id=google.id,
@@ -458,7 +940,7 @@ async def main() -> None:
             label="Service account / OAuth",
             login="(Google Cloud WCB)",
             url="https://search.google.com/search-console",
-            instructions="Токены: Dev/wcb/.google/credentials.local.json (см. .google/README.md). Не в Office Access.",
+            instructions="Токены: Dev/wcb/.google/credentials.local.json. Не в Office Access.",
         )
 
         ga4 = await ensure_resource(
@@ -470,7 +952,7 @@ async def main() -> None:
                 "• worldcashbox — property 545686750 · G-F4MZ76NDC6\n"
                 "• digital — property 545674228 · G-BMQB4D2E78\n"
                 "• evoboxvl — property 545657057 · G-M4Z2M91TCD\n"
-                "Источник: .google/sites.json. CLI: google.py status <site>."
+                "Источник: .google/sites.json."
             ),
             is_ours=True,
             counterparty_id=google.id,
@@ -485,37 +967,22 @@ async def main() -> None:
             instructions="Те же credentials, что для GSC (.google/credentials.local.json).",
         )
 
-        marketing_sites = (
-            "worldcashbox.ru",
-            "digital.worldcashbox.ru",
-            "evoboxvl.ru",
-        )
-        for site_name in marketing_sites:
+        for site_name in ("worldcashbox.ru", "digital.worldcashbox.ru", "evoboxvl.ru"):
             site = site_by_name[site_name]
-            await ensure_link(
-                resource_id=site.id,
-                role="uses",
-                target_resource_id=metrika.id,
-            )
-            await ensure_link(
-                resource_id=site.id,
-                role="uses",
-                target_resource_id=webmaster.id,
-            )
-            await ensure_link(
-                resource_id=site.id,
-                role="uses",
-                target_resource_id=gsc.id,
-            )
-            await ensure_link(
-                resource_id=site.id,
-                role="uses",
-                target_resource_id=ga4.id,
-            )
+            await ensure_link(resource_id=site.id, role="uses", target_resource_id=metrika.id)
+            await ensure_link(resource_id=site.id, role="uses", target_resource_id=webmaster.id)
+            await ensure_link(resource_id=site.id, role="uses", target_resource_id=gsc.id)
+            await ensure_link(resource_id=site.id, role="uses", target_resource_id=ga4.id)
             await ensure_link(resource_id=site.id, role="uses", counterparty_id=yandex.id)
             await ensure_link(resource_id=site.id, role="uses", counterparty_id=google.id)
 
-        print("Seeded / updated counterparties, projects, resources, links (incl. marketing)")
+        print(
+            "Seeded tech maps:",
+            f"beget_login={'yes' if beget_creds.get('login') else 'no'}",
+            f"regru_login={'yes' if regru_creds.get('login') else 'no'}",
+            f"saby_login={'yes' if saby_creds.get('login') else 'no'}",
+            f"wazzup_key={wazzup_meta.get('has_api_key') or 'no'}",
+        )
         await db.commit()
     print("Done")
 

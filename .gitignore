@@ -6,6 +6,8 @@ node_modules/
 .next/
 data/
 secrets/
+!secrets/**/
+!secrets/**/credentials.example.json
 *.local.json
 apps/web/next-env.d.ts
 _deploy.tgz

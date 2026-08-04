@@ -35,5 +35,8 @@ bash /opt/wcb-office/deploy/server-deploy.sh
 | Reg.ru | `REGRU_CREDENTIALS_PATH`, `REGRU_PROFILE=wcb` | Whitelist IP: **`155.212.132.213`** |
 | Beget | `BEGET_CREDENTIALS_PATH` | JSON с `cloud_vps.api_token` |
 | Wazzup | `WAZZUP_CREDENTIALS_PATH`, `WAZZUP_PROFILE=wcb` | Live: каналы |
+| СБИС | `secrets/saby/credentials.local.json` | Seed Access (логин CRM); example в `secrets/saby/` |
+
+Seed (`scripts/seed.py`) при деплое подтягивает логины/пароли Beget · Reg.ru · СБИС из `secrets/*` в зашифрованный Access.
 
 Также: `deploy/setup-domains-on-vps.sh`, `deploy/fix-runtime-sso.sh`.
