@@ -36,7 +36,7 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 
 | Method | Path | Описание |
 |--------|------|----------|
-| POST | `/api/v1/auth/login` | email/password → cookies + `{access_token,user}` |
+| POST | `/api/v1/auth/login` | email/password → httpOnly cookies + `{access_token,user}` (не сохранять token в localStorage) |
 | POST | `/api/v1/auth/refresh` | cookie refresh → новый access |
 | POST | `/api/v1/auth/logout` | clear cookies |
 | GET | `/api/v1/auth/me` | текущий пользователь |

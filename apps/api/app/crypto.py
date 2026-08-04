@@ -12,6 +12,8 @@ def _fernet() -> Fernet | None:
 def encrypt_secret(value: str) -> str:
     f = _fernet()
     if f is None:
+        if settings.is_production:
+            raise RuntimeError("ENCRYPTION_KEY is required to store secrets")
         return value
     return f.encrypt(value.encode()).decode()
 
@@ -19,6 +21,8 @@ def encrypt_secret(value: str) -> str:
 def decrypt_secret(value: str) -> str:
     f = _fernet()
     if f is None:
+        if settings.is_production:
+            raise RuntimeError("ENCRYPTION_KEY is required to read secrets")
         return value
     try:
         return f.decrypt(value.encode()).decode()

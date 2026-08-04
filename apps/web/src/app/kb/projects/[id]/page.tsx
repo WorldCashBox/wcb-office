@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { api, User, getToken } from "@/lib/api";
+import { api, User } from "@/lib/api";
 import { canEditKb, KIND_OPTIONS, kindLabel, ProjectDetail, resourceTypeLabel, roleLabel } from "@/lib/kb";
 
 export default function ProjectDetailPage() {
@@ -32,10 +32,6 @@ export default function ProjectDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    if (!getToken()) {
-      window.location.href = `/login?next=/kb/projects/${id}`;
-      return;
-    }
     load().catch((e) => setError(e.message));
   }, [id, load]);
 

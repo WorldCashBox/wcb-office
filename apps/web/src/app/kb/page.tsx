@@ -4,7 +4,7 @@ import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { api, User, getToken } from "@/lib/api";
+import { api, User } from "@/lib/api";
 import { rememberRecent } from "@/lib/recent";
 import {
   cpTypeLabel,
@@ -87,10 +87,6 @@ function KnowledgeInner() {
   }
 
   useEffect(() => {
-    if (!getToken()) {
-      window.location.href = "/login?next=/kb";
-      return;
-    }
     rememberRecent({ id: "knowledge", label: "База", href: "/kb", external: false });
     const fromUrl = params.get("q") || "";
     const tab = (params.get("tab") as Seg) || "all";

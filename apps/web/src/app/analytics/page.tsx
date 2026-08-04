@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import { Shell } from "@/components/Shell";
 import {
   api,
-  getToken,
   User,
   YandexMetrikaDay,
   YandexOverview,
@@ -252,10 +251,6 @@ export default function AnalyticsPage() {
   );
 
   useEffect(() => {
-    if (!getToken()) {
-      window.location.href = "/login?next=/analytics";
-      return;
-    }
     rememberRecent({
       id: "analytics",
       label: "Аналитика",
@@ -268,7 +263,6 @@ export default function AnalyticsPage() {
   }, []);
 
   useEffect(() => {
-    if (!getToken()) return;
     load();
   }, [load]);
 

@@ -27,12 +27,14 @@ PUBLIC_URL=https://office.worldcashbox.ru
 ACCESS_TOKEN_EXPIRE_MINUTES=60
 REFRESH_TOKEN_EXPIRE_DAYS=7
 SEED_ADMIN_EMAIL=admin@worldcashbox.ru
-SEED_ADMIN_PASSWORD=changeme
+SEED_ADMIN_PASSWORD=$(openssl rand -hex 12)
 TENANT_MODULES_PATH=tenants/wcb/modules.yaml
 CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://kanban.worldcashbox.ru
 EOF
   echo "Wrote .env — save OFFICE_JWT_SECRET for hub/kanban:"
   grep OFFICE_JWT_SECRET .env
+  echo "Initial admin password (change after first login):"
+  grep SEED_ADMIN_PASSWORD .env
 fi
 
 docker compose up -d postgres

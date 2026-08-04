@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +6,7 @@ from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models import User
+from app.rate_limit import allow as rate_allow
 from app.schemas import LoginRequest, PublicConfig, TokenResponse, UserOut
 from app.security import (
     ACCESS_COOKIE,
@@ -20,6 +19,9 @@ from app.security import (
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+_LOGIN_LIMIT = 10
+_LOGIN_WINDOW_SEC = 60.0
 
 
 def _set_auth_cookies(response: Response, access: str, refresh: str) -> None:
@@ -38,12 +40,27 @@ def _set_auth_cookies(response: Response, access: str, refresh: str) -> None:
     )
 
 
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    if request.client:
+        return request.client.host
+    return "unknown"
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    ip = _client_ip(request)
+    if not rate_allow(f"login:{ip}", limit=_LOGIN_LIMIT, window_sec=_LOGIN_WINDOW_SEC):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts")
+    if not rate_allow(f"login:{payload.email.lower()}", limit=_LOGIN_LIMIT, window_sec=_LOGIN_WINDOW_SEC):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts")
     result = await db.execute(select(User).where(User.email == payload.email, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if not user or not verify_password(payload.password, user.password_hash):

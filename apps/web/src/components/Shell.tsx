@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { api, clearToken } from "@/lib/api";
+import { api, clearLegacyToken } from "@/lib/api";
 import { BrandLockup } from "@/components/BrandLockup";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { rememberRecent } from "@/lib/recent";
@@ -83,7 +83,7 @@ export function Shell({ children, userName }: { children: React.ReactNode; userN
     } catch {
       /* ignore */
     }
-    clearToken();
+    clearLegacyToken();
     router.replace("/login");
   }
 

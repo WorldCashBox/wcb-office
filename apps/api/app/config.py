@@ -4,6 +4,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 
+_INSECURE_JWT = "change-me-office-jwt-shared-with-hub-kanban"
+_INSECURE_SECRETS = frozenset({"", "change-me", "change-me-dev", _INSECURE_JWT})
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -40,6 +43,10 @@ class Settings(BaseSettings):
     yandex_oauth_token: str = ""
 
     @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() in ("production", "prod")
+
+    @property
     def issuer(self) -> str:
         return self.public_url.rstrip("/")
 
@@ -50,6 +57,23 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    def validate_production_security(self) -> None:
+        if not self.is_production:
+            return
+        errors: list[str] = []
+        if self.office_jwt_secret in _INSECURE_SECRETS or self.office_jwt_secret.startswith("change-me"):
+            errors.append("OFFICE_JWT_SECRET must be a strong unique secret")
+        if self.secret_key in _INSECURE_SECRETS or self.secret_key.startswith("change-me"):
+            errors.append("SECRET_KEY must be a strong unique secret")
+        if not self.encryption_key.strip():
+            errors.append("ENCRYPTION_KEY is required (Fernet key)")
+        if not self.cookie_secure:
+            errors.append("COOKIE_SECURE must be true")
+        if not self.cors_origin_list:
+            errors.append("CORS_ORIGINS must list allowed origins")
+        if errors:
+            raise RuntimeError("Insecure production config: " + "; ".join(errors))
 
 
 settings = Settings()

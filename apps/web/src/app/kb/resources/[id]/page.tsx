@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { api, User, getToken } from "@/lib/api";
+import { api, User } from "@/lib/api";
 import {
   Access,
   canEditKb,
@@ -80,10 +80,6 @@ export default function ResourceDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    if (!getToken()) {
-      window.location.href = `/login?next=/kb/resources/${id}`;
-      return;
-    }
     load();
   }, [id, load]);
 

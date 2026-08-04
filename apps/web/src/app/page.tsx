@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { api, ModuleItem, User, getToken } from "@/lib/api";
+import { api, ModuleItem, User } from "@/lib/api";
 import { readRecent, rememberRecent, RecentItem } from "@/lib/recent";
 
 const LOCAL_MODULES: Record<string, string> = {
@@ -30,10 +30,6 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!getToken()) {
-      window.location.href = "/login";
-      return;
-    }
     setRecent(readRecent());
     Promise.all([api<User>("/api/v1/auth/me"), api<ModuleItem[]>("/api/v1/modules")])
       .then(([u, m]) => {

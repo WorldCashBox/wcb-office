@@ -2,7 +2,7 @@
 
 import { FormEvent, Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { api, setToken } from "@/lib/api";
+import { api } from "@/lib/api";
 import { BrandLockup } from "@/components/BrandLockup";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -10,7 +10,7 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next") || "/";
-  const [email, setEmail] = useState("admin@worldcashbox.ru");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -20,12 +20,12 @@ function LoginForm() {
     setError("");
     setLoading(true);
     try {
-      const data = await api<{ access_token: string }>("/api/v1/auth/login", {
+      await api("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      setToken(data.access_token);
-      router.replace(next);
+      const dest = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      router.replace(dest);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось войти. Проверьте email и пароль.");
     } finally {

@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
-import { api, User, getToken } from "@/lib/api";
+import { api, User } from "@/lib/api";
 import {
   canEditKb,
   CP_TYPE_OPTIONS,
@@ -53,10 +53,6 @@ export default function CounterpartyDetailPage() {
   }, [id]);
 
   useEffect(() => {
-    if (!getToken()) {
-      window.location.href = `/login?next=/kb/counterparties/${id}`;
-      return;
-    }
     load().catch((e) => setError(e.message));
   }, [id, load]);
 
