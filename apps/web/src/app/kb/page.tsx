@@ -7,11 +7,11 @@ import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
 import { rememberRecent } from "@/lib/recent";
 import {
-  CP_TYPE_LABELS,
+  cpTypeLabel,
   Counterparty,
-  KIND_LABELS,
+  kindLabel,
   Project,
-  RESOURCE_TYPE_LABELS,
+  resourceTypeLabel,
   Resource,
 } from "@/lib/kb";
 
@@ -141,7 +141,7 @@ function KnowledgeInner() {
           key: `p-${p.id}`,
           href: `/kb/projects/${p.id}`,
           title: p.name,
-          kind: KIND_LABELS[p.kind] || p.kind,
+          kind: kindLabel(p.kind),
           meta: "проект",
         });
       }
@@ -152,7 +152,7 @@ function KnowledgeInner() {
           key: `c-${c.id}`,
           href: `/kb/counterparties/${c.id}`,
           title: c.name,
-          kind: CP_TYPE_LABELS[c.type] || c.type,
+          kind: cpTypeLabel(c.type),
           meta: "контрагент",
         });
       }
@@ -163,7 +163,7 @@ function KnowledgeInner() {
           key: `r-${r.id}`,
           href: `/kb/resources/${r.id}`,
           title: r.name,
-          kind: RESOURCE_TYPE_LABELS[r.type] || r.type,
+          kind: resourceTypeLabel(r.type),
           meta: r.project_name || "ресурс",
         });
       }
@@ -270,10 +270,10 @@ function KnowledgeInner() {
                   <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
                     <option value="site">сайт</option>
                     <option value="domain">домен</option>
-                    <option value="vps">VPS</option>
+                    <option value="vps">сервер</option>
                     <option value="panel">панель</option>
                     <option value="bot">бот</option>
-                    <option value="bitrix">битрикс</option>
+                    <option value="bitrix">Битрикс</option>
                     <option value="other">прочее</option>
                   </select>
                 </label>

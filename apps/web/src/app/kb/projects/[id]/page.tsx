@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
-import { KIND_LABELS, ProjectDetail, RESOURCE_TYPE_LABELS, roleLabel } from "@/lib/kb";
+import { kindLabel, ProjectDetail, resourceTypeLabel, roleLabel } from "@/lib/kb";
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -46,7 +46,7 @@ export default function ProjectDetailPage() {
         <>
           <header className="kb-detail-head">
             <h1 className="page-title">{data.name}</h1>
-            <p className="kb-detail-meta">{KIND_LABELS[data.kind] || data.kind}</p>
+            <p className="kb-detail-meta">{kindLabel(data.kind)}</p>
           </header>
 
           <section className="kb-block">
@@ -56,9 +56,7 @@ export default function ProjectDetailPage() {
               {data.resources.map((r) => (
                 <li key={r.id}>
                   <Link href={`/kb/resources/${r.id}`}>{r.name}</Link>
-                  <span className="kb-plain-list__meta">
-                    {RESOURCE_TYPE_LABELS[r.type] || r.type}
-                  </span>
+                  <span className="kb-plain-list__meta">{resourceTypeLabel(r.type)}</span>
                 </li>
               ))}
             </ul>

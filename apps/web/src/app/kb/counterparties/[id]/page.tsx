@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
-import { CP_TYPE_LABELS, CounterpartyDetail, roleLabel } from "@/lib/kb";
+import { cpTypeLabel, CounterpartyDetail, liveMetaParts, roleLabel } from "@/lib/kb";
 
 const LIVE_PROVIDERS: Record<string, "beget" | "regru" | "wazzup"> = {
   beget: "beget",
@@ -93,7 +93,7 @@ export default function CounterpartyDetailPage() {
           <header className="kb-detail-head">
             <h1 className="page-title">{data.name}</h1>
             <p className="kb-detail-meta">
-              {CP_TYPE_LABELS[data.type] || data.type}
+              {cpTypeLabel(data.type)}
               {data.contacts ? ` · ${data.contacts}` : ""}
               {cabinetUrl ? (
                 <>
@@ -141,7 +141,7 @@ export default function CounterpartyDetailPage() {
             ))}
             {data.owned_resources.length > 0 ? (
               <div className="kb-group">
-                <h3 className="kb-group__title">Кабинеты</h3>
+                <h3 className="kb-group__title">кабинеты</h3>
                 <ul className="kb-plain-list">
                   {data.owned_resources.map((r) => (
                     <li key={r.id}>
@@ -176,14 +176,7 @@ export default function CounterpartyDetailPage() {
                     const label = String(
                       item.domain || item.name || item.label || item.plainId || item.ip || `#${idx + 1}`
                     );
-                    const meta = [
-                      item.transport ? String(item.transport) : "",
-                      item.ip ? String(item.ip) : "",
-                      item.expiration_date ? `до ${item.expiration_date}` : "",
-                      item.state || item.status ? String(item.state || item.status) : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ");
+                    const meta = liveMetaParts(item).join(" · ");
                     return (
                       <li key={label + String(item.channelId || idx)}>
                         <span>{label}</span>
@@ -196,7 +189,7 @@ export default function CounterpartyDetailPage() {
 
               {data.unmatched.length > 0 ? (
                 <div className="kb-group">
-                  <h3 className="kb-group__title">Нет в техкартах</h3>
+                  <h3 className="kb-group__title">нет в техкартах</h3>
                   <ul className="kb-plain-list">
                     {data.unmatched.map((item, idx) => (
                       <li key={String(item.label || item.channelId || idx)}>

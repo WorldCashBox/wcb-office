@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User, getToken } from "@/lib/api";
-import { Access, RESOURCE_TYPE_LABELS, Resource, roleLabel } from "@/lib/kb";
+import { Access, Resource, resourceTypeLabel, roleLabel } from "@/lib/kb";
 
 type LinkRow = {
   id: string;
@@ -68,7 +68,7 @@ export default function ResourceDetailPage() {
           <header className="kb-detail-head">
             <h1 className="page-title">{resource.name}</h1>
             <p className="kb-detail-meta">
-              {RESOURCE_TYPE_LABELS[resource.type] || resource.type}
+              {resourceTypeLabel(resource.type)}
               {resource.project_id && resource.project_name ? (
                 <>
                   {" · "}

@@ -73,24 +73,24 @@ export type ProjectDetail = Project & {
 };
 
 export const ROLE_LABELS: Record<string, string> = {
-  hosted_at: "Хостится у",
-  registered_at: "Зарегистрирован у",
-  uses: "Использует",
-  dns_at: "DNS у",
-  account_of: "Кабинет",
+  hosted_at: "хостинг",
+  registered_at: "регистратор",
+  uses: "использует",
+  dns_at: "DNS",
+  account_of: "кабинет",
 };
 
 export const ROLE_REVERSE: Record<string, string> = {
-  hosted_at: "Хостит",
-  registered_at: "Домены / регистрация",
-  uses: "Связанные ресурсы",
+  hosted_at: "хостит",
+  registered_at: "домены",
+  uses: "ресурсы",
   dns_at: "DNS",
-  account_of: "Кабинеты",
+  account_of: "кабинеты",
 };
 
 export const KIND_LABELS: Record<string, string> = {
   site: "сайт",
-  bitrix: "битрикс",
+  bitrix: "Битрикс",
   partner: "партнёрка",
   app: "приложение",
   other: "прочее",
@@ -99,10 +99,10 @@ export const KIND_LABELS: Record<string, string> = {
 export const RESOURCE_TYPE_LABELS: Record<string, string> = {
   site: "сайт",
   domain: "домен",
-  vps: "VPS",
+  vps: "сервер",
   panel: "панель",
   bot: "бот",
-  bitrix: "битрикс",
+  bitrix: "Битрикс",
   hosting: "хостинг",
   other: "прочее",
 };
@@ -113,6 +113,61 @@ export const CP_TYPE_LABELS: Record<string, string> = {
   other: "прочее",
 };
 
+export const STATUS_LABELS: Record<string, string> = {
+  running: "работает",
+  active: "активен",
+  stopped: "остановлен",
+  pending: "ожидание",
+  creating: "создаётся",
+  a: "активен",
+  n: "неактивен",
+  s: "приостановлен",
+};
+
+export const TRANSPORT_LABELS: Record<string, string> = {
+  whatsapp: "WhatsApp",
+  tgapi: "Telegram",
+  telegram: "Telegram",
+  max: "MAX",
+  viber: "Viber",
+  instagram: "Instagram",
+  waba: "WhatsApp Business",
+};
+
 export function roleLabel(role: string, reverse = false): string {
-  return (reverse ? ROLE_REVERSE[role] : ROLE_LABELS[role]) || role;
+  const map = reverse ? ROLE_REVERSE : ROLE_LABELS;
+  return map[role] || role;
+}
+
+export function kindLabel(kind: string): string {
+  return KIND_LABELS[kind] || kind;
+}
+
+export function resourceTypeLabel(type: string): string {
+  return RESOURCE_TYPE_LABELS[type] || type;
+}
+
+export function cpTypeLabel(type: string): string {
+  return CP_TYPE_LABELS[type] || type;
+}
+
+export function statusLabel(value: unknown): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  return STATUS_LABELS[raw.toLowerCase()] || raw;
+}
+
+export function transportLabel(value: unknown): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  return TRANSPORT_LABELS[raw.toLowerCase()] || raw;
+}
+
+export function liveMetaParts(item: Record<string, unknown>): string[] {
+  return [
+    transportLabel(item.transport),
+    item.ip ? String(item.ip) : "",
+    item.expiration_date ? `до ${item.expiration_date}` : "",
+    statusLabel(item.state || item.status),
+  ].filter(Boolean);
 }
