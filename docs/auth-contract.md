@@ -85,6 +85,6 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 5. Смапить `sub` или `email` на локального пользователя; при отсутствии — создать stub или отказать.
 6. Нет валидной сессии → redirect на `{OFFICE_URL}/login?next={return_url}` (абсолютный URL на `*.worldcashbox.ru` допустим).
 
-Локальные пароли Hub/Kanban/site admin — fallback на переходный период (`ALLOW_LOCAL_LOGIN` / `ALLOW_LEGACY_ADMIN_LOGIN`), затем выключить.
+Локальные пароли Hub/Kanban/site admin — отключены (`ALLOW_LOCAL_LOGIN` / `ALLOW_LEGACY_ADMIN_LOGIN` только с явным `=1` для экстренного доступа). Аккаунты в БД сохраняются; вход — через Office.
 
 Seed команды: `python scripts/seed_team.py` → пароли в `secrets/team-passwords.local.json` (не в git).
