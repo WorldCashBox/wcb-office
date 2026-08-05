@@ -82,6 +82,15 @@ const NAV: NavItem[] = [
     adminOnly: true,
     match: (p) => p.startsWith("/users"),
   },
+  {
+    id: "audit",
+    href: "/audit",
+    label: "Журнал",
+    hint: "Действия",
+    external: false,
+    adminOnly: true,
+    match: (p) => p.startsWith("/audit"),
+  },
 ];
 
 type ShellProps = {
