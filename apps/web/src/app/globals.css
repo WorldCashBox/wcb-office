@@ -2799,10 +2799,43 @@ html[data-theme="dark"] .people-card.is-editing {
 }
 
 .people-row__email {
-  margin: 0 0 0.5rem;
+  margin: 0 0 0.35rem;
   color: var(--muted);
   font-size: 0.88rem;
   word-break: break-word;
+}
+
+.people-row__phone {
+  margin: 0 0 0.5rem;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.people-row__tel {
+  color: var(--ink-secondary);
+  text-decoration: none;
+}
+
+.people-row__tel:hover {
+  color: var(--brand-700);
+  text-decoration: underline;
+}
+
+html[data-theme="dark"] .people-row__tel:hover {
+  color: var(--brand-300);
+}
+
+.people-row__phone-sep {
+  color: var(--muted);
+}
+
+.people-row__ext {
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 
 .people-chips {

@@ -13,6 +13,8 @@ class UserOut(BaseModel):
     id: str
     email: str
     name: str
+    phone: str = ""
+    phone_ext: str = ""
     role: str
     org_id: str
     modules: list[str]

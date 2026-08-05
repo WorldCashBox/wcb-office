@@ -25,13 +25,15 @@ from app.security import hash_password  # noqa: E402
 
 ALL_MODULES = ["knowledge", "board", "content", "analytics", "site"]
 
-# Bitrix + Saby synced where possible (see sync_team_from_bitrix / sync_team_from_saby).
+# Bitrix + Saby synced where possible (phones/ids via sync_team_phones.py).
 TEAM = [
     {
         "email": "karishavl@bk.ru",
         "name": "Анищенко Карина Александровна",
         "role": "admin",
         "modules": ALL_MODULES,
+        "phone": "+7 (924) 730-21-18",
+        "phone_ext": "6658",
         "bitrix_id": "9",
         "saby_id": "9683",
         "aliases": ["karina@worldcashbox.ru"],
@@ -41,6 +43,8 @@ TEAM = [
         "name": "Лаумец Дмитрий Михайлович",
         "role": "admin",
         "modules": ALL_MODULES,
+        "phone": "+7 (962) 091-32-78",
+        "phone_ext": "1006",
         "bitrix_id": "689",
         "saby_id": "156472",
         "aliases": ["dmitry@worldcashbox.ru"],
@@ -50,6 +54,8 @@ TEAM = [
         "name": "Шутов Иван Павлович",
         "role": "admin",
         "modules": ALL_MODULES,
+        "phone": "+7 (919) 534-54-76",
+        "phone_ext": "1003",
         "bitrix_id": "619",
         "saby_id": "153483",
         "aliases": ["ivan@worldcashbox.ru"],
@@ -59,10 +65,11 @@ TEAM = [
         "name": "Иванова Александра Валерьевна",
         "role": "manager",
         "modules": ["knowledge"],
+        "phone": "+7 (908) 459-20-65",
+        "phone_ext": "6682",
         "bitrix_id": "611",
         "saby_id": "133346",
         "aliases": ["alexandra@worldcashbox.ru"],
-        "phone": "+79084592065",
     },
     {
         "email": "valeria@worldcashbox.ru",
@@ -71,13 +78,15 @@ TEAM = [
         "modules": ["knowledge", "content", "site"],
         "saby_id": "125423",
         "aliases": [],
-        "note": "Saby: маркетолог; email в карточке пустой",
+        "note": "Saby: email в карточке пустой",
     },
     {
         "email": "lyasya15@mail.ru",
         "name": "Борисова Алина Юрьевна",
         "role": "manager",
         "modules": ["knowledge"],
+        "phone": "+7 (902) 068-55-85",
+        "phone_ext": "8578",
         "saby_id": "99289",
         "aliases": ["alina@worldcashbox.ru"],
     },
@@ -110,6 +119,14 @@ async def main() -> None:
                 existing.name = row["name"]
                 existing.role = row["role"]
                 existing.modules = list(row["modules"])
+                if row.get("phone"):
+                    existing.phone = row["phone"]
+                if row.get("phone_ext"):
+                    existing.phone_ext = row["phone_ext"]
+                if row.get("bitrix_id"):
+                    existing.bitrix_id = str(row["bitrix_id"])
+                if row.get("saby_id"):
+                    existing.saby_id = str(row["saby_id"])
                 if existing.email != email:
                     clash = (
                         await db.execute(
@@ -127,7 +144,7 @@ async def main() -> None:
                         "email": existing.email,
                         "name": row["name"],
                         "password": None,
-                        "note": "modules/role/name/email synced from Bitrix mapping",
+                        "note": "profile synced from team seed",
                     }
                 )
                 continue
@@ -136,8 +153,12 @@ async def main() -> None:
                 User(
                     email=email,
                     name=row["name"],
+                    phone=row.get("phone") or "",
+                    phone_ext=row.get("phone_ext") or "",
                     role=row["role"],
                     modules=list(row["modules"]),
+                    bitrix_id=str(row["bitrix_id"]) if row.get("bitrix_id") else None,
+                    saby_id=str(row["saby_id"]) if row.get("saby_id") else None,
                     password_hash=hash_password(password),
                     org_id="wcb",
                 )

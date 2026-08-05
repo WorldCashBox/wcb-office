@@ -25,6 +25,8 @@ type UserCreateOut = User & { temporary_password?: string | null };
 type Draft = {
   name: string;
   email: string;
+  phone: string;
+  phone_ext: string;
   role: string;
   modules: string[];
   password: string;
@@ -40,6 +42,8 @@ type Notice = {
 const emptyDraft = (): Draft => ({
   name: "",
   email: "",
+  phone: "",
+  phone_ext: "",
   role: "manager",
   modules: ["knowledge"],
   password: "",
@@ -132,8 +136,11 @@ export default function UsersPage() {
     return users.filter((u) => {
       if (roleFilter !== "all" && u.role !== roleFilter) return false;
       if (!needle) return true;
+      const phone = `${u.phone || ""} ${u.phone_ext || ""}`.toLowerCase();
       return (
-        u.name.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle)
+        u.name.toLowerCase().includes(needle) ||
+        u.email.toLowerCase().includes(needle) ||
+        phone.includes(needle)
       );
     });
   }, [users, q, roleFilter]);
@@ -147,6 +154,8 @@ export default function UsersPage() {
       const body: Record<string, unknown> = {
         name: draft.name.trim(),
         email: draft.email.trim(),
+        phone: draft.phone.trim(),
+        phone_ext: draft.phone_ext.trim(),
         role: draft.role,
         modules: draft.modules,
       };
@@ -181,6 +190,8 @@ export default function UsersPage() {
     setEditDraft({
       name: u.name,
       email: u.email,
+      phone: u.phone || "",
+      phone_ext: u.phone_ext || "",
       role: u.role,
       modules: [...u.modules],
       password: "",
@@ -201,6 +212,8 @@ export default function UsersPage() {
     try {
       const body: Record<string, unknown> = {
         name: editDraft.name.trim(),
+        phone: editDraft.phone.trim(),
+        phone_ext: editDraft.phone_ext.trim(),
         role: editDraft.role,
         modules: editDraft.modules,
       };
@@ -384,6 +397,25 @@ export default function UsersPage() {
                 </select>
               </label>
               <label className="field">
+                Телефон
+                <input
+                  type="tel"
+                  value={draft.phone}
+                  onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                  placeholder="+7…"
+                  autoComplete="tel"
+                />
+              </label>
+              <label className="field">
+                Внутренний
+                <input
+                  value={draft.phone_ext}
+                  onChange={(e) => setDraft({ ...draft, phone_ext: e.target.value })}
+                  placeholder="1006"
+                  inputMode="numeric"
+                />
+              </label>
+              <label className="field">
                 Пароль
                 <input
                   type="text"
@@ -439,7 +471,7 @@ export default function UsersPage() {
             className="input"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Имя или email…"
+            placeholder="Имя, email или телефон…"
             autoComplete="off"
           />
         </div>
@@ -533,6 +565,29 @@ export default function UsersPage() {
                           </select>
                         </label>
                         <label className="field">
+                          Телефон
+                          <input
+                            type="tel"
+                            value={editDraft.phone}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, phone: e.target.value })
+                            }
+                            placeholder="+7…"
+                            autoComplete="tel"
+                          />
+                        </label>
+                        <label className="field">
+                          Внутренний
+                          <input
+                            value={editDraft.phone_ext}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, phone_ext: e.target.value })
+                            }
+                            placeholder="1006"
+                            inputMode="numeric"
+                          />
+                        </label>
+                        <label className="field">
                           Новый пароль
                           <input
                             type="text"
@@ -596,6 +651,21 @@ export default function UsersPage() {
                           </span>
                         </div>
                         <p className="people-row__email">{u.email}</p>
+                        {u.phone || u.phone_ext ? (
+                          <p className="people-row__phone">
+                            {u.phone ? (
+                              <a className="people-row__tel" href={`tel:${u.phone.replace(/\s/g, "")}`}>
+                                {u.phone}
+                              </a>
+                            ) : null}
+                            {u.phone && u.phone_ext ? (
+                              <span className="people-row__phone-sep">·</span>
+                            ) : null}
+                            {u.phone_ext ? (
+                              <span className="people-row__ext">вн. {u.phone_ext}</span>
+                            ) : null}
+                          </p>
+                        ) : null}
                         <ul className="people-chips" aria-label="Модули">
                           {u.modules.length ? (
                             u.modules.map((m) => (

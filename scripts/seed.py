@@ -173,6 +173,13 @@ async def ensure_schema() -> None:
                 """
             )
         )
+        for stmt in (
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(64) NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_ext VARCHAR(32) NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS bitrix_id VARCHAR(64)",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS saby_id VARCHAR(64)",
+        ):
+            await conn.execute(text(stmt))
 
 
 async def main() -> None:

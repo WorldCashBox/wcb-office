@@ -57,11 +57,16 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[str] = mapped_column(String(64), default="")
+    phone_ext: Mapped[str] = mapped_column(String(32), default="")
     role: Mapped[str] = mapped_column(String(50), default=UserRole.MANAGER.value)
     org_id: Mapped[str] = mapped_column(String(100), default="wcb")
     modules: Mapped[list] = mapped_column(
         JSONB, default=lambda: ["knowledge", "board", "content", "analytics", "site"]
     )
+    # External CRM ids for sync — not shown in UI
+    bitrix_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    saby_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
