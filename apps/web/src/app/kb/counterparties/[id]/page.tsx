@@ -14,6 +14,8 @@ import {
   cpTypeLabel,
   CounterpartyDetail,
   liveMetaParts,
+  livePartialErrorHints,
+  liveSummaryItems,
   roleLabel,
 } from "@/lib/kb";
 
@@ -152,12 +154,34 @@ export default function CounterpartyDetailPage() {
     setAccesses((prev) => prev.map((a) => (a.id === accessId ? { ...a, secret: null } : a)));
   }
 
+  const livePayload =
+    data?.live?.payload && typeof data.live.payload === "object"
+      ? (data.live.payload as Record<string, unknown>)
+      : null;
+
   const liveItems = (() => {
-    const payload = data?.live?.payload;
-    if (!payload || typeof payload !== "object") return [] as Array<Record<string, unknown>>;
-    const items = (payload as { items?: unknown }).items;
+    if (!livePayload) return [] as Array<Record<string, unknown>>;
+    const items = livePayload.items;
     return Array.isArray(items) ? (items as Array<Record<string, unknown>>) : [];
   })();
+
+  const liveCloudServices = (() => {
+    if (!livePayload) return [] as Array<Record<string, unknown>>;
+    const services = livePayload.cloud_services;
+    return Array.isArray(services) ? (services as Array<Record<string, unknown>>) : [];
+  })();
+
+  const liveSummary = liveSummaryItems(livePayload);
+  const livePartialErrors = livePartialErrorHints(
+    Array.isArray(livePayload?.partial_errors) ? (livePayload!.partial_errors as unknown[]) : []
+  );
+  const liveListTitle =
+    providerKey === "regru" ? "домены" : providerKey === "beget" ? "серверы" : "каналы";
+  const liveEmpty =
+    !data?.live?.error &&
+    liveItems.length === 0 &&
+    liveCloudServices.length === 0 &&
+    liveSummary.length === 0;
 
   const linkedResourceIds = new Set(
     (data?.links_by_role || []).flatMap((g) => g.items.map((i) => i.resource_id))
@@ -355,6 +379,7 @@ export default function CounterpartyDetailPage() {
 
           {secretsOk && providerKey ? (
             <section className="kb-block kb-live">
+              {/* TODO(notifications): surface balance/expiry alerts here when Office notifications exist */}
               <div className="kb-live__head">
                 <h2 className="section-title kb-live__title">{LIVE_TITLES[providerKey]}</h2>
                 <button
@@ -368,28 +393,84 @@ export default function CounterpartyDetailPage() {
                   {refreshing ? "Обновляю…" : "Обновить"}
                 </button>
               </div>
-              {data.live?.fetched_at ? (
-                <p className="kb-detail-meta">
-                  {new Date(data.live.fetched_at).toLocaleString("ru-RU")}
+              <p className="kb-detail-meta">
+                данные из кабинета
+                {data.live?.fetched_at
+                  ? ` · ${new Date(data.live.fetched_at).toLocaleString("ru-RU")}`
+                  : ""}
+              </p>
+              {liveSummary.length > 0 ? (
+                <p className="kb-live__summary" aria-live="polite">
+                  {liveSummary.map((part, idx) => (
+                    <span key={part.label + part.value}>
+                      {idx > 0 ? (
+                        <span className="kb-live__sep" aria-hidden="true">
+                          ·
+                        </span>
+                      ) : null}
+                      <span className={part.warn ? "kb-live__warn" : undefined}>
+                        {part.label} <strong className="kb-live__num">{part.value}</strong>
+                      </span>
+                    </span>
+                  ))}
                 </p>
               ) : null}
               {data.live?.error ? <p className="error">{data.live.error}</p> : null}
+              {livePartialErrors.length > 0 ? (
+                <p className="muted kb-live__partial" role="status">
+                  Частично: {livePartialErrors.join("; ")}
+                </p>
+              ) : null}
+
+              {liveEmpty ? (
+                <p className="empty-hint">Пока нет данных. Нажмите «Обновить».</p>
+              ) : null}
 
               {liveItems.length > 0 ? (
-                <ul className="kb-plain-list">
-                  {liveItems.map((item, idx) => {
-                    const label = String(
-                      item.domain || item.name || item.label || item.plainId || item.ip || `#${idx + 1}`
-                    );
-                    const meta = liveMetaParts(item).join(" · ");
-                    return (
-                      <li key={label + String(item.channelId || idx)}>
-                        <span>{label}</span>
-                        {meta ? <span className="kb-plain-list__meta">{meta}</span> : null}
-                      </li>
-                    );
-                  })}
-                </ul>
+                <div className="kb-group">
+                  <h3 className="kb-group__title">{liveListTitle}</h3>
+                  <ul className="kb-plain-list">
+                    {liveItems.map((item, idx) => {
+                      const label = String(
+                        item.domain || item.name || item.label || item.plainId || item.ip || `#${idx + 1}`
+                      );
+                      const meta = liveMetaParts(item).join(" · ");
+                      const warn = item.expiring_soon === true;
+                      return (
+                        <li key={label + String(item.channelId || item.id || idx)}>
+                          <span>{label}</span>
+                          {meta ? (
+                            <span
+                              className={
+                                warn ? "kb-plain-list__meta kb-plain-list__meta--warn" : "kb-plain-list__meta"
+                              }
+                            >
+                              {meta}
+                            </span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
+
+              {liveCloudServices.length > 0 ? (
+                <div className="kb-group">
+                  <h3 className="kb-group__title">облачные сервисы</h3>
+                  <ul className="kb-plain-list">
+                    {liveCloudServices.map((item, idx) => {
+                      const label = String(item.name || item.id || `#${idx + 1}`);
+                      const meta = liveMetaParts(item).join(" · ");
+                      return (
+                        <li key={String(item.id || label)}>
+                          <span>{label}</span>
+                          {meta ? <span className="kb-plain-list__meta">{meta}</span> : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               ) : null}
 
               {data.unmatched.length > 0 ? (

@@ -182,13 +182,184 @@ export function transportLabel(value: unknown): string {
   return TRANSPORT_LABELS[raw.toLowerCase()] || raw;
 }
 
+function formatMoney(value: unknown, currency = "RUR"): string {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return "";
+  const cur = currency === "RUR" || currency === "RUB" ? "₽" : String(currency);
+  return `${n.toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ${cur}`;
+}
+
+function formatDiskRu(mbOrGb: unknown, unit: "mb" | "gb"): string {
+  const n = typeof mbOrGb === "number" ? mbOrGb : Number(mbOrGb);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (unit === "gb") return `${n} ГБ`;
+  if (n >= 1024) return `${Math.round(n / 1024)} ГБ`;
+  return `${Math.round(n)} МБ`;
+}
+
+function formatQuota(usedMb: unknown, limitMb: unknown): string {
+  const used = typeof usedMb === "number" ? usedMb : Number(usedMb);
+  const limit = typeof limitMb === "number" ? limitMb : Number(limitMb);
+  if (!Number.isFinite(used) || !Number.isFinite(limit)) return "";
+  const usedLabel = used >= 1024 ? `${(used / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ГБ` : `${used} МБ`;
+  const limitLabel =
+    limit >= 1024
+      ? `${Math.round(limit / 1024).toLocaleString("ru-RU")} ГБ`
+      : `${limit.toLocaleString("ru-RU")} МБ`;
+  return `${usedLabel} из ${limitLabel}`;
+}
+
+function formatExpiryDate(raw: unknown): string {
+  const text = String(raw || "").trim();
+  if (!text) return "";
+  const m = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}.${m[2]}.${m[1]}`;
+  return text;
+}
+
+export type LiveSummaryItem = {
+  label: string;
+  value: string;
+  warn?: boolean;
+};
+
+/** Account / bills summary for live provider blocks. */
+export function liveSummaryItems(
+  payload: Record<string, unknown> | null | undefined
+): LiveSummaryItem[] {
+  if (!payload || typeof payload !== "object") return [];
+  const account =
+    payload.account && typeof payload.account === "object"
+      ? (payload.account as Record<string, unknown>)
+      : {};
+  const bills =
+    payload.bills && typeof payload.bills === "object"
+      ? (payload.bills as Record<string, unknown>)
+      : {};
+  const items: LiveSummaryItem[] = [];
+  const currency = String(account.currency || "RUR");
+  const balance = formatMoney(account.balance, currency);
+  if (balance) {
+    const balNum = Number(account.balance);
+    items.push({
+      label: "баланс",
+      value: balance,
+      warn: Number.isFinite(balNum) && balNum < 100,
+    });
+  }
+  if (account.plan) items.push({ label: "план", value: String(account.plan) });
+  const credit = formatMoney(account.credit, currency);
+  if (credit && Number(account.credit) > 0) items.push({ label: "кредит", value: credit });
+  const rate = formatMoney(account.rate_month, "RUR");
+  if (rate) items.push({ label: "хостинг", value: `${rate}/мес` });
+  if (account.sites != null && account.sites !== "") {
+    const limit =
+      account.sites_limit != null && account.sites_limit !== "" ? ` из ${account.sites_limit}` : "";
+    items.push({ label: "сайты", value: `${account.sites}${limit}` });
+  }
+  const quota = formatQuota(account.quota_mb, account.quota_limit_mb);
+  if (quota) items.push({ label: "диск", value: quota });
+  const unpaid = Number(bills.unpaid_count || 0);
+  if (unpaid > 0) {
+    const total = formatMoney(bills.unpaid_total, currency);
+    items.push({
+      label: unpaid === 1 ? "счёт" : "счета",
+      value: total ? `${unpaid}, ${total}` : String(unpaid),
+      warn: true,
+    });
+  }
+  return items;
+}
+
+/** @deprecated use liveSummaryItems */
+export function liveSummaryParts(payload: Record<string, unknown> | null | undefined): string[] {
+  return liveSummaryItems(payload).map((p) => `${p.label} ${p.value}`);
+}
+
 export function liveMetaParts(item: Record<string, unknown>): string[] {
+  const daysLeft = typeof item.days_left === "number" ? item.days_left : null;
+  const expiryDate = formatExpiryDate(item.expiration_date);
+  let expiry = "";
+  if (expiryDate && daysLeft != null) {
+    expiry =
+      item.expiring_soon === true
+        ? `до ${expiryDate}, ещё ${daysLeft} дн`
+        : `до ${expiryDate}`;
+  } else if (expiryDate) {
+    expiry = `до ${expiryDate}`;
+  } else if (daysLeft != null) {
+    expiry = item.expiring_soon === true ? `ещё ${daysLeft} дн` : `через ${daysLeft} дн`;
+  }
+
+  const cpu =
+    item.cpu != null && item.cpu !== ""
+      ? (() => {
+          const n = Number(item.cpu);
+          if (!Number.isFinite(n)) return `${item.cpu} ядра`;
+          const m10 = n % 10;
+          const m100 = n % 100;
+          if (m10 === 1 && m100 !== 11) return `${n} ядро`;
+          if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return `${n} ядра`;
+          return `${n} ядер`;
+        })()
+      : "";
+  const mem =
+    item.memory_mb != null && item.memory_mb !== ""
+      ? (() => {
+          const size = formatDiskRu(item.memory_mb, "mb");
+          return size ? `${size} ОЗУ` : "";
+        })()
+      : "";
+  const disk =
+    item.disk_gb != null && item.disk_gb !== ""
+      ? `${formatDiskRu(item.disk_gb, "gb")} диск`
+      : item.disk_used_mb != null
+        ? (() => {
+            const size = formatDiskRu(item.disk_used_mb, "mb");
+            return size ? `${size} занято` : "";
+          })()
+        : "";
+  const price =
+    item.price_month != null && item.price_month !== ""
+      ? `${Number(item.price_month).toLocaleString("ru-RU")} ₽/мес`
+      : "";
+
   return [
     transportLabel(item.transport),
     item.ip ? String(item.ip) : "",
-    item.expiration_date ? `до ${item.expiration_date}` : "",
+    cpu,
+    mem,
+    disk,
+    price,
+    item.os ? String(item.os) : "",
+    item.config ? String(item.config) : "",
+    expiry,
     statusLabel(item.state || item.status),
   ].filter(Boolean);
+}
+
+/** Turn API partial_errors into short Russian hints. */
+export function livePartialErrorHints(errors: unknown[]): string[] {
+  const out: string[] = [];
+  for (const raw of errors) {
+    const text = String(raw || "").trim();
+    if (!text) continue;
+    const lower = text.toLowerCase();
+    if (lower.includes("access_denied_from_ip")) {
+      out.push("IP не в белом списке API");
+    } else if (lower.startsWith("balance:")) {
+      out.push("баланс недоступен");
+    } else if (lower.startsWith("bills:")) {
+      out.push("счета недоступны");
+    } else if (lower.startsWith("account:")) {
+      out.push("данные аккаунта недоступны");
+    } else if (lower.startsWith("cloud:")) {
+      out.push("облачные сервисы недоступны");
+    } else {
+      out.push("часть данных недоступна");
+    }
+  }
+  return [...new Set(out)];
 }
 
 /** Human hint vs tech block. Seed uses `\\n---\\n` between them. */
@@ -205,3 +376,4 @@ export function splitAccessInstructions(raw: string): { human: string; tech: str
   }
   return { human: text, tech: "" };
 }
+

@@ -315,6 +315,197 @@ html[data-theme="dark"] .side-nav__link.is-active {
   font-size: 0.9rem;
 }
 
+/* —— Notifications bell —— */
+.notif {
+  position: relative;
+}
+
+.notif__btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background var(--ease-color) 0.15s, border-color var(--ease-color) 0.15s,
+    color var(--ease-color) 0.15s;
+}
+
+.notif__btn:hover,
+.notif.is-open .notif__btn {
+  background: var(--nav-hover);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.notif__icon {
+  display: flex;
+  line-height: 0;
+}
+
+.notif__badge {
+  position: absolute;
+  top: -0.2rem;
+  right: -0.2rem;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+  text-align: center;
+}
+
+.notif__panel {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  width: min(22rem, calc(100vw - 1.5rem));
+  max-height: min(28rem, 70vh);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--ink) 12%, transparent);
+  z-index: calc(var(--z-header) + 5);
+  overflow: hidden;
+}
+
+.notif__panel:focus {
+  outline: none;
+}
+
+.notif__panel:focus-visible {
+  outline: 2px solid var(--brand-600);
+  outline-offset: 2px;
+}
+
+.notif__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.notif__title {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.notif__all {
+  font-size: 0.8rem;
+  min-height: 44px;
+  padding: 0.45rem 0.75rem;
+}
+
+.notif__list {
+  overflow: auto;
+  flex: 1;
+}
+
+.notif__empty {
+  margin: 0;
+  padding: 1.25rem 0.85rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.notif__item {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.75rem 0.85rem;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.notif__item:last-child {
+  border-bottom: 0;
+}
+
+.notif__item:hover {
+  background: var(--surface-muted);
+}
+
+.notif__item.is-unread {
+  background: color-mix(in srgb, var(--brand-100) 45%, var(--surface));
+}
+
+html[data-theme="dark"] .notif__item.is-unread {
+  background: color-mix(in srgb, var(--brand-800) 35%, var(--surface));
+}
+
+.notif__item.is-high .notif__item-title {
+  color: var(--danger);
+}
+
+.notif__item-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.notif__item-title {
+  font-size: 0.88rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.notif__item-body {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.notif__item-meta {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+
+.notif__item-chevron {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  font-weight: 400;
+}
+
+.notif__item.has-link:hover .notif__item-chevron {
+  color: var(--ink);
+}
+
 .main {
   width: min(920px, 100%);
   margin: 0 auto;
@@ -1491,6 +1682,44 @@ html[data-theme="dark"] .kb-plain-list a:hover {
 
 .kb-live {
   padding-top: 0.15rem;
+}
+
+.kb-live__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0;
+  margin: 0.55rem 0 0;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.kb-live__sep {
+  margin: 0 0.45rem;
+  color: var(--muted);
+}
+
+.kb-live__num {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.kb-live__warn,
+.kb-live__warn .kb-live__num {
+  color: var(--danger);
+}
+
+.kb-live__partial {
+  margin: 0.35rem 0 0;
+  font-size: 0.86rem;
+}
+
+.kb-plain-list__meta--warn {
+  color: var(--danger);
 }
 
 a.card-btn {

@@ -5,7 +5,10 @@
 **Production:** https://office.worldcashbox.ru  
 **Техкарты:** https://office.worldcashbox.ru/kb
 
-Связность: проекты ↔ ресурсы ↔ контрагенты (роли `hosted_at` / `registered_at` / …). На карточках Beget и Reg.ru — live-инвентарь API (только WCB). Credentials: см. `deploy/README.md` и `.env.example`.
+Связность: проекты ↔ ресурсы ↔ контрагенты (роли `hosted_at` / `registered_at` / …). На карточках Beget и Reg.ru — live-инвентарь API (только WCB): баланс, тариф, VPS/домены, облачные сервисы Beget. Credentials: см. `deploy/README.md` и `.env.example`.
+
+**Уведомления:** in-app колокольчик в шапке. При refresh Beget/Reg.ru — алерты (низкий баланс, квота, неоплаченные счета, домены ≤30 дней). Канал `web` сейчас; `telegram` заложен (позже → notify.letscore.tech).
+
 **Аналитика:** https://office.worldcashbox.ru/analytics
 
 ## Локально
