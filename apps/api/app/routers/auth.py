@@ -17,6 +17,7 @@ from app.security import (
     decode_token,
     verify_password,
 )
+from app.services import audit as audit_svc
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -40,15 +41,6 @@ def _set_auth_cookies(response: Response, access: str, refresh: str) -> None:
     )
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    if request.client:
-        return request.client.host
-    return "unknown"
-
-
 @router.post("/login", response_model=TokenResponse)
 async def login(
     payload: LoginRequest,
@@ -56,7 +48,7 @@ async def login(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
-    ip = _client_ip(request)
+    ip = audit_svc.client_ip(request) or "unknown"
     if not rate_allow(f"login:{ip}", limit=_LOGIN_LIMIT, window_sec=_LOGIN_WINDOW_SEC):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts")
     if not rate_allow(f"login:{payload.email.lower()}", limit=_LOGIN_LIMIT, window_sec=_LOGIN_WINDOW_SEC):
@@ -64,10 +56,28 @@ async def login(
     result = await db.execute(select(User).where(User.email == payload.email, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if not user or not verify_password(payload.password, user.password_hash):
+        await audit_svc.record(
+            db,
+            action="login_failed",
+            entity_type="session",
+            meta={"email": payload.email.lower()},
+            ip=ip,
+        )
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     access = create_access_token(user)
     refresh = create_refresh_token(user)
     _set_auth_cookies(response, access, refresh)
+    await audit_svc.record(
+        db,
+        action="login",
+        actor=user,
+        entity_type="session",
+        entity_id=user.id,
+        meta={"email": user.email},
+        ip=ip,
+    )
+    await db.commit()
     return TokenResponse(access_token=access, user=UserOut.model_validate(user))
 
 
@@ -95,7 +105,31 @@ async def refresh(
 
 
 @router.post("/logout")
-async def logout(response: Response) -> dict:
+async def logout(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    actor: User | None = None
+    token = request.cookies.get(ACCESS_COOKIE)
+    if token:
+        try:
+            payload = decode_token(token, expected_type="access")
+            result = await db.execute(
+                select(User).where(User.id == payload.get("sub"), User.deleted_at.is_(None))
+            )
+            actor = result.scalar_one_or_none()
+        except ValueError:
+            actor = None
+    await audit_svc.record(
+        db,
+        action="logout",
+        actor=actor,
+        entity_type="session",
+        entity_id=actor.id if actor else None,
+        request=request,
+    )
+    await db.commit()
     kw = cookie_kwargs()
     response.delete_cookie(ACCESS_COOKIE, **{k: v for k, v in kw.items() if k != "max_age"})
     response.delete_cookie(REFRESH_COOKIE, **{k: v for k, v in kw.items() if k != "max_age"})

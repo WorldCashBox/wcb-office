@@ -18,7 +18,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.crypto import encrypt_secret
 from app.database import SessionLocal, engine
-from app.models import Access, Base, Counterparty, Project, Resource, ResourceLink, User
+from app.models import Access, AuditEvent, Base, Counterparty, Project, Resource, ResourceLink, User  # noqa: F401
 from app.security import hash_password
 
 WCB_ROOT = ROOT.parent

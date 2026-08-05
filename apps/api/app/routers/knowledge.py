@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -21,6 +21,12 @@ from app.models import (
     ResourceLink,
     User,
 )
+from app.services import audit as audit_svc
+from app.services import beget as beget_svc
+from app.services import integration_alerts
+from app.services import match as match_svc
+from app.services import regru as regru_svc
+from app.services import wazzup as wazzup_svc
 from app.schemas import (
     AccessIn,
     AccessOut,
@@ -39,11 +45,6 @@ from app.schemas import (
     ResourceLinkOut,
     ResourceOut,
 )
-from app.services import beget as beget_svc
-from app.services import integration_alerts
-from app.services import match as match_svc
-from app.services import regru as regru_svc
-from app.services import wazzup as wazzup_svc
 
 router = APIRouter(
     prefix="/knowledge",
@@ -172,6 +173,15 @@ async def create_counterparty(
 ) -> CounterpartyOut:
     row = Counterparty(**payload.model_dump())
     db.add(row)
+    await db.flush()
+    await audit_svc.record(
+        db,
+        action="create",
+        actor=user,
+        entity_type="counterparty",
+        entity_id=row.id,
+        meta={"name": row.name, "type": row.type},
+    )
     await db.commit()
     await db.refresh(row)
     return CounterpartyOut.model_validate(row)
@@ -296,6 +306,14 @@ async def update_counterparty(
         raise HTTPException(status_code=404, detail="Not found")
     for k, v in payload.model_dump().items():
         setattr(row, k, v)
+    await audit_svc.record(
+        db,
+        action="update",
+        actor=user,
+        entity_type="counterparty",
+        entity_id=row.id,
+        meta={"name": row.name, "type": row.type},
+    )
     await db.commit()
     await db.refresh(row)
     return CounterpartyOut.model_validate(row)
@@ -311,6 +329,14 @@ async def delete_counterparty(
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="Not found")
     row.deleted_at = datetime.now(UTC)
+    await audit_svc.record(
+        db,
+        action="delete",
+        actor=user,
+        entity_type="counterparty",
+        entity_id=row.id,
+        meta={"name": row.name},
+    )
     await db.commit()
     return {"ok": True}
 
@@ -340,6 +366,15 @@ async def create_project(
 ) -> ProjectOut:
     row = Project(**payload.model_dump())
     db.add(row)
+    await db.flush()
+    await audit_svc.record(
+        db,
+        action="create",
+        actor=user,
+        entity_type="project",
+        entity_id=row.id,
+        meta={"name": row.name, "kind": row.kind},
+    )
     await db.commit()
     await db.refresh(row)
     return ProjectOut.model_validate(row)
@@ -411,6 +446,14 @@ async def update_project(
         raise HTTPException(status_code=404, detail="Not found")
     for k, v in payload.model_dump().items():
         setattr(row, k, v)
+    await audit_svc.record(
+        db,
+        action="update",
+        actor=user,
+        entity_type="project",
+        entity_id=row.id,
+        meta={"name": row.name, "kind": row.kind},
+    )
     await db.commit()
     await db.refresh(row)
     return ProjectOut.model_validate(row)
@@ -426,6 +469,14 @@ async def delete_project(
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="Not found")
     row.deleted_at = datetime.now(UTC)
+    await audit_svc.record(
+        db,
+        action="delete",
+        actor=user,
+        entity_type="project",
+        entity_id=row.id,
+        meta={"name": row.name},
+    )
     await db.commit()
     return {"ok": True}
 
@@ -492,6 +543,15 @@ async def create_resource(
 ) -> ResourceOut:
     row = Resource(**payload.model_dump())
     db.add(row)
+    await db.flush()
+    await audit_svc.record(
+        db,
+        action="create",
+        actor=user,
+        entity_type="resource",
+        entity_id=row.id,
+        meta={"name": row.name, "type": row.type, "is_ours": row.is_ours},
+    )
     await db.commit()
     await db.refresh(row, attribute_names=["project", "counterparty"])
     # reload relations
@@ -517,6 +577,14 @@ async def update_resource(
         raise HTTPException(status_code=404, detail="Not found")
     for k, v in payload.model_dump().items():
         setattr(row, k, v)
+    await audit_svc.record(
+        db,
+        action="update",
+        actor=user,
+        entity_type="resource",
+        entity_id=row.id,
+        meta={"name": row.name, "type": row.type, "is_ours": row.is_ours},
+    )
     await db.commit()
     row = (
         await db.execute(
@@ -538,6 +606,14 @@ async def delete_resource(
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="Not found")
     row.deleted_at = datetime.now(UTC)
+    await audit_svc.record(
+        db,
+        action="delete",
+        actor=user,
+        entity_type="resource",
+        entity_id=row.id,
+        meta={"name": row.name},
+    )
     await db.commit()
     return {"ok": True}
 
@@ -612,6 +688,20 @@ async def create_resource_link(
             target_resource_id=payload.target_resource_id,
         )
         db.add(link)
+    await db.flush()
+    await audit_svc.record(
+        db,
+        action="create",
+        actor=user,
+        entity_type="resource_link",
+        entity_id=link.id,
+        meta={
+            "resource_id": resource_id,
+            "role": link.role,
+            "counterparty_id": link.counterparty_id,
+            "target_resource_id": link.target_resource_id,
+        },
+    )
     await db.commit()
     link = (
         await db.execute(
@@ -637,6 +727,14 @@ async def delete_link(
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="Not found")
     row.deleted_at = datetime.now(UTC)
+    await audit_svc.record(
+        db,
+        action="delete",
+        actor=user,
+        entity_type="resource_link",
+        entity_id=row.id,
+        meta={"resource_id": row.resource_id, "role": row.role},
+    )
     await db.commit()
     return {"ok": True}
 
@@ -664,6 +762,7 @@ async def list_accesses(
 @router.post("/accesses", response_model=AccessOut)
 async def create_access(
     payload: AccessIn,
+    request: Request,
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> AccessOut:
@@ -676,6 +775,20 @@ async def create_access(
         instructions=payload.instructions,
     )
     db.add(row)
+    await db.flush()
+    await audit_svc.record(
+        db,
+        action="create",
+        actor=user,
+        entity_type="access",
+        entity_id=row.id,
+        meta={
+            "resource_id": row.resource_id,
+            "label": row.label,
+            "has_secret": bool(payload.secret),
+        },
+        request=request,
+    )
     await db.commit()
     await db.refresh(row)
     return _access_out(row, reveal=False, show_credentials=True)
@@ -684,12 +797,23 @@ async def create_access(
 @router.get("/accesses/{item_id}/secret", response_model=AccessSecretOut)
 async def reveal_secret(
     item_id: str,
+    request: Request,
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> AccessSecretOut:
     row = await db.get(Access, item_id)
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="Not found")
+    await audit_svc.record(
+        db,
+        action="reveal",
+        actor=user,
+        entity_type="access",
+        entity_id=row.id,
+        meta={"resource_id": row.resource_id, "label": row.label, "has_secret": bool(row.secret_encrypted)},
+        request=request,
+    )
+    await db.commit()
     if not row.secret_encrypted:
         return AccessSecretOut(secret="")
     return AccessSecretOut(secret=decrypt_secret(row.secret_encrypted))
@@ -699,6 +823,7 @@ async def reveal_secret(
 async def update_access(
     item_id: str,
     payload: AccessUpdateIn,
+    request: Request,
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> AccessOut:
@@ -709,8 +834,22 @@ async def update_access(
     row.login = payload.login
     row.url = payload.url
     row.instructions = payload.instructions
-    if payload.secret is not None:
+    secret_changed = payload.secret is not None
+    if secret_changed:
         row.secret_encrypted = encrypt_secret(payload.secret) if payload.secret else ""
+    await audit_svc.record(
+        db,
+        action="update",
+        actor=user,
+        entity_type="access",
+        entity_id=row.id,
+        meta={
+            "resource_id": row.resource_id,
+            "label": row.label,
+            "secret_changed": secret_changed,
+        },
+        request=request,
+    )
     await db.commit()
     await db.refresh(row)
     return _access_out(row, reveal=False, show_credentials=True)
@@ -719,6 +858,7 @@ async def update_access(
 @router.delete("/accesses/{item_id}")
 async def delete_access(
     item_id: str,
+    request: Request,
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -726,6 +866,15 @@ async def delete_access(
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="Not found")
     row.deleted_at = datetime.now(UTC)
+    await audit_svc.record(
+        db,
+        action="delete",
+        actor=user,
+        entity_type="access",
+        entity_id=row.id,
+        meta={"resource_id": row.resource_id, "label": row.label},
+        request=request,
+    )
     await db.commit()
     return {"ok": True}
 
@@ -841,9 +990,26 @@ async def refresh_integration(
         snap = await _upsert_snapshot(db, provider, payload=payload, error="")
         if provider in ("beget", "regru"):
             await integration_alerts.emit_from_provider(db, provider, payload)
-            await db.commit()
+        await audit_svc.record(
+            db,
+            action="refresh",
+            actor=user,
+            entity_type="integration",
+            entity_id=provider,
+            meta={"ok": True},
+        )
+        await db.commit()
     except Exception as exc:
         snap = await _upsert_snapshot(db, provider, payload={}, error=str(exc))
+        await audit_svc.record(
+            db,
+            action="refresh",
+            actor=user,
+            entity_type="integration",
+            entity_id=provider,
+            meta={"ok": False, "error": str(exc)[:500]},
+        )
+        await db.commit()
     return IntegrationSnapshotOut.model_validate(snap)
 
 

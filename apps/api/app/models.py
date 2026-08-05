@@ -229,3 +229,21 @@ class NotificationDelivery(Base):
     attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     notification: Mapped[Notification] = relationship(back_populates="deliveries")
+
+
+class AuditEvent(Base):
+    """Append-only action log (who / what / when). Do not update or delete rows."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", index=True)
+    actor_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True, index=True)
+    action: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    entity_type: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    entity_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    meta: Mapped[dict] = mapped_column(JSONB, default=dict)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )

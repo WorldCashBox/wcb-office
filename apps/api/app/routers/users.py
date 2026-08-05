@@ -11,6 +11,7 @@ from app.dependencies import require_roles
 from app.models import User, UserRole
 from app.schemas import UserOut
 from app.security import hash_password
+from app.services import audit as audit_svc
 from app.services.modules import load_modules
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -76,7 +77,7 @@ async def list_users(
 @router.post("", response_model=UserCreateOut, status_code=status.HTTP_201_CREATED)
 async def create_user(
     payload: UserCreateIn,
-    _: User = Depends(require_roles("admin")),
+    current: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> UserCreateOut:
     email = payload.email.lower().strip()
@@ -101,6 +102,20 @@ async def create_user(
         org_id="wcb",
     )
     db.add(user)
+    await db.flush()
+    await audit_svc.record(
+        db,
+        action="create",
+        actor=current,
+        entity_type="user",
+        entity_id=user.id,
+        meta={
+            "email": user.email,
+            "role": user.role,
+            "modules": user.modules,
+            "generated_password": bool(temp_password),
+        },
+    )
     await db.commit()
     await db.refresh(user)
     base = UserOut.model_validate(user).model_dump()
@@ -128,9 +143,23 @@ async def update_user(
         user.role = _validate_role(payload.role)
     if payload.modules is not None:
         user.modules = _validate_modules(payload.modules)
-    if payload.password is not None:
+    password_changed = payload.password is not None
+    if password_changed:
         user.password_hash = hash_password(payload.password)
 
+    await audit_svc.record(
+        db,
+        action="update",
+        actor=current,
+        entity_type="user",
+        entity_id=user.id,
+        meta={
+            "email": user.email,
+            "role": user.role,
+            "modules": user.modules,
+            "password_changed": password_changed,
+        },
+    )
     await db.commit()
     await db.refresh(user)
     return UserOut.model_validate(user)
@@ -139,7 +168,7 @@ async def update_user(
 @router.post("/{user_id}/reset-password", response_model=UserCreateOut)
 async def reset_password(
     user_id: str,
-    _: User = Depends(require_roles("admin")),
+    current: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> UserCreateOut:
     user = (
@@ -149,6 +178,14 @@ async def reset_password(
         raise HTTPException(status_code=404, detail="User not found")
     temp = token_urlsafe(12)
     user.password_hash = hash_password(temp)
+    await audit_svc.record(
+        db,
+        action="reset_password",
+        actor=current,
+        entity_type="user",
+        entity_id=user.id,
+        meta={"email": user.email},
+    )
     await db.commit()
     await db.refresh(user)
     base = UserOut.model_validate(user).model_dump()
@@ -169,5 +206,13 @@ async def delete_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     user.deleted_at = datetime.now(UTC)
+    await audit_svc.record(
+        db,
+        action="delete",
+        actor=current,
+        entity_type="user",
+        entity_id=user.id,
+        meta={"email": user.email},
+    )
     await db.commit()
     return {"ok": True}

@@ -274,3 +274,19 @@ class NotificationCreateIn(BaseModel):
 
 class NotificationMarkAllOut(BaseModel):
     marked: int
+
+
+class AuditEventOut(BaseModel):
+    id: str
+    org_id: str
+    actor_id: str | None = None
+    actor_name: str | None = None
+    actor_email: str | None = None
+    action: str
+    entity_type: str | None = None
+    entity_id: str | None = None
+    meta: dict[str, Any] = Field(default_factory=dict)
+    ip: str | None = None
+    created_at: datetime | None = None
+
+    model_config = {"from_attributes": True}

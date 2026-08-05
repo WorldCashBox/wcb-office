@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import auth, knowledge, modules, notifications, users, yandex
+from app.routers import audit, auth, knowledge, modules, notifications, users, yandex
 
 
 @asynccontextmanager
@@ -43,6 +43,7 @@ app.include_router(users.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")
 app.include_router(yandex.router, prefix="/api/v1")
+app.include_router(audit.router, prefix="/api/v1")
 
 
 @app.get("/api/v1/health")
