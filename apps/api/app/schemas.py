@@ -234,3 +234,43 @@ class YandexSiteListItem(BaseModel):
 class YandexOverviewOut(BaseModel):
     days: int
     sites: list[YandexSiteOut]
+
+
+class NotificationOut(BaseModel):
+    id: str
+    title: str | None = None
+    body: str
+    priority: str = "normal"
+    source: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    channels: list[str] = Field(default_factory=lambda: ["web"])
+    entity_namespace: str | None = None
+    entity_type: str | None = None
+    entity_id: str | None = None
+    entity_url: str | None = None
+    created_at: datetime | None = None
+    read_at: datetime | None = None
+    unread: bool = True
+
+
+class NotificationUnreadOut(BaseModel):
+    count: int
+
+
+class NotificationCreateIn(BaseModel):
+    body: str
+    title: str | None = None
+    priority: str = "normal"
+    source: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    channels: list[str] = Field(default_factory=lambda: ["web"])
+    user_id: str | None = None  # default: current user
+    entity_namespace: str | None = None
+    entity_type: str | None = None
+    entity_id: str | None = None
+    entity_url: str | None = None
+    idempotency_key: str | None = None
+
+
+class NotificationMarkAllOut(BaseModel):
+    marked: int

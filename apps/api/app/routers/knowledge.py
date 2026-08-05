@@ -40,6 +40,7 @@ from app.schemas import (
     ResourceOut,
 )
 from app.services import beget as beget_svc
+from app.services import integration_alerts
 from app.services import match as match_svc
 from app.services import regru as regru_svc
 from app.services import wazzup as wazzup_svc
@@ -748,6 +749,8 @@ async def regru_domains(
     try:
         payload = regru_svc.fetch_domains()
         snap = await _upsert_snapshot(db, "regru", payload=payload, error="")
+        await integration_alerts.emit_from_provider(db, "regru", payload)
+        await db.commit()
         return {
             "cached": False,
             "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
@@ -775,6 +778,8 @@ async def beget_inventory(
     try:
         payload = beget_svc.fetch_inventory()
         snap = await _upsert_snapshot(db, "beget", payload=payload, error="")
+        await integration_alerts.emit_from_provider(db, "beget", payload)
+        await db.commit()
         return {
             "cached": False,
             "fetched_at": snap.fetched_at.isoformat() if snap.fetched_at else None,
@@ -834,6 +839,9 @@ async def refresh_integration(
     try:
         payload = _fetch_provider_payload(provider)
         snap = await _upsert_snapshot(db, provider, payload=payload, error="")
+        if provider in ("beget", "regru"):
+            await integration_alerts.emit_from_provider(db, provider, payload)
+            await db.commit()
     except Exception as exc:
         snap = await _upsert_snapshot(db, provider, payload={}, error=str(exc))
     return IntegrationSnapshotOut.model_validate(snap)

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 
@@ -18,6 +18,8 @@ const ROLE_OPTIONS = [
   { id: "viewer", label: "Просмотр" },
 ] as const;
 
+type RoleId = (typeof ROLE_OPTIONS)[number]["id"];
+type RoleFilter = "all" | RoleId;
 type UserCreateOut = User & { temporary_password?: string | null };
 
 type Draft = {
@@ -28,6 +30,13 @@ type Draft = {
   password: string;
 };
 
+type Notice = {
+  kind: "ok" | "password";
+  text: string;
+  password?: string;
+  email?: string;
+};
+
 const emptyDraft = (): Draft => ({
   name: "",
   email: "",
@@ -36,16 +45,41 @@ const emptyDraft = (): Draft => ({
   password: "",
 });
 
+function roleLabel(role: string): string {
+  return ROLE_OPTIONS.find((r) => r.id === role)?.label ?? role;
+}
+
+function moduleLabel(id: string): string {
+  return MODULE_OPTIONS.find((m) => m.id === id)?.label ?? id;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function toggleModule(list: string[], id: string): string[] {
+  return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+}
+
 export default function UsersPage() {
   const [me, setMe] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Draft>(emptyDraft);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [q, setQ] = useState("");
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
+  const [copied, setCopied] = useState(false);
+  const addNameRef = useRef<HTMLInputElement>(null);
+  const editNameRef = useRef<HTMLInputElement>(null);
 
   async function load() {
     setError("");
@@ -67,15 +101,48 @@ export default function UsersPage() {
     load();
   }, []);
 
-  function toggleModule(list: string[], id: string): string[] {
-    return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
-  }
+  useEffect(() => {
+    document.title = "Люди · WorldCashbox Офис";
+  }, []);
+
+  useEffect(() => {
+    if (adding) {
+      requestAnimationFrame(() => addNameRef.current?.focus());
+    }
+  }, [adding]);
+
+  useEffect(() => {
+    if (editingId) {
+      requestAnimationFrame(() => editNameRef.current?.focus());
+    }
+  }, [editingId]);
+
+  const counts = useMemo(() => {
+    const base = { all: users.length, admin: 0, manager: 0, viewer: 0 };
+    for (const u of users) {
+      if (u.role === "admin") base.admin += 1;
+      else if (u.role === "manager") base.manager += 1;
+      else if (u.role === "viewer") base.viewer += 1;
+    }
+    return base;
+  }, [users]);
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return users.filter((u) => {
+      if (roleFilter !== "all" && u.role !== roleFilter) return false;
+      if (!needle) return true;
+      return (
+        u.name.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle)
+      );
+    });
+  }, [users, q, roleFilter]);
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       const body: Record<string, unknown> = {
         name: draft.name.trim(),
@@ -89,10 +156,16 @@ export default function UsersPage() {
         body: JSON.stringify(body),
       });
       setDraft(emptyDraft());
+      setAdding(false);
       if (created.temporary_password) {
-        setNotice(`Создан ${created.email}. Временный пароль: ${created.temporary_password}`);
+        setNotice({
+          kind: "password",
+          text: "Пользователь создан. Передайте временный пароль лично.",
+          password: created.temporary_password,
+          email: created.email,
+        });
       } else {
-        setNotice(`Создан ${created.email}`);
+        setNotice({ kind: "ok", text: `Создан ${created.email}` });
       }
       await load();
     } catch (err) {
@@ -103,6 +176,7 @@ export default function UsersPage() {
   }
 
   function startEdit(u: User) {
+    setAdding(false);
     setEditingId(u.id);
     setEditDraft({
       name: u.name,
@@ -111,7 +185,11 @@ export default function UsersPage() {
       modules: [...u.modules],
       password: "",
     });
-    setNotice("");
+    setNotice(null);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
   }
 
   async function saveEdit(e: FormEvent) {
@@ -119,7 +197,7 @@ export default function UsersPage() {
     if (!editingId) return;
     setBusy(true);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       const body: Record<string, unknown> = {
         name: editDraft.name.trim(),
@@ -132,7 +210,7 @@ export default function UsersPage() {
         body: JSON.stringify(body),
       });
       setEditingId(null);
-      setNotice("Сохранено");
+      setNotice({ kind: "ok", text: "Сохранено" });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось сохранить");
@@ -149,7 +227,12 @@ export default function UsersPage() {
       const res = await api<UserCreateOut>(`/api/v1/users/${u.id}/reset-password`, {
         method: "POST",
       });
-      setNotice(`Новый пароль для ${u.email}: ${res.temporary_password}`);
+      setNotice({
+        kind: "password",
+        text: "Пароль сброшен. Передайте новый пароль лично.",
+        password: res.temporary_password || undefined,
+        email: u.email,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось сбросить пароль");
     } finally {
@@ -163,7 +246,7 @@ export default function UsersPage() {
     setError("");
     try {
       await api(`/api/v1/users/${u.id}`, { method: "DELETE" });
-      setNotice(`Удалён ${u.email}`);
+      setNotice({ kind: "ok", text: `Удалён ${u.email}` });
       if (editingId === u.id) setEditingId(null);
       await load();
     } catch (err) {
@@ -173,207 +256,393 @@ export default function UsersPage() {
     }
   }
 
+  async function copyPassword(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError("Не удалось скопировать пароль");
+    }
+  }
+
   if (me && me.role !== "admin") {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
-        <p className="error">Доступ только для администраторов.</p>
+        <div className="people">
+          <header className="people__head">
+            <h1 className="page-title">Люди</h1>
+          </header>
+          <div className="people-denied" role="status">
+            <p className="people-denied__title">Только для администраторов</p>
+            <p className="people-denied__text">
+              Управление доступами доступно роли «Админ». Попросите коллегу с правами открыть
+              доступ.
+            </p>
+          </div>
+        </div>
       </Shell>
     );
   }
 
   return (
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
-      <header className="dash-head">
-        <h1 className="page-title">Пользователи</h1>
-        <p className="page-lead">Роли и модули единого входа Office SSO.</p>
-      </header>
-
-      {error ? <p className="error">{error}</p> : null}
-      {notice ? <p className="empty-hint">{notice}</p> : null}
-      {loading ? <p className="empty-hint">Загружаем…</p> : null}
-
-      <section className="dash-section" aria-labelledby="users-create">
-        <h2 id="users-create" className="section-title">
-          Новый пользователь
-        </h2>
-        <form className="users-form" onSubmit={onCreate}>
-          <label className="users-field">
-            Имя
-            <input
-              className="input"
-              value={draft.name}
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              required
-            />
-          </label>
-          <label className="users-field">
-            Email
-            <input
-              className="input"
-              type="email"
-              value={draft.email}
-              onChange={(e) => setDraft({ ...draft, email: e.target.value })}
-              required
-            />
-          </label>
-          <label className="users-field">
-            Роль
-            <select
-              className="input"
-              value={draft.role}
-              onChange={(e) => setDraft({ ...draft, role: e.target.value })}
-            >
-              {ROLE_OPTIONS.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="users-field">
-            Пароль (пусто = сгенерировать)
-            <input
-              className="input"
-              type="text"
-              value={draft.password}
-              onChange={(e) => setDraft({ ...draft, password: e.target.value })}
-              autoComplete="new-password"
-            />
-          </label>
-          <fieldset className="users-modules">
-            <legend>Модули</legend>
-            {MODULE_OPTIONS.map((m) => (
-              <label key={m.id} className="users-check">
-                <input
-                  type="checkbox"
-                  checked={draft.modules.includes(m.id)}
-                  onChange={() =>
-                    setDraft({ ...draft, modules: toggleModule(draft.modules, m.id) })
-                  }
-                />
-                {m.label}
-              </label>
-            ))}
-          </fieldset>
-          <button className="btn btn-primary" type="submit" disabled={busy}>
-            Создать
+      <div className="people">
+        <header className="people__head">
+          <div className="people__head-text">
+            <h1 className="page-title">Люди</h1>
+            <p className="page-lead">Кто входит в Office SSO и к каким модулям имеет доступ.</p>
+          </div>
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={() => {
+              setAdding((v) => !v);
+              setEditingId(null);
+              setError("");
+            }}
+            aria-expanded={adding}
+            disabled={busy}
+          >
+            {adding ? "Отмена" : "Добавить"}
           </button>
-        </form>
-      </section>
+        </header>
 
-      <section className="dash-section" aria-labelledby="users-list">
-        <h2 id="users-list" className="section-title">
-          Команда
-        </h2>
-        <ul className="dash-list">
-          {users.map((u) => (
-            <li key={u.id}>
-              {editingId === u.id ? (
-                <form className="users-form users-form--edit" onSubmit={saveEdit}>
-                  <label className="users-field">
-                    Имя
-                    <input
-                      className="input"
-                      value={editDraft.name}
-                      onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
-                      required
-                    />
-                  </label>
-                  <p className="empty-hint">{editDraft.email}</p>
-                  <label className="users-field">
-                    Роль
-                    <select
-                      className="input"
-                      value={editDraft.role}
-                      onChange={(e) => setEditDraft({ ...editDraft, role: e.target.value })}
-                    >
-                      {ROLE_OPTIONS.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="users-field">
-                    Новый пароль (опционально)
-                    <input
-                      className="input"
-                      type="text"
-                      value={editDraft.password}
-                      onChange={(e) => setEditDraft({ ...editDraft, password: e.target.value })}
-                      autoComplete="new-password"
-                    />
-                  </label>
-                  <fieldset className="users-modules">
-                    <legend>Модули</legend>
-                    {MODULE_OPTIONS.map((m) => (
-                      <label key={m.id} className="users-check">
-                        <input
-                          type="checkbox"
-                          checked={editDraft.modules.includes(m.id)}
-                          onChange={() =>
-                            setEditDraft({
-                              ...editDraft,
-                              modules: toggleModule(editDraft.modules, m.id),
-                            })
-                          }
-                        />
-                        {m.label}
-                      </label>
-                    ))}
-                  </fieldset>
-                  <div className="users-actions">
-                    <button className="btn btn-primary" type="submit" disabled={busy}>
-                      Сохранить
-                    </button>
-                    <button
-                      className="btn"
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      disabled={busy}
-                    >
-                      Отмена
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div className="dash-row users-row">
-                  <span className="dash-row__main">
-                    <span className="dash-row__title">
-                      {u.name}{" "}
-                      <span className="users-role">{u.role}</span>
-                    </span>
-                    <span className="dash-row__desc">
-                      {u.email} · {u.modules.join(", ") || "нет модулей"}
-                    </span>
-                  </span>
-                  <span className="users-actions">
-                    <button className="btn" type="button" onClick={() => startEdit(u)} disabled={busy}>
-                      Изменить
-                    </button>
-                    <button
-                      className="btn"
-                      type="button"
-                      onClick={() => resetPassword(u)}
-                      disabled={busy}
-                    >
-                      Пароль
-                    </button>
-                    <button
-                      className="btn btn-danger"
-                      type="button"
-                      onClick={() => removeUser(u)}
-                      disabled={busy || u.id === me?.id}
-                    >
-                      Удалить
-                    </button>
-                  </span>
-                </div>
-              )}
-            </li>
+        {error ? (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        {notice ? (
+          <div
+            className={`people-notice${notice.kind === "password" ? " people-notice--password" : ""}`}
+            role="status"
+          >
+            <p className="people-notice__text">{notice.text}</p>
+            {notice.kind === "password" && notice.password ? (
+              <div className="people-notice__secret">
+                {notice.email ? (
+                  <span className="people-notice__email">{notice.email}</span>
+                ) : null}
+                <code className="people-notice__code">{notice.password}</code>
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => copyPassword(notice.password!)}
+                >
+                  {copied ? "Скопировано" : "Копировать"}
+                </button>
+              </div>
+            ) : null}
+            <button
+              className="btn btn-ghost people-notice__dismiss"
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="Закрыть уведомление"
+            >
+              Закрыть
+            </button>
+          </div>
+        ) : null}
+
+        {adding ? (
+          <form className="people-form" onSubmit={onCreate}>
+            <h2 className="people-form__title">Новый человек</h2>
+            <div className="people-form__grid">
+              <label className="field">
+                Имя
+                <input
+                  ref={addNameRef}
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  required
+                  autoComplete="name"
+                />
+              </label>
+              <label className="field">
+                Email
+                <input
+                  type="email"
+                  value={draft.email}
+                  onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                  required
+                  autoComplete="email"
+                />
+              </label>
+              <label className="field">
+                Роль
+                <select
+                  value={draft.role}
+                  onChange={(e) => setDraft({ ...draft, role: e.target.value })}
+                >
+                  {ROLE_OPTIONS.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Пароль
+                <input
+                  type="text"
+                  value={draft.password}
+                  onChange={(e) => setDraft({ ...draft, password: e.target.value })}
+                  placeholder="пусто — сгенерировать"
+                  autoComplete="new-password"
+                />
+              </label>
+            </div>
+            <fieldset className="people-modules">
+              <legend>Модули</legend>
+              <div className="people-modules__list">
+                {MODULE_OPTIONS.map((m) => {
+                  const on = draft.modules.includes(m.id);
+                  return (
+                    <label key={m.id} className={`people-mod${on ? " is-on" : ""}`}>
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() =>
+                          setDraft({ ...draft, modules: toggleModule(draft.modules, m.id) })
+                        }
+                      />
+                      {m.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <div className="people-form__actions">
+              <button className="btn btn-primary" type="submit" disabled={busy}>
+                {busy ? "Создаём…" : "Создать"}
+              </button>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => setAdding(false)}
+                disabled={busy}
+              >
+                Отмена
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        <div className="people-toolbar">
+          <label className="visually-hidden" htmlFor="people-q">
+            Поиск по имени или email
+          </label>
+          <input
+            id="people-q"
+            className="input"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Имя или email…"
+            autoComplete="off"
+          />
+        </div>
+
+        <div className="people-segs" role="group" aria-label="Фильтр по роли">
+          {(
+            [
+              ["all", "Все"],
+              ["admin", "Админы"],
+              ["manager", "Менеджеры"],
+              ["viewer", "Просмотр"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={roleFilter === id}
+              className={`people-seg${id !== "all" ? ` people-seg--${id}` : ""}${
+                roleFilter === id ? " is-active" : ""
+              }`}
+              onClick={() => setRoleFilter(id)}
+            >
+              {id !== "all" ? <span className="people-seg__dot" aria-hidden="true" /> : null}
+              {label}
+              <span className="people-seg__n">{counts[id]}</span>
+            </button>
           ))}
-        </ul>
-      </section>
+        </div>
+
+        {loading ? <p className="empty-hint">Загружаем…</p> : null}
+
+        {!loading && users.length === 0 ? (
+          <div className="people-empty">
+            <p className="people-empty__title">Пока никого нет</p>
+            <p className="people-empty__text">Добавьте первого человека с доступом в Office.</p>
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={() => setAdding(true)}
+            >
+              Добавить
+            </button>
+          </div>
+        ) : null}
+
+        {!loading && users.length > 0 && filtered.length === 0 ? (
+          <p className="empty-hint">Никого не нашли по этому фильтру.</p>
+        ) : null}
+
+        {filtered.length > 0 ? (
+          <ul className="people-list">
+            {filtered.map((u) => {
+              const isMe = u.id === me?.id;
+              const editing = editingId === u.id;
+              const role = (ROLE_OPTIONS.some((r) => r.id === u.role) ? u.role : "viewer") as RoleId;
+
+              return (
+                <li key={u.id} className={`people-card${editing ? " is-editing" : ""}`}>
+                  {editing ? (
+                    <form className="people-form people-form--inline" onSubmit={saveEdit}>
+                      <div className="people-form__grid">
+                        <label className="field">
+                          Имя
+                          <input
+                            ref={editNameRef}
+                            value={editDraft.name}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, name: e.target.value })
+                            }
+                            required
+                          />
+                        </label>
+                        <label className="field">
+                          Email
+                          <input value={editDraft.email} disabled readOnly />
+                        </label>
+                        <label className="field">
+                          Роль
+                          <select
+                            value={editDraft.role}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, role: e.target.value })
+                            }
+                            disabled={isMe}
+                          >
+                            {ROLE_OPTIONS.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="field">
+                          Новый пароль
+                          <input
+                            type="text"
+                            value={editDraft.password}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, password: e.target.value })
+                            }
+                            placeholder="не менять"
+                            autoComplete="new-password"
+                          />
+                        </label>
+                      </div>
+                      <fieldset className="people-modules">
+                        <legend>Модули</legend>
+                        <div className="people-modules__list">
+                          {MODULE_OPTIONS.map((m) => {
+                            const on = editDraft.modules.includes(m.id);
+                            return (
+                              <label key={m.id} className={`people-mod${on ? " is-on" : ""}`}>
+                                <input
+                                  type="checkbox"
+                                  checked={on}
+                                  onChange={() =>
+                                    setEditDraft({
+                                      ...editDraft,
+                                      modules: toggleModule(editDraft.modules, m.id),
+                                    })
+                                  }
+                                />
+                                {m.label}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </fieldset>
+                      <div className="people-form__actions">
+                        <button className="btn btn-primary" type="submit" disabled={busy}>
+                          {busy ? "Сохраняем…" : "Сохранить"}
+                        </button>
+                        <button
+                          className="btn"
+                          type="button"
+                          onClick={cancelEdit}
+                          disabled={busy}
+                        >
+                          Отмена
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="people-row">
+                      <span className={`people-avatar people-avatar--${role}`} aria-hidden="true">
+                        {initials(u.name)}
+                      </span>
+                      <div className="people-row__main">
+                        <div className="people-row__title-line">
+                          <span className="people-row__name">{u.name}</span>
+                          {isMe ? <span className="people-you">вы</span> : null}
+                          <span className={`people-role people-role--${role}`}>
+                            {roleLabel(u.role)}
+                          </span>
+                        </div>
+                        <p className="people-row__email">{u.email}</p>
+                        <ul className="people-chips" aria-label="Модули">
+                          {u.modules.length ? (
+                            u.modules.map((m) => (
+                              <li key={m} className="people-chip">
+                                {moduleLabel(m)}
+                              </li>
+                            ))
+                          ) : (
+                            <li className="people-chip people-chip--empty">нет модулей</li>
+                          )}
+                        </ul>
+                      </div>
+                      <div className="people-row__actions">
+                        <button
+                          className="btn"
+                          type="button"
+                          onClick={() => startEdit(u)}
+                          disabled={busy}
+                        >
+                          Изменить
+                        </button>
+                        <button
+                          className="btn"
+                          type="button"
+                          onClick={() => resetPassword(u)}
+                          disabled={busy}
+                        >
+                          Пароль
+                        </button>
+                        <button
+                          className="btn btn-danger"
+                          type="button"
+                          onClick={() => removeUser(u)}
+                          disabled={busy || isMe}
+                          title={isMe ? "Нельзя удалить себя" : undefined}
+                        >
+                          Удалить
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </div>
     </Shell>
   );
 }

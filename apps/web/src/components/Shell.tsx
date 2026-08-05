@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken } from "@/lib/api";
 import { BrandLockup } from "@/components/BrandLockup";
+import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { rememberRecent } from "@/lib/recent";
 
@@ -227,6 +228,7 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
             Меню
           </button>
           <div className="topbar-user">
+            <NotificationBell />
             {userName ? <span className="topbar-user__name">{userName}</span> : null}
             <button type="button" className="btn" onClick={logout}>
               Выйти
