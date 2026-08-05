@@ -842,7 +842,7 @@ async def refresh_integration(
 @router.get("/integrations/{provider}/snapshot", response_model=IntegrationSnapshotOut)
 async def get_integration_snapshot(
     provider: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> IntegrationSnapshotOut:
     if provider not in LIVE_PROVIDERS:
