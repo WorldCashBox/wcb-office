@@ -25,14 +25,15 @@ from app.security import hash_password  # noqa: E402
 
 ALL_MODULES = ["knowledge", "board", "content", "analytics", "site"]
 
-# Bitrix-synced where possible (see scripts/sync_team_from_bitrix.py).
+# Bitrix + Saby synced where possible (see sync_team_from_bitrix / sync_team_from_saby).
 TEAM = [
     {
         "email": "karishavl@bk.ru",
-        "name": "Анищенко Карина",
+        "name": "Анищенко Карина Александровна",
         "role": "admin",
         "modules": ALL_MODULES,
         "bitrix_id": "9",
+        "saby_id": "9683",
         "aliases": ["karina@worldcashbox.ru"],
     },
     {
@@ -41,40 +42,44 @@ TEAM = [
         "role": "admin",
         "modules": ALL_MODULES,
         "bitrix_id": "689",
+        "saby_id": "156472",
         "aliases": ["dmitry@worldcashbox.ru"],
     },
     {
         "email": "sobchak347@gmail.com",
-        "name": "Шутов Иван",
+        "name": "Шутов Иван Павлович",
         "role": "admin",
         "modules": ALL_MODULES,
         "bitrix_id": "619",
+        "saby_id": "153483",
         "aliases": ["ivan@worldcashbox.ru"],
     },
     {
-        "email": "alexandra@worldcashbox.ru",
-        "name": "Иванова Александра",
+        "email": "ai3137800@gmail.com",
+        "name": "Иванова Александра Валерьевна",
         "role": "manager",
         "modules": ["knowledge"],
         "bitrix_id": "611",
+        "saby_id": "133346",
+        "aliases": ["alexandra@worldcashbox.ru"],
         "phone": "+79084592065",
-        "aliases": [],
     },
     {
         "email": "valeria@worldcashbox.ru",
-        "name": "Валерия",
+        "name": "Канаева Валерия Дмитриевна",
         "role": "manager",
         "modules": ["knowledge", "content", "site"],
+        "saby_id": "125423",
         "aliases": [],
-        "note": "не найдена в Bitrix как отдельная карточка; vl@worldcashbox.ru — служебный аккаунт B24",
+        "note": "Saby: маркетолог; email в карточке пустой",
     },
     {
-        "email": "alina@worldcashbox.ru",
-        "name": "Алина",
+        "email": "lyasya15@mail.ru",
+        "name": "Борисова Алина Юрьевна",
         "role": "manager",
         "modules": ["knowledge"],
-        "aliases": [],
-        "note": "нет активной карточки в Bitrix",
+        "saby_id": "99289",
+        "aliases": ["alina@worldcashbox.ru"],
     },
 ]
 
