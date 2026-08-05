@@ -1,4 +1,10 @@
-"""Seed WCB team users into Office DB. Writes one-time passwords to secrets/team-passwords.local.json (gitignored)."""
+"""Seed / refresh WCB team users into Office DB.
+
+Source of truth for FIO / personal emails: Bitrix24 portal (user.get).
+Corporate @worldcashbox.ru kept only when Bitrix has no email.
+
+Writes one-time passwords for *new* users to secrets/team-passwords.local.json (gitignored).
+"""
 
 from __future__ import annotations
 
@@ -19,42 +25,56 @@ from app.security import hash_password  # noqa: E402
 
 ALL_MODULES = ["knowledge", "board", "content", "analytics", "site"]
 
+# Bitrix-synced where possible (see scripts/sync_team_from_bitrix.py).
 TEAM = [
     {
-        "email": "karina@worldcashbox.ru",
-        "name": "Карина",
+        "email": "karishavl@bk.ru",
+        "name": "Анищенко Карина",
         "role": "admin",
         "modules": ALL_MODULES,
+        "bitrix_id": "9",
+        "aliases": ["karina@worldcashbox.ru"],
     },
     {
-        "email": "dmitry@worldcashbox.ru",
-        "name": "Дмитрий",
+        "email": "laumetsdima@mail.ru",
+        "name": "Лаумец Дмитрий Михайлович",
         "role": "admin",
         "modules": ALL_MODULES,
+        "bitrix_id": "689",
+        "aliases": ["dmitry@worldcashbox.ru"],
     },
     {
-        "email": "ivan@worldcashbox.ru",
-        "name": "Иван",
+        "email": "sobchak347@gmail.com",
+        "name": "Шутов Иван",
         "role": "admin",
         "modules": ALL_MODULES,
+        "bitrix_id": "619",
+        "aliases": ["ivan@worldcashbox.ru"],
+    },
+    {
+        "email": "alexandra@worldcashbox.ru",
+        "name": "Иванова Александра",
+        "role": "manager",
+        "modules": ["knowledge"],
+        "bitrix_id": "611",
+        "phone": "+79084592065",
+        "aliases": [],
     },
     {
         "email": "valeria@worldcashbox.ru",
         "name": "Валерия",
         "role": "manager",
         "modules": ["knowledge", "content", "site"],
+        "aliases": [],
+        "note": "не найдена в Bitrix как отдельная карточка; vl@worldcashbox.ru — служебный аккаунт B24",
     },
     {
         "email": "alina@worldcashbox.ru",
         "name": "Алина",
         "role": "manager",
         "modules": ["knowledge"],
-    },
-    {
-        "email": "alexandra@worldcashbox.ru",
-        "name": "Александра",
-        "role": "manager",
-        "modules": ["knowledge"],
+        "aliases": [],
+        "note": "нет активной карточки в Bitrix",
     },
 ]
 
@@ -68,19 +88,41 @@ async def main() -> None:
     async with SessionLocal() as db:
         for row in TEAM:
             email = row["email"].lower()
+            aliases = [a.lower() for a in row.get("aliases") or []]
             existing = (
                 await db.execute(select(User).where(User.email == email, User.deleted_at.is_(None)))
             ).scalar_one_or_none()
+            if not existing:
+                for alias in aliases:
+                    existing = (
+                        await db.execute(
+                            select(User).where(User.email == alias, User.deleted_at.is_(None))
+                        )
+                    ).scalar_one_or_none()
+                    if existing:
+                        break
             if existing:
                 existing.name = row["name"]
                 existing.role = row["role"]
                 existing.modules = list(row["modules"])
+                if existing.email != email:
+                    clash = (
+                        await db.execute(
+                            select(User).where(
+                                User.email == email,
+                                User.deleted_at.is_(None),
+                                User.id != existing.id,
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if not clash:
+                        existing.email = email
                 updated.append(
                     {
-                        "email": email,
+                        "email": existing.email,
                         "name": row["name"],
                         "password": None,
-                        "note": "modules/role updated, password unchanged",
+                        "note": "modules/role/name/email synced from Bitrix mapping",
                     }
                 )
                 continue
