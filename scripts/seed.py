@@ -114,6 +114,53 @@ def load_wazzup_meta() -> dict[str, str]:
     }
 
 
+def load_site_admin(site: str = "worldcashbox") -> dict[str, str]:
+    """Admin panel login for our Next.js sites (ADMIN_USERNAME / ADMIN_PASSWORD)."""
+    data, _ = _first_json(
+        SECRETS_DIR / site / "admin.local.json",
+        Path.home() / ".secrets" / site / "admin.local.json",
+        WCB_ROOT / "worldcashbox_site" / "secrets" / "admin.local.json",
+    )
+    if data:
+        return {
+            "login": str(data.get("login") or data.get("username") or "admin").strip(),
+            "password": str(data.get("password") or "").strip(),
+            "url": str(data.get("url") or "").strip(),
+        }
+
+    env_candidates = [
+        WCB_ROOT / "worldcashbox_site" / ".env.production",
+        WCB_ROOT / "worldcashbox_site" / ".env",
+    ]
+    for env_path in env_candidates:
+        if not env_path.is_file():
+            continue
+        try:
+            text = env_path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        login = "admin"
+        password = ""
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key == "ADMIN_USERNAME" and value:
+                login = value
+            elif key == "ADMIN_PASSWORD" and value:
+                password = value
+        if password:
+            return {
+                "login": login,
+                "password": password,
+                "url": "https://worldcashbox.ru/admin/login",
+            }
+    return {}
+
+
 async def ensure_schema() -> None:
     """create_all + additive columns for existing DBs (no Alembic yet)."""
     async with engine.begin() as conn:
@@ -149,6 +196,7 @@ async def main() -> None:
     regru_creds = load_regru_wcb()
     saby_creds = load_saby()
     wazzup_meta = load_wazzup_meta()
+    site_admin_creds = load_site_admin("worldcashbox")
 
     async with SessionLocal() as db:
         existing = (
@@ -850,6 +898,19 @@ async def main() -> None:
 
         await ensure_link(resource_id=site_by_name["worldcashbox.ru"].id, role="uses", counterparty_id=saby.id)
         await ensure_link(resource_id=site_by_name["worldcashbox.ru"].id, role="uses", counterparty_id=wazzup.id)
+        await ensure_access(
+            resource_id=site_by_name["worldcashbox.ru"].id,
+            label="Админка сайта",
+            login=site_admin_creds.get("login") or "admin",
+            url=site_admin_creds.get("url") or "https://worldcashbox.ru/admin/login",
+            instructions=(
+                "Админ-панель каталога worldcashbox.ru (товары, категории, акции, Wazzup).\n"
+                "Env на VPS сайта: ADMIN_USERNAME / ADMIN_PASSWORD (.env.production).\n"
+                "---\n"
+                "secrets/worldcashbox/admin.local.json · worldcashbox_site/.env.production"
+            ),
+            secret=site_admin_creds.get("password"),
+        )
         await ensure_link(resource_id=site_by_name["evoboxvl.ru"].id, role="uses", counterparty_id=saby.id)
         await ensure_link(
             resource_id=site_by_name["office.worldcashbox.ru"].id,
@@ -1011,6 +1072,7 @@ async def main() -> None:
             f"regru_login={'yes' if regru_creds.get('login') else 'no'}",
             f"saby_login={'yes' if saby_creds.get('login') else 'no'}",
             f"wazzup_key={wazzup_meta.get('has_api_key') or 'no'}",
+            f"site_admin={'yes' if site_admin_creds.get('password') else 'no'}",
         )
         await db.commit()
     print("Done")
