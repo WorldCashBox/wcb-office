@@ -14,6 +14,10 @@ type NavItem = {
   label: string;
   hint: string;
   external: boolean;
+  /** If set, item is shown only when user has this module (or id === "office"). */
+  moduleId?: string;
+  /** Admin-only nav items */
+  adminOnly?: boolean;
   match?: (path: string) => boolean;
 };
 
@@ -28,6 +32,7 @@ const NAV: NavItem[] = [
   },
   {
     id: "knowledge",
+    moduleId: "knowledge",
     href: "/kb",
     label: "База",
     hint: "Техкарты",
@@ -36,6 +41,7 @@ const NAV: NavItem[] = [
   },
   {
     id: "analytics",
+    moduleId: "analytics",
     href: "/analytics",
     label: "Аналитика",
     hint: "Метрика",
@@ -44,6 +50,7 @@ const NAV: NavItem[] = [
   },
   {
     id: "content",
+    moduleId: "content",
     href: "https://hub.worldcashbox.ru",
     label: "Контент",
     hint: "Content Hub",
@@ -51,18 +58,62 @@ const NAV: NavItem[] = [
   },
   {
     id: "board",
+    moduleId: "board",
     href: "https://kanban.worldcashbox.ru",
     label: "Доска",
     hint: "Канбан",
     external: true,
   },
+  {
+    id: "site",
+    moduleId: "site",
+    href: "https://worldcashbox.ru/admin",
+    label: "Сайт",
+    hint: "Админка",
+    external: true,
+  },
+  {
+    id: "users",
+    href: "/users",
+    label: "Люди",
+    hint: "Доступы",
+    external: false,
+    adminOnly: true,
+    match: (p) => p.startsWith("/users"),
+  },
 ];
 
-export function Shell({ children, userName }: { children: React.ReactNode; userName?: string }) {
+type ShellProps = {
+  children: React.ReactNode;
+  userName?: string;
+  userModules?: string[];
+  userRole?: string;
+};
+
+export function Shell({ children, userName, userModules, userRole }: ShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [modules, setModules] = useState<string[] | undefined>(userModules);
+  const [role, setRole] = useState<string | undefined>(userRole);
   const titleId = useId();
+
+  useEffect(() => {
+    if (userModules) setModules(userModules);
+    if (userRole) setRole(userRole);
+  }, [userModules, userRole]);
+
+  useEffect(() => {
+    if (userModules && userRole) return;
+    api<{ modules: string[]; role: string; name: string }>("/api/v1/auth/me")
+      .then((u) => {
+        setModules(u.modules);
+        setRole(u.role);
+      })
+      .catch(() => {
+        /* page may redirect */
+      });
+  }, [userModules, userRole]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -97,13 +148,21 @@ export function Shell({ children, userName }: { children: React.ReactNode; userN
     setMenuOpen(false);
   }
 
+  const allowed = modules ?? null;
+  const visibleNav = NAV.filter((item) => {
+    if (item.adminOnly && role !== "admin") return false;
+    if (!item.moduleId) return true;
+    if (!allowed) return true;
+    return allowed.includes(item.moduleId);
+  });
+
   const nav = (
     <nav className="side-nav" aria-labelledby={titleId}>
       <p id={titleId} className="side-nav__label">
         Модули
       </p>
       <ul className="side-nav__list">
-        {NAV.map((item) => {
+        {visibleNav.map((item) => {
           const active = !item.external && item.match ? item.match(pathname) : false;
           const className = `side-nav__link${active ? " is-active" : ""}`;
           if (item.external) {

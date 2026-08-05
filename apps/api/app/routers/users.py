@@ -1,0 +1,173 @@
+from datetime import UTC, datetime
+from secrets import token_urlsafe
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import require_roles
+from app.models import User, UserRole
+from app.schemas import UserOut
+from app.security import hash_password
+from app.services.modules import load_modules
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+ALLOWED_ROLES = {r.value for r in UserRole}
+ALL_MODULE_IDS = frozenset({"knowledge", "board", "content", "analytics", "site"})
+
+
+class UserCreateIn(BaseModel):
+    email: EmailStr
+    name: str = Field(min_length=1, max_length=255)
+    role: str = UserRole.MANAGER.value
+    modules: list[str] = Field(default_factory=lambda: ["knowledge"])
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class UserUpdateIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    role: str | None = None
+    modules: list[str] | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class UserCreateOut(UserOut):
+    temporary_password: str | None = None
+
+
+def _known_module_ids() -> set[str]:
+    try:
+        return {m.id for m in load_modules()} | set(ALL_MODULE_IDS)
+    except Exception:
+        return set(ALL_MODULE_IDS)
+
+
+def _validate_role(role: str) -> str:
+    if role not in ALLOWED_ROLES:
+        raise HTTPException(status_code=400, detail=f"Invalid role: {role}")
+    return role
+
+
+def _validate_modules(modules: list[str]) -> list[str]:
+    known = _known_module_ids()
+    cleaned: list[str] = []
+    for mid in modules:
+        if mid not in known:
+            raise HTTPException(status_code=400, detail=f"Unknown module: {mid}")
+        if mid not in cleaned:
+            cleaned.append(mid)
+    return cleaned
+
+
+@router.get("", response_model=list[UserOut])
+async def list_users(
+    _: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> list[UserOut]:
+    rows = (
+        await db.execute(select(User).where(User.deleted_at.is_(None)).order_by(User.name))
+    ).scalars().all()
+    return [UserOut.model_validate(u) for u in rows]
+
+
+@router.post("", response_model=UserCreateOut, status_code=status.HTTP_201_CREATED)
+async def create_user(
+    payload: UserCreateIn,
+    _: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> UserCreateOut:
+    email = payload.email.lower().strip()
+    existing = (
+        await db.execute(select(User).where(User.email == email, User.deleted_at.is_(None)))
+    ).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail="User with this email already exists")
+
+    temp_password: str | None = None
+    password = payload.password
+    if not password:
+        temp_password = token_urlsafe(12)
+        password = temp_password
+
+    user = User(
+        email=email,
+        name=payload.name.strip(),
+        role=_validate_role(payload.role),
+        modules=_validate_modules(payload.modules),
+        password_hash=hash_password(password),
+        org_id="wcb",
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    base = UserOut.model_validate(user).model_dump()
+    return UserCreateOut(**base, temporary_password=temp_password)
+
+
+@router.patch("/{user_id}", response_model=UserOut)
+async def update_user(
+    user_id: str,
+    payload: UserUpdateIn,
+    current: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    user = (
+        await db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
+    ).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if payload.name is not None:
+        user.name = payload.name.strip()
+    if payload.role is not None:
+        if user.id == current.id and payload.role != "admin":
+            raise HTTPException(status_code=400, detail="Cannot demote yourself")
+        user.role = _validate_role(payload.role)
+    if payload.modules is not None:
+        user.modules = _validate_modules(payload.modules)
+    if payload.password is not None:
+        user.password_hash = hash_password(payload.password)
+
+    await db.commit()
+    await db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.post("/{user_id}/reset-password", response_model=UserCreateOut)
+async def reset_password(
+    user_id: str,
+    _: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> UserCreateOut:
+    user = (
+        await db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
+    ).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    temp = token_urlsafe(12)
+    user.password_hash = hash_password(temp)
+    await db.commit()
+    await db.refresh(user)
+    base = UserOut.model_validate(user).model_dump()
+    return UserCreateOut(**base, temporary_password=temp)
+
+
+@router.delete("/{user_id}")
+async def delete_user(
+    user_id: str,
+    current: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    if user_id == current.id:
+        raise HTTPException(status_code=400, detail="Cannot delete yourself")
+    user = (
+        await db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
+    ).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    user.deleted_at = datetime.now(UTC)
+    await db.commit()
+    return {"ok": True}

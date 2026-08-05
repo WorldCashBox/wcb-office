@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.crypto import decrypt_secret, encrypt_secret
 from app.database import get_db
-from app.dependencies import get_current_user, require_roles
+from app.dependencies import can_see_secrets, get_current_user, require_modules, require_roles
 from app.models import (
     Access,
     Counterparty,
@@ -44,7 +44,11 @@ from app.services import match as match_svc
 from app.services import regru as regru_svc
 from app.services import wazzup as wazzup_svc
 
-router = APIRouter(prefix="/knowledge", tags=["knowledge"])
+router = APIRouter(
+    prefix="/knowledge",
+    tags=["knowledge"],
+    dependencies=[Depends(require_modules("knowledge"))],
+)
 
 PROVIDER_BY_CP_NAME = {
     "beget": "beget",
@@ -57,16 +61,26 @@ LIVE_PROVIDERS = ("beget", "regru", "wazzup")
 
 
 
-def _access_out(row: Access, *, reveal: bool, resource_name: str | None = None) -> AccessOut:
+def _access_out(
+    row: Access,
+    *,
+    reveal: bool,
+    resource_name: str | None = None,
+    show_credentials: bool = True,
+) -> AccessOut:
     return AccessOut(
         id=row.id,
         resource_id=row.resource_id,
         label=row.label,
-        login=row.login,
+        login=row.login if show_credentials else "",
         url=row.url,
         instructions=row.instructions,
-        has_secret=bool(row.secret_encrypted),
-        secret=decrypt_secret(row.secret_encrypted) if reveal and row.secret_encrypted else None,
+        has_secret=bool(row.secret_encrypted) if show_credentials else False,
+        secret=(
+            decrypt_secret(row.secret_encrypted)
+            if reveal and show_credentials and row.secret_encrypted
+            else None
+        ),
         resource_name=resource_name,
         created_at=row.created_at,
     )
@@ -226,7 +240,8 @@ async def get_counterparty(
     provider = PROVIDER_BY_CP_NAME.get(row.name.strip().lower())
     live: dict[str, Any] | None = None
     unmatched: list[dict[str, Any]] = []
-    if provider:
+    show_creds = can_see_secrets(user)
+    if provider and show_creds:
         snap = await _get_snapshot(db, provider)
         if snap:
             live = {
@@ -259,6 +274,7 @@ async def get_counterparty(
                 a,
                 reveal=False,
                 resource_name=(resource_by_id[a.resource_id].name if a.resource_id in resource_by_id else None),
+                show_credentials=show_creds,
             )
             for a in access_rows
         ],
@@ -639,14 +655,15 @@ async def list_accesses(
         .order_by(Access.label)
     )
     rows = (await db.execute(stmt)).scalars().all()
+    show_creds = can_see_secrets(user)
     # Never inline secrets in list — only via GET /accesses/{id}/secret
-    return [_access_out(r, reveal=False) for r in rows]
+    return [_access_out(r, reveal=False, show_credentials=show_creds) for r in rows]
 
 
 @router.post("/accesses", response_model=AccessOut)
 async def create_access(
     payload: AccessIn,
-    user: User = Depends(require_roles("admin", "manager")),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> AccessOut:
     row = Access(
@@ -660,13 +677,13 @@ async def create_access(
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    return _access_out(row, reveal=False)
+    return _access_out(row, reveal=False, show_credentials=True)
 
 
 @router.get("/accesses/{item_id}/secret", response_model=AccessSecretOut)
 async def reveal_secret(
     item_id: str,
-    user: User = Depends(require_roles("admin", "manager")),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> AccessSecretOut:
     row = await db.get(Access, item_id)
@@ -681,7 +698,7 @@ async def reveal_secret(
 async def update_access(
     item_id: str,
     payload: AccessUpdateIn,
-    user: User = Depends(require_roles("admin", "manager")),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> AccessOut:
     row = await db.get(Access, item_id)
@@ -695,13 +712,13 @@ async def update_access(
         row.secret_encrypted = encrypt_secret(payload.secret) if payload.secret else ""
     await db.commit()
     await db.refresh(row)
-    return _access_out(row, reveal=False)
+    return _access_out(row, reveal=False, show_credentials=True)
 
 
 @router.delete("/accesses/{item_id}")
 async def delete_access(
     item_id: str,
-    user: User = Depends(require_roles("admin", "manager")),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     row = await db.get(Access, item_id)
@@ -717,7 +734,7 @@ async def delete_access(
 
 @router.get("/integrations/regru/domains")
 async def regru_domains(
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     snap = await _get_snapshot(db, "regru")
@@ -744,7 +761,7 @@ async def regru_domains(
 
 @router.get("/integrations/beget/inventory")
 async def beget_inventory(
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     snap = await _get_snapshot(db, "beget")
@@ -771,7 +788,7 @@ async def beget_inventory(
 
 @router.get("/integrations/wazzup/channels")
 async def wazzup_channels(
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     snap = await _get_snapshot(db, "wazzup")
@@ -809,7 +826,7 @@ def _fetch_provider_payload(provider: str) -> dict[str, Any]:
 @router.post("/integrations/{provider}/refresh", response_model=IntegrationSnapshotOut)
 async def refresh_integration(
     provider: str,
-    user: User = Depends(require_roles("admin", "manager")),
+    user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> IntegrationSnapshotOut:
     if provider not in LIVE_PROVIDERS:

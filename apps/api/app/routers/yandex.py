@@ -2,12 +2,16 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, require_modules
 from app.models import User
 from app.schemas import YandexOverviewOut, YandexSiteListItem, YandexSiteOut
 from app.services import yandex_analytics
 
-router = APIRouter(prefix="/yandex", tags=["yandex"])
+router = APIRouter(
+    prefix="/yandex",
+    tags=["yandex"],
+    dependencies=[Depends(require_modules("analytics"))],
+)
 
 
 @router.get("/sites", response_model=list[YandexSiteListItem])

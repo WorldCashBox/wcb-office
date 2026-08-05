@@ -210,7 +210,7 @@ async def main() -> None:
                     name="Админ",
                     role="admin",
                     org_id="wcb",
-                    modules=["knowledge", "board", "content", "analytics"],
+                    modules=["knowledge", "board", "content", "analytics", "site"],
                 )
             )
             print(f"Seeded admin {settings.seed_admin_email}")

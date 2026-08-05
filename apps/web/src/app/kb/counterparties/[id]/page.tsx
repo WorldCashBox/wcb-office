@@ -9,6 +9,7 @@ import { api, User } from "@/lib/api";
 import {
   Access,
   canEditKb,
+  canSeeSecrets,
   CP_TYPE_OPTIONS,
   cpTypeLabel,
   CounterpartyDetail,
@@ -48,6 +49,7 @@ export default function CounterpartyDetailPage() {
   const [accesses, setAccesses] = useState<Access[]>([]);
 
   const editable = canEditKb(user?.role);
+  const secretsOk = canSeeSecrets(user?.role);
 
   const load = useCallback(async () => {
     const [u, detail] = await Promise.all([
@@ -291,7 +293,7 @@ export default function CounterpartyDetailPage() {
             </form>
           )}
 
-          {accesses.length > 0 ? (
+          {secretsOk && accesses.length > 0 ? (
             <section className="kb-block">
               <h2 className="section-title">Доступы</h2>
               <AccessCards
@@ -351,7 +353,7 @@ export default function CounterpartyDetailPage() {
             ) : null}
           </section>
 
-          {providerKey ? (
+          {secretsOk && providerKey ? (
             <section className="kb-block kb-live">
               <div className="kb-live__head">
                 <h2 className="section-title kb-live__title">{LIVE_TITLES[providerKey]}</h2>

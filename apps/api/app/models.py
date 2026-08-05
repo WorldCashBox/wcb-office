@@ -59,7 +59,9 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(50), default=UserRole.MANAGER.value)
     org_id: Mapped[str] = mapped_column(String(100), default="wcb")
-    modules: Mapped[list] = mapped_column(JSONB, default=lambda: ["knowledge", "board", "content", "analytics"])
+    modules: Mapped[list] = mapped_column(
+        JSONB, default=lambda: ["knowledge", "board", "content", "analytics", "site"]
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

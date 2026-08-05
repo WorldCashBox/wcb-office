@@ -9,6 +9,7 @@ import { api, User } from "@/lib/api";
 import {
   Access,
   canEditKb,
+  canSeeSecrets,
   Counterparty,
   Project,
   Resource,
@@ -68,6 +69,7 @@ export default function ResourceDetailPage() {
   const [editingAccessId, setEditingAccessId] = useState<string | null>(null);
 
   const editable = canEditKb(user?.role);
+  const secretsOk = canSeeSecrets(user?.role);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -548,7 +550,7 @@ export default function ResourceDetailPage() {
           <section className="kb-block">
             <div className="kb-section-head">
               <h2 className="section-title">Доступы</h2>
-              {editable && !addingAccess ? (
+              {secretsOk && !addingAccess ? (
                 <button
                   className="btn"
                   type="button"
@@ -565,18 +567,18 @@ export default function ResourceDetailPage() {
             <AccessCards
               accesses={accesses}
               emptyHint=""
-              editable={editable}
+              editable={secretsOk}
               pendingDeleteId={pendingDelete?.kind === "access" ? pendingDelete.id : null}
               onReveal={reveal}
               onHide={hideSecret}
-              onEdit={startAccessEdit}
-              onAskDelete={(a) => setPendingDelete({ kind: "access", id: a.id, label: a.label })}
+              onEdit={secretsOk ? startAccessEdit : undefined}
+              onAskDelete={secretsOk ? (a) => setPendingDelete({ kind: "access", id: a.id, label: a.label }) : undefined}
               onConfirmDelete={() => confirmDelete()}
               onCancelDelete={() => setPendingDelete(null)}
               onError={(msg) => setError(msg)}
             />
 
-            {addingAccess ? (
+            {secretsOk && addingAccess ? (
               <form
                 className="kb-edit kb-mt"
                 onSubmit={editingAccessId ? saveAccessEdit : addAccess}

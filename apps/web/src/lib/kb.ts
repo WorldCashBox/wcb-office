@@ -128,6 +128,10 @@ export function canEditKb(role: string | undefined | null): boolean {
   return role === "admin" || role === "manager";
 }
 
+export function canSeeSecrets(role: string | undefined | null): boolean {
+  return role === "admin";
+}
+
 export const STATUS_LABELS: Record<string, string> = {
   running: "работает",
   active: "активен",

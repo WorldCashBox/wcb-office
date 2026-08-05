@@ -43,5 +43,21 @@ def require_roles(*roles: str):
     return _dep
 
 
+def require_modules(*module_ids: str):
+    """User must have at least one of the listed modules."""
+
+    async def _dep(user: User = Depends(get_current_user)) -> User:
+        allowed = user.modules if isinstance(user.modules, list) else []
+        if not set(module_ids) & set(allowed):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Module access required: {', '.join(module_ids)}",
+            )
+        return user
+
+    return _dep
+
+
 def can_see_secrets(user: User) -> bool:
-    return user.role in ("admin", "manager")
+    """Logins/passwords in knowledge — admin only (managers see structure without credentials)."""
+    return user.role == "admin"

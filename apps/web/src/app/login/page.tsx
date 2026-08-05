@@ -6,10 +6,29 @@ import { api } from "@/lib/api";
 import { BrandLockup } from "@/components/BrandLockup";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
+function safeNext(raw: string | null): string {
+  const fallback = "/";
+  if (!raw) return fallback;
+  // Relative path inside Office
+  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  // Absolute URL back to WCB apps (hub / kanban / site admin)
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return fallback;
+    const host = u.hostname.toLowerCase();
+    if (host === "worldcashbox.ru" || host.endsWith(".worldcashbox.ru")) {
+      return u.toString();
+    }
+  } catch {
+    /* ignore */
+  }
+  return fallback;
+}
+
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") || "/";
+  const next = safeNext(params.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -24,8 +43,11 @@ function LoginForm() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      const dest = next.startsWith("/") && !next.startsWith("//") ? next : "/";
-      router.replace(dest);
+      if (next.startsWith("http://") || next.startsWith("https://")) {
+        window.location.assign(next);
+      } else {
+        router.replace(next);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось войти. Проверьте email и пароль.");
     } finally {

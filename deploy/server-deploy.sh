@@ -48,9 +48,9 @@ python scripts/seed.py
 
 pm2 delete wcb-office-api 2>/dev/null || true
 pm2 start /opt/wcb-office/.venv/bin/uvicorn --name wcb-office-api --cwd /opt/wcb-office --interpreter none -- \
-  app.main:app --host 0.0.0.0 --port 8011
+  app.main:app --host 0.0.0.0 --port 8020
 
-# Web (port 3020 — 3010 занят CRM)
+# Web (port 3030 — 3010 CRM, 3011 excel-alina, 3020 folio-one)
 cd apps/web
 npm ci || npm install
 npm run build
@@ -58,4 +58,4 @@ pm2 delete wcb-office-web 2>/dev/null || true
 pm2 start npm --name wcb-office-web --cwd /opt/wcb-office/apps/web -- start
 cd "$APP"
 pm2 save
-echo "Office deployed (api :8011, web :3020) @ $(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
+echo "Office deployed (api :8020, web :3030) @ $(git rev-parse --short HEAD 2>/dev/null || echo nogit)"

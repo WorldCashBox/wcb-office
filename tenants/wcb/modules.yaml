@@ -23,3 +23,9 @@ modules:
     base_url: https://hub.worldcashbox.ru
     menu_path: /
     description: Content Hub — конвейер публикаций
+  - id: site
+    name: Сайт
+    sku: internal
+    base_url: https://worldcashbox.ru/admin
+    menu_path: /
+    description: Админка worldcashbox.ru — каталог и контент сайта

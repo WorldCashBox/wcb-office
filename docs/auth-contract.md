@@ -20,9 +20,9 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
   "name": "Имя",
   "role": "admin|manager|viewer",
   "org_id": "wcb",
-  "modules": ["content", "board", "knowledge", "analytics"],
+  "modules": ["knowledge", "board", "content", "analytics", "site"],
   "iss": "https://office.worldcashbox.ru",
-  "aud": ["office", "hub", "kanban"],
+  "aud": ["office", "hub", "kanban", "site"],
   "type": "access",
   "exp": 0,
   "iat": 0,
@@ -30,7 +30,39 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 }
 ```
 
-Подпись: HS256, секрет `OFFICE_JWT_SECRET` (один и тот же в Office, Hub, Kanban).
+Подпись: HS256, секрет `OFFICE_JWT_SECRET` (один и тот же в Office, Hub, Kanban, site admin).
+
+### Modules gate
+
+Каждое приложение пускает только при наличии своего id в `modules`:
+
+| App | module id |
+|-----|-----------|
+| Office База | `knowledge` |
+| Office Аналитика | `analytics` |
+| Content Hub | `content` |
+| Kanban | `board` |
+| worldcashbox.ru/admin | `site` |
+
+Пустой `modules` в старых токенах — переходный период (не режем).
+
+### Role vs secrets
+
+| role | Внутри модулей | Логины/пароли в Базе |
+|------|----------------|----------------------|
+| `admin` | полный доступ | да |
+| `manager` | рабочий доступ | нет (структура Базы без credentials) |
+| `viewer` | только чтение | нет |
+
+### Пример матрицы команды
+
+| Кто | role | modules |
+|-----|------|---------|
+| Карина, Дмитрий, Иван | admin | все |
+| Валерия | manager | knowledge, content, site |
+| Алина, Александра | manager | knowledge |
+
+Управление: Office UI `/users` (только admin) + API `/api/v1/users`.
 
 ## Endpoints
 
@@ -41,13 +73,18 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 | POST | `/api/v1/auth/logout` | clear cookies |
 | GET | `/api/v1/auth/me` | текущий пользователь |
 | GET | `/api/v1/auth/public-config` | iss, cookie names, audiences |
+| GET/POST/PATCH/DELETE | `/api/v1/users` | управление пользователями (admin) |
+| POST | `/api/v1/users/{id}/reset-password` | новый временный пароль (admin) |
 
 ## Как проверять в приложениях
 
 1. Прочитать cookie `wcb_access` **или** `Authorization: Bearer`.
 2. `jwt.verify` с `OFFICE_JWT_SECRET`, algorithm HS256.
-3. Проверить `type === "access"`, `aud` содержит своё приложение (`hub` / `kanban` / `office`).
-4. Смапить `sub` или `email` на локального пользователя; при отсутствии — создать stub или отказать.
-5. Нет валидной сессии → redirect на `{OFFICE_URL}/login?next={return_url}`.
+3. Проверить `type === "access"`, `aud` содержит своё приложение (`hub` / `kanban` / `office` / `site`).
+4. Проверить `modules` содержит нужный module id.
+5. Смапить `sub` или `email` на локального пользователя; при отсутствии — создать stub или отказать.
+6. Нет валидной сессии → redirect на `{OFFICE_URL}/login?next={return_url}` (абсолютный URL на `*.worldcashbox.ru` допустим).
 
-Локальные пароли Hub/Kanban — fallback на переходный период, затем выключить.
+Локальные пароли Hub/Kanban/site admin — fallback на переходный период (`ALLOW_LOCAL_LOGIN` / `ALLOW_LEGACY_ADMIN_LOGIN`), затем выключить.
+
+Seed команды: `python scripts/seed_team.py` → пароли в `secrets/team-passwords.local.json` (не в git).
