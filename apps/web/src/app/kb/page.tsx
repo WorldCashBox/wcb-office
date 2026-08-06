@@ -43,6 +43,7 @@ function KnowledgeInner() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [graph, setGraph] = useState<GraphData | null>(null);
+  const [graphLoading, setGraphLoading] = useState(false);
   const [q, setQ] = useState(initialQ);
   const [seg, setSeg] = useState<Seg>(initialSeg);
   const [error, setError] = useState("");
@@ -55,28 +56,69 @@ function KnowledgeInner() {
   const [typeVal, setTypeVal] = useState("site");
   const [projectId, setProjectId] = useState("");
   const [loading, setLoading] = useState(true);
+  const [searchHits, setSearchHits] = useState({ projects: 0, places: 0, resources: 0 });
 
   async function load(search = q) {
     setLoading(true);
     const qs = search ? `?q=${encodeURIComponent(search)}` : "";
     try {
-      const [u, cps, projs, res, g] = await Promise.all([
+      const requests: [
+        Promise<User>,
+        Promise<Counterparty[]>,
+        Promise<Project[]>,
+        Promise<Resource[]>,
+        Promise<Project[] | null>,
+      ] = [
         api<User>("/api/v1/auth/me"),
         api<Counterparty[]>(`/api/v1/knowledge/counterparties${qs}`),
         api<Project[]>(`/api/v1/knowledge/projects${qs}`),
         api<Resource[]>(`/api/v1/knowledge/resources${qs}`),
-        api<GraphData>("/api/v1/knowledge/graph"),
-      ]);
+        search.trim()
+          ? api<Project[]>("/api/v1/knowledge/projects")
+          : Promise.resolve(null),
+      ];
+      const [u, cps, projsMatched, res, allProjects] = await Promise.all(requests);
+
+      const byId = new Map<string, Project>();
+      for (const p of projsMatched) byId.set(p.id, p);
+      if (allProjects) {
+        const needed = new Set(
+          res.map((r) => r.project_id).filter((id): id is string => Boolean(id))
+        );
+        for (const p of allProjects) {
+          if (needed.has(p.id)) byId.set(p.id, p);
+        }
+      }
+
       setUser(u);
       setCounterparties(cps);
-      setProjects(projs);
+      setProjects([...byId.values()]);
       setResources(res);
-      setGraph(g);
+      setSearchHits({
+        projects: projsMatched.length,
+        places: cps.length,
+        resources: res.length,
+      });
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadGraph(force = false) {
+    if (graph && !force) return;
+    if (graphLoading) return;
+    setGraphLoading(true);
+    try {
+      const g = await api<GraphData>("/api/v1/knowledge/graph");
+      setGraph(g);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGraphLoading(false);
     }
   }
 
@@ -95,6 +137,11 @@ function KnowledgeInner() {
     load(fromUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
+
+  useEffect(() => {
+    if (seg === "map") loadGraph();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seg]);
 
   useEffect(() => {
     document.title = "Техкарты · WorldCashbox Офис";
@@ -156,7 +203,9 @@ function KnowledgeInner() {
     setPurpose("");
     setProjectId("");
     setAdding(false);
+    setGraph(null);
     await load();
+    if (seg === "map") await loadGraph(true);
   }
 
   const stacks = useMemo(() => {
@@ -266,6 +315,19 @@ function KnowledgeInner() {
             </button>
           ))}
         </div>
+
+        {q.trim() && !loading ? (
+          <p className="muted kb-search-hint" role="status">
+            Найдено: проекты {searchHits.projects}, ресурсы {searchHits.resources}, площадки{" "}
+            {searchHits.places}
+            {seg === "stacks" && stacks.length === 0 && searchHits.places > 0
+              ? " · смотрите вкладку «Площадки»"
+              : ""}
+            {seg === "places" && counterparties.length === 0 && searchHits.resources > 0
+              ? " · смотрите вкладку «Стеки»"
+              : ""}
+          </p>
+        ) : null}
 
         {adding ? (
           <form className="kb-add" onSubmit={onAdd}>
@@ -449,7 +511,14 @@ function KnowledgeInner() {
           graph ? (
             <KbMap graph={graph} />
           ) : (
-            <p className="empty-hint">Загрузка карты…</p>
+            <div className="kb-map-loading">
+              <p className="empty-hint">{graphLoading ? "Загрузка карты…" : "Карта не загружена."}</p>
+              {!graphLoading ? (
+                <button type="button" className="btn" onClick={() => loadGraph(true)}>
+                  Загрузить карту
+                </button>
+              ) : null}
+            </div>
           )
         ) : null}
       </div>

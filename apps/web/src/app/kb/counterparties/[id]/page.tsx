@@ -271,18 +271,17 @@ export default function CounterpartyDetailPage() {
               }
               summary={data.summary}
               purpose={data.purpose}
-              livesAt="площадка / провайдер"
-              dependsOn="—"
               dependedBy={
-                <PassportLinkList
-                  items={(data.links_by_role || []).flatMap((g) =>
+                (() => {
+                  const items = (data.links_by_role || []).flatMap((g) =>
                     g.items.map((item) => ({
                       key: item.id,
                       href: `/kb/resources/${item.resource_id}`,
                       text: `${item.resource_name || "ресурс"} · ${roleLabel(g.role, true)}`,
                     }))
-                  )}
-                />
+                  );
+                  return items.length ? <PassportLinkList items={items} /> : undefined;
+                })()
               }
               notes={data.notes}
               footer={

@@ -193,9 +193,9 @@ export default function ProjectDetailPage() {
               }
               summary={data.summary}
               purpose={data.purpose}
-              livesAt={livesAt.length ? <PassportLinkList items={livesAt} /> : "—"}
-              dependsOn={dependsOn.length ? <PassportLinkList items={dependsOn} /> : "—"}
-              dependedBy={dependedBy.length ? <PassportLinkList items={dependedBy} /> : "—"}
+              livesAt={livesAt.length ? <PassportLinkList items={livesAt} /> : undefined}
+              dependsOn={dependsOn.length ? <PassportLinkList items={dependsOn} /> : undefined}
+              dependedBy={dependedBy.length ? <PassportLinkList items={dependedBy} /> : undefined}
               notes={data.notes}
               footer={
                 confirmDelete ? (

@@ -24,15 +24,10 @@ export function ProjectStack({ project, resources, compact, showHeader = true }:
     <article className={`kb-stack${compact ? " kb-stack--compact" : ""}`}>
       {showHeader ? (
         <header className="kb-stack__head">
-          <div className="kb-stack__titles">
-            <h2 className="kb-stack__title">
-              <Link href={`/kb/projects/${project.id}`}>{project.name}</Link>
-            </h2>
+          <Link href={`/kb/projects/${project.id}`} className="kb-stack__hit">
+            <h2 className="kb-stack__title">{project.name}</h2>
             {project.summary ? <p className="kb-stack__summary">{project.summary}</p> : null}
             {project.purpose ? <p className="kb-stack__purpose">{project.purpose}</p> : null}
-          </div>
-          <Link className="kb-stack__open" href={`/kb/projects/${project.id}`}>
-            Открыть
           </Link>
         </header>
       ) : null}

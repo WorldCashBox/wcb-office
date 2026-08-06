@@ -1,7 +1,7 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo } from "react";
-import { useRouter } from "next/navigation";
 import { GraphData, GraphEdge, GraphNode } from "@/lib/kb";
 
 type Props = {
@@ -17,7 +17,6 @@ function nodeById(nodes: GraphNode[], id: string) {
 }
 
 export function EgoMap({ graph, centerId, height = 220 }: Props) {
-  const router = useRouter();
   const layout = useMemo(() => {
     const center = nodeById(graph.nodes, centerId);
     if (!center) return null;
@@ -26,9 +25,11 @@ export function EgoMap({ graph, centerId, height = 220 }: Props) {
       (e) => e.source === centerId || e.target === centerId
     );
     const neighborIds = new Set<string>();
+    const edgeByNeighbor = new Map<string, GraphEdge>();
     for (const e of relatedEdges) {
-      if (e.source !== centerId) neighborIds.add(e.source);
-      if (e.target !== centerId) neighborIds.add(e.target);
+      const other = e.source === centerId ? e.target : e.source;
+      neighborIds.add(other);
+      if (!edgeByNeighbor.has(other)) edgeByNeighbor.set(other, e);
     }
     const neighbors = [...neighborIds]
       .map((id) => nodeById(graph.nodes, id))
@@ -50,22 +51,22 @@ export function EgoMap({ graph, centerId, height = 220 }: Props) {
       });
     });
 
-    return { w, h, center, neighbors, relatedEdges, positions };
+    return { w, h, center, neighbors, relatedEdges, positions, edgeByNeighbor };
   }, [graph, centerId, height]);
 
   if (!layout) {
     return <p className="empty-hint">Нет данных для ореола связей.</p>;
   }
 
-  const { w, h, center, neighbors, relatedEdges, positions } = layout;
+  const { w, h, center, neighbors, relatedEdges, positions, edgeByNeighbor } = layout;
 
   return (
     <div className="kb-ego">
       <svg
         className="kb-ego__svg"
         viewBox={`0 0 ${w} ${h}`}
-        role="img"
-        aria-label={`Связи вокруг ${center.label}`}
+        aria-hidden="true"
+        focusable="false"
       >
         {relatedEdges.map((e) => {
           const a = positions.get(e.source);
@@ -91,10 +92,6 @@ export function EgoMap({ graph, centerId, height = 220 }: Props) {
               key={n.id}
               className={`kb-ego__node kb-ego__node--${n.kind}${isCenter ? " is-center" : ""}`}
               transform={`translate(${p.x}, ${p.y})`}
-              style={{ cursor: isCenter ? "default" : "pointer" }}
-              onClick={() => {
-                if (!isCenter) router.push(n.href);
-              }}
             >
               <circle r={isCenter ? 22 : 16} />
               <text y={isCenter ? 36 : 28} textAnchor="middle" className="kb-ego__label">
@@ -104,9 +101,30 @@ export function EgoMap({ graph, centerId, height = 220 }: Props) {
           );
         })}
       </svg>
+
       {neighbors.length === 0 ? (
-        <p className="empty-hint kb-ego__empty">Прямых связей нет.</p>
-      ) : null}
+        <p className="empty-hint">Прямых связей нет.</p>
+      ) : (
+        <ul className="kb-ego__links" aria-label={`Связи вокруг ${center.label}`}>
+          {neighbors.map((n) => {
+            const edge = edgeByNeighbor.get(n.id);
+            const role = edge?.label || "";
+            const kindLabel =
+              n.kind === "project" ? "проект" : n.kind === "counterparty" ? "площадка" : "ресурс";
+            return (
+              <li key={n.id}>
+                <Link href={n.href}>
+                  {n.label}
+                  <span className="kb-ego__links-meta">
+                    {kindLabel}
+                    {role ? ` · ${role}` : ""}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

@@ -3347,15 +3347,6 @@ html[data-theme="dark"] .audit-pill--reveal {
   letter-spacing: -0.02em;
 }
 
-.kb-stack__title a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.kb-stack__title a:hover {
-  text-decoration: underline;
-}
-
 .kb-stack__summary {
   margin: 0.3rem 0 0;
   font-size: 0.95rem;
@@ -3368,18 +3359,6 @@ html[data-theme="dark"] .audit-pill--reveal {
   font-size: 0.88rem;
   color: var(--ink-secondary);
   line-height: 1.4;
-}
-
-.kb-stack__open {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.kb-stack__open:hover {
-  color: var(--ink);
 }
 
 .kb-stack__list {
@@ -3633,6 +3612,92 @@ html[data-theme="dark"] .audit-pill--reveal {
   margin-left: auto;
 }
 
+.kb-stack__hit {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
+  flex: 1;
+}
+
+.kb-stack__hit:hover .kb-stack__title {
+  text-decoration: underline;
+}
+
+.kb-stack__hit:focus-visible {
+  outline: 2px solid var(--focus, #3b82f6);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.kb-ego__links {
+  margin: 0;
+  padding: 0.65rem 0.85rem 0.85rem;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+
+.kb-ego__links a {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.55rem;
+  align-items: baseline;
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.kb-ego__links a:hover {
+  text-decoration: underline;
+}
+
+.kb-ego__links-meta {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.kb-map__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kb-map__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.kb-map__focus select {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.kb-map__zoom {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.kb-map__zoom .btn {
+  min-width: 2.4rem;
+}
+
+.kb-search-hint {
+  margin: 0.35rem 0 0.85rem;
+  font-size: 0.88rem;
+}
+
 .kb-map__viewport {
   height: min(70vh, 640px);
   overflow: hidden;
@@ -3642,7 +3707,7 @@ html[data-theme="dark"] .audit-pill--reveal {
     radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--kb-project-soft) 55%, transparent), transparent 45%),
     radial-gradient(circle at 80% 60%, color-mix(in srgb, var(--kb-cp-soft) 45%, transparent), transparent 40%),
     var(--surface);
-  touch-action: none;
+  touch-action: pan-y;
   cursor: grab;
 }
 

@@ -373,45 +373,44 @@ export default function ResourceDetailPage() {
               summary={resource.summary}
               purpose={resource.purpose}
               livesAt={
-                links.length ? (
-                  <PassportLinkList
-                    items={links.map((l) => ({
+                (() => {
+                  const placeRoles = new Set(["hosted_at", "registered_at", "dns_at", "account_of"]);
+                  const placeLinks = links.filter((l) => placeRoles.has(l.role));
+                  const items = [
+                    ...(resource.project_id && resource.project_name
+                      ? [
+                          {
+                            key: `proj-${resource.project_id}`,
+                            href: `/kb/projects/${resource.project_id}`,
+                            text: `проект ${resource.project_name}`,
+                          },
+                        ]
+                      : []),
+                    ...placeLinks.map((l) => ({
                       key: l.id,
                       href: linkTargetHref(l),
                       text: `${relationVerb(l.role)} ${linkTargetName(l)}`,
-                    }))}
-                  />
-                ) : (
-                  "—"
-                )
+                    })),
+                  ];
+                  return items.length ? <PassportLinkList items={items} /> : undefined;
+                })()
               }
               dependsOn={
-                links.length ? (
-                  <PassportLinkList
-                    items={links.map((l) => ({
-                      key: `d-${l.id}`,
-                      href: linkTargetHref(l),
-                      text: linkTargetName(l),
-                    }))}
-                  />
-                ) : (
-                  "—"
-                )
-              }
-              dependedBy={
-                resource.project_id && resource.project_name ? (
-                  <PassportLinkList
-                    items={[
-                      {
-                        key: resource.project_id,
-                        href: `/kb/projects/${resource.project_id}`,
-                        text: `проект ${resource.project_name}`,
-                      },
-                    ]}
-                  />
-                ) : (
-                  "—"
-                )
+                (() => {
+                  const placeRoles = new Set(["hosted_at", "registered_at", "dns_at", "account_of"]);
+                  const uses = links.filter((l) => l.role === "uses");
+                  const other = links.filter((l) => !placeRoles.has(l.role) && l.role !== "uses");
+                  const list = uses.length ? uses : other;
+                  return list.length ? (
+                    <PassportLinkList
+                      items={list.map((l) => ({
+                        key: `d-${l.id}`,
+                        href: linkTargetHref(l),
+                        text: `${relationVerb(l.role)} ${linkTargetName(l)}`,
+                      }))}
+                    />
+                  ) : undefined;
+                })()
               }
               notes={resource.notes}
               footer={

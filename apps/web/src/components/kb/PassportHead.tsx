@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ReactNode } from "react";
+import { isValidElement, ReactNode } from "react";
 
 export type PassportField = {
   label: string;
@@ -23,6 +23,22 @@ type Props = {
   footer?: ReactNode;
 };
 
+function isEmptyPassportValue(value: ReactNode): boolean {
+  if (value == null) return true;
+  if (typeof value === "string") {
+    const t = value.trim();
+    return !t || t === "—" || t === "-";
+  }
+  if (typeof value === "number" || typeof value === "boolean") return false;
+  if (Array.isArray(value)) return value.length === 0 || value.every(isEmptyPassportValue);
+  if (isValidElement(value)) {
+    const props = value.props as { items?: unknown[]; children?: ReactNode };
+    if (Array.isArray(props.items) && props.items.length === 0) return true;
+    if (props.children != null && isEmptyPassportValue(props.children)) return true;
+  }
+  return false;
+}
+
 export function PassportHead({
   entity,
   title,
@@ -43,7 +59,7 @@ export function PassportHead({
     { label: "Где живёт", value: livesAt },
     { label: "Зависит от", value: dependsOn },
     { label: "Зависят от меня", value: dependedBy },
-  ].filter((r) => r.value != null && r.value !== "");
+  ].filter((r) => !isEmptyPassportValue(r.value));
 
   return (
     <header className={`kb-detail-head kb-detail-head--${entity} kb-passport`}>
@@ -76,7 +92,7 @@ export function PassportLinkList({
 }: {
   items: Array<{ key: string; href?: string | null; text: string }>;
 }) {
-  if (!items.length) return <span className="muted">—</span>;
+  if (!items.length) return null;
   return (
     <ul className="kb-passport__list">
       {items.map((item) => (
