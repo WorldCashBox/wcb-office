@@ -1,7 +1,5 @@
 import { GraphData, GraphEdge, GraphNode, ROLE_LABELS, relationSentence } from "@/lib/kb";
 
-export type Pos = { x: number; y: number };
-
 export type NodeBox = {
   id: string;
   kind: GraphNode["kind"];
@@ -12,6 +10,7 @@ export type NodeBox = {
   label: string;
   href: string;
   project_id?: string | null;
+  meta?: string;
 };
 
 export type Lane = {
@@ -22,6 +21,7 @@ export type Lane = {
 };
 
 export type LayoutResult = {
+  mode: "overview" | "detail";
   boxes: NodeBox[];
   boxById: Map<string, NodeBox>;
   edges: GraphEdge[];
@@ -42,12 +42,9 @@ const CP_W = 152;
 const CP_H = 34;
 const CP_GAP = 14;
 const STACK_TOP = 28;
-
-export function nodeSize(kind: GraphNode["kind"]): { w: number; h: number } {
-  if (kind === "project") return { w: PROJ_W, h: PROJ_H };
-  if (kind === "counterparty") return { w: CP_W, h: CP_H };
-  return { w: RES_W, h: RES_H };
-}
+const OVERVIEW_GAP_X = 28;
+const OVERVIEW_GAP_Y = 28;
+const OVERVIEW_COLS = 3;
 
 /** Orthogonal path between node centers (HVH or simple V/H). */
 export function orthoPath(ax: number, ay: number, bx: number, by: number): string {
@@ -55,7 +52,6 @@ export function orthoPath(ax: number, ay: number, bx: number, by: number): strin
   const dy = Math.abs(by - ay);
   if (dx < 2) return `M ${ax} ${ay} L ${bx} ${by}`;
   if (dy < 2) return `M ${ax} ${ay} L ${bx} ${by}`;
-  // Prefer HVH when going sideways to counterparties; VHV when mostly vertical in-lane
   if (dx > dy * 1.2) {
     const mx = Math.round((ax + bx) / 2);
     return `M ${ax} ${ay} L ${mx} ${ay} L ${mx} ${by} L ${bx} ${by}`;
@@ -64,10 +60,162 @@ export function orthoPath(ax: number, ay: number, bx: number, by: number): strin
   return `M ${ax} ${ay} L ${ax} ${my} L ${bx} ${my} L ${bx} ${by}`;
 }
 
-export function buildSchematicLayout(
-  graph: GraphData,
-  focusProjectId: string | "all"
+function finishLayout(
+  mode: LayoutResult["mode"],
+  boxes: NodeBox[],
+  edges: GraphEdge[],
+  lanes: Lane[]
 ): LayoutResult {
+  const boxById = new Map(boxes.map((b) => [b.id, b]));
+  let maxX = PAD;
+  let maxY = PAD;
+  for (const b of boxes) {
+    maxX = Math.max(maxX, b.x + b.w / 2 + PAD);
+    maxY = Math.max(maxY, b.y + b.h / 2 + PAD);
+  }
+  for (const lane of lanes) {
+    maxX = Math.max(maxX, lane.x + lane.width + PAD);
+  }
+  return {
+    mode,
+    boxes,
+    boxById,
+    edges,
+    lanes,
+    width: Math.max(maxX, 560),
+    height: Math.max(maxY, 320),
+  };
+}
+
+/** Project → counterparty aggregates (skip resource spaghetti). */
+function projectCpAggregates(graph: GraphData): {
+  edges: GraphEdge[];
+  linkedCpIds: Set<string>;
+  resourceCountByProject: Map<string, number>;
+} {
+  const resourceById = new Map(
+    graph.nodes.filter((n) => n.kind === "resource").map((n) => [n.id, n])
+  );
+  const resourceCountByProject = new Map<string, number>();
+  for (const r of resourceById.values()) {
+    if (!r.project_id) continue;
+    resourceCountByProject.set(r.project_id, (resourceCountByProject.get(r.project_id) || 0) + 1);
+  }
+
+  type Agg = { roles: Map<string, number>; total: number };
+  const agg = new Map<string, Agg>();
+  const linkedCpIds = new Set<string>();
+
+  for (const e of graph.edges) {
+    if (e.role === "belongs_to") continue;
+    let resId: string | null = null;
+    let cpId: string | null = null;
+    if (e.source.startsWith("resource:") && e.target.startsWith("counterparty:")) {
+      resId = e.source;
+      cpId = e.target;
+    } else if (e.target.startsWith("resource:") && e.source.startsWith("counterparty:")) {
+      resId = e.target;
+      cpId = e.source;
+    }
+    if (!resId || !cpId) continue;
+    const res = resourceById.get(resId);
+    if (!res?.project_id) continue;
+    const projectNodeId = `project:${res.project_id}`;
+    const key = `${projectNodeId}::${cpId}`;
+    const bucket = agg.get(key) || { roles: new Map(), total: 0 };
+    bucket.total += 1;
+    bucket.roles.set(e.role, (bucket.roles.get(e.role) || 0) + 1);
+    agg.set(key, bucket);
+    linkedCpIds.add(cpId);
+  }
+
+  const edges: GraphEdge[] = [];
+  for (const [key, bucket] of agg) {
+    const [projectNodeId, cpId] = key.split("::");
+    let topRole = "uses";
+    let topCount = 0;
+    for (const [role, count] of bucket.roles) {
+      if (count > topCount) {
+        topRole = role;
+        topCount = count;
+      }
+    }
+    edges.push({
+      id: `overview:${projectNodeId}:${cpId}`,
+      source: projectNodeId,
+      target: cpId,
+      role: topRole,
+      label: bucket.total > 1 ? `${bucket.total} связи` : ROLE_LABELS[topRole] || topRole,
+    });
+  }
+
+  return { edges, linkedCpIds, resourceCountByProject };
+}
+
+function buildOverviewLayout(graph: GraphData): LayoutResult {
+  const projects = graph.nodes
+    .filter((n) => n.kind === "project")
+    .slice()
+    .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+  const counterparties = graph.nodes.filter((n) => n.kind === "counterparty");
+  const { edges, linkedCpIds, resourceCountByProject } = projectCpAggregates(graph);
+
+  const boxes: NodeBox[] = [];
+  const cols = Math.min(OVERVIEW_COLS, Math.max(projects.length, 1));
+  const cellW = PROJ_W + OVERVIEW_GAP_X;
+  const cellH = PROJ_H + 22 + OVERVIEW_GAP_Y;
+
+  projects.forEach((p, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const pid = p.id.replace(/^project:/, "");
+    const count = resourceCountByProject.get(pid) || 0;
+    const meta = count ? `${count} рес.` : undefined;
+    const h = meta ? PROJ_H + 12 : PROJ_H;
+    boxes.push({
+      id: p.id,
+      kind: "project",
+      x: PAD + col * cellW + PROJ_W / 2,
+      y: PAD + row * cellH + h / 2,
+      w: PROJ_W,
+      h,
+      label: p.label,
+      href: p.href,
+      project_id: pid,
+      meta,
+    });
+  });
+
+  const gridBottom =
+    PAD + Math.ceil(Math.max(projects.length, 1) / cols) * cellH;
+  const gridRight = PAD + cols * cellW;
+  const cpColX = gridRight + 48 + CP_W / 2;
+  const visibleCps = counterparties
+    .filter((c) => linkedCpIds.has(c.id))
+    .slice()
+    .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+
+  visibleCps.forEach((c, i) => {
+    boxes.push({
+      id: c.id,
+      kind: "counterparty",
+      x: cpColX,
+      y: PAD + CP_H / 2 + i * (CP_H + CP_GAP),
+      w: CP_W,
+      h: CP_H,
+      label: c.label,
+      href: c.href,
+    });
+  });
+
+  const projectIds = new Set(projects.map((p) => p.id));
+  const cpIds = new Set(visibleCps.map((c) => c.id));
+  const visibleEdges = edges.filter((e) => projectIds.has(e.source) && cpIds.has(e.target));
+
+  return finishLayout("overview", boxes, visibleEdges, []);
+}
+
+function buildDetailLayout(graph: GraphData, focusProjectId: string): LayoutResult {
   const projects = graph.nodes
     .filter((n) => n.kind === "project")
     .slice()
@@ -75,21 +223,15 @@ export function buildSchematicLayout(
   const resources = graph.nodes.filter((n) => n.kind === "resource");
   const counterparties = graph.nodes.filter((n) => n.kind === "counterparty");
 
-  const visibleProjects =
-    focusProjectId === "all"
-      ? projects
-      : projects.filter((p) => p.id === `project:${focusProjectId}` || p.project_id === focusProjectId);
-
-  const visibleProjectIds = new Set(
-    visibleProjects.map((p) => p.id.replace(/^project:/, ""))
+  const visibleProjects = projects.filter(
+    (p) => p.id === `project:${focusProjectId}` || p.project_id === focusProjectId
   );
-
-  const visibleResources =
-    focusProjectId === "all"
-      ? resources
-      : resources.filter((r) => r.project_id && visibleProjectIds.has(r.project_id));
-
+  const visibleProjectIds = new Set(visibleProjects.map((p) => p.id.replace(/^project:/, "")));
+  const visibleResources = resources.filter(
+    (r) => r.project_id && visibleProjectIds.has(r.project_id)
+  );
   const visibleResourceIds = new Set(visibleResources.map((r) => r.id));
+
   const boxes: NodeBox[] = [];
   const lanes: Lane[] = [];
   let maxLaneBottom = PAD;
@@ -139,27 +281,6 @@ export function buildSchematicLayout(
     }
   });
 
-  const placed = new Set(boxes.map((b) => b.id));
-  const orphans = visibleResources.filter((r) => !placed.has(r.id));
-  if (orphans.length) {
-    const ox = PAD + LANE_W / 2;
-    orphans.forEach((r, i) => {
-      const ry = maxLaneBottom + 48 + i * (RES_H + RES_GAP) + RES_H / 2;
-      boxes.push({
-        id: r.id,
-        kind: "resource",
-        x: ox,
-        y: ry,
-        w: RES_W,
-        h: RES_H,
-        label: r.label,
-        href: r.href,
-        project_id: r.project_id,
-      });
-      maxLaneBottom = Math.max(maxLaneBottom, ry + RES_H / 2);
-    });
-  }
-
   const linkedCpIds = new Set<string>();
   for (const e of graph.edges) {
     if (e.role === "belongs_to") continue;
@@ -169,11 +290,7 @@ export function buildSchematicLayout(
     if (tgtRes && e.source.startsWith("counterparty:")) linkedCpIds.add(e.source);
   }
 
-  const visibleCps =
-    focusProjectId === "all"
-      ? counterparties
-      : counterparties.filter((c) => linkedCpIds.has(c.id));
-
+  const visibleCps = counterparties.filter((c) => linkedCpIds.has(c.id));
   const laneCount = Math.max(visibleProjects.length, 1);
   const cpColX = PAD + laneCount * (LANE_W + LANE_GAP) + 24 + CP_W / 2;
   const cpStartY = PAD + STACK_TOP + CP_H / 2;
@@ -196,27 +313,20 @@ export function buildSchematicLayout(
       maxLaneBottom = Math.max(maxLaneBottom, cy + CP_H / 2);
     });
 
-  const boxById = new Map(boxes.map((b) => [b.id, b]));
   const visibleNodeIds = new Set(boxes.map((b) => b.id));
   const edges = graph.edges.filter(
     (e) => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)
   );
 
-  let maxX = cpColX + CP_W / 2 + PAD;
-  let maxY = maxLaneBottom + PAD;
-  for (const b of boxes) {
-    maxX = Math.max(maxX, b.x + b.w / 2 + PAD);
-    maxY = Math.max(maxY, b.y + b.h / 2 + PAD);
-  }
+  return finishLayout("detail", boxes, edges, lanes);
+}
 
-  return {
-    boxes,
-    boxById,
-    edges,
-    lanes,
-    width: Math.max(maxX, 640),
-    height: Math.max(maxY, 360),
-  };
+export function buildSchematicLayout(
+  graph: GraphData,
+  focusProjectId: string | "all"
+): LayoutResult {
+  if (focusProjectId === "all") return buildOverviewLayout(graph);
+  return buildDetailLayout(graph, focusProjectId);
 }
 
 export function edgeEndpoints(
@@ -227,14 +337,12 @@ export function edgeEndpoints(
   const b = boxById.get(edge.target);
   if (!a || !b) return null;
 
-  // Attach to facing edges for cleaner ortho
   let x1 = a.x;
   let y1 = a.y;
   let x2 = b.x;
   let y2 = b.y;
 
   if (edge.role === "belongs_to") {
-    // project above resource: connect bottom of project to top of resource
     if (a.kind === "project" && b.kind === "resource") {
       y1 = a.y + a.h / 2;
       y2 = b.y - b.h / 2;
@@ -249,11 +357,8 @@ export function edgeEndpoints(
     return { x1, y1, x2, y2 };
   }
 
-  // Sideways to counterparty: exit right/left
   if (a.kind === "counterparty" || b.kind === "counterparty") {
-    const left = a.x <= b.x ? a : b;
-    const right = a.x <= b.x ? b : a;
-    if (a === left) {
+    if (a.x <= b.x) {
       x1 = a.x + a.w / 2;
       x2 = b.x - b.w / 2;
     } else {
@@ -280,21 +385,22 @@ export function connectedSet(nodeId: string, edges: GraphEdge[]): Set<string> {
 
 export function neighborLinks(
   nodeId: string,
-  graph: GraphData,
+  edges: GraphEdge[],
   boxById: Map<string, NodeBox>
 ): { edge: GraphEdge; other: NodeBox; sentence: string }[] {
   const out: { edge: GraphEdge; other: NodeBox; sentence: string }[] = [];
-  for (const e of graph.edges) {
+  for (const e of edges) {
     if (e.source !== nodeId && e.target !== nodeId) continue;
     const otherId = e.source === nodeId ? e.target : e.source;
     const other = boxById.get(otherId);
-    if (!other) continue;
     const self = boxById.get(nodeId);
-    if (!self) continue;
+    if (!other || !self) continue;
     const fromSelf = e.source === nodeId;
-    const sentence = fromSelf
-      ? relationSentence(e.role, self.label, other.label)
-      : `${other.label} · ${e.label || ROLE_LABELS[e.role] || e.role} · ${self.label}`;
+    const sentence = e.id.startsWith("overview:")
+      ? `${self.label} ↔ ${other.label} (${e.label})`
+      : fromSelf
+        ? relationSentence(e.role, self.label, other.label)
+        : `${other.label} · ${e.label || ROLE_LABELS[e.role] || e.role} · ${self.label}`;
     out.push({ edge: e, other, sentence });
   }
   return out;
@@ -306,4 +412,13 @@ export function truncateLabel(s: string, n: number) {
 
 export function roleEdgeClass(role: string) {
   return `kb-schematic__edge--${role.replace(/[^a-z0-9_]/gi, "_")}`;
+}
+
+export function defaultFocusProjectId(graph: GraphData): string | "all" {
+  const projects = graph.nodes
+    .filter((n) => n.kind === "project")
+    .slice()
+    .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+  if (!projects.length) return "all";
+  return projects[0].project_id || projects[0].id.replace(/^project:/, "");
 }

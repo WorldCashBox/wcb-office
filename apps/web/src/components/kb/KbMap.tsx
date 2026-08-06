@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState, WheelEvent, PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, WheelEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { GraphData, ROLE_LABELS } from "@/lib/kb";
 import {
   buildSchematicLayout,
   connectedSet,
+  defaultFocusProjectId,
   edgeEndpoints,
   neighborLinks,
   orthoPath,
@@ -18,15 +19,16 @@ type Props = {
   graph: GraphData;
 };
 
-const KIND_ORDER = ["project", "resource", "counterparty"] as const;
 const ROLE_LEGEND = ["belongs_to", "hosted_at", "dns_at", "registered_at", "uses", "account_of"] as const;
 
 export function KbMap({ graph }: Props) {
   const router = useRouter();
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.9);
-  const [pan, setPan] = useState({ x: 12, y: 12 });
-  const [focusProjectId, setFocusProjectId] = useState<string | "all">("all");
+  const [scale, setScale] = useState(0.95);
+  const [pan, setPan] = useState({ x: 16, y: 16 });
+  const [focusProjectId, setFocusProjectId] = useState<string | "all">(() =>
+    defaultFocusProjectId(graph)
+  );
   const [hoverId, setHoverId] = useState<string | null>(null);
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
 
@@ -44,6 +46,14 @@ export function KbMap({ graph }: Props) {
     [graph, focusProjectId]
   );
 
+  const isOverview = layout.mode === "overview";
+
+  useEffect(() => {
+    setPan({ x: 16, y: 16 });
+    setScale(isOverview ? 0.9 : 0.95);
+    setHoverId(null);
+  }, [focusProjectId, isOverview]);
+
   const hot = useMemo(
     () => (hoverId ? connectedSet(hoverId, layout.edges) : null),
     [hoverId, layout.edges]
@@ -55,12 +65,16 @@ export function KbMap({ graph }: Props) {
     if (!box) return null;
     return {
       box,
-      links: neighborLinks(hoverId, graph, layout.boxById),
+      links: neighborLinks(hoverId, layout.edges, layout.boxById),
     };
-  }, [hoverId, layout.boxById, graph]);
+  }, [hoverId, layout.boxById, layout.edges]);
 
   function setZoom(next: number) {
     setScale(Math.min(2.2, Math.max(0.35, next)));
+  }
+
+  function focusProject(pid: string) {
+    setFocusProjectId(pid);
   }
 
   function onWheel(e: WheelEvent) {
@@ -87,6 +101,14 @@ export function KbMap({ graph }: Props) {
     drag.current = null;
   }
 
+  function onNodeActivate(box: NodeBox) {
+    if (isOverview && box.kind === "project" && box.project_id) {
+      focusProject(box.project_id);
+      return;
+    }
+    router.push(box.href);
+  }
+
   if (!graph.nodes.length) {
     return <p className="empty-hint">Карта пуста: добавьте проекты и связи.</p>;
   }
@@ -95,23 +117,20 @@ export function KbMap({ graph }: Props) {
     <div className="kb-map">
       <div className="kb-map__toolbar">
         <div className="kb-map__legend" aria-label="Легенда узлов">
-          {KIND_ORDER.map((kind) => (
-            <span key={kind} className={`kb-map__legend-item kb-map__legend-item--${kind}`}>
-              {kind === "project" ? "проект" : kind === "resource" ? "ресурс" : "площадка"}
-            </span>
-          ))}
+          <span className="kb-map__legend-item kb-map__legend-item--project">проект</span>
+          {!isOverview ? (
+            <span className="kb-map__legend-item kb-map__legend-item--resource">ресурс</span>
+          ) : null}
+          <span className="kb-map__legend-item kb-map__legend-item--counterparty">площадка</span>
         </div>
         <div className="kb-map__controls">
           <label className="kb-map__focus">
             <span className="visually-hidden">Проект на карте</span>
             <select
               value={focusProjectId}
-              onChange={(e) => {
-                setFocusProjectId(e.target.value as string | "all");
-                setHoverId(null);
-              }}
+              onChange={(e) => setFocusProjectId(e.target.value as string | "all")}
             >
-              <option value="all">Все проекты</option>
+              <option value="all">Обзор (все проекты)</option>
               {projectOptions.map((p) => (
                 <option key={p.id} value={p.project_id || p.id.replace(/^project:/, "")}>
                   {p.label}
@@ -119,6 +138,11 @@ export function KbMap({ graph }: Props) {
               ))}
             </select>
           </label>
+          {!isOverview ? (
+            <button type="button" className="btn" onClick={() => setFocusProjectId("all")}>
+              К обзору
+            </button>
+          ) : null}
           <div className="kb-map__zoom" role="group" aria-label="Масштаб">
             <button type="button" className="btn" onClick={() => setZoom(scale - 0.15)} aria-label="Уменьшить">
               −
@@ -133,17 +157,25 @@ export function KbMap({ graph }: Props) {
         </div>
       </div>
 
-      <div className="kb-map__role-legend" aria-label="Типы связей">
-        {ROLE_LEGEND.map((role) => (
-          <span key={role} className={`kb-map__role-item kb-map__role-item--${role}`}>
-            {ROLE_LABELS[role] || role}
-          </span>
-        ))}
-      </div>
+      {!isOverview ? (
+        <div className="kb-map__role-legend" aria-label="Типы связей">
+          {ROLE_LEGEND.map((role) => (
+            <span key={role} className={`kb-map__role-item kb-map__role-item--${role}`}>
+              {ROLE_LABELS[role] || role}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="kb-map__legend-hint">
+          Обзор: проекты и площадки без ресурсов. Клик по проекту открывает его стек на карте.
+        </p>
+      )}
 
-      <p className="kb-map__legend-hint">
-        наведите на узел — путь связей · клик открывает карточку · перетащите фон · Ctrl/⌘ + колёсико
-      </p>
+      {!isOverview ? (
+        <p className="kb-map__legend-hint">
+          наведите на узел — путь связей · клик открывает карточку · перетащите фон · Ctrl/⌘ + колёсико
+        </p>
+      ) : null}
 
       <div className="kb-map__stage">
         <div
@@ -200,7 +232,7 @@ export function KbMap({ graph }: Props) {
                 hot={Boolean(hot?.has(box.id))}
                 dim={Boolean(hot) && !hot?.has(box.id)}
                 onHover={setHoverId}
-                onOpen={() => router.push(box.href)}
+                onOpen={() => onNodeActivate(box)}
               />
             ))}
           </svg>
@@ -215,6 +247,7 @@ export function KbMap({ graph }: Props) {
                   : panel.box.kind === "counterparty"
                     ? "площадка"
                     : "ресурс"}
+                {panel.box.meta ? ` · ${panel.box.meta}` : ""}
               </p>
               <h3 className="kb-map__panel-title">{panel.box.label}</h3>
               {panel.links.length === 0 ? (
@@ -231,12 +264,31 @@ export function KbMap({ graph }: Props) {
                   ))}
                 </ul>
               )}
-              <button type="button" className="btn btn--primary kb-map__panel-open" onClick={() => router.push(panel.box.href)}>
-                Открыть
-              </button>
+              <div className="kb-map__panel-actions">
+                {isOverview && panel.box.kind === "project" && panel.box.project_id ? (
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={() => focusProject(panel.box.project_id!)}
+                  >
+                    Стек на карте
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={isOverview && panel.box.kind === "project" ? "btn" : "btn btn--primary"}
+                  onClick={() => router.push(panel.box.href)}
+                >
+                  Открыть
+                </button>
+              </div>
             </>
           ) : (
-            <p className="kb-map__panel-placeholder">Наведите на узел, чтобы увидеть связи.</p>
+            <p className="kb-map__panel-placeholder">
+              {isOverview
+                ? "Кликните проект, чтобы раскрыть стек. Наведение показывает связи с площадками."
+                : "Наведите на узел, чтобы увидеть связи."}
+            </p>
           )}
         </aside>
       </div>
@@ -268,7 +320,7 @@ function SchematicNode({
       onClick={onOpen}
       role="link"
       tabIndex={0}
-      aria-label={box.label}
+      aria-label={box.meta ? `${box.label}, ${box.meta}` : box.label}
       onKeyDown={(ev) => {
         if (ev.key === "Enter" || ev.key === " ") {
           ev.preventDefault();
@@ -276,7 +328,7 @@ function SchematicNode({
         }
       }}
     >
-      <title>{box.label}</title>
+      <title>{box.meta ? `${box.label} (${box.meta})` : box.label}</title>
       {box.kind === "counterparty" ? (
         <path
           d={stationPath(box.w, box.h)}
@@ -302,14 +354,23 @@ function SchematicNode({
           className="kb-schematic__accent"
         />
       ) : null}
-      <text textAnchor="middle" dominantBaseline="central" className="kb-schematic__label">
+      <text
+        textAnchor="middle"
+        dominantBaseline="central"
+        y={box.meta ? -5 : 0}
+        className="kb-schematic__label"
+      >
         {truncateLabel(box.label, maxChars)}
       </text>
+      {box.meta ? (
+        <text textAnchor="middle" dominantBaseline="central" y={10} className="kb-schematic__meta">
+          {box.meta}
+        </text>
+      ) : null}
     </g>
   );
 }
 
-/** Station-like octagon for counterparties. */
 function stationPath(w: number, h: number): string {
   const c = Math.min(10, w * 0.12, h * 0.35);
   return [
@@ -325,7 +386,6 @@ function stationPath(w: number, h: number): string {
   ].join(" ");
 }
 
-/** Build ego center node id from entity. */
 export function graphNodeId(kind: string, id: string) {
   return `${kind}:${id}`;
 }

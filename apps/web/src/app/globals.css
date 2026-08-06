@@ -3903,6 +3903,15 @@ html[data-theme="dark"] .audit-pill--reveal {
   pointer-events: none;
 }
 
+.kb-schematic__meta {
+  fill: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .kb-schematic__node:focus-visible .kb-schematic__shape {
   outline: 2px solid var(--focus, #3b82f6);
   outline-offset: 2px;
@@ -3963,6 +3972,13 @@ html[data-theme="dark"] .audit-pill--reveal {
   font-size: 0.75rem;
   font-weight: 700;
   color: var(--ink);
+}
+
+.kb-map__panel-actions {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 
 .kb-map__panel-open {
