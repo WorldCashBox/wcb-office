@@ -18,8 +18,20 @@ from sqlalchemy import select
 from app.config import settings
 from app.crypto import encrypt_secret
 from app.database import SessionLocal, engine
-from app.models import Access, AuditEvent, Base, Counterparty, Project, Resource, ResourceLink, User  # noqa: F401
+from app.models import (  # noqa: F401
+    Access,
+    AuditEvent,
+    Base,
+    Counterparty,
+    OrgSetting,
+    PartnerLeadEvent,
+    Project,
+    Resource,
+    ResourceLink,
+    User,
+)
 from app.security import hash_password
+from app.services import partner_leads as partner_leads_svc
 
 WCB_ROOT = ROOT.parent
 SECRETS_DIR = ROOT / "secrets"
@@ -1081,6 +1093,13 @@ async def main() -> None:
             f"wazzup_key={wazzup_meta.get('has_api_key') or 'no'}",
             f"site_admin={'yes' if site_admin_creds.get('password') else 'no'}",
         )
+
+        # Partner leads claimer defaults (Office UI / bot)
+        existing_pl = await partner_leads_svc.get_row(db, "wcb", partner_leads_svc.SETTING_KEY)
+        if not existing_pl:
+            await partner_leads_svc.put_settings(db, {}, org_id="wcb")
+            print("Seeded partner_leads settings (dry_run=true, enabled=false)")
+
         await db.commit()
     print("Done")
 

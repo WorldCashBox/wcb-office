@@ -83,6 +83,15 @@ const NAV: NavItem[] = [
     match: (p) => p.startsWith("/users"),
   },
   {
+    id: "partner-leads",
+    href: "/partner-leads",
+    label: "Заявки",
+    hint: "Партнёрка Bitrix",
+    external: false,
+    adminOnly: true,
+    match: (p) => p.startsWith("/partner-leads"),
+  },
+  {
     id: "audit",
     href: "/audit",
     label: "Журнал",

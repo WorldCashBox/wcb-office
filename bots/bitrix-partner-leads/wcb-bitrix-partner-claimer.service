@@ -1,0 +1,19 @@
+# Partner leads Bitrix claimer
+# Installed by deploy/server-deploy.sh when credentials.local.json exists.
+
+[Unit]
+Description=WCB Bitrix partner-leads claimer
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/wcb-office/bots/bitrix-partner-leads
+ExecStart=/opt/wcb-office/bots/bitrix-partner-leads/.venv/bin/python claimer.py
+Restart=always
+RestartSec=10
+User=root
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

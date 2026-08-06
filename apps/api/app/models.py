@@ -236,6 +236,43 @@ class NotificationDelivery(Base):
     notification: Mapped[Notification] = relationship(back_populates="deliveries")
 
 
+class OrgSetting(Base):
+    """Org-scoped key/value JSON settings (editable in Office UI)."""
+
+    __tablename__ = "org_settings"
+    __table_args__ = (UniqueConstraint("org_id", "key", name="uq_org_settings_org_key"),)
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", index=True)
+    key: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    updated_by: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+
+
+class PartnerLeadEvent(Base):
+    """Claim log for Bitrix partner leads (bot + UI history)."""
+
+    __tablename__ = "partner_lead_events"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", index=True)
+    external_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    city: Mapped[str] = mapped_column(String(255), default="")
+    title: Mapped[str] = mapped_column(String(500), default="")
+    company: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(50), nullable=False)  # matched|claimed|dry_run|skipped|error
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False)
+    deal_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    deal_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
 class AuditEvent(Base):
     """Append-only action log (who / what / when). Do not update or delete rows."""
 

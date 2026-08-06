@@ -59,3 +59,26 @@ pm2 start npm --name wcb-office-web --cwd /opt/wcb-office/apps/web -- start
 cd "$APP"
 pm2 save
 echo "Office deployed (api :8020, web :3030) @ $(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
+
+# Bitrix partner-leads claimer (optional — needs credentials.local.json + storage_state)
+BOT_DIR="$APP/bots/bitrix-partner-leads"
+if [[ -f "$BOT_DIR/credentials.local.json" ]]; then
+  echo "==> Partner-leads claimer"
+  python3 -m venv "$BOT_DIR/.venv"
+  # shellcheck disable=SC1091
+  . "$BOT_DIR/.venv/bin/activate"
+  pip install -q -r "$BOT_DIR/requirements.txt"
+  python -m playwright install --with-deps chromium || python -m playwright install chromium
+  deactivate || true
+  cp "$BOT_DIR/wcb-bitrix-partner-claimer.service" /etc/systemd/system/wcb-bitrix-partner-claimer.service
+  systemctl daemon-reload
+  if [[ -f "$BOT_DIR/storage_state.local.json" ]]; then
+    systemctl enable wcb-bitrix-partner-claimer
+    systemctl restart wcb-bitrix-partner-claimer
+    echo "Claimer restarted"
+  else
+    echo "Claimer: credentials ok, but no storage_state.local.json — run login_save.py then systemctl start wcb-bitrix-partner-claimer"
+  fi
+else
+  echo "Claimer skipped (no $BOT_DIR/credentials.local.json)"
+fi
