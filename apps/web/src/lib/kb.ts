@@ -262,11 +262,18 @@ export function transportLabel(value: unknown): string {
   return TRANSPORT_LABELS[raw.toLowerCase()] || raw;
 }
 
+function formatRuNumber(n: number, options?: Intl.NumberFormatOptions): string {
+  // ru-RU uses U+202F / NBSP between digit groups — visually too wide in UI.
+  return n
+    .toLocaleString("ru-RU", options)
+    .replace(/[\u00A0\u202F]/g, "\u200A");
+}
+
 function formatMoney(value: unknown, currency = "RUR"): string {
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n)) return "";
   const cur = currency === "RUR" || currency === "RUB" ? "₽" : String(currency);
-  return `${n.toLocaleString("ru-RU", { maximumFractionDigits: 2 })} ${cur}`;
+  return `${formatRuNumber(n, { maximumFractionDigits: 2 })} ${cur}`;
 }
 
 function formatDiskRu(mbOrGb: unknown, unit: "mb" | "gb"): string {
@@ -281,11 +288,11 @@ function formatQuota(usedMb: unknown, limitMb: unknown): string {
   const used = typeof usedMb === "number" ? usedMb : Number(usedMb);
   const limit = typeof limitMb === "number" ? limitMb : Number(limitMb);
   if (!Number.isFinite(used) || !Number.isFinite(limit)) return "";
-  const usedLabel = used >= 1024 ? `${(used / 1024).toLocaleString("ru-RU", { maximumFractionDigits: 1 })} ГБ` : `${used} МБ`;
+  const usedLabel = used >= 1024 ? `${formatRuNumber(used / 1024, { maximumFractionDigits: 1 })} ГБ` : `${used} МБ`;
   const limitLabel =
     limit >= 1024
-      ? `${Math.round(limit / 1024).toLocaleString("ru-RU")} ГБ`
-      : `${limit.toLocaleString("ru-RU")} МБ`;
+      ? `${formatRuNumber(Math.round(limit / 1024))} ГБ`
+      : `${formatRuNumber(limit)} МБ`;
   return `${usedLabel} из ${limitLabel}`;
 }
 
@@ -401,7 +408,7 @@ export function liveMetaParts(item: Record<string, unknown>): string[] {
         : "";
   const price =
     item.price_month != null && item.price_month !== ""
-      ? `${Number(item.price_month).toLocaleString("ru-RU")} ₽/мес`
+      ? `${formatRuNumber(Number(item.price_month))} ₽/мес`
       : "";
 
   return [

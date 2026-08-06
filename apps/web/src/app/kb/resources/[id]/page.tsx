@@ -665,7 +665,7 @@ export default function ResourceDetailPage() {
                   </label>
                 </div>
                 <label className="field">
-                  {editingAccessId ? "Новый пароль (пусто — не менять)" : "Пароль / секрет"}
+                  {editingAccessId ? "Новый пароль (пусто: не менять)" : "Пароль / секрет"}
                   <input
                     type="password"
                     value={accessSecret}

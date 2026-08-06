@@ -158,7 +158,7 @@ export function KbMap({ graph }: Props) {
   }
 
   if (!graph.nodes.length) {
-    return <p className="empty-hint">Карта пуста — добавьте проекты и связи.</p>;
+    return <p className="empty-hint">Карта пуста: добавьте проекты и связи.</p>;
   }
 
   return (
@@ -199,7 +199,7 @@ export function KbMap({ graph }: Props) {
           </div>
         </div>
       </div>
-      <p className="kb-map__legend-hint">перетащите фон · Ctrl/⌘ + колёсико — масштаб</p>
+      <p className="kb-map__legend-hint">перетащите фон · Ctrl/⌘ + колёсико для масштаба</p>
       <div
         ref={wrapRef}
         className="kb-map__viewport"

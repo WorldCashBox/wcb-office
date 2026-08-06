@@ -485,7 +485,7 @@ function KnowledgeInner() {
                     <h2 className="kb-place__title">{cp.name}</h2>
                     <p className="kb-place__summary">
                       {cp.summary || cpTypeLabel(cp.type)}
-                      {cp.purpose ? ` — ${cp.purpose}` : ""}
+                      {cp.purpose ? `: ${cp.purpose}` : ""}
                     </p>
                     {parts.length > 0 ? (
                       <p className="kb-place__meta">{parts.join(" · ")}</p>
