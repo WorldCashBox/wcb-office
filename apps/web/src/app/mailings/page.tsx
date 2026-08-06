@@ -4,6 +4,8 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { Shell } from "@/components/Shell";
 import {
   api,
+  MailingAccountConfig,
+  MailingAccountTestResult,
   MailingCampaign,
   MailingImportResult,
   MailingList,
@@ -12,6 +14,139 @@ import {
   User,
 } from "@/lib/api";
 import { rememberRecent } from "@/lib/recent";
+
+const MAIL_PRESETS: Record<
+  string,
+  {
+    label: string;
+    smtp_host: string;
+    smtp_port: number;
+    smtp_security: string;
+    imap_host: string;
+    imap_port: number;
+    imap_security: string;
+  }
+> = {
+  mailru: {
+    label: "Mail.ru / VK Mail",
+    smtp_host: "smtp.mail.ru",
+    smtp_port: 465,
+    smtp_security: "ssl",
+    imap_host: "imap.mail.ru",
+    imap_port: 993,
+    imap_security: "ssl",
+  },
+  yandex: {
+    label: "Яндекс Почта",
+    smtp_host: "smtp.yandex.ru",
+    smtp_port: 465,
+    smtp_security: "ssl",
+    imap_host: "imap.yandex.ru",
+    imap_port: 993,
+    imap_security: "ssl",
+  },
+  gmail: {
+    label: "Gmail",
+    smtp_host: "smtp.gmail.com",
+    smtp_port: 465,
+    smtp_security: "ssl",
+    imap_host: "imap.gmail.com",
+    imap_port: 993,
+    imap_security: "ssl",
+  },
+  custom: {
+    label: "Свои серверы",
+    smtp_host: "",
+    smtp_port: 465,
+    smtp_security: "ssl",
+    imap_host: "",
+    imap_port: 993,
+    imap_security: "ssl",
+  },
+};
+
+type AccountForm = {
+  preset: string;
+  from_name: string;
+  from_email: string;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_security: string;
+  smtp_user: string;
+  smtp_password: string;
+  imap_enabled: boolean;
+  imap_host: string;
+  imap_port: number;
+  imap_security: string;
+  imap_user: string;
+  imap_password: string;
+  smtp_password_set: boolean;
+  imap_password_set: boolean;
+};
+
+function emptyAccountForm(): AccountForm {
+  const p = MAIL_PRESETS.mailru;
+  return {
+    preset: "mailru",
+    from_name: "WorldCashBox",
+    from_email: "",
+    smtp_host: p.smtp_host,
+    smtp_port: p.smtp_port,
+    smtp_security: p.smtp_security,
+    smtp_user: "",
+    smtp_password: "",
+    imap_enabled: true,
+    imap_host: p.imap_host,
+    imap_port: p.imap_port,
+    imap_security: p.imap_security,
+    imap_user: "",
+    imap_password: "",
+    smtp_password_set: false,
+    imap_password_set: false,
+  };
+}
+
+function configToForm(cfg: MailingAccountConfig): AccountForm {
+  return {
+    preset: cfg.preset || "mailru",
+    from_name: cfg.from_name || "WorldCashBox",
+    from_email: cfg.from_email || "",
+    smtp_host: cfg.smtp_host || "",
+    smtp_port: cfg.smtp_port || 465,
+    smtp_security: cfg.smtp_security || "ssl",
+    smtp_user: cfg.smtp_user || "",
+    smtp_password: "",
+    imap_enabled: cfg.imap_enabled !== false,
+    imap_host: cfg.imap_host || "",
+    imap_port: cfg.imap_port || 993,
+    imap_security: cfg.imap_security || "ssl",
+    imap_user: cfg.imap_user || "",
+    imap_password: "",
+    smtp_password_set: Boolean(cfg.smtp_password_set),
+    imap_password_set: Boolean(cfg.imap_password_set),
+  };
+}
+
+function formToPayload(form: AccountForm) {
+  const payload: Record<string, unknown> = {
+    preset: form.preset,
+    from_name: form.from_name.trim(),
+    from_email: form.from_email.trim(),
+    smtp_host: form.smtp_host.trim(),
+    smtp_port: Number(form.smtp_port) || 465,
+    smtp_security: form.smtp_security,
+    smtp_user: form.smtp_user.trim() || form.from_email.trim(),
+    imap_enabled: form.imap_enabled,
+    imap_host: form.imap_host.trim(),
+    imap_port: Number(form.imap_port) || 993,
+    imap_security: form.imap_security,
+    imap_user: form.imap_user.trim() || form.smtp_user.trim() || form.from_email.trim(),
+    enabled: true,
+  };
+  if (form.smtp_password.trim()) payload.smtp_password = form.smtp_password.trim();
+  if (form.imap_password.trim()) payload.imap_password = form.imap_password.trim();
+  return payload;
+}
 
 const STATUS_LABEL: Record<string, string> = {
   draft: "Черновик",
@@ -76,6 +211,15 @@ export default function MailingsPage() {
   const [loading, setLoading] = useState(true);
   const [dragOver, setDragOver] = useState(false);
   const [showHowto, setShowHowto] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountLoading, setAccountLoading] = useState(false);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountMsg, setAccountMsg] = useState("");
+  const [accountErr, setAccountErr] = useState("");
+  const [accountForm, setAccountForm] = useState<AccountForm>(emptyAccountForm);
+  const [presetLabels, setPresetLabels] = useState<Record<string, string>>(() =>
+    Object.fromEntries(Object.entries(MAIL_PRESETS).map(([k, v]) => [k, v.label])),
+  );
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [newListName, setNewListName] = useState("");
@@ -345,6 +489,129 @@ export default function MailingsPage() {
     }
   }
 
+  async function openAccountModal() {
+    if (!canWrite) return;
+    setAccountOpen(true);
+    setAccountLoading(true);
+    setAccountMsg("");
+    setAccountErr("");
+    try {
+      const cfg = await api<MailingAccountConfig>("/api/v1/mailings/sender/config");
+      setAccountForm(configToForm(cfg));
+      if (cfg.presets && Object.keys(cfg.presets).length) {
+        setPresetLabels(
+          Object.fromEntries(Object.entries(cfg.presets).map(([k, v]) => [k, v.label || k])),
+        );
+      }
+    } catch (err) {
+      setAccountForm(emptyAccountForm());
+      setAccountErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAccountLoading(false);
+    }
+  }
+
+  function closeAccountModal() {
+    if (accountBusy) return;
+    setAccountOpen(false);
+    setAccountMsg("");
+    setAccountErr("");
+  }
+
+  function applyPreset(preset: string) {
+    const p = MAIL_PRESETS[preset] || MAIL_PRESETS.custom;
+    setAccountForm((prev) => ({
+      ...prev,
+      preset,
+      smtp_host: p.smtp_host || prev.smtp_host,
+      smtp_port: p.smtp_port,
+      smtp_security: p.smtp_security,
+      imap_host: p.imap_host || prev.imap_host,
+      imap_port: p.imap_port,
+      imap_security: p.imap_security,
+    }));
+  }
+
+  async function testAccount() {
+    setAccountBusy(true);
+    setAccountErr("");
+    setAccountMsg("");
+    try {
+      const res = await api<MailingAccountTestResult>("/api/v1/mailings/sender/test", {
+        method: "POST",
+        body: JSON.stringify(formToPayload(accountForm)),
+      });
+      setAccountMsg(res.message || "Проверка прошла");
+    } catch (err) {
+      setAccountErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function saveAccount() {
+    if (!accountForm.from_email.trim()) {
+      setAccountErr("Укажите адрес отправителя");
+      return;
+    }
+    if (!accountForm.smtp_host.trim()) {
+      setAccountErr("Укажите SMTP-сервер");
+      return;
+    }
+    if (!accountForm.smtp_password.trim() && !accountForm.smtp_password_set) {
+      setAccountErr("Укажите пароль SMTP (или пароль приложения)");
+      return;
+    }
+    setAccountBusy(true);
+    setAccountErr("");
+    setAccountMsg("");
+    try {
+      const cfg = await api<MailingAccountConfig>("/api/v1/mailings/sender/config", {
+        method: "PUT",
+        body: JSON.stringify(formToPayload(accountForm)),
+      });
+      setAccountForm(configToForm(cfg));
+      setAccountMsg("Почта сохранена и подключена");
+      const sn = await api<MailingSenderStatus>("/api/v1/mailings/sender");
+      setSender(sn);
+      setInfo(`Отправитель: ${sn.from_email || cfg.from_email}`);
+    } catch (err) {
+      setAccountErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function clearAccount() {
+    if (me?.role !== "admin") return;
+    if (!window.confirm("Отвязать почту, сохранённую в Office? Останется только серверная, если есть.")) {
+      return;
+    }
+    setAccountBusy(true);
+    setAccountErr("");
+    setAccountMsg("");
+    try {
+      await api("/api/v1/mailings/sender/config", { method: "DELETE" });
+      setAccountForm(emptyAccountForm());
+      setAccountMsg("Привязка в Office снята");
+      const sn = await api<MailingSenderStatus>("/api/v1/mailings/sender");
+      setSender(sn);
+    } catch (err) {
+      setAccountErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeAccountModal();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [accountOpen, accountBusy]);
+
   if (me && !me.modules.includes("mailings")) {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
@@ -390,7 +657,9 @@ export default function MailingsPage() {
                 <span>{sender.from_email}</span>
               </p>
               <p className="mailings-sender__meta">
-                Подключена · {sender.host || sender.provider}
+                Подключена
+                {sender.source_label ? ` · ${sender.source_label}` : ""}
+                {sender.host ? ` · ${sender.host}` : sender.provider ? ` · ${sender.provider}` : ""}
               </p>
             </>
           ) : (
@@ -404,14 +673,21 @@ export default function MailingsPage() {
             </>
           )}
         </div>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setShowHowto((v) => !v)}
-          aria-expanded={showHowto}
-        >
-          {showHowto ? "Скрыть" : "Как подключить"}
-        </button>
+        <div className="mailings-sender__actions">
+          {canWrite ? (
+            <button type="button" className="btn btn-primary" onClick={() => void openAccountModal()}>
+              {sender?.configured ? "Сменить почту" : "Привязать почту"}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setShowHowto((v) => !v)}
+            aria-expanded={showHowto}
+          >
+            {showHowto ? "Скрыть" : "Как подключить"}
+          </button>
+        </div>
         {showHowto && sender ? (
           <ol className="mailings-sender__howto">
             {sender.howto.map((line) => (
@@ -689,6 +965,317 @@ export default function MailingsPage() {
           ) : null}
         </section>
       </div>
+
+      {accountOpen ? (
+        <div
+          className="mailings-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeAccountModal();
+          }}
+        >
+          <div
+            className="mailings-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mailings-account-title"
+          >
+            <header className="mailings-modal__head">
+              <div>
+                <h2 id="mailings-account-title" className="mailings-modal__title">
+                  Привязать почту
+                </h2>
+                <p className="mailings-modal__lead">
+                  SMTP для отправки. IMAP — проверка входа (по желанию).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={closeAccountModal}
+                disabled={accountBusy}
+                aria-label="Закрыть"
+              >
+                ✕
+              </button>
+            </header>
+
+            {accountLoading ? (
+              <p className="empty-hint">Загружаем настройки…</p>
+            ) : (
+              <form
+                className="mailings-account-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveAccount();
+                }}
+              >
+                <label>
+                  Провайдер
+                  <select
+                    className="input"
+                    value={accountForm.preset}
+                    onChange={(e) => applyPreset(e.target.value)}
+                    disabled={accountBusy}
+                  >
+                    {Object.keys(MAIL_PRESETS).map((key) => (
+                      <option key={key} value={key}>
+                        {presetLabels[key] || MAIL_PRESETS[key]?.label || key}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="mailings-account-grid">
+                  <label>
+                    Имя отправителя
+                    <input
+                      className="input"
+                      value={accountForm.from_name}
+                      onChange={(e) =>
+                        setAccountForm((f) => ({ ...f, from_name: e.target.value }))
+                      }
+                      disabled={accountBusy}
+                    />
+                  </label>
+                  <label>
+                    Email отправителя
+                    <input
+                      className="input"
+                      type="email"
+                      autoComplete="email"
+                      value={accountForm.from_email}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setAccountForm((f) => ({
+                          ...f,
+                          from_email: v,
+                          smtp_user: f.smtp_user || v,
+                          imap_user: f.imap_user || v,
+                        }));
+                      }}
+                      disabled={accountBusy}
+                      required
+                    />
+                  </label>
+                </div>
+
+                <fieldset className="mailings-account-block">
+                  <legend>SMTP (отправка)</legend>
+                  <div className="mailings-account-grid">
+                    <label>
+                      Сервер
+                      <input
+                        className="input"
+                        value={accountForm.smtp_host}
+                        onChange={(e) =>
+                          setAccountForm((f) => ({ ...f, smtp_host: e.target.value }))
+                        }
+                        disabled={accountBusy}
+                        placeholder="smtp.mail.ru"
+                        required
+                      />
+                    </label>
+                    <label>
+                      Порт
+                      <input
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={accountForm.smtp_port}
+                        onChange={(e) =>
+                          setAccountForm((f) => ({
+                            ...f,
+                            smtp_port: Number(e.target.value) || 465,
+                          }))
+                        }
+                        disabled={accountBusy}
+                      />
+                    </label>
+                    <label>
+                      Защита
+                      <select
+                        className="input"
+                        value={accountForm.smtp_security}
+                        onChange={(e) =>
+                          setAccountForm((f) => ({ ...f, smtp_security: e.target.value }))
+                        }
+                        disabled={accountBusy}
+                      >
+                        <option value="ssl">SSL</option>
+                        <option value="starttls">STARTTLS</option>
+                        <option value="none">Без TLS</option>
+                      </select>
+                    </label>
+                    <label>
+                      Логин
+                      <input
+                        className="input"
+                        autoComplete="username"
+                        value={accountForm.smtp_user}
+                        onChange={(e) =>
+                          setAccountForm((f) => ({ ...f, smtp_user: e.target.value }))
+                        }
+                        disabled={accountBusy}
+                        placeholder="тот же email"
+                      />
+                    </label>
+                  </div>
+                  <label>
+                    Пароль SMTP / пароль приложения
+                    <input
+                      className="input"
+                      type="password"
+                      autoComplete="new-password"
+                      value={accountForm.smtp_password}
+                      onChange={(e) =>
+                        setAccountForm((f) => ({ ...f, smtp_password: e.target.value }))
+                      }
+                      disabled={accountBusy}
+                      placeholder={
+                        accountForm.smtp_password_set
+                          ? "Оставьте пустым, чтобы не менять"
+                          : "Обязательно"
+                      }
+                    />
+                  </label>
+                </fieldset>
+
+                <fieldset className="mailings-account-block">
+                  <legend>
+                    <label className="mailings-account-check">
+                      <input
+                        type="checkbox"
+                        checked={accountForm.imap_enabled}
+                        onChange={(e) =>
+                          setAccountForm((f) => ({ ...f, imap_enabled: e.target.checked }))
+                        }
+                        disabled={accountBusy}
+                      />
+                      Проверять IMAP при тесте
+                    </label>
+                  </legend>
+                  {accountForm.imap_enabled ? (
+                    <>
+                      <div className="mailings-account-grid">
+                        <label>
+                          Сервер
+                          <input
+                            className="input"
+                            value={accountForm.imap_host}
+                            onChange={(e) =>
+                              setAccountForm((f) => ({ ...f, imap_host: e.target.value }))
+                            }
+                            disabled={accountBusy}
+                            placeholder="imap.mail.ru"
+                          />
+                        </label>
+                        <label>
+                          Порт
+                          <input
+                            className="input"
+                            type="number"
+                            min={1}
+                            max={65535}
+                            value={accountForm.imap_port}
+                            onChange={(e) =>
+                              setAccountForm((f) => ({
+                                ...f,
+                                imap_port: Number(e.target.value) || 993,
+                              }))
+                            }
+                            disabled={accountBusy}
+                          />
+                        </label>
+                        <label>
+                          Защита
+                          <select
+                            className="input"
+                            value={accountForm.imap_security}
+                            onChange={(e) =>
+                              setAccountForm((f) => ({ ...f, imap_security: e.target.value }))
+                            }
+                            disabled={accountBusy}
+                          >
+                            <option value="ssl">SSL</option>
+                            <option value="starttls">STARTTLS</option>
+                          </select>
+                        </label>
+                        <label>
+                          Логин
+                          <input
+                            className="input"
+                            value={accountForm.imap_user}
+                            onChange={(e) =>
+                              setAccountForm((f) => ({ ...f, imap_user: e.target.value }))
+                            }
+                            disabled={accountBusy}
+                            placeholder="как SMTP"
+                          />
+                        </label>
+                      </div>
+                      <label>
+                        Пароль IMAP (если другой)
+                        <input
+                          className="input"
+                          type="password"
+                          autoComplete="new-password"
+                          value={accountForm.imap_password}
+                          onChange={(e) =>
+                            setAccountForm((f) => ({ ...f, imap_password: e.target.value }))
+                          }
+                          disabled={accountBusy}
+                          placeholder={
+                            accountForm.imap_password_set || accountForm.smtp_password
+                              ? "Пусто = как SMTP"
+                              : "Как SMTP, если пусто"
+                          }
+                        />
+                      </label>
+                    </>
+                  ) : null}
+                </fieldset>
+
+                {accountErr ? (
+                  <p className="error" role="alert">
+                    {accountErr}
+                  </p>
+                ) : null}
+                {accountMsg ? (
+                  <p className="mailings-toast" role="status">
+                    {accountMsg}
+                  </p>
+                ) : null}
+
+                <div className="mailings-modal__actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={accountBusy}
+                    onClick={() => void testAccount()}
+                  >
+                    Проверить
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={accountBusy}>
+                    Сохранить
+                  </button>
+                  {me?.role === "admin" ? (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={accountBusy}
+                      onClick={() => void clearAccount()}
+                    >
+                      Отвязать
+                    </button>
+                  ) : null}
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      ) : null}
     </Shell>
   );
 }

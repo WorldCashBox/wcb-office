@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from secrets import token_urlsafe
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
@@ -21,6 +21,7 @@ from app.services.mailings import (
     sender_status,
     send_test_email,
 )
+from app.services.mailings import accounts as mail_accounts
 
 router = APIRouter(
     prefix="/mailings",
@@ -37,8 +38,57 @@ class SenderStatusOut(BaseModel):
     from_email: str = ""
     from_name: str = ""
     host: str = ""
+    source: str = ""
+    source_label: str = ""
     hint: str = ""
     howto: list[str] = Field(default_factory=list)
+    editable: bool = True
+
+
+class MailAccountOut(BaseModel):
+    enabled: bool = False
+    preset: str = "mailru"
+    from_name: str = ""
+    from_email: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_security: str = "ssl"
+    smtp_user: str = ""
+    smtp_password_set: bool = False
+    imap_enabled: bool = True
+    imap_host: str = ""
+    imap_port: int = 993
+    imap_security: str = "ssl"
+    imap_user: str = ""
+    imap_password_set: bool = False
+    updated_at: str | None = None
+    presets: dict = Field(default_factory=dict)
+
+
+class MailAccountIn(BaseModel):
+    preset: str | None = None
+    from_name: str | None = None
+    from_email: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_security: str | None = None
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    imap_enabled: bool | None = None
+    imap_host: str | None = None
+    imap_port: int | None = Field(default=None, ge=1, le=65535)
+    imap_security: str | None = None
+    imap_user: str | None = None
+    imap_password: str | None = None
+    enabled: bool | None = True
+
+
+class MailAccountTestOut(BaseModel):
+    ok: bool = True
+    smtp_ok: bool = False
+    imap_ok: bool | None = None
+    imap_skipped: bool = False
+    message: str = ""
 
 
 class ListIn(BaseModel):
@@ -175,10 +225,97 @@ def _campaign_out(row: MailingCampaign) -> CampaignOut:
 @router.get("/sender", response_model=SenderStatusOut)
 async def get_sender(
     user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> SenderStatusOut:
-    _ = user
-    data = sender_status()
+    data = await sender_status(db, user.org_id or "wcb")
     return SenderStatusOut(**data)
+
+
+@router.get("/sender/config", response_model=MailAccountOut)
+async def get_sender_config(
+    user: User = Depends(require_roles(*WRITE_ROLES)),
+    db: AsyncSession = Depends(get_db),
+) -> MailAccountOut:
+    raw = await mail_accounts.get_raw_account(db, user.org_id or "wcb")
+    return MailAccountOut(**mail_accounts.account_to_public(raw))
+
+
+@router.put("/sender/config", response_model=MailAccountOut)
+async def put_sender_config(
+    payload: MailAccountIn,
+    user: User = Depends(require_roles(*WRITE_ROLES)),
+    db: AsyncSession = Depends(get_db),
+) -> MailAccountOut:
+    try:
+        public = await mail_accounts.put_account(
+            db,
+            payload.model_dump(exclude_unset=True),
+            org_id=user.org_id or "wcb",
+            actor_id=user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await audit_svc.record(
+        db,
+        org_id=user.org_id,
+        actor_id=user.id,
+        action="mailing.sender_save",
+        entity_type="mail_account",
+        entity_id=user.org_id,
+        meta={"from_email": public.get("from_email"), "smtp_host": public.get("smtp_host")},
+    )
+    await db.commit()
+    return MailAccountOut(**public)
+
+
+@router.post("/sender/test", response_model=MailAccountTestOut)
+async def test_sender_config(
+    payload: MailAccountIn,
+    user: User = Depends(require_roles(*WRITE_ROLES)),
+    db: AsyncSession = Depends(get_db),
+) -> MailAccountTestOut:
+    current = await mail_accounts.get_raw_account(db, user.org_id or "wcb")
+    try:
+        result = await mail_accounts.test_account_payload(
+            payload.model_dump(exclude_unset=True),
+            current,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Проверка не прошла: {exc}") from exc
+    msg = "SMTP ок"
+    if result.get("imap_ok"):
+        msg = "SMTP и IMAP ок"
+    elif result.get("imap_skipped"):
+        msg = "SMTP ок (IMAP пропущен)"
+    await audit_svc.record(
+        db,
+        org_id=user.org_id,
+        actor_id=user.id,
+        action="mailing.sender_test",
+        entity_type="mail_account",
+        entity_id=user.org_id,
+        meta=result,
+    )
+    await db.commit()
+    return MailAccountTestOut(ok=True, message=msg, **result)
+
+
+@router.delete("/sender/config", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_sender_config(
+    user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    await mail_accounts.clear_account(db, org_id=user.org_id or "wcb", actor_id=user.id)
+    await audit_svc.record(
+        db,
+        org_id=user.org_id,
+        actor_id=user.id,
+        action="mailing.sender_clear",
+        entity_type="mail_account",
+        entity_id=user.org_id,
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/lists", response_model=list[ListOut])
@@ -447,7 +584,7 @@ async def test_campaign(
         raise HTTPException(status_code=404, detail="Campaign not found")
     to_email = (payload.to_email or user.email).strip().lower()
     try:
-        await send_test_email(campaign=row, to_email=to_email, to_name=user.name)
+        await send_test_email(campaign=row, to_email=to_email, to_name=user.name, db=db)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"SMTP error: {exc}") from exc
     await audit_svc.record(

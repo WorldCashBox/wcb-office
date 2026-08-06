@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.database import SessionLocal
 from app.models import MailingCampaign, MailingRecipient, MailingSendLog
-from app.services.mailings.provider import get_email_provider
+from app.services.mailings.provider import get_email_provider, resolve_smtp_credentials
 from app.services.mailings.render import render_body, unsubscribe_footer_html, unsubscribe_footer_text
 
 log = logging.getLogger("office.mailings")
@@ -27,8 +27,12 @@ async def send_test_email(
     campaign: MailingCampaign,
     to_email: str,
     to_name: str = "",
+    db=None,
 ) -> None:
-    provider = get_email_provider()
+    creds = None
+    if db is not None:
+        creds = await resolve_smtp_credentials(db, campaign.org_id or "wcb")
+    provider = get_email_provider(creds)
     subject = render_body(campaign.subject, name=to_name or "Тест", email=to_email)
     html = render_body(campaign.body_html, name=to_name or "Тест", email=to_email)
     text = render_body(campaign.body_text, name=to_name or "Тест", email=to_email)
@@ -67,7 +71,8 @@ async def run_campaign_send(campaign_id: str) -> None:
             )
         )
         recipients = list(result.scalars().all())
-        provider = get_email_provider()
+        creds = await resolve_smtp_credentials(db, campaign.org_id or "wcb")
+        provider = get_email_provider(creds)
         sent = 0
         errors = 0
         skipped = 0

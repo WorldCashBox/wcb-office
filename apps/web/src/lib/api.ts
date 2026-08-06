@@ -153,6 +153,37 @@ export type MailingSenderStatus = {
   from_email: string;
   from_name: string;
   host: string;
+  source: string;
+  source_label: string;
   hint: string;
   howto: string[];
+  editable: boolean;
+};
+
+export type MailingAccountConfig = {
+  enabled: boolean;
+  preset: string;
+  from_name: string;
+  from_email: string;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_security: string;
+  smtp_user: string;
+  smtp_password_set: boolean;
+  imap_enabled: boolean;
+  imap_host: string;
+  imap_port: number;
+  imap_security: string;
+  imap_user: string;
+  imap_password_set: boolean;
+  updated_at?: string | null;
+  presets: Record<string, { label: string }>;
+};
+
+export type MailingAccountTestResult = {
+  ok: boolean;
+  smtp_ok: boolean;
+  imap_ok: boolean | null;
+  imap_skipped: boolean;
+  message: string;
 };
