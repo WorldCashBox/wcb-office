@@ -22,8 +22,8 @@ type Status = {
   session_ok: boolean;
   enabled: boolean;
   dry_run: boolean;
-  last_poll_at: string | None;
-  last_claim_at: string | None;
+  last_poll_at: string | null;
+  last_claim_at: string | null;
   message: string | null;
   last_error: string | null;
   claims_today: number | null;
