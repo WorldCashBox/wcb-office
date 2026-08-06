@@ -22,6 +22,7 @@ class PartnerLeadsSettingsIn(BaseModel):
     enabled: bool | None = None
     dry_run: bool | None = None
     poll_interval_sec: int | None = Field(default=None, ge=2, le=120)
+    daily_limit: int | None = Field(default=None, ge=0, le=20)
     app_url: str | None = None
     cities: list[str] | None = None
     bitrix_assignee_id: int | None = None
@@ -35,6 +36,7 @@ class PartnerLeadsSettingsOut(BaseModel):
     enabled: bool
     dry_run: bool
     poll_interval_sec: int
+    daily_limit: int = 1
     app_url: str
     cities: list[str]
     bitrix_assignee_id: int
@@ -166,6 +168,28 @@ async def list_events(
 ) -> list[PartnerLeadEventOut]:
     rows = await pl_svc.list_events(db, org_id=user.org_id or "wcb", limit=limit)
     return [PartnerLeadEventOut(**pl_svc.event_to_out(r)) for r in rows]
+
+
+@router.delete("/events")
+async def clear_events(
+    user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    deleted = await pl_svc.clear_events(db, org_id=user.org_id or "wcb")
+    await pl_svc.put_status(
+        db,
+        {"claims_today": 0, "message": "история очищена", "last_claim_at": None},
+        org_id=user.org_id or "wcb",
+    )
+    await audit_svc.record(
+        db,
+        action="delete",
+        actor=user,
+        entity_type="partner_lead_events",
+        meta={"deleted": deleted},
+    )
+    await db.commit()
+    return {"ok": True, "deleted": deleted}
 
 
 @router.post("/events", response_model=PartnerLeadEventOut, status_code=status.HTTP_201_CREATED)

@@ -8,6 +8,7 @@ type Settings = {
   enabled: boolean;
   dry_run: boolean;
   poll_interval_sec: number;
+  daily_limit: number;
   app_url: string;
   cities: string[];
   bitrix_assignee_id: number;
@@ -170,16 +171,40 @@ export default function PartnerLeadsPage() {
           <div>
             <h1 className="pl-title">Партнёрские заявки Bitrix</h1>
             <p className="pl-lead">
-              Бот следит за{" "}
-              <a href={settings?.app_url} target="_blank" rel="noreferrer">
-                marketplace/app/1
-              </a>{" "}
-              и берёт заявки по городам. Настройки только здесь.
+              Бот смотрит только общую ленту со слотом «Ещё можно взять» и кнопкой «Взять заявку».
+              Список «В работе» не трогает. Лимит на день — как в партнёрке Bitrix.
             </p>
           </div>
-          <button type="button" className="btn btn--ghost" onClick={() => load()} disabled={busy}>
-            Обновить
-          </button>
+          <div className="pl-head__actions">
+            <button type="button" className="btn btn--ghost" onClick={() => load()} disabled={busy}>
+              Обновить
+            </button>
+            {me?.role === "admin" ? (
+              <button
+                type="button"
+                className="btn btn--ghost"
+                disabled={busy}
+                onClick={async () => {
+                  if (!window.confirm("Очистить историю ложных/старых событий бота?")) return;
+                  setBusy(true);
+                  setError("");
+                  try {
+                    const res = await api<{ deleted: number }>("/api/v1/partner-leads/events", {
+                      method: "DELETE",
+                    });
+                    setNotice(`История очищена (${res.deleted}).`);
+                    await load();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Не очистилось");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Очистить историю
+              </button>
+            ) : null}
+          </div>
         </header>
 
         {error ? (
@@ -220,7 +245,10 @@ export default function PartnerLeadsPage() {
             </div>
             <div>
               <dt>Сегодня</dt>
-              <dd>{status?.claims_today ?? "—"}</dd>
+              <dd>
+                {status?.claims_today ?? 0}
+                {settings?.daily_limit != null ? ` / ${settings.daily_limit}` : ""}
+              </dd>
             </div>
           </dl>
           {status?.message ? <p className="pl-status__msg">{status.message}</p> : null}
@@ -275,6 +303,19 @@ export default function PartnerLeadsPage() {
                   value={settings.poll_interval_sec}
                   onChange={(e) =>
                     setSettings({ ...settings, poll_interval_sec: Number(e.target.value) || 5 })
+                  }
+                />
+              </label>
+
+              <label className="pl-field">
+                <span>Лимит взятий в сутки (как в Bitrix, обычно 1)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={settings.daily_limit ?? 1}
+                  onChange={(e) =>
+                    setSettings({ ...settings, daily_limit: Number(e.target.value) || 0 })
                   }
                 />
               </label>

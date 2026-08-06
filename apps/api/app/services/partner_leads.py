@@ -44,6 +44,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "enabled": False,
     "dry_run": True,
     "poll_interval_sec": 5,
+    "daily_limit": 1,
     "app_url": "https://worldcashbox.bitrix24.ru/marketplace/app/1/",
     "cities": list(DEFAULT_CITIES),
     "bitrix_assignee_id": 9,
@@ -65,6 +66,7 @@ def _merge_defaults(raw: dict[str, Any] | None) -> dict[str, Any]:
         out["cities"] = list(DEFAULT_CITIES)
     out["cities"] = [str(c).strip() for c in out["cities"] if str(c).strip()]
     out["poll_interval_sec"] = max(2, min(120, int(out.get("poll_interval_sec") or 5)))
+    out["daily_limit"] = max(0, min(20, int(out.get("daily_limit") if out.get("daily_limit") is not None else 1)))
     out["bitrix_assignee_id"] = int(out.get("bitrix_assignee_id") or 9)
     out["deal_category_id"] = int(out.get("deal_category_id") or 0)
     out["enabled"] = bool(out.get("enabled"))
@@ -216,6 +218,14 @@ async def list_events(
         .limit(min(limit, 200))
     )
     return list((await db.execute(q)).scalars().all())
+
+
+async def clear_events(db: AsyncSession, *, org_id: str = "wcb") -> int:
+    from sqlalchemy import delete
+
+    result = await db.execute(delete(PartnerLeadEvent).where(PartnerLeadEvent.org_id == org_id))
+    await db.flush()
+    return int(result.rowcount or 0)
 
 
 def event_to_out(row: PartnerLeadEvent) -> dict[str, Any]:

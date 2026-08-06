@@ -2,8 +2,8 @@
 """
 Bitrix partner-leads auto-claimer.
 
-Settings live in Office (https://office.worldcashbox.ru/partner-leads).
-This process only holds secrets: Office login, Bitrix webhook, browser storage_state.
+Только общая лента со свободным слотом («Ещё можно взять» + кнопка «ВЗЯТЬ ЗАЯВКУ»).
+Не трогает «В работе». Учитывает дневной лимит из Office.
 """
 
 from __future__ import annotations
@@ -27,7 +27,15 @@ from office_client import OfficeClient
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("partner-claimer")
 
-CLAIM_RE = re.compile(r"взять|забрать|принять\s+заявк", re.I)
+# Real take button in free feed
+CLAIM_BTN_RE = re.compile(r"взять\s+заявку", re.I)
+# Free slot markers
+FREE_RE = re.compile(r"ещ[её]\s+можно\s+взять", re.I)
+# Occupied / cannot take
+BLOCKED_RE = re.compile(
+    r"нет\s+свободных\s+мест|нельзя\s+взять|открыть\s+сделку|квалификация",
+    re.I,
+)
 
 
 def utc_now() -> str:
@@ -35,14 +43,18 @@ def utc_now() -> str:
 
 
 def lead_id_from_text(text: str, city: str) -> str:
-    raw = f"{city}|{text[:400]}"
+    raw = f"{city}|{re.sub(r'\s+', ' ', text)[:400]}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
 def collect_frames(page: Page) -> list[Frame]:
-    # Prefer app iframes; always include main
     frames = list(page.frames)
-    frames.sort(key=lambda f: (0 if "marketplace" in (f.url or "") or "app" in (f.url or "") else 1, f.url))
+    frames.sort(
+        key=lambda f: (
+            0 if "marketplace" in (f.url or "") or "app" in (f.url or "") else 1,
+            f.url,
+        )
+    )
     return frames
 
 
@@ -55,67 +67,68 @@ def session_looks_lost(page: Page) -> bool:
     except Exception:
         return True
     low = body.lower()
-    if "войти" in low and "marketplace" not in url:
-        return True
     if "авторизуйтесь" in low or "вход в битрикс24" in low:
+        return True
+    if "войти" in low and "marketplace" not in url and "пароль" in low:
         return True
     return False
 
 
+def is_free_claimable(text: str) -> bool:
+    """Row from common feed that still has a free take slot."""
+    if not text:
+        return False
+    if BLOCKED_RE.search(text) and not FREE_RE.search(text):
+        return False
+    if not FREE_RE.search(text):
+        return False
+    if not CLAIM_BTN_RE.search(text):
+        return False
+    # «В работе» rows usually have Open deal / Qualification without free take
+    if re.search(r"открыть\s+сделку", text, re.I):
+        return False
+    return True
+
+
 def extract_cards(frame: Frame) -> list[dict[str, Any]]:
-    """Extract only rows that clearly expose a claim action + look like a lead."""
     cards: list[dict[str, Any]] = []
-    selectors = [
-        "tr",
-        "[role='row']",
-        "[class*='lead']",
-        "[class*='Lead']",
-        "[class*='request']",
-        "[class*='Request']",
-        "[class*='item']",
-    ]
-    seen_text: set[str] = set()
+    selectors = ["tr", "[role='row']", "[class*='item']", "[class*='lead']", "[class*='Lead']"]
+    seen: set[str] = set()
     for sel in selectors:
         try:
             locs = frame.locator(sel).all()
         except Exception:
             continue
-        for loc in locs[:80]:
+        for loc in locs[:100]:
             try:
                 text = (loc.inner_text(timeout=400) or "").strip()
             except Exception:
                 continue
-            if len(text) < 20 or len(text) > 2000:
+            if len(text) < 30 or len(text) > 3000:
                 continue
-            if not CLAIM_RE.search(text):
+            if not is_free_claimable(text):
                 continue
-            # skip chrome / section headers
-            low = text.lower()
-            if low.count("\n") < 1 and len(text) < 40:
+            key = re.sub(r"\s+", " ", text)[:280]
+            if key in seen:
                 continue
-            key = re.sub(r"\s+", " ", text)[:240]
-            if key in seen_text:
-                continue
-            seen_text.add(key)
-            cards.append({"text": text, "has_claim_text": True, "locator": loc, "frame": frame})
-    # Prefer smaller cards (more specific) — sort by text length ascending
+            seen.add(key)
+            cards.append({"text": text, "locator": loc, "frame": frame})
     cards.sort(key=lambda c: len(c["text"]))
     return cards
 
 
-def find_claim_control(card_loc, frame: Frame):
-    # ONLY inside the card — never fall back to "any button on page"
-    _ = frame
+def find_claim_button(card_loc):
+    """Strict: button/link whose text is «Взять заявку» inside this card only."""
     try:
-        btn = card_loc.locator("button, a, [role=button], input[type=button], span").filter(has_text=CLAIM_RE).first
+        btn = card_loc.locator("button, a, [role=button]").filter(has_text=CLAIM_BTN_RE).first
         if btn.count() and btn.is_visible():
             return btn
     except Exception:
         pass
     try:
-        inner = card_loc.get_by_text(CLAIM_RE).first
-        if inner.count() and inner.is_visible():
-            return inner
+        btn = card_loc.get_by_role("button", name=CLAIM_BTN_RE).first
+        if btn.count() and btn.is_visible():
+            return btn
     except Exception:
         pass
     return None
@@ -123,14 +136,10 @@ def find_claim_control(card_loc, frame: Frame):
 
 def parse_title_company(text: str) -> tuple[str, str]:
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    title = lines[0][:200] if lines else text[:120]
-    company = ""
-    for ln in lines[1:6]:
-        if CLAIM_RE.search(ln):
-            continue
-        if len(ln) > 2:
-            company = ln[:200]
-            break
+    skip = re.compile(r"взять|ещ[её]\s+можно|подробнее|битрикс24|квалификация", re.I)
+    useful = [ln for ln in lines if not skip.search(ln) and len(ln) > 3]
+    title = (useful[0] if useful else (lines[0] if lines else text))[:200]
+    company = (useful[1] if len(useful) > 1 else "")[:200]
     return title, company
 
 
@@ -159,6 +168,12 @@ class Claimer:
             self._day = today
             self.claims_today = 0
 
+    def daily_limit(self, settings: dict[str, Any]) -> int:
+        try:
+            return max(0, min(20, int(settings.get("daily_limit", 1))))
+        except (TypeError, ValueError):
+            return 1
+
     def report_status(self, settings: dict[str, Any], **extra: Any) -> None:
         payload = {
             "ok": True,
@@ -174,8 +189,16 @@ class Claimer:
         except Exception as e:
             LOG.warning("status update failed: %s", e)
 
-    def ensure_deal(self, settings: dict[str, Any], *, city: str, title: str, company: str, raw: str) -> dict[str, Any] | None:
-        if not self.bitrix:
+    def ensure_deal(
+        self,
+        settings: dict[str, Any],
+        *,
+        city: str,
+        title: str,
+        company: str,
+        raw: str,
+    ) -> dict[str, Any] | None:
+        if not self.bitrix or not settings.get("create_deal_if_missing", True):
             return None
         needle = company or title
         found = self.bitrix.find_recent_deal(needle) if needle else None
@@ -185,13 +208,10 @@ class Claimer:
             except Exception as e:
                 LOG.warning("set assignee failed: %s", e)
             return found
-        if not settings.get("create_deal_if_missing", True):
-            return None
         deal_title = f"Партнёрская заявка · {city} · {company or title}"
         comments = (
             f"Автозабор партнёрской заявки\n"
             f"Город: {city}\n"
-            f"Компания/имя: {company or '—'}\n"
             f"Источник: {settings.get('app_url')}\n\n"
             f"{raw[:1500]}"
         )
@@ -210,13 +230,18 @@ class Claimer:
         city: str,
         text: str,
         card_loc,
-        frame: Frame,
         dry_run: bool,
-    ) -> None:
+    ) -> bool:
+        """Returns True if an action was recorded (claim or dry_run)."""
         title, company = parse_title_company(text)
         ext_id = lead_id_from_text(text, city)
         if ext_id in self.processed:
-            return
+            return False
+
+        control = find_claim_button(card_loc)
+        if not control:
+            LOG.info("Skip city=%s — no in-card «Взять заявку» button", city)
+            return False
 
         if dry_run:
             LOG.info("DRY-RUN would claim city=%s title=%s", city, title)
@@ -229,55 +254,22 @@ class Claimer:
                     "status": "dry_run",
                     "dry_run": True,
                     "detail": {"snippet": text[:500]},
-                    "notify": True,
+                    "notify": False,
                 }
             )
             self.processed.add(ext_id)
             save_processed(self.processed)
-            return
-
-        control = find_claim_control(card_loc, frame)
-        if not control:
-            LOG.warning("No claim button for city=%s", city)
-            self.office.post_event(
-                {
-                    "external_id": ext_id,
-                    "city": city,
-                    "title": title,
-                    "company": company,
-                    "status": "error",
-                    "detail": {"error": "claim button not found", "snippet": text[:500]},
-                    "notify": True,
-                }
-            )
-            self.processed.add(ext_id)
-            save_processed(self.processed)
-            return
+            return True
 
         control.click(timeout=5000)
-        LOG.info("Clicked claim city=%s title=%s", city, title)
-        time.sleep(1.5)
+        LOG.info("Clicked «Взять заявку» city=%s title=%s", city, title)
+        time.sleep(2.0)
 
         deal = None
         try:
             deal = self.ensure_deal(settings, city=city, title=title, company=company, raw=text)
         except Exception as e:
-            LOG.exception("deal create/find failed")
-            self.office.post_event(
-                {
-                    "external_id": ext_id,
-                    "city": city,
-                    "title": title,
-                    "company": company,
-                    "status": "claimed",
-                    "detail": {"deal_error": str(e), "snippet": text[:500]},
-                    "notify": True,
-                }
-            )
-            self.processed.add(ext_id)
-            save_processed(self.processed)
-            self.claims_today += 1
-            return
+            LOG.exception("deal create/find failed: %s", e)
 
         self.office.post_event(
             {
@@ -295,19 +287,25 @@ class Claimer:
         self.processed.add(ext_id)
         save_processed(self.processed)
         self.claims_today += 1
-        self.report_status(settings, session_ok=True, last_claim_at=utc_now(), message=f"claimed {city}")
+        self.report_status(
+            settings,
+            session_ok=True,
+            last_claim_at=utc_now(),
+            message=f"claimed {city}",
+        )
+        return True
 
     def poll_once(self, page: Page, settings: dict[str, Any]) -> None:
         app_url = settings["app_url"]
         if app_url.rstrip("/") not in (page.url or ""):
             page.goto(app_url, wait_until="domcontentloaded", timeout=120_000)
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(2000)
         else:
             try:
                 page.reload(wait_until="domcontentloaded", timeout=60_000)
             except Exception:
                 page.goto(app_url, wait_until="domcontentloaded", timeout=120_000)
-            page.wait_for_timeout(1200)
+            page.wait_for_timeout(1500)
 
         if session_looks_lost(page):
             LOG.error("Bitrix session lost")
@@ -316,7 +314,7 @@ class Claimer:
                     {
                         "external_id": f"session-{utc_now()[:13]}",
                         "status": "session_lost",
-                        "title": "Нужен повторный login_save.py",
+                        "title": "Нужен повторный login_save",
                         "detail": {"url": page.url},
                         "notify": True,
                     }
@@ -326,53 +324,55 @@ class Claimer:
                 settings,
                 ok=False,
                 session_ok=False,
-                message="session lost — run login_save.py",
+                message="session lost — run login_save",
                 last_error="session_lost",
             )
             return
 
         self._session_alerted = False
+        limit = self.daily_limit(settings)
+        if self.claims_today >= limit:
+            self.report_status(
+                settings,
+                session_ok=True,
+                message=f"daily limit reached {self.claims_today}/{limit}",
+            )
+            return
+
         cities = settings.get("cities") or []
         dry_run = bool(settings.get("dry_run"))
         matched = 0
+        acted = 0
 
-        claimed_this_poll = 0
         for frame in collect_frames(page):
-            cards = extract_cards(frame)
-            for card in cards:
-                if claimed_this_poll >= 2:
+            if acted >= 1 or self.claims_today >= limit:
+                break
+            for card in extract_cards(frame):
+                if acted >= 1 or self.claims_today >= limit:
                     break
-                if not card.get("has_claim_text"):
-                    continue
                 city = city_match(card["text"], cities)
                 if not city:
                     continue
                 matched += 1
-                before = len(self.processed)
-                self.handle_match(
+                if self.handle_match(
                     settings,
                     city=city,
                     text=card["text"],
                     card_loc=card["locator"],
-                    frame=frame,
                     dry_run=dry_run,
-                )
-                # count only newly processed
-                if len(self.processed) > before:
-                    claimed_this_poll += 1
-            if claimed_this_poll >= 2:
-                break
+                ):
+                    acted += 1
 
         self.report_status(
             settings,
             session_ok=True,
-            message=f"poll ok, matched={matched}, acted={claimed_this_poll}",
+            message=f"poll ok matched={matched} acted={acted} today={self.claims_today}/{limit}",
             last_error=None,
         )
 
     def run(self) -> None:
         if not self.state_path.exists():
-            raise SystemExit(f"Missing {self.state_path} — run login_save.py on the server first")
+            raise SystemExit(f"Missing {self.state_path} — run login_save first")
 
         headed = bool(self.creds.get("headed"))
         LOG.info("Starting claimer headed=%s", headed)
@@ -403,7 +403,6 @@ class Claimer:
                 try:
                     self.poll_once(page, settings)
                     backoff = 5
-                    # persist cookies occasionally
                     try:
                         context.storage_state(path=str(self.state_path))
                     except Exception:
@@ -423,7 +422,10 @@ class Claimer:
                                 "external_id": f"err-{utc_now()}",
                                 "status": "error",
                                 "title": "Ошибка цикла бота",
-                                "detail": {"error": str(e), "trace": traceback.format_exc()[-1500:]},
+                                "detail": {
+                                    "error": str(e),
+                                    "trace": traceback.format_exc()[-1500:],
+                                },
                                 "notify": True,
                             }
                         )
@@ -433,7 +435,12 @@ class Claimer:
                     backoff = min(60, backoff * 2)
                     continue
 
-                time.sleep(max(2, int(settings.get("poll_interval_sec") or 5)))
+                # If daily limit hit, poll slower
+                limit = self.daily_limit(settings)
+                interval = int(settings.get("poll_interval_sec") or 5)
+                if self.claims_today >= limit:
+                    interval = max(interval, 60)
+                time.sleep(max(2, interval))
 
 
 def main() -> None:
