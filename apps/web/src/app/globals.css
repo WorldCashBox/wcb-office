@@ -857,6 +857,15 @@ html[data-theme="dark"] .dash-row__action {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-400) 28%, transparent);
 }
 
+.field input:disabled,
+.field textarea:disabled,
+.field select:disabled,
+.input:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+  background: var(--surface-muted);
+}
+
 /* —— Cards / KB —— */
 .card {
   border: 1px solid var(--border);

@@ -115,24 +115,27 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
   const [menuOpen, setMenuOpen] = useState(false);
   const [modules, setModules] = useState<string[] | undefined>(userModules);
   const [role, setRole] = useState<string | undefined>(userRole);
+  const [displayName, setDisplayName] = useState<string | undefined>(userName);
   const titleId = useId();
 
   useEffect(() => {
     if (userModules) setModules(userModules);
     if (userRole) setRole(userRole);
-  }, [userModules, userRole]);
+    if (userName) setDisplayName(userName);
+  }, [userModules, userRole, userName]);
 
   useEffect(() => {
-    if (userModules && userRole) return;
+    if (userModules && userRole && userName) return;
     api<{ modules: string[]; role: string; name: string }>("/api/v1/auth/me")
       .then((u) => {
         setModules(u.modules);
         setRole(u.role);
+        setDisplayName(u.name);
       })
       .catch(() => {
         /* page may redirect */
       });
-  }, [userModules, userRole]);
+  }, [userModules, userRole, userName]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -247,7 +250,15 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
           </button>
           <div className="topbar-user">
             <NotificationBell />
-            {userName ? <span className="topbar-user__name">{userName}</span> : null}
+            {displayName ? (
+              <Link
+                href="/profile"
+                className={`topbar-user__name${pathname.startsWith("/profile") ? " is-active" : ""}`}
+                title="Профиль"
+              >
+                {displayName}
+              </Link>
+            ) : null}
             <button type="button" className="btn" onClick={logout}>
               Выйти
             </button>

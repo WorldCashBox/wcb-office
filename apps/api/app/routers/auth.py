@@ -7,7 +7,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.models import User
 from app.rate_limit import allow as rate_allow
-from app.schemas import LoginRequest, PublicConfig, TokenResponse, UserOut
+from app.schemas import LoginRequest, MeUpdateIn, PublicConfig, TokenResponse, UserOut
 from app.security import (
     ACCESS_COOKIE,
     REFRESH_COOKIE,
@@ -15,6 +15,7 @@ from app.security import (
     create_access_token,
     create_refresh_token,
     decode_token,
+    hash_password,
     verify_password,
 )
 from app.services import audit as audit_svc
@@ -138,6 +139,75 @@ async def logout(
 
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)) -> UserOut:
+    return UserOut.model_validate(user)
+
+
+@router.patch("/me", response_model=UserOut)
+async def update_me(
+    payload: MeUpdateIn,
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserOut:
+    """Self-service: name/phone and optional password change. Not roles or modules."""
+    changed: list[str] = []
+
+    if payload.name is not None:
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name cannot be empty")
+        if name != user.name:
+            user.name = name
+            changed.append("name")
+
+    if payload.phone is not None:
+        phone = payload.phone.strip()
+        if phone != user.phone:
+            user.phone = phone
+            changed.append("phone")
+
+    if payload.phone_ext is not None:
+        phone_ext = payload.phone_ext.strip()
+        if phone_ext != user.phone_ext:
+            user.phone_ext = phone_ext
+            changed.append("phone_ext")
+
+    password_changed = False
+    if payload.password is not None:
+        if not verify_password(payload.current_password or "", user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Неверный текущий пароль",
+            )
+        user.password_hash = hash_password(payload.password)
+        password_changed = True
+        changed.append("password")
+
+    if not changed:
+        return UserOut.model_validate(user)
+
+    await audit_svc.record(
+        db,
+        action="update_profile",
+        actor=user,
+        entity_type="user",
+        entity_id=user.id,
+        meta={
+            "email": user.email,
+            "fields": changed,
+            "password_changed": password_changed,
+        },
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(user)
+
+    # Keep JWT claims (name) in sync for Hub / Kanban SSO cookies
+    access = create_access_token(user)
+    refresh = create_refresh_token(user)
+    _set_auth_cookies(response, access, refresh)
+
     return UserOut.model_validate(user)
 
 

@@ -75,7 +75,9 @@ export function clearLegacyToken() {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   clearLegacyToken();
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   const res = await fetch(path, { ...init, headers, credentials: "include" });
   if (res.status === 401) {
     clearLegacyToken();
@@ -86,7 +88,18 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+    const detail = data.detail ?? data.error;
+    let message = `HTTP ${res.status}`;
+    if (typeof detail === "string") {
+      message = detail;
+    } else if (Array.isArray(detail) && detail.length) {
+      const first = detail[0];
+      message =
+        typeof first === "object" && first && "msg" in first
+          ? String((first as { msg: string }).msg)
+          : String(first);
+    }
+    throw new Error(message);
   }
   if (res.status === 204) return undefined as T;
   return res.json();

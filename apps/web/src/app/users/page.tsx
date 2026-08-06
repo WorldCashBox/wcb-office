@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 
@@ -289,8 +290,8 @@ export default function UsersPage() {
           <div className="people-denied" role="status">
             <p className="people-denied__title">Только для администраторов</p>
             <p className="people-denied__text">
-              Управление доступами доступно роли «Админ». Попросите коллегу с правами открыть
-              доступ.
+              Управление доступами доступно роли «Админ». Свои имя, телефон и пароль можно
+              изменить в <Link href="/profile">профиле</Link>.
             </p>
           </div>
         </div>
