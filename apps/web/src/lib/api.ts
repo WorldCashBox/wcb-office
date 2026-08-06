@@ -146,3 +146,13 @@ export type MailingImportResult = {
   skipped_rows: { row: string; email: string; reason: string }[];
   total_in_list: number;
 };
+
+export type MailingSenderStatus = {
+  configured: boolean;
+  provider: string;
+  from_email: string;
+  from_name: string;
+  host: string;
+  hint: string;
+  howto: string[];
+};

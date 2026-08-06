@@ -150,3 +150,44 @@ def get_email_provider() -> EmailProvider:
     if provider != "smtp":
         raise RuntimeError(f"Unknown MAIL_PROVIDER={provider!r}")
     return SmtpProvider()
+
+
+def sender_status() -> dict[str, object]:
+    """Public-safe status of outbound mail (no secrets)."""
+    provider = (settings.mail_provider or "smtp").strip().lower()
+    try:
+        creds = load_smtp_credentials()
+        return {
+            "configured": True,
+            "provider": provider,
+            "from_email": str(creds.get("from_email") or ""),
+            "from_name": str(creds.get("from_name") or ""),
+            "host": str(creds.get("host") or ""),
+            "hint": "",
+            "howto": _sender_howto(ok=True),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "configured": False,
+            "provider": provider,
+            "from_email": "",
+            "from_name": (settings.mail_from_name or "WorldCashBox").strip(),
+            "host": "",
+            "hint": str(exc)[:300],
+            "howto": _sender_howto(ok=False),
+        }
+
+
+def _sender_howto(*, ok: bool) -> list[str]:
+    if ok:
+        return [
+            "Письма уходят от имени адреса выше.",
+            "Тестовое письмо сначала приходит вам — проверьте Входящие и Спам.",
+            "Для корпоративного @worldcashbox.ru нужен тариф почты с SMTP или Unisender.",
+        ]
+    return [
+        "Нужна почта для отправки: пароль приложения Mail.ru или SMTP в настройках сервера.",
+        "Файл на сервере: secrets/mailru/credentials.local.json (профиль personal).",
+        "Либо переменные MAIL_SMTP_USER / MAIL_SMTP_PASSWORD / MAIL_FROM_EMAIL в .env Office.",
+        "В личном Mail.ru: Настройки → Безопасность → Пароли для внешних приложений.",
+    ]

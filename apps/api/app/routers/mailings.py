@@ -16,8 +16,9 @@ from app.dependencies import get_current_user, require_modules, require_roles
 from app.models import MailingCampaign, MailingList, MailingRecipient, MailingSendLog, User
 from app.services import audit as audit_svc
 from app.services.mailings import (
-    parse_recipients_csv,
+    parse_recipients_file,
     run_campaign_send,
+    sender_status,
     send_test_email,
 )
 
@@ -28,6 +29,16 @@ router = APIRouter(
 )
 
 WRITE_ROLES = ("admin", "manager")
+
+
+class SenderStatusOut(BaseModel):
+    configured: bool
+    provider: str
+    from_email: str = ""
+    from_name: str = ""
+    host: str = ""
+    hint: str = ""
+    howto: list[str] = Field(default_factory=list)
 
 
 class ListIn(BaseModel):
@@ -161,6 +172,15 @@ def _campaign_out(row: MailingCampaign) -> CampaignOut:
     )
 
 
+@router.get("/sender", response_model=SenderStatusOut)
+async def get_sender(
+    user: User = Depends(get_current_user),
+) -> SenderStatusOut:
+    _ = user
+    data = sender_status()
+    return SenderStatusOut(**data)
+
+
 @router.get("/lists", response_model=list[ListOut])
 async def list_lists(
     user: User = Depends(get_current_user),
@@ -252,9 +272,12 @@ async def import_csv(
         raise HTTPException(status_code=404, detail="List not found")
 
     raw = await file.read()
-    if len(raw) > 5_000_000:
-        raise HTTPException(status_code=400, detail="CSV too large (max 5 MB)")
-    parsed = parse_recipients_csv(raw)
+    if len(raw) > 8_000_000:
+        raise HTTPException(status_code=400, detail="Файл слишком большой (макс. 8 МБ)")
+    try:
+        parsed = parse_recipients_file(file.filename or "list.csv", raw)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     added = 0
     updated = 0
     for item in parsed["recipients"]:
