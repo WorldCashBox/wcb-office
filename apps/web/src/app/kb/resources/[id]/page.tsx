@@ -5,27 +5,26 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { AccessCards } from "@/components/AccessCards";
+import { EgoMap } from "@/components/kb/EgoMap";
+import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
+import { RelationList } from "@/components/kb/RelationList";
 import { api, User } from "@/lib/api";
 import {
   Access,
   canEditKb,
   canSeeSecrets,
   Counterparty,
+  GraphData,
+  linkTargetHref,
+  linkTargetName,
   Project,
+  relationVerb,
   Resource,
+  ResourceLink,
   RESOURCE_TYPE_OPTIONS,
   resourceTypeLabel,
   ROLE_OPTIONS,
-  roleLabel,
 } from "@/lib/kb";
-
-type LinkRow = {
-  id: string;
-  role: string;
-  counterparty_id: string | null;
-  counterparty_name?: string | null;
-  target_resource_name?: string | null;
-};
 
 type PendingDelete =
   | { kind: "resource" }
@@ -41,7 +40,8 @@ export default function ResourceDetailPage() {
   const [user, setUser] = useState<User | null>(null);
   const [resource, setResource] = useState<Resource | null>(null);
   const [accesses, setAccesses] = useState<Access[]>([]);
-  const [links, setLinks] = useState<LinkRow[]>([]);
+  const [links, setLinks] = useState<ResourceLink[]>([]);
+  const [graph, setGraph] = useState<GraphData | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [counterparties, setCounterparties] = useState<Counterparty[]>([]);
   const [error, setError] = useState("");
@@ -56,9 +56,12 @@ export default function ResourceDetailPage() {
   const [typeVal, setTypeVal] = useState("site");
   const [projectId, setProjectId] = useState("");
   const [url, setUrl] = useState("");
+  const [summary, setSummary] = useState("");
+  const [purpose, setPurpose] = useState("");
   const [notes, setNotes] = useState("");
   const [isOurs, setIsOurs] = useState(true);
   const [counterpartyId, setCounterpartyId] = useState("");
+  const [stackOrder, setStackOrder] = useState(0);
   const [accessLabel, setAccessLabel] = useState("");
   const [accessLogin, setAccessLogin] = useState("");
   const [accessSecret, setAccessSecret] = useState("");
@@ -75,16 +78,18 @@ export default function ResourceDetailPage() {
     setLoading(true);
     setError("");
     try {
-      const [u, found, a, l] = await Promise.all([
+      const [u, found, a, l, g] = await Promise.all([
         api<User>("/api/v1/auth/me"),
         api<Resource>(`/api/v1/knowledge/resources/${id}`),
         api<Access[]>(`/api/v1/knowledge/resources/${id}/accesses`),
-        api<LinkRow[]>(`/api/v1/knowledge/resources/${id}/links`),
+        api<ResourceLink[]>(`/api/v1/knowledge/resources/${id}/links`),
+        api<GraphData>("/api/v1/knowledge/graph"),
       ]);
       setUser(u);
       setResource(found);
       setAccesses(a);
       setLinks(l);
+      setGraph(g);
     } catch (e) {
       setResource(null);
       setError(e instanceof Error ? e.message : String(e));
@@ -126,9 +131,12 @@ export default function ResourceDetailPage() {
     setTypeVal(resource.type || "other");
     setProjectId(resource.project_id || "");
     setUrl(resource.url || "");
+    setSummary(resource.summary || "");
+    setPurpose(resource.purpose || "");
     setNotes(resource.notes || "");
     setIsOurs(resource.is_ours);
     setCounterpartyId(resource.counterparty_id || "");
+    setStackOrder(resource.stack_order ?? 0);
     setEditingAccessId(null);
     setPendingDelete(null);
     setError("");
@@ -153,16 +161,20 @@ export default function ResourceDetailPage() {
           name: name.trim(),
           type: typeVal,
           url: url.trim(),
+          summary: summary.trim(),
+          purpose: purpose.trim(),
           notes: notes.trim(),
           is_ours: isOurs,
           counterparty_id: counterpartyId || null,
           project_id: projectId || null,
+          stack_order: stackOrder,
         }),
       });
       setResource(updated);
       setEditing(false);
       flash("Сохранено");
       requestAnimationFrame(() => editBtnRef.current?.focus());
+      await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -176,7 +188,7 @@ export default function ResourceDetailPage() {
     try {
       if (pendingDelete.kind === "resource") {
         await api(`/api/v1/knowledge/resources/${id}`, { method: "DELETE" });
-        router.push("/kb?tab=resources");
+        router.push("/kb");
         return;
       }
       if (pendingDelete.kind === "access") {
@@ -296,8 +308,14 @@ export default function ResourceDetailPage() {
   return (
     <Shell userName={user?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
-        <Link href="/kb?tab=resources">Техкарты</Link>
+        <Link href="/kb">Техкарты</Link>
         <span aria-hidden="true">/</span>
+        {resource?.project_id && resource.project_name ? (
+          <>
+            <Link href={`/kb/projects/${resource.project_id}`}>{resource.project_name}</Link>
+            <span aria-hidden="true">/</span>
+          </>
+        ) : null}
         <span aria-current="page">{resource?.name || "…"}</span>
       </nav>
 
@@ -320,11 +338,25 @@ export default function ResourceDetailPage() {
       {resource ? (
         <>
           {!editing ? (
-            <header className="kb-detail-head kb-detail-head--resource">
-              <div className="kb-detail-head__top">
-                <h1 className="page-title">{resource.name}</h1>
-                {editable ? (
-                  <div className="kb-detail-actions">
+            <PassportHead
+              entity="resource"
+              title={resource.name}
+              chip={resourceTypeLabel(resource.type)}
+              meta={
+                <>
+                  {resource.project_id && resource.project_name ? (
+                    <Link href={`/kb/projects/${resource.project_id}`}>{resource.project_name}</Link>
+                  ) : null}
+                  {resource.url ? (
+                    <a href={resource.url} target="_blank" rel="noreferrer">
+                      {siteLabel}
+                    </a>
+                  ) : null}
+                </>
+              }
+              actions={
+                editable ? (
+                  <>
                     <button ref={editBtnRef} className="btn" type="button" onClick={beginEdit}>
                       Изменить
                     </button>
@@ -335,35 +367,75 @@ export default function ResourceDetailPage() {
                     >
                       Удалить
                     </button>
+                  </>
+                ) : null
+              }
+              summary={resource.summary}
+              purpose={resource.purpose}
+              livesAt={
+                links.length ? (
+                  <PassportLinkList
+                    items={links.map((l) => ({
+                      key: l.id,
+                      href: linkTargetHref(l),
+                      text: `${relationVerb(l.role)} ${linkTargetName(l)}`,
+                    }))}
+                  />
+                ) : (
+                  "—"
+                )
+              }
+              dependsOn={
+                links.length ? (
+                  <PassportLinkList
+                    items={links.map((l) => ({
+                      key: `d-${l.id}`,
+                      href: linkTargetHref(l),
+                      text: linkTargetName(l),
+                    }))}
+                  />
+                ) : (
+                  "—"
+                )
+              }
+              dependedBy={
+                resource.project_id && resource.project_name ? (
+                  <PassportLinkList
+                    items={[
+                      {
+                        key: resource.project_id,
+                        href: `/kb/projects/${resource.project_id}`,
+                        text: `проект ${resource.project_name}`,
+                      },
+                    ]}
+                  />
+                ) : (
+                  "—"
+                )
+              }
+              notes={resource.notes}
+              footer={
+                pendingDelete?.kind === "resource" ? (
+                  <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
+                    <p className="kb-confirm__text">Удалить ресурс «{resource.name}»?</p>
+                    <button
+                      className="btn btn-danger-solid"
+                      type="button"
+                      onClick={() => confirmDelete()}
+                    >
+                      Удалить
+                    </button>
+                    <button
+                      className="btn btn-ghost"
+                      type="button"
+                      onClick={() => setPendingDelete(null)}
+                    >
+                      Отмена
+                    </button>
                   </div>
-                ) : null}
-              </div>
-              <p className="kb-detail-meta">
-                <span className="kb-entity-chip kb-entity-chip--resource">
-                  {resourceTypeLabel(resource.type)}
-                </span>
-                {resource.project_id && resource.project_name ? (
-                  <Link href={`/kb/projects/${resource.project_id}`}>{resource.project_name}</Link>
-                ) : null}
-                {resource.url ? (
-                  <a href={resource.url} target="_blank" rel="noreferrer">
-                    {siteLabel}
-                  </a>
-                ) : null}
-              </p>
-              {resource.notes ? <p className="muted kb-notes kb-mt">{resource.notes}</p> : null}
-              {pendingDelete?.kind === "resource" ? (
-                <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
-                  <p className="kb-confirm__text">Удалить ресурс «{resource.name}»?</p>
-                  <button className="btn btn-danger-solid" type="button" onClick={() => confirmDelete()}>
-                    Удалить
-                  </button>
-                  <button className="btn btn-ghost" type="button" onClick={() => setPendingDelete(null)}>
-                    Отмена
-                  </button>
-                </div>
-              ) : null}
-            </header>
+                ) : null
+              }
+            />
           ) : (
             <form className="kb-edit" onSubmit={onSave}>
               <p className="kb-edit-eyebrow">Правка ресурса</p>
@@ -393,6 +465,24 @@ export default function ResourceDetailPage() {
                       </option>
                     ))}
                   </select>
+                </label>
+                <label className="field">
+                  Порядок в стеке
+                  <input
+                    type="number"
+                    value={stackOrder}
+                    onChange={(e) => setStackOrder(Number(e.target.value) || 0)}
+                  />
+                </label>
+              </div>
+              <div className="kb-edit__quick">
+                <label className="field">
+                  Что это
+                  <input value={summary} onChange={(e) => setSummary(e.target.value)} />
+                </label>
+                <label className="field">
+                  Зачем
+                  <input value={purpose} onChange={(e) => setPurpose(e.target.value)} />
                 </label>
               </div>
 
@@ -456,53 +546,15 @@ export default function ResourceDetailPage() {
                 </button>
               ) : null}
             </div>
-            {links.length === 0 && !addingLink ? <p className="empty-hint">Нет связей.</p> : null}
-            {links.length > 0 ? (
-              <ul className="kb-plain-list">
-                {links.map((l) => (
-                  <li key={l.id}>
-                    <span className="kb-plain-list__role">{roleLabel(l.role)}</span>
-                    {l.counterparty_id ? (
-                      <Link href={`/kb/counterparties/${l.counterparty_id}`}>
-                        {l.counterparty_name || "контрагент"}
-                      </Link>
-                    ) : (
-                      <span>{l.target_resource_name}</span>
-                    )}
-                    {editable ? (
-                      <span className="kb-plain-list__actions">
-                        <button
-                          className="btn btn-ghost"
-                          type="button"
-                          onClick={() => setPendingDelete({ kind: "link", id: l.id })}
-                        >
-                          Убрать
-                        </button>
-                      </span>
-                    ) : null}
-                    {pendingDelete?.kind === "link" && pendingDelete.id === l.id ? (
-                      <div className="kb-confirm" role="group">
-                        <p className="kb-confirm__text">Убрать связь?</p>
-                        <button
-                          className="btn btn-danger-solid"
-                          type="button"
-                          onClick={() => confirmDelete()}
-                        >
-                          Убрать
-                        </button>
-                        <button
-                          className="btn btn-ghost"
-                          type="button"
-                          onClick={() => setPendingDelete(null)}
-                        >
-                          Отмена
-                        </button>
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+            <RelationList
+              links={links}
+              subjectLabel={resourceTypeLabel(resource.type)}
+              editable={editable}
+              pendingDeleteId={pendingDelete?.kind === "link" ? pendingDelete.id : null}
+              onAskDelete={(linkId) => setPendingDelete({ kind: "link", id: linkId })}
+              onConfirmDelete={() => confirmDelete()}
+              onCancelDelete={() => setPendingDelete(null)}
+            />
             {addingLink ? (
               <form className="kb-edit kb-mt" onSubmit={addLink}>
                 <div className="kb-add__row">
@@ -517,7 +569,7 @@ export default function ResourceDetailPage() {
                     </select>
                   </label>
                   <label className="field">
-                    Контрагент
+                    Площадка
                     <select value={linkCpId} onChange={(e) => setLinkCpId(e.target.value)} required>
                       <option value="">—</option>
                       {counterparties.map((c) => (
@@ -547,6 +599,13 @@ export default function ResourceDetailPage() {
             ) : null}
           </section>
 
+          {graph ? (
+            <section className="kb-block">
+              <h2 className="section-title">Связи рядом</h2>
+              <EgoMap graph={graph} centerId={`resource:${id}`} />
+            </section>
+          ) : null}
+
           <section className="kb-block">
             <div className="kb-section-head">
               <h2 className="section-title">Доступы</h2>
@@ -572,7 +631,11 @@ export default function ResourceDetailPage() {
               onReveal={reveal}
               onHide={hideSecret}
               onEdit={secretsOk ? startAccessEdit : undefined}
-              onAskDelete={secretsOk ? (a) => setPendingDelete({ kind: "access", id: a.id, label: a.label }) : undefined}
+              onAskDelete={
+                secretsOk
+                  ? (a) => setPendingDelete({ kind: "access", id: a.id, label: a.label })
+                  : undefined
+              }
               onConfirmDelete={() => confirmDelete()}
               onCancelDelete={() => setPendingDelete(null)}
               onError={(msg) => setError(msg)}

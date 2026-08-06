@@ -4,8 +4,25 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
+import { EgoMap } from "@/components/kb/EgoMap";
+import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
+import { ProjectStack } from "@/components/kb/ProjectStack";
 import { api, User } from "@/lib/api";
-import { canEditKb, KIND_OPTIONS, kindLabel, ProjectDetail, resourceTypeLabel, roleLabel } from "@/lib/kb";
+import {
+  canEditKb,
+  GraphData,
+  KIND_OPTIONS,
+  kindLabel,
+  linkTargetHref,
+  linkTargetName,
+  ProjectDetail,
+  relationVerb,
+  roleLabel,
+} from "@/lib/kb";
+
+function graphCenterId(id: string) {
+  return `project:${id}`;
+}
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -14,6 +31,7 @@ export default function ProjectDetailPage() {
   const editBtnRef = useRef<HTMLButtonElement>(null);
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<ProjectDetail | null>(null);
+  const [graph, setGraph] = useState<GraphData | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState(false);
@@ -21,17 +39,21 @@ export default function ProjectDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState("other");
+  const [summary, setSummary] = useState("");
+  const [purpose, setPurpose] = useState("");
   const [notes, setNotes] = useState("");
 
   const editable = canEditKb(user?.role);
 
   const load = useCallback(async () => {
-    const [u, detail] = await Promise.all([
+    const [u, detail, g] = await Promise.all([
       api<User>("/api/v1/auth/me"),
       api<ProjectDetail>(`/api/v1/knowledge/projects/${id}`),
+      api<GraphData>("/api/v1/knowledge/graph"),
     ]);
     setUser(u);
     setData(detail);
+    setGraph(g);
   }, [id]);
 
   useEffect(() => {
@@ -52,6 +74,8 @@ export default function ProjectDetailPage() {
     if (!data) return;
     setName(data.name);
     setKind(data.kind || "other");
+    setSummary(data.summary || "");
+    setPurpose(data.purpose || "");
     setNotes(data.notes || "");
     setConfirmDelete(false);
     setError("");
@@ -70,7 +94,13 @@ export default function ProjectDetailPage() {
     try {
       await api(`/api/v1/knowledge/projects/${id}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: name.trim(), kind, notes: notes.trim() }),
+        body: JSON.stringify({
+          name: name.trim(),
+          kind,
+          summary: summary.trim(),
+          purpose: purpose.trim(),
+          notes: notes.trim(),
+        }),
       });
       await load();
       setEditing(false);
@@ -87,16 +117,37 @@ export default function ProjectDetailPage() {
     setError("");
     try {
       await api(`/api/v1/knowledge/projects/${id}`, { method: "DELETE" });
-      router.push("/kb?tab=projects");
+      router.push("/kb?tab=stacks");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }
 
+  const livesAt =
+    data?.counterparties.map((c) => ({
+      key: c.id,
+      href: `/kb/counterparties/${c.id}`,
+      text: c.name,
+    })) || [];
+
+  const dependsOn =
+    data?.links.map((l) => ({
+      key: l.id,
+      href: linkTargetHref(l),
+      text: `${relationVerb(l.role)} ${linkTargetName(l)}`,
+    })) || [];
+
+  const dependedBy =
+    data?.resources.map((r) => ({
+      key: r.id,
+      href: `/kb/resources/${r.id}`,
+      text: r.name,
+    })) || [];
+
   return (
     <Shell userName={user?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
-        <Link href="/kb?tab=projects">Техкарты</Link>
+        <Link href="/kb">Техкарты</Link>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{data?.name || "…"}</span>
       </nav>
@@ -120,11 +171,13 @@ export default function ProjectDetailPage() {
       {data ? (
         <>
           {!editing ? (
-            <header className="kb-detail-head kb-detail-head--project">
-              <div className="kb-detail-head__top">
-                <h1 className="page-title">{data.name}</h1>
-                {editable ? (
-                  <div className="kb-detail-actions">
+            <PassportHead
+              entity="project"
+              title={data.name}
+              chip={kindLabel(data.kind)}
+              actions={
+                editable ? (
+                  <>
                     <button ref={editBtnRef} className="btn" type="button" onClick={beginEdit}>
                       Изменить
                     </button>
@@ -135,25 +188,33 @@ export default function ProjectDetailPage() {
                     >
                       Удалить
                     </button>
+                  </>
+                ) : null
+              }
+              summary={data.summary}
+              purpose={data.purpose}
+              livesAt={livesAt.length ? <PassportLinkList items={livesAt} /> : "—"}
+              dependsOn={dependsOn.length ? <PassportLinkList items={dependsOn} /> : "—"}
+              dependedBy={dependedBy.length ? <PassportLinkList items={dependedBy} /> : "—"}
+              notes={data.notes}
+              footer={
+                confirmDelete ? (
+                  <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
+                    <p className="kb-confirm__text">Удалить проект «{data.name}»?</p>
+                    <button className="btn btn-danger-solid" type="button" onClick={() => onDelete()}>
+                      Удалить
+                    </button>
+                    <button
+                      className="btn btn-ghost"
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Отмена
+                    </button>
                   </div>
-                ) : null}
-              </div>
-              <p className="kb-detail-meta">
-                <span className="kb-entity-chip kb-entity-chip--project">{kindLabel(data.kind)}</span>
-              </p>
-              {data.notes ? <p className="muted kb-notes kb-mt">{data.notes}</p> : null}
-              {confirmDelete ? (
-                <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
-                  <p className="kb-confirm__text">Удалить проект «{data.name}»?</p>
-                  <button className="btn btn-danger-solid" type="button" onClick={() => onDelete()}>
-                    Удалить
-                  </button>
-                  <button className="btn btn-ghost" type="button" onClick={() => setConfirmDelete(false)}>
-                    Отмена
-                  </button>
-                </div>
-              ) : null}
-            </header>
+                ) : null
+              }
+            />
           ) : (
             <form className="kb-edit" onSubmit={onSave}>
               <p className="kb-edit-eyebrow">Правка проекта</p>
@@ -172,6 +233,16 @@ export default function ProjectDetailPage() {
                       </option>
                     ))}
                   </select>
+                </label>
+              </div>
+              <div className="kb-edit__quick">
+                <label className="field">
+                  Что это
+                  <input value={summary} onChange={(e) => setSummary(e.target.value)} />
+                </label>
+                <label className="field">
+                  Зачем
+                  <input value={purpose} onChange={(e) => setPurpose(e.target.value)} />
                 </label>
               </div>
               <details className="kb-details">
@@ -195,21 +266,20 @@ export default function ProjectDetailPage() {
           )}
 
           <section className="kb-block">
-            <h2 className="section-title">Ресурсы</h2>
-            {data.resources.length === 0 ? <p className="empty-hint">Пусто.</p> : null}
-            <ul className="kb-plain-list">
-              {data.resources.map((r) => (
-                <li key={r.id}>
-                  <Link href={`/kb/resources/${r.id}`}>{r.name}</Link>
-                  <span className="kb-plain-list__meta">{resourceTypeLabel(r.type)}</span>
-                </li>
-              ))}
-            </ul>
+            <h2 className="section-title">Стек</h2>
+            <ProjectStack project={data} resources={data.resources} showHeader={false} />
           </section>
+
+          {graph ? (
+            <section className="kb-block">
+              <h2 className="section-title">Связи рядом</h2>
+              <EgoMap graph={graph} centerId={graphCenterId(id)} />
+            </section>
+          ) : null}
 
           {data.counterparties.length > 0 ? (
             <section className="kb-block">
-              <h2 className="section-title">Контрагенты</h2>
+              <h2 className="section-title">Площадки</h2>
               <ul className="kb-plain-list">
                 {data.counterparties.map((c) => (
                   <li key={c.id}>
@@ -222,7 +292,7 @@ export default function ProjectDetailPage() {
 
           {data.links.length > 0 ? (
             <section className="kb-block">
-              <h2 className="section-title">Связи</h2>
+              <h2 className="section-title">Все связи стека</h2>
               <ul className="kb-plain-list">
                 {data.links.map((l) => (
                   <li key={l.id}>
@@ -230,7 +300,7 @@ export default function ProjectDetailPage() {
                     <span className="kb-plain-list__role">{roleLabel(l.role)}</span>
                     {l.counterparty_id ? (
                       <Link href={`/kb/counterparties/${l.counterparty_id}`}>
-                        {l.counterparty_name || "контрагент"}
+                        {l.counterparty_name || "площадка"}
                       </Link>
                     ) : (
                       <span>{l.target_resource_name}</span>

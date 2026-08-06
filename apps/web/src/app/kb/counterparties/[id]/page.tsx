@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { AccessCards } from "@/components/AccessCards";
+import { EgoMap } from "@/components/kb/EgoMap";
+import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
 import { api, User } from "@/lib/api";
 import {
   Access,
@@ -13,6 +15,7 @@ import {
   CP_TYPE_OPTIONS,
   cpTypeLabel,
   CounterpartyDetail,
+  GraphData,
   liveMetaParts,
   livePartialErrorHints,
   liveSummaryItems,
@@ -38,6 +41,7 @@ export default function CounterpartyDetailPage() {
   const editBtnRef = useRef<HTMLButtonElement>(null);
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<CounterpartyDetail | null>(null);
+  const [graph, setGraph] = useState<GraphData | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -47,6 +51,8 @@ export default function CounterpartyDetailPage() {
   const [name, setName] = useState("");
   const [typeVal, setTypeVal] = useState("partner");
   const [contacts, setContacts] = useState("");
+  const [summary, setSummary] = useState("");
+  const [purpose, setPurpose] = useState("");
   const [notes, setNotes] = useState("");
   const [accesses, setAccesses] = useState<Access[]>([]);
 
@@ -54,12 +60,14 @@ export default function CounterpartyDetailPage() {
   const secretsOk = canSeeSecrets(user?.role);
 
   const load = useCallback(async () => {
-    const [u, detail] = await Promise.all([
+    const [u, detail, g] = await Promise.all([
       api<User>("/api/v1/auth/me"),
       api<CounterpartyDetail>(`/api/v1/knowledge/counterparties/${id}`),
+      api<GraphData>("/api/v1/knowledge/graph"),
     ]);
     setUser(u);
     setData(detail);
+    setGraph(g);
     setAccesses(detail.accesses || []);
   }, [id]);
 
@@ -84,6 +92,8 @@ export default function CounterpartyDetailPage() {
     setName(data.name);
     setTypeVal(data.type || "partner");
     setContacts(data.contacts || "");
+    setSummary(data.summary || "");
+    setPurpose(data.purpose || "");
     setNotes(data.notes || "");
     setConfirmDelete(false);
     setError("");
@@ -106,6 +116,8 @@ export default function CounterpartyDetailPage() {
           name: name.trim(),
           type: typeVal,
           contacts: contacts.trim(),
+          summary: summary.trim(),
+          purpose: purpose.trim(),
           notes: notes.trim(),
         }),
       });
@@ -124,7 +136,7 @@ export default function CounterpartyDetailPage() {
     setError("");
     try {
       await api(`/api/v1/knowledge/counterparties/${id}`, { method: "DELETE" });
-      router.push("/kb?tab=counterparties");
+      router.push("/kb?tab=places");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -203,7 +215,7 @@ export default function CounterpartyDetailPage() {
   return (
     <Shell userName={user?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
-        <Link href="/kb?tab=counterparties">Техкарты</Link>
+        <Link href="/kb?tab=places">Техкарты</Link>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{data?.name || "…"}</span>
       </nav>
@@ -227,11 +239,23 @@ export default function CounterpartyDetailPage() {
       {data ? (
         <>
           {!editing ? (
-            <header className="kb-detail-head kb-detail-head--counterparty">
-              <div className="kb-detail-head__top">
-                <h1 className="page-title">{data.name}</h1>
-                {editable ? (
-                  <div className="kb-detail-actions">
+            <PassportHead
+              entity="counterparty"
+              title={data.name}
+              chip={cpTypeLabel(data.type)}
+              meta={
+                <>
+                  {data.contacts ? <span>{data.contacts}</span> : null}
+                  {cabinetUrl ? (
+                    <a href={cabinetUrl} target="_blank" rel="noreferrer">
+                      Кабинет
+                    </a>
+                  ) : null}
+                </>
+              }
+              actions={
+                editable ? (
+                  <>
                     <button ref={editBtnRef} className="btn" type="button" onClick={beginEdit}>
                       Изменить
                     </button>
@@ -242,36 +266,46 @@ export default function CounterpartyDetailPage() {
                     >
                       Удалить
                     </button>
+                  </>
+                ) : null
+              }
+              summary={data.summary}
+              purpose={data.purpose}
+              livesAt="площадка / провайдер"
+              dependsOn="—"
+              dependedBy={
+                <PassportLinkList
+                  items={(data.links_by_role || []).flatMap((g) =>
+                    g.items.map((item) => ({
+                      key: item.id,
+                      href: `/kb/resources/${item.resource_id}`,
+                      text: `${item.resource_name || "ресурс"} · ${roleLabel(g.role, true)}`,
+                    }))
+                  )}
+                />
+              }
+              notes={data.notes}
+              footer={
+                confirmDelete ? (
+                  <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
+                    <p className="kb-confirm__text">Удалить контрагента «{data.name}»?</p>
+                    <button className="btn btn-danger-solid" type="button" onClick={() => onDelete()}>
+                      Удалить
+                    </button>
+                    <button
+                      className="btn btn-ghost"
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Отмена
+                    </button>
                   </div>
-                ) : null}
-              </div>
-              <p className="kb-detail-meta">
-                <span className="kb-entity-chip kb-entity-chip--counterparty">
-                  {cpTypeLabel(data.type)}
-                </span>
-                {data.contacts ? <span>{data.contacts}</span> : null}
-                {cabinetUrl ? (
-                  <a href={cabinetUrl} target="_blank" rel="noreferrer">
-                    Кабинет
-                  </a>
-                ) : null}
-              </p>
-              {data.notes ? <p className="muted kb-notes kb-mt">{data.notes}</p> : null}
-              {confirmDelete ? (
-                <div className="kb-confirm" role="group" aria-label="Подтверждение удаления">
-                  <p className="kb-confirm__text">Удалить контрагента «{data.name}»?</p>
-                  <button className="btn btn-danger-solid" type="button" onClick={() => onDelete()}>
-                    Удалить
-                  </button>
-                  <button className="btn btn-ghost" type="button" onClick={() => setConfirmDelete(false)}>
-                    Отмена
-                  </button>
-                </div>
-              ) : null}
-            </header>
+                ) : null
+              }
+            />
           ) : (
             <form className="kb-edit" onSubmit={onSave}>
-              <p className="kb-edit-eyebrow">Правка контрагента</p>
+              <p className="kb-edit-eyebrow">Правка площадки</p>
               <h1 className="page-title">{data.name}</h1>
               <div className="kb-edit__quick">
                 <label className="field">
@@ -287,6 +321,16 @@ export default function CounterpartyDetailPage() {
                       </option>
                     ))}
                   </select>
+                </label>
+              </div>
+              <div className="kb-edit__quick">
+                <label className="field">
+                  Что это
+                  <input value={summary} onChange={(e) => setSummary(e.target.value)} />
+                </label>
+                <label className="field">
+                  Зачем
+                  <input value={purpose} onChange={(e) => setPurpose(e.target.value)} />
                 </label>
               </div>
               <details className="kb-details">
@@ -316,6 +360,13 @@ export default function CounterpartyDetailPage() {
               </div>
             </form>
           )}
+
+          {graph ? (
+            <section className="kb-block">
+              <h2 className="section-title">Связи рядом</h2>
+              <EgoMap graph={graph} centerId={`counterparty:${id}`} />
+            </section>
+          ) : null}
 
           {secretsOk && accesses.length > 0 ? (
             <section className="kb-block">

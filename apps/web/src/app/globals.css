@@ -3273,3 +3273,441 @@ html[data-theme="dark"] .audit-pill--reveal {
   }
 }
 
+
+/* —— KB passport / stacks / map —— */
+.kb-passport__grid {
+  margin: 0.85rem 0 0;
+  display: grid;
+  gap: 0.55rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.kb-passport__row {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.kb-passport__row dt {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.kb-passport__row dd {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.kb-passport__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.kb-passport__list a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.kb-relation-list__sentence {
+  flex: 1;
+  min-width: 0;
+}
+
+.kb-stack {
+  margin: 0 0 1rem;
+  padding: 1rem 1.05rem;
+  border: 1px solid color-mix(in srgb, var(--kb-project) 22%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--kb-project-soft) 70%, var(--surface));
+}
+
+.kb-stack__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.kb-stack__title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.kb-stack__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.kb-stack__title a:hover {
+  text-decoration: underline;
+}
+
+.kb-stack__summary {
+  margin: 0.3rem 0 0;
+  font-size: 0.95rem;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.kb-stack__purpose {
+  margin: 0.2rem 0 0;
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+.kb-stack__open {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.kb-stack__open:hover {
+  color: var(--ink);
+}
+
+.kb-stack__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+  counter-reset: stack;
+}
+
+.kb-stack__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: stretch;
+  padding: 0.55rem 0.65rem;
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  counter-increment: stack;
+}
+
+.kb-stack__main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.55rem;
+  row-gap: 0.12rem;
+  align-items: baseline;
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+}
+
+.kb-stack__main::before {
+  content: counter(stack);
+  grid-row: 1 / span 2;
+  align-self: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--kb-resource-soft);
+  color: var(--kb-resource);
+}
+
+.kb-stack__body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.55rem;
+  row-gap: 0.12rem;
+  min-width: 0;
+}
+
+.kb-stack__type {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--kb-resource);
+  text-transform: lowercase;
+}
+
+.kb-stack__name {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-stack__deps {
+  grid-column: 1 / -1;
+  font-size: 0.82rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kb-stack__action {
+  align-self: center;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.25rem 0.5rem;
+  color: var(--ink-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.kb-stack__action:hover {
+  color: var(--ink);
+}
+
+.kb-stack__action--empty {
+  width: 3.5rem;
+}
+
+.kb-place-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.kb-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--kb-cp) 22%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--kb-cp-soft) 70%, var(--surface));
+}
+
+.kb-place__main {
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+}
+
+.kb-place__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.kb-place__summary {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+.kb-place__meta {
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.kb-ego {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.kb-ego__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.kb-ego__edge {
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.kb-ego__edge-label {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.kb-ego__node circle {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+
+.kb-ego__node--project circle {
+  fill: var(--kb-project-soft);
+  stroke: var(--kb-project);
+}
+
+.kb-ego__node--resource circle {
+  fill: var(--kb-resource-soft);
+  stroke: var(--kb-resource);
+}
+
+.kb-ego__node--counterparty circle {
+  fill: var(--kb-cp-soft);
+  stroke: var(--kb-cp);
+}
+
+.kb-ego__node.is-center circle {
+  stroke-width: 2.5;
+}
+
+.kb-ego__label {
+  fill: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.kb-ego__empty {
+  position: absolute;
+  inset: auto 0 0.5rem;
+  text-align: center;
+  margin: 0;
+}
+
+.kb-map {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.kb-map__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  align-items: center;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.kb-map__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.kb-map__legend-item::before {
+  content: "";
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.kb-map__legend-item--project::before {
+  background: var(--kb-project-soft);
+  box-shadow: inset 0 0 0 1px var(--kb-project);
+}
+
+.kb-map__legend-item--resource::before {
+  background: var(--kb-resource-soft);
+  box-shadow: inset 0 0 0 1px var(--kb-resource);
+}
+
+.kb-map__legend-item--counterparty::before {
+  background: var(--kb-cp-soft);
+  box-shadow: inset 0 0 0 1px var(--kb-cp);
+}
+
+.kb-map__legend-hint {
+  margin-left: auto;
+}
+
+.kb-map__viewport {
+  height: min(70vh, 640px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background:
+    radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--kb-project-soft) 55%, transparent), transparent 45%),
+    radial-gradient(circle at 80% 60%, color-mix(in srgb, var(--kb-cp-soft) 45%, transparent), transparent 40%),
+    var(--surface);
+  touch-action: none;
+  cursor: grab;
+}
+
+.kb-map__viewport:active {
+  cursor: grabbing;
+}
+
+.kb-map__svg {
+  display: block;
+}
+
+.kb-map__edge {
+  stroke: color-mix(in srgb, var(--ink-secondary) 35%, var(--border));
+  stroke-width: 1.25;
+}
+
+.kb-map__edge-label {
+  fill: var(--muted);
+  font-size: 9px;
+}
+
+.kb-map__node {
+  cursor: pointer;
+}
+
+.kb-map__node rect {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.25;
+}
+
+.kb-map__node--project rect {
+  fill: var(--kb-project-soft);
+  stroke: var(--kb-project);
+}
+
+.kb-map__node--resource rect {
+  fill: var(--kb-resource-soft);
+  stroke: var(--kb-resource);
+}
+
+.kb-map__node--counterparty rect {
+  fill: var(--kb-cp-soft);
+  stroke: var(--kb-cp);
+}
+
+.kb-map__node-label {
+  fill: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.kb-map__node:focus-visible rect {
+  outline: 2px solid var(--focus, #3b82f6);
+  outline-offset: 2px;
+}
+
+.kb-stacks {
+  display: grid;
+  gap: 0.85rem;
+}
+
+@media (max-width: 720px) {
+  .kb-map__legend-hint {
+    margin-left: 0;
+    width: 100%;
+  }
+}

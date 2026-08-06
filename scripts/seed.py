@@ -190,6 +190,13 @@ async def ensure_schema() -> None:
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_ext VARCHAR(32) NOT NULL DEFAULT ''",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS bitrix_id VARCHAR(64)",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS saby_id VARCHAR(64)",
+            "ALTER TABLE counterparties ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE counterparties ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE resources ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE resources ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE resources ADD COLUMN IF NOT EXISTS stack_order INTEGER NOT NULL DEFAULT 0",
         ):
             await conn.execute(text(stmt))
 
@@ -234,27 +241,53 @@ async def main() -> None:
             )
             print(f"Seeded admin {settings.seed_admin_email}")
 
-        async def ensure_cp(name: str, type_: str, contacts: str, notes: str) -> Counterparty:
+        async def ensure_cp(
+            name: str,
+            type_: str,
+            contacts: str,
+            notes: str,
+            *,
+            summary: str = "",
+            purpose: str = "",
+        ) -> Counterparty:
             row = (await db.execute(select(Counterparty).where(Counterparty.name == name))).scalar_one_or_none()
             if row:
                 row.type = type_
                 row.contacts = contacts
                 row.notes = notes
+                row.summary = summary
+                row.purpose = purpose
                 row.deleted_at = None
                 return row
-            row = Counterparty(name=name, type=type_, contacts=contacts, notes=notes)
+            row = Counterparty(
+                name=name,
+                type=type_,
+                contacts=contacts,
+                notes=notes,
+                summary=summary,
+                purpose=purpose,
+            )
             db.add(row)
             await db.flush()
             return row
 
-        async def ensure_project(name: str, kind: str, notes: str) -> Project:
+        async def ensure_project(
+            name: str,
+            kind: str,
+            notes: str,
+            *,
+            summary: str = "",
+            purpose: str = "",
+        ) -> Project:
             row = (await db.execute(select(Project).where(Project.name == name))).scalar_one_or_none()
             if row:
                 row.kind = kind
                 row.notes = notes
+                row.summary = summary
+                row.purpose = purpose
                 row.deleted_at = None
                 return row
-            row = Project(name=name, kind=kind, notes=notes)
+            row = Project(name=name, kind=kind, notes=notes, summary=summary, purpose=purpose)
             db.add(row)
             await db.flush()
             return row
@@ -268,6 +301,9 @@ async def main() -> None:
             is_ours: bool,
             counterparty_id: str | None = None,
             project_id: str | None = None,
+            summary: str = "",
+            purpose: str = "",
+            stack_order: int = 0,
         ) -> Resource:
             row = (await db.execute(select(Resource).where(Resource.name == name))).scalar_one_or_none()
             if row:
@@ -275,6 +311,9 @@ async def main() -> None:
                 row.url = url
                 row.notes = notes
                 row.is_ours = is_ours
+                row.summary = summary
+                row.purpose = purpose
+                row.stack_order = stack_order
                 row.deleted_at = None
                 if counterparty_id is not None:
                     row.counterparty_id = counterparty_id
@@ -289,6 +328,9 @@ async def main() -> None:
                 is_ours=is_ours,
                 counterparty_id=counterparty_id,
                 project_id=project_id,
+                summary=summary,
+                purpose=purpose,
+                stack_order=stack_order,
             )
             db.add(row)
             await db.flush()
@@ -371,6 +413,8 @@ async def main() -> None:
             "Хостинг + Cloud VPS WCB. Панель cp.beget.com, shared login + Cloud API token. "
             "CLI: tools/beget.py. Секреты: .worldcash/integrations/beget/credentials.local.json "
             "(на Office VPS — secrets/beget/).",
+            summary="Хостинг и Cloud VPS, где крутятся сайты и сервисы WCB",
+            purpose="Где живут серверы, сайты и панели — отсюда доступы и live-баланс",
         )
         regru = await ensure_cp(
             "Reg.ru",
@@ -378,6 +422,8 @@ async def main() -> None:
             "www.reg.ru · API api.reg.ru",
             "Домены WCB (профиль API wcb). CLI: ~/.hub/integrations/regru/regru.py. "
             "Секреты: ~/.secrets/regru/credentials.local.json (Office: secrets/regru/).",
+            summary="Регистратор доменов WCB",
+            purpose="Кто держит DNS/домены и когда их продлевать",
         )
         wazzup = await ensure_cp(
             "Wazzup",
@@ -386,6 +432,8 @@ async def main() -> None:
             "Мессенджеры WA / Telegram / MAX. Кабинет партнёра + API v3. "
             "CLI: ~/.hub/integrations/wazzup/wazzup.py. Секреты: ~/.secrets/wazzup/. "
             "Мост MAX→Saby: worldcashbox.ru/admin/wazzup (WAZZUP_BRIDGE.md).",
+            summary="Каналы WhatsApp / Telegram / MAX",
+            purpose="Мессенджеры для лидов и мост в СБИС",
         )
         saby = await ensure_cp(
             "СБИС (Saby)",
@@ -394,6 +442,8 @@ async def main() -> None:
             "CRM компании + Контакт-центр (WhatsApp/Telegram через Wazzup). "
             "Заявки worldcashbox.ru / evoboxvl.ru → сделки (SABY_* на VPS сайта). "
             "MAX в КЦ не тянется — мост Wazzup→Saby. Уведомления менеджерам — в настройках СБИС.",
+            summary="Основная CRM компании",
+            purpose="Сделки, контакт-центр, заявки с сайта",
         )
         bitrix = await ensure_cp(
             "Bitrix24",
@@ -402,36 +452,48 @@ async def main() -> None:
             "CRM внедрений / лицензий B24 (не путать с СБИС). "
             "Вебхук WCB: .worldcash/integrations/bitrix/credentials.local.json. "
             "CLI: tools/bitrix.py. Клиентские порталы — clients/<slug>/.",
+            summary="Bitrix24: CRM внедрений и лицензий",
+            purpose="Воронки внедрения и продления лицензий B24",
         )
         await ensure_cp(
             "АТОЛ",
             "contractor",
             "atol.ru · партнёрский кабинет",
             "Онлайн-кассы / ОФД. Официальный партнёр WCB (см. worldcashbox.ru).",
+            summary="Онлайн-кассы и ОФД",
+            purpose="Партнёрская линейка касс на витрине",
         )
         await ensure_cp(
             "Эвотор",
             "contractor",
             "evotor.ru",
             "Смарт-терминалы. Официальный партнёр WCB.",
+            summary="Смарт-терминалы Эвотор",
+            purpose="Партнёрское оборудование на витрине",
         )
         await ensure_cp(
             "POSCenter",
             "contractor",
             "poscenter.ru",
             "POS-оборудование. Официальный партнёр WCB.",
+            summary="POS-оборудование",
+            purpose="Партнёрская витрина POS",
         )
         await ensure_cp(
             "DataMobile",
             "contractor",
             "scanport.ru / datamobile",
             "ТСД / ПО для склада. Партнёр WCB.",
+            summary="ТСД и складское ПО",
+            purpose="Партнёрская линейка склада",
         )
         await ensure_cp(
             "Tele2",
             "contractor",
             "tele2.ru · корп. кабинет",
             "Корпоративная связь компании. Логин/пароль — уточнить у ответственного и дописать в Access.",
+            summary="Корпоративная мобильная связь",
+            purpose="Симки и корп. кабинет связи",
         )
         await ensure_cp(
             "Билайн Cloud PBX",
@@ -439,6 +501,8 @@ async def main() -> None:
             "cloud.beeline.ru",
             "Облачная АТС для клиентских внедрений Bitrix (СТК и др.). "
             "База: .worldcash/integrations/bitrix/kb/beeline-sip-bitrix.md.",
+            summary="Облачная АТС Билайн",
+            purpose="SIP/телефония в клиентских Bitrix",
         )
         yandex = await ensure_cp(
             "Яндекс",
@@ -446,6 +510,8 @@ async def main() -> None:
             "metrika.yandex.ru · webmaster.yandex.ru",
             "Метрика + Вебмастер. CLI: tools/yandex.py, tools/marketing.py. "
             "Токены: .yandex/credentials.local.json (не класть OAuth в Access).",
+            summary="Метрика и Вебмастер",
+            purpose="Аналитика и индексация сайтов WCB",
         )
         google = await ensure_cp(
             "Google",
@@ -453,6 +519,8 @@ async def main() -> None:
             "search.google.com/search-console · analytics.google.com",
             "GSC + GA4. CLI: tools/google.py. "
             "Токены: .google/credentials.local.json (не в Access).",
+            summary="Search Console и GA4",
+            purpose="Поисковая и веб-аналитика",
         )
         stk_cp = await ensure_cp(
             "СТК-Стандарт",
@@ -461,6 +529,8 @@ async def main() -> None:
             "Клиент: внедрение Bitrix24 + Билайн SIP + Farpost. "
             "Хаба: .worldcash/integrations/bitrix/clients/stk-standart/ "
             "(TELEPHONY.md, FARPOST.md, credentials.local.json).",
+            summary="Клиент СТК: Bitrix + телефония + Farpost",
+            purpose="Карточка внедрения и доступы клиента",
         )
         aserebro_cp = await ensure_cp(
             "ASerebro Group",
@@ -468,6 +538,8 @@ async def main() -> None:
             "b24-b52f48.bitrix24.ru · сделка WCB #641",
             "Клиент: внедрение Bitrix24 (ремонт/отделка). "
             "Код: Dev/work/aserebro-group. Хаба: clients/aserebro-group/.",
+            summary="Клиент ASerebro: Bitrix24",
+            purpose="Портал и доступы внедрения",
         )
         await ensure_cp(
             "Автокартель (ИП Иванов)",
@@ -475,6 +547,8 @@ async def main() -> None:
             "сделка WCB #533 · компания CRM #179",
             "Клиент на продлении лицензии Bitrix (воронка cat 7). "
             "Карточка: worldcashbox.bitrix24.ru/crm/deal/details/533/",
+            summary="Клиент на продлении лицензии Bitrix",
+            purpose="Сделка продления в воронке лицензий",
         )
 
         # --- Projects ---
@@ -482,42 +556,108 @@ async def main() -> None:
             "Wazzup партнёрка",
             "partner",
             "Кабинет https://app.wazzup24.com · каналы на +7 994 010-72-72 (WA/TG/MAX).",
+            summary="Партнёрский кабинет Wazzup и каналы",
+            purpose="Управлять мессенджер-каналами и API",
         )
-        p_main = await ensure_project("WorldCashBox сайт", "site", "Корпоративный сайт worldcashbox.ru")
-        p_digital = await ensure_project("Digital", "site", "digital.worldcashbox.ru")
-        p_office = await ensure_project("Office", "app", "office.worldcashbox.ru — SSO и техкарты")
-        p_hub = await ensure_project("Content Hub", "app", "hub.worldcashbox.ru — контент")
-        p_kanban = await ensure_project("Kanban", "app", "Доска задач команды · kanban.worldcashbox.ru")
-        p_evobox = await ensure_project("EvoBox", "site", "evoboxvl.ru")
-        p_gym = await ensure_project("GymRoom", "site", "Клиентский gymroom.ru")
-        p_matskova = await ensure_project("Matskova", "site", "Клиентские matskova.ru / .com")
-        p_dobro = await ensure_project("Dobrozal", "site", "Клиентские dobrozal.ru / bobrozal.ru")
+        p_main = await ensure_project(
+            "WorldCashBox сайт",
+            "site",
+            "Корпоративный сайт worldcashbox.ru",
+            summary="Корпоративный сайт worldcashbox.ru",
+            purpose="Витрина, заявки, админка сайта",
+        )
+        p_digital = await ensure_project(
+            "Digital",
+            "site",
+            "digital.worldcashbox.ru",
+            summary="Сайт digital.worldcashbox.ru",
+            purpose="Digital-направление WCB",
+        )
+        p_office = await ensure_project(
+            "Office",
+            "app",
+            "office.worldcashbox.ru — SSO и техкарты",
+            summary="Внутренний офис: SSO и техкарты",
+            purpose="Единый вход команды и база инфраструктуры",
+        )
+        p_hub = await ensure_project(
+            "Content Hub",
+            "app",
+            "hub.worldcashbox.ru — контент",
+            summary="Контент-хаб hub.worldcashbox.ru",
+            purpose="Контент и публикации",
+        )
+        p_kanban = await ensure_project(
+            "Kanban",
+            "app",
+            "Доска задач команды · kanban.worldcashbox.ru",
+            summary="Доска задач kanban.worldcashbox.ru",
+            purpose="Видимость работ для команды и руководства",
+        )
+        p_evobox = await ensure_project(
+            "EvoBox",
+            "site",
+            "evoboxvl.ru",
+            summary="Клиентский/продуктовый сайт evoboxvl.ru",
+            purpose="Витрина EvoBox и заявки",
+        )
+        p_gym = await ensure_project(
+            "GymRoom",
+            "site",
+            "Клиентский gymroom.ru",
+            summary="Клиентский сайт gymroom.ru",
+            purpose="Сайт клиента GymRoom",
+        )
+        p_matskova = await ensure_project(
+            "Matskova",
+            "site",
+            "Клиентские matskova.ru / .com",
+            summary="Клиентские сайты Matskova",
+            purpose="Сайты клиента Matskova",
+        )
+        p_dobro = await ensure_project(
+            "Dobrozal",
+            "site",
+            "Клиентские dobrozal.ru / bobrozal.ru",
+            summary="Клиентские сайты Dobrozal",
+            purpose="Сайты клиента Dobrozal",
+        )
         p_bitrix = await ensure_project(
             "Bitrix24 CRM WCB",
             "bitrix",
             "Портал https://worldcashbox.bitrix24.ru · воронки 0 (внедрение) и 7 (лицензии).",
+            summary="Внутренний Bitrix24 WCB",
+            purpose="CRM внедрений и лицензий B24",
         )
         p_stk = await ensure_project(
             "СТК Bitrix + телефония",
             "bitrix",
             "Портал клиента b24-stk-standart · Farpost на ИИ VPS /var/www/farpost-bitrix.",
+            summary="Внедрение СТК: Bitrix + SIP + Farpost",
+            purpose="Клиентский портал и интеграции СТК",
         )
         p_aserebro = await ensure_project(
             "ASerebro Bitrix",
             "bitrix",
             "Портал клиента b24-b52f48.bitrix24.ru",
+            summary="Внедрение ASerebro на Bitrix24",
+            purpose="Клиентский портал ASerebro",
         )
         p_marketing = await ensure_project(
             "Маркетинг",
             "other",
             "SEO / Метрика / Вебмастер / GSC / GA4. Живые цифры — /analytics. "
             "CLI: tools/marketing.py. Корень: marketing/.",
+            summary="SEO и веб-аналитика",
+            purpose="Метрики, вебмастера, отчёты",
         )
         p_infra = await ensure_project(
             "Инфра WCB",
             "other",
             "VPS Beget: 45.11.92.217 (сайты) и 155.212.132.213 (Hub/Office/Kanban). "
             "См. .worldcash/deploy/servers.json.",
+            summary="Серверы и панели инфраструктуры",
+            purpose="Где крутятся все сервисы и как зайти по SSH",
         )
 
         # --- Infra / panels ---
@@ -529,6 +669,9 @@ async def main() -> None:
                 "VPS и сайты WCB. Shared hosting login + Cloud VPS API. "
                 f"FTP: {beget_creds.get('ftp_host') or 'kassavcz.beget.tech'}."
             ),
+            summary="Панель Beget: облако, сайты, баланс",
+            purpose="Вход в хостинг и live-инвентарь",
+            stack_order=10,
             is_ours=True,
             counterparty_id=beget.id,
             project_id=p_infra.id,
@@ -556,6 +699,9 @@ async def main() -> None:
                 "digital.worldcashbox.ru → /var/www/digital.worldcashbox.ru. "
                 "SSH: ssh -F worldcashbox_site/deploy/ssh-config wcb-site (или wcb-digital)."
             ),
+            summary="VPS сайтов: worldcashbox / digital",
+            purpose="Прод-сервер публичных сайтов",
+            stack_order=20,
             is_ours=True,
             counterparty_id=beget.id,
             project_id=p_infra.id,
@@ -582,6 +728,9 @@ async def main() -> None:
                 "Пути: /opt/wcb-content-hub, /opt/wcb-office, /var/www/kanban, "
                 "/var/www/farpost-bitrix. SSH: Content Hub/deploy/ssh-config → wcb-hub."
             ),
+            summary="VPS Hub / Office / Kanban",
+            purpose="Внутренние сервисы и Farpost",
+            stack_order=30,
             is_ours=True,
             counterparty_id=beget.id,
             project_id=p_infra.id,
@@ -604,6 +753,9 @@ async def main() -> None:
             type_="domain",
             url="https://www.reg.ru/user/",
             notes="Домены компании. API профиль wcb (не personal). Whitelist IP Office: 155.212.132.213.",
+            summary="Кабинет доменов Reg.ru",
+            purpose="Регистрация и продление доменов WCB",
+            stack_order=40,
             is_ours=True,
             counterparty_id=regru.id,
             project_id=p_infra.id,
@@ -632,6 +784,9 @@ async def main() -> None:
                 f"API key профиль {wazzup_meta.get('profile') or 'wcb'}: "
                 f"{'есть' if wazzup_meta.get('has_api_key') == 'yes' else 'нет в secrets'}."
             ),
+            summary="Кабинет и API Wazzup",
+            purpose="Управление каналами мессенджеров",
+            stack_order=10,
             is_ours=True,
             counterparty_id=wazzup.id,
             project_id=p_wazzup.id,
@@ -1093,6 +1248,27 @@ async def main() -> None:
             f"wazzup_key={wazzup_meta.get('has_api_key') or 'no'}",
             f"site_admin={'yes' if site_admin_creds.get('password') else 'no'}",
         )
+
+        # Passport backfill: summary from notes, default stack_order by type
+        type_order = {
+            "domain": 10,
+            "site": 20,
+            "panel": 30,
+            "vps": 40,
+            "bot": 50,
+            "bitrix": 60,
+            "hosting": 35,
+            "other": 90,
+        }
+        all_resources = (await db.execute(select(Resource).where(Resource.deleted_at.is_(None)))).scalars().all()
+        for res in all_resources:
+            if not (res.summary or "").strip() and (res.notes or "").strip():
+                first = res.notes.strip().split("\n", 1)[0].strip()
+                res.summary = first[:220]
+            if not (res.purpose or "").strip():
+                res.purpose = "См. заметки и связи"
+            if not res.stack_order:
+                res.stack_order = type_order.get(res.type, 80)
 
         # Partner leads claimer defaults (Office UI / bot)
         existing_pl = await partner_leads_svc.get_row(db, "wcb", partner_leads_svc.SETTING_KEY)

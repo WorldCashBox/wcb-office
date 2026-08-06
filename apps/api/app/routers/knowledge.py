@@ -35,6 +35,9 @@ from app.schemas import (
     CounterpartyDetailOut,
     CounterpartyIn,
     CounterpartyOut,
+    GraphEdgeOut,
+    GraphNodeOut,
+    GraphOut,
     IntegrationSnapshotOut,
     LinkedByRole,
     ProjectDetailOut,
@@ -45,6 +48,15 @@ from app.schemas import (
     ResourceLinkOut,
     ResourceOut,
 )
+
+ROLE_EDGE_LABELS = {
+    "hosted_at": "хостинг",
+    "registered_at": "регистратор",
+    "uses": "использует",
+    "dns_at": "DNS",
+    "account_of": "кабинет",
+    "belongs_to": "в проекте",
+}
 
 router = APIRouter(
     prefix="/knowledge",
@@ -88,19 +100,52 @@ def _access_out(
     )
 
 
-def _resource_out(row: Resource) -> ResourceOut:
+def _resource_out(
+    row: Resource,
+    *,
+    outbound_links: list[ResourceLinkOut] | None = None,
+) -> ResourceOut:
     return ResourceOut(
         id=row.id,
         name=row.name,
         type=row.type,
         url=row.url,
+        summary=getattr(row, "summary", "") or "",
+        purpose=getattr(row, "purpose", "") or "",
         notes=row.notes,
         is_ours=row.is_ours,
         counterparty_id=row.counterparty_id,
         project_id=row.project_id,
+        stack_order=getattr(row, "stack_order", 0) or 0,
         created_at=row.created_at,
         project_name=row.project.name if row.project else None,
         counterparty_name=row.counterparty.name if row.counterparty else None,
+        outbound_links=outbound_links or [],
+    )
+
+
+def _project_out(row: Project) -> ProjectOut:
+    return ProjectOut(
+        id=row.id,
+        name=row.name,
+        kind=row.kind,
+        summary=getattr(row, "summary", "") or "",
+        purpose=getattr(row, "purpose", "") or "",
+        notes=row.notes,
+        created_at=row.created_at,
+    )
+
+
+def _counterparty_out(row: Counterparty) -> CounterpartyOut:
+    return CounterpartyOut(
+        id=row.id,
+        name=row.name,
+        type=row.type,
+        contacts=row.contacts,
+        summary=getattr(row, "summary", "") or "",
+        purpose=getattr(row, "purpose", "") or "",
+        notes=row.notes,
+        created_at=row.created_at,
     )
 
 
@@ -160,9 +205,16 @@ async def list_counterparties(
     stmt = select(Counterparty).where(Counterparty.deleted_at.is_(None)).order_by(Counterparty.name)
     if q:
         like = f"%{q}%"
-        stmt = stmt.where(or_(Counterparty.name.ilike(like), Counterparty.notes.ilike(like)))
+        stmt = stmt.where(
+            or_(
+                Counterparty.name.ilike(like),
+                Counterparty.notes.ilike(like),
+                Counterparty.summary.ilike(like),
+                Counterparty.purpose.ilike(like),
+            )
+        )
     rows = (await db.execute(stmt)).scalars().all()
-    return [CounterpartyOut.model_validate(r) for r in rows]
+    return [_counterparty_out(r) for r in rows]
 
 
 @router.post("/counterparties", response_model=CounterpartyOut)
@@ -184,7 +236,7 @@ async def create_counterparty(
     )
     await db.commit()
     await db.refresh(row)
-    return CounterpartyOut.model_validate(row)
+    return _counterparty_out(row)
 
 
 @router.get("/counterparties/{item_id}", response_model=CounterpartyDetailOut)
@@ -275,11 +327,13 @@ async def get_counterparty(
         name=row.name,
         type=row.type,
         contacts=row.contacts,
+        summary=getattr(row, "summary", "") or "",
+        purpose=getattr(row, "purpose", "") or "",
         notes=row.notes,
         created_at=row.created_at,
         owned_resources=[_resource_out(r) for r in owned],
         links_by_role=[LinkedByRole(role=role, items=items) for role, items in sorted(by_role.items())],
-        projects=[ProjectOut.model_validate(p) for p in sorted(project_map.values(), key=lambda p: p.name)],
+        projects=[_project_out(p) for p in sorted(project_map.values(), key=lambda p: p.name)],
         accesses=[
             _access_out(
                 a,
@@ -316,7 +370,7 @@ async def update_counterparty(
     )
     await db.commit()
     await db.refresh(row)
-    return CounterpartyOut.model_validate(row)
+    return _counterparty_out(row)
 
 
 @router.delete("/counterparties/{item_id}")
@@ -353,9 +407,16 @@ async def list_projects(
     stmt = select(Project).where(Project.deleted_at.is_(None)).order_by(Project.name)
     if q:
         like = f"%{q}%"
-        stmt = stmt.where(or_(Project.name.ilike(like), Project.notes.ilike(like)))
+        stmt = stmt.where(
+            or_(
+                Project.name.ilike(like),
+                Project.notes.ilike(like),
+                Project.summary.ilike(like),
+                Project.purpose.ilike(like),
+            )
+        )
     rows = (await db.execute(stmt)).scalars().all()
-    return [ProjectOut.model_validate(r) for r in rows]
+    return [_project_out(r) for r in rows]
 
 
 @router.post("/projects", response_model=ProjectOut)
@@ -377,7 +438,7 @@ async def create_project(
     )
     await db.commit()
     await db.refresh(row)
-    return ProjectOut.model_validate(row)
+    return _project_out(row)
 
 
 @router.get("/projects/{item_id}", response_model=ProjectDetailOut)
@@ -395,7 +456,7 @@ async def get_project(
             select(Resource)
             .where(Resource.deleted_at.is_(None), Resource.project_id == item_id)
             .options(selectinload(Resource.project), selectinload(Resource.counterparty))
-            .order_by(Resource.name)
+            .order_by(Resource.stack_order, Resource.name)
         )
     ).scalars().all()
 
@@ -414,6 +475,10 @@ async def get_project(
             )
         ).scalars().all()
 
+    links_by_resource: dict[str, list[ResourceLinkOut]] = defaultdict(list)
+    for link in links:
+        links_by_resource[link.resource_id].append(_link_out(link))
+
     cp_map: dict[str, Counterparty] = {}
     for res in resources:
         if res.counterparty and not res.counterparty.deleted_at:
@@ -426,10 +491,14 @@ async def get_project(
         id=row.id,
         name=row.name,
         kind=row.kind,
+        summary=getattr(row, "summary", "") or "",
+        purpose=getattr(row, "purpose", "") or "",
         notes=row.notes,
         created_at=row.created_at,
-        resources=[_resource_out(r) for r in resources],
-        counterparties=[CounterpartyOut.model_validate(c) for c in sorted(cp_map.values(), key=lambda c: c.name)],
+        resources=[
+            _resource_out(r, outbound_links=links_by_resource.get(r.id, [])) for r in resources
+        ],
+        counterparties=[_counterparty_out(c) for c in sorted(cp_map.values(), key=lambda c: c.name)],
         links=[_link_out(l) for l in links],
     )
 
@@ -456,7 +525,7 @@ async def update_project(
     )
     await db.commit()
     await db.refresh(row)
-    return ProjectOut.model_validate(row)
+    return _project_out(row)
 
 
 @router.delete("/projects/{item_id}")
@@ -481,6 +550,113 @@ async def delete_project(
     return {"ok": True}
 
 
+# —— Graph ——
+
+
+@router.get("/graph", response_model=GraphOut)
+async def get_graph(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> GraphOut:
+    projects = (
+        await db.execute(select(Project).where(Project.deleted_at.is_(None)).order_by(Project.name))
+    ).scalars().all()
+    resources = (
+        await db.execute(
+            select(Resource)
+            .where(Resource.deleted_at.is_(None))
+            .options(selectinload(Resource.project), selectinload(Resource.counterparty))
+            .order_by(Resource.stack_order, Resource.name)
+        )
+    ).scalars().all()
+    counterparties = (
+        await db.execute(
+            select(Counterparty).where(Counterparty.deleted_at.is_(None)).order_by(Counterparty.name)
+        )
+    ).scalars().all()
+    links = (
+        await db.execute(
+            select(ResourceLink)
+            .where(ResourceLink.deleted_at.is_(None))
+            .options(
+                selectinload(ResourceLink.counterparty),
+                selectinload(ResourceLink.target_resource),
+            )
+        )
+    ).scalars().all()
+
+    nodes: list[GraphNodeOut] = []
+    edges: list[GraphEdgeOut] = []
+
+    for p in projects:
+        nodes.append(
+            GraphNodeOut(
+                id=f"project:{p.id}",
+                kind="project",
+                label=p.name,
+                type=p.kind,
+                href=f"/kb/projects/{p.id}",
+                project_id=p.id,
+                summary=getattr(p, "summary", "") or "",
+            )
+        )
+
+    for c in counterparties:
+        nodes.append(
+            GraphNodeOut(
+                id=f"counterparty:{c.id}",
+                kind="counterparty",
+                label=c.name,
+                type=c.type,
+                href=f"/kb/counterparties/{c.id}",
+                summary=getattr(c, "summary", "") or "",
+            )
+        )
+
+    for r in resources:
+        nodes.append(
+            GraphNodeOut(
+                id=f"resource:{r.id}",
+                kind="resource",
+                label=r.name,
+                type=r.type,
+                href=f"/kb/resources/{r.id}",
+                project_id=r.project_id,
+                summary=getattr(r, "summary", "") or "",
+            )
+        )
+        if r.project_id:
+            edges.append(
+                GraphEdgeOut(
+                    id=f"belongs:{r.id}",
+                    source=f"project:{r.project_id}",
+                    target=f"resource:{r.id}",
+                    role="belongs_to",
+                    label=ROLE_EDGE_LABELS["belongs_to"],
+                )
+            )
+
+    for link in links:
+        source = f"resource:{link.resource_id}"
+        if link.counterparty_id:
+            target = f"counterparty:{link.counterparty_id}"
+        elif link.target_resource_id:
+            target = f"resource:{link.target_resource_id}"
+        else:
+            continue
+        edges.append(
+            GraphEdgeOut(
+                id=f"link:{link.id}",
+                source=source,
+                target=target,
+                role=link.role,
+                label=ROLE_EDGE_LABELS.get(link.role, link.role),
+            )
+        )
+
+    return GraphOut(nodes=nodes, edges=edges)
+
+
 # —— Resources ——
 
 
@@ -497,7 +673,7 @@ async def list_resources(
         select(Resource)
         .where(Resource.deleted_at.is_(None))
         .options(selectinload(Resource.project), selectinload(Resource.counterparty))
-        .order_by(Resource.name)
+        .order_by(Resource.stack_order, Resource.name)
     )
     if ours is not None:
         stmt = stmt.where(Resource.is_ours.is_(ours))
@@ -507,9 +683,33 @@ async def list_resources(
         stmt = stmt.where(Resource.project_id == project_id)
     if q:
         like = f"%{q}%"
-        stmt = stmt.where(or_(Resource.name.ilike(like), Resource.notes.ilike(like), Resource.url.ilike(like)))
+        stmt = stmt.where(
+            or_(
+                Resource.name.ilike(like),
+                Resource.notes.ilike(like),
+                Resource.url.ilike(like),
+                Resource.summary.ilike(like),
+                Resource.purpose.ilike(like),
+            )
+        )
     rows = (await db.execute(stmt)).scalars().all()
-    return [_resource_out(r) for r in rows]
+    resource_ids = [r.id for r in rows]
+    links_by_resource: dict[str, list[ResourceLinkOut]] = defaultdict(list)
+    if resource_ids:
+        links = (
+            await db.execute(
+                select(ResourceLink)
+                .where(ResourceLink.deleted_at.is_(None), ResourceLink.resource_id.in_(resource_ids))
+                .options(
+                    selectinload(ResourceLink.resource).selectinload(Resource.project),
+                    selectinload(ResourceLink.counterparty),
+                    selectinload(ResourceLink.target_resource),
+                )
+            )
+        ).scalars().all()
+        for link in links:
+            links_by_resource[link.resource_id].append(_link_out(link))
+    return [_resource_out(r, outbound_links=links_by_resource.get(r.id, [])) for r in rows]
 
 
 @router.get("/resources/{item_id}", response_model=ResourceOut)
@@ -532,7 +732,19 @@ async def get_resource(
         raise HTTPException(status_code=404, detail="Not found") from None
     if not row:
         raise HTTPException(status_code=404, detail="Not found")
-    return _resource_out(row)
+
+    links = (
+        await db.execute(
+            select(ResourceLink)
+            .where(ResourceLink.deleted_at.is_(None), ResourceLink.resource_id == item_id)
+            .options(
+                selectinload(ResourceLink.resource).selectinload(Resource.project),
+                selectinload(ResourceLink.counterparty),
+                selectinload(ResourceLink.target_resource),
+            )
+        )
+    ).scalars().all()
+    return _resource_out(row, outbound_links=[_link_out(l) for l in links])
 
 
 @router.post("/resources", response_model=ResourceOut)

@@ -1,40 +1,24 @@
 "use client";
 
 import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
+import { KbMap } from "@/components/kb/KbMap";
+import { ProjectStack } from "@/components/kb/ProjectStack";
 import { api, User } from "@/lib/api";
 import { rememberRecent } from "@/lib/recent";
 import {
-  cpTypeLabel,
   Counterparty,
-  kindLabel,
+  cpTypeLabel,
+  GraphData,
   Project,
-  resourceTypeLabel,
   Resource,
+  resourceTypeLabel,
+  roleLabel,
 } from "@/lib/kb";
+import Link from "next/link";
 
-type Seg = "all" | "projects" | "counterparties" | "resources";
-type Entity = "project" | "counterparty" | "resource";
-
-type Row = {
-  key: string;
-  href: string;
-  title: string;
-  entity: Entity;
-  chip: string;
-  sub: string;
-  label: string;
-  actionHref?: string;
-  actionLabel?: string;
-};
-
-const ENTITY_CHIP: Record<Entity, string> = {
-  project: "проект",
-  counterparty: "контрагент",
-  resource: "ресурс",
-};
+type Seg = "stacks" | "places" | "map";
 
 const CP_CABINET: Record<string, { href: string; label: string }> = {
   beget: { href: "https://cp.beget.com", label: "Кабинет" },
@@ -46,20 +30,28 @@ function KnowledgeInner() {
   const params = useSearchParams();
   const router = useRouter();
   const initialQ = params.get("q") || "";
-  const initialSeg = (params.get("tab") as Seg) || "all";
+  const rawTab = params.get("tab") || "stacks";
+  const initialSeg: Seg =
+    rawTab === "places" || rawTab === "counterparties"
+      ? "places"
+      : rawTab === "map"
+        ? "map"
+        : "stacks";
+
   const [user, setUser] = useState<User | null>(null);
   const [counterparties, setCounterparties] = useState<Counterparty[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
+  const [graph, setGraph] = useState<GraphData | null>(null);
   const [q, setQ] = useState(initialQ);
-  const [seg, setSeg] = useState<Seg>(
-    ["all", "projects", "counterparties", "resources"].includes(initialSeg) ? initialSeg : "all"
-  );
+  const [seg, setSeg] = useState<Seg>(initialSeg);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [addKind, setAddKind] = useState<"project" | "counterparty" | "resource">("resource");
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
+  const [summary, setSummary] = useState("");
+  const [purpose, setPurpose] = useState("");
   const [typeVal, setTypeVal] = useState("site");
   const [projectId, setProjectId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -68,16 +60,18 @@ function KnowledgeInner() {
     setLoading(true);
     const qs = search ? `?q=${encodeURIComponent(search)}` : "";
     try {
-      const [u, cps, projs, res] = await Promise.all([
+      const [u, cps, projs, res, g] = await Promise.all([
         api<User>("/api/v1/auth/me"),
         api<Counterparty[]>(`/api/v1/knowledge/counterparties${qs}`),
         api<Project[]>(`/api/v1/knowledge/projects${qs}`),
         api<Resource[]>(`/api/v1/knowledge/resources${qs}`),
+        api<GraphData>("/api/v1/knowledge/graph"),
       ]);
       setUser(u);
       setCounterparties(cps);
       setProjects(projs);
       setResources(res);
+      setGraph(g);
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -89,9 +83,15 @@ function KnowledgeInner() {
   useEffect(() => {
     rememberRecent({ id: "knowledge", label: "База", href: "/kb", external: false });
     const fromUrl = params.get("q") || "";
-    const tab = (params.get("tab") as Seg) || "all";
+    const tab = params.get("tab") || "stacks";
     setQ(fromUrl);
-    if (["all", "projects", "counterparties", "resources"].includes(tab)) setSeg(tab);
+    setSeg(
+      tab === "places" || tab === "counterparties"
+        ? "places"
+        : tab === "map"
+          ? "map"
+          : "stacks"
+    );
     load(fromUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
@@ -103,7 +103,7 @@ function KnowledgeInner() {
   function syncUrl(nextQ: string, nextSeg: Seg) {
     const sp = new URLSearchParams();
     if (nextQ.trim()) sp.set("q", nextQ.trim());
-    if (nextSeg !== "all") sp.set("tab", nextSeg);
+    if (nextSeg !== "stacks") sp.set("tab", nextSeg);
     const s = sp.toString();
     router.replace(s ? `/kb?${s}` : "/kb");
   }
@@ -124,12 +124,17 @@ function KnowledgeInner() {
     if (addKind === "project") {
       await api("/api/v1/knowledge/projects", {
         method: "POST",
-        body: JSON.stringify({ name, kind: typeVal }),
+        body: JSON.stringify({ name, kind: typeVal, summary, purpose }),
       });
     } else if (addKind === "counterparty") {
       await api("/api/v1/knowledge/counterparties", {
         method: "POST",
-        body: JSON.stringify({ name, type: typeVal || "partner" }),
+        body: JSON.stringify({
+          name,
+          type: typeVal || "partner",
+          summary,
+          purpose,
+        }),
       });
     } else {
       await api("/api/v1/knowledge/resources", {
@@ -138,6 +143,8 @@ function KnowledgeInner() {
           name,
           url,
           type: typeVal,
+          summary,
+          purpose,
           is_ours: true,
           project_id: projectId || null,
         }),
@@ -145,92 +152,60 @@ function KnowledgeInner() {
     }
     setName("");
     setUrl("");
+    setSummary("");
+    setPurpose("");
     setProjectId("");
     setAdding(false);
     await load();
   }
 
-  const rows: Row[] = useMemo(() => {
-    const out: Row[] = [];
-    const all = seg === "all";
-    if (all || seg === "projects") {
-      for (const p of projects) {
-        const type = kindLabel(p.kind);
-        out.push({
-          key: `p-${p.id}`,
-          href: `/kb/projects/${p.id}`,
-          title: p.name,
-          entity: "project",
-          chip: all ? ENTITY_CHIP.project : type,
-          sub: all ? type : "",
-          label: `проект, ${type}: ${p.name}`,
-        });
-      }
+  const stacks = useMemo(() => {
+    const byProject = new Map<string, Resource[]>();
+    for (const r of resources) {
+      if (!r.project_id) continue;
+      const list = byProject.get(r.project_id) || [];
+      list.push(r);
+      byProject.set(r.project_id, list);
     }
-    if (all || seg === "counterparties") {
-      for (const c of counterparties) {
-        const type = cpTypeLabel(c.type);
-        const cabinet = CP_CABINET[c.name.trim().toLowerCase()];
-        out.push({
-          key: `c-${c.id}`,
-          href: `/kb/counterparties/${c.id}`,
-          title: c.name,
-          entity: "counterparty",
-          chip: all ? ENTITY_CHIP.counterparty : type,
-          sub: all ? type : "",
-          label: `контрагент, ${type}: ${c.name}`,
-          actionHref: cabinet?.href,
-          actionLabel: cabinet?.label,
-        });
-      }
-    }
-    if (all || seg === "resources") {
-      for (const r of resources) {
-        const type = resourceTypeLabel(r.type);
-        const project = r.project_name || "";
-        const open = r.url?.trim() || "";
-        out.push({
-          key: `r-${r.id}`,
-          href: `/kb/resources/${r.id}`,
-          title: r.name,
-          entity: "resource",
-          chip: all ? ENTITY_CHIP.resource : type,
-          sub: all ? (project ? `${type} · ${project}` : type) : project,
-          label: project ? `ресурс, ${type}, ${project}: ${r.name}` : `ресурс, ${type}: ${r.name}`,
-          actionHref: open || undefined,
-          actionLabel: open ? "Сайт" : undefined,
-        });
-      }
-    }
-    out.sort((a, b) => a.title.localeCompare(b.title, "ru"));
-    return out;
-  }, [seg, projects, counterparties, resources]);
-
-  const sections = useMemo(() => {
-    const byTitle = (a: Row, b: Row) => a.title.localeCompare(b.title, "ru");
-    if (seg !== "all") {
-      return rows.length ? [{ key: seg, title: "", rows }] : [];
-    }
-    const order: { key: Entity; title: string }[] = [
-      { key: "project", title: "Проекты" },
-      { key: "counterparty", title: "Контрагенты" },
-      { key: "resource", title: "Ресурсы" },
-    ];
-    return order
-      .map(({ key, title }) => ({
-        key,
-        title,
-        rows: rows.filter((r) => r.entity === key).sort(byTitle),
+    return projects
+      .map((p) => ({
+        project: p,
+        resources: (byProject.get(p.id) || []).sort((a, b) => {
+          const ao = a.stack_order ?? 0;
+          const bo = b.stack_order ?? 0;
+          if (ao !== bo) return ao - bo;
+          return a.name.localeCompare(b.name, "ru");
+        }),
       }))
-      .filter((s) => s.rows.length > 0);
-  }, [seg, rows]);
+      .sort((a, b) => a.project.name.localeCompare(b.project.name, "ru"));
+  }, [projects, resources]);
 
-  const counts = {
-    all: projects.length + counterparties.length + resources.length,
-    projects: projects.length,
-    counterparties: counterparties.length,
-    resources: resources.length,
-  };
+  const placeCards = useMemo(() => {
+    const counts = new Map<string, Record<string, number>>();
+    for (const r of resources) {
+      for (const link of r.outbound_links || []) {
+        if (!link.counterparty_id) continue;
+        const bag = counts.get(link.counterparty_id) || {};
+        bag[link.role] = (bag[link.role] || 0) + 1;
+        counts.set(link.counterparty_id, bag);
+      }
+    }
+    return counterparties
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name, "ru"))
+      .map((c) => {
+        const bag = counts.get(c.id) || {};
+        const parts = Object.entries(bag).map(
+          ([role, n]) => `${roleLabel(role, true)}: ${n}`
+        );
+        return { cp: c, parts };
+      });
+  }, [counterparties, resources]);
+
+  const orphanResources = useMemo(
+    () => resources.filter((r) => !r.project_id).sort((a, b) => a.name.localeCompare(b.name, "ru")),
+    [resources]
+  );
 
   return (
     <Shell userName={user?.name}>
@@ -270,25 +245,24 @@ function KnowledgeInner() {
           </button>
         </form>
 
-        <div className="kb-segs" role="group" aria-label="Фильтр раздела">
+        <div className="kb-segs" role="group" aria-label="Режим просмотра">
           {(
             [
-              ["all", "Все", ""],
-              ["projects", "Проекты", "kb-seg--project"],
-              ["counterparties", "Контрагенты", "kb-seg--counterparty"],
-              ["resources", "Ресурсы", "kb-seg--resource"],
+              ["stacks", "Стеки", "kb-seg--project", stacks.length],
+              ["places", "Площадки", "kb-seg--counterparty", counterparties.length],
+              ["map", "Карта", "kb-seg--resource", graph?.nodes.length || 0],
             ] as const
-          ).map(([id, label, tone]) => (
+          ).map(([id, label, tone, n]) => (
             <button
               key={id}
               type="button"
               aria-pressed={seg === id}
-              className={`kb-seg${tone ? ` ${tone}` : ""}${seg === id ? " is-active" : ""}`}
+              className={`kb-seg ${tone}${seg === id ? " is-active" : ""}`}
               onClick={() => changeSeg(id)}
             >
-              {tone ? <span className="kb-seg__dot" aria-hidden="true" /> : null}
+              <span className="kb-seg__dot" aria-hidden="true" />
               {label}
-              <span className="kb-seg__n">{counts[id]}</span>
+              <span className="kb-seg__n">{n}</span>
             </button>
           ))}
         </div>
@@ -308,12 +282,30 @@ function KnowledgeInner() {
                 >
                   <option value="resource">Ресурс</option>
                   <option value="project">Проект</option>
-                  <option value="counterparty">Контрагент</option>
+                  <option value="counterparty">Площадка</option>
                 </select>
               </label>
               <label className="field">
                 Название
                 <input value={name} onChange={(e) => setName(e.target.value)} required />
+              </label>
+            </div>
+            <div className="kb-add__row">
+              <label className="field">
+                Что это
+                <input
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                  placeholder="одна строка"
+                />
+              </label>
+              <label className="field">
+                Зачем
+                <input
+                  value={purpose}
+                  onChange={(e) => setPurpose(e.target.value)}
+                  placeholder="зачем нам"
+                />
               </label>
             </div>
             {addKind === "resource" ? (
@@ -387,50 +379,78 @@ function KnowledgeInner() {
         ) : null}
 
         <div aria-live="polite">
-          {loading && rows.length === 0 ? <p className="empty-hint">Загрузка…</p> : null}
-          {!loading && rows.length === 0 ? <p className="empty-hint">Ничего не найдено.</p> : null}
+          {loading && projects.length === 0 && counterparties.length === 0 ? (
+            <p className="empty-hint">Загрузка…</p>
+          ) : null}
         </div>
 
-        {rows.length > 0 ? (
-          <div className="kb-index__sections">
-            {sections.map((section) => (
-              <section key={section.key} className="kb-index-section">
-                {section.title ? (
-                  <h2 className="kb-index-section__title">{section.title}</h2>
-                ) : null}
-                <ul className="kb-list">
-                  {section.rows.map((row) => (
-                    <li key={row.key} className={`kb-row kb-row--${row.entity}`}>
-                      <Link
-                        href={row.href}
-                        className="kb-row__main"
-                        title={row.title}
-                        aria-label={row.label}
-                      >
-                        <span className="kb-row__body">
-                          <span className="kb-row__title">{row.title}</span>
-                          {row.sub ? <span className="kb-row__sub">{row.sub}</span> : null}
-                        </span>
-                      </Link>
-                      {row.actionHref ? (
-                        <a
-                          className="kb-row__action"
-                          href={row.actionHref}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {row.actionLabel}
-                        </a>
-                      ) : (
-                        <span className="kb-row__action kb-row__action--empty" aria-hidden="true" />
-                      )}
-                      <span className="kb-row__chip">{row.chip}</span>
+        {seg === "stacks" ? (
+          <div className="kb-stacks">
+            {!loading && stacks.length === 0 ? (
+              <p className="empty-hint">Нет проектов.</p>
+            ) : null}
+            {stacks.map(({ project, resources: res }) => (
+              <ProjectStack key={project.id} project={project} resources={res} />
+            ))}
+            {orphanResources.length > 0 ? (
+              <section className="kb-block">
+                <h2 className="section-title">Вне проектов</h2>
+                <ul className="kb-plain-list">
+                  {orphanResources.map((r) => (
+                    <li key={r.id}>
+                      <Link href={`/kb/resources/${r.id}`}>{r.name}</Link>
+                      <span className="kb-plain-list__meta">{resourceTypeLabel(r.type)}</span>
                     </li>
                   ))}
                 </ul>
               </section>
-            ))}
+            ) : null}
           </div>
+        ) : null}
+
+        {seg === "places" ? (
+          <ul className="kb-place-list">
+            {!loading && placeCards.length === 0 ? (
+              <li>
+                <p className="empty-hint">Нет площадок.</p>
+              </li>
+            ) : null}
+            {placeCards.map(({ cp, parts }) => {
+              const cabinet = CP_CABINET[cp.name.trim().toLowerCase()];
+              return (
+                <li key={cp.id} className="kb-place">
+                  <Link href={`/kb/counterparties/${cp.id}`} className="kb-place__main">
+                    <h2 className="kb-place__title">{cp.name}</h2>
+                    <p className="kb-place__summary">
+                      {cp.summary || cpTypeLabel(cp.type)}
+                      {cp.purpose ? ` — ${cp.purpose}` : ""}
+                    </p>
+                    {parts.length > 0 ? (
+                      <p className="kb-place__meta">{parts.join(" · ")}</p>
+                    ) : null}
+                  </Link>
+                  {cabinet ? (
+                    <a
+                      className="kb-stack__action"
+                      href={cabinet.href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {cabinet.label}
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+
+        {seg === "map" ? (
+          graph ? (
+            <KbMap graph={graph} />
+          ) : (
+            <p className="empty-hint">Загрузка карты…</p>
+          )
         ) : null}
       </div>
     </Shell>

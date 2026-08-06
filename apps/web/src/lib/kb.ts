@@ -3,6 +3,8 @@ export type Counterparty = {
   name: string;
   type: string;
   contacts: string;
+  summary: string;
+  purpose: string;
   notes: string;
 };
 
@@ -10,20 +12,9 @@ export type Project = {
   id: string;
   name: string;
   kind: string;
+  summary: string;
+  purpose: string;
   notes: string;
-};
-
-export type Resource = {
-  id: string;
-  name: string;
-  type: string;
-  url: string;
-  notes: string;
-  is_ours: boolean;
-  counterparty_id: string | null;
-  project_id: string | null;
-  project_name?: string | null;
-  counterparty_name?: string | null;
 };
 
 export type ResourceLink = {
@@ -39,6 +30,23 @@ export type ResourceLink = {
   project_name?: string | null;
   counterparty_name?: string | null;
   target_resource_name?: string | null;
+};
+
+export type Resource = {
+  id: string;
+  name: string;
+  type: string;
+  url: string;
+  summary: string;
+  purpose: string;
+  notes: string;
+  is_ours: boolean;
+  stack_order: number;
+  counterparty_id: string | null;
+  project_id: string | null;
+  project_name?: string | null;
+  counterparty_name?: string | null;
+  outbound_links?: ResourceLink[];
 };
 
 export type Access = {
@@ -75,12 +83,36 @@ export type ProjectDetail = Project & {
   links: ResourceLink[];
 };
 
+export type GraphNode = {
+  id: string;
+  kind: "project" | "resource" | "counterparty" | string;
+  label: string;
+  type: string;
+  href: string;
+  project_id?: string | null;
+  summary?: string;
+};
+
+export type GraphEdge = {
+  id: string;
+  source: string;
+  target: string;
+  role: string;
+  label: string;
+};
+
+export type GraphData = {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+};
+
 export const ROLE_LABELS: Record<string, string> = {
   hosted_at: "хостинг",
   registered_at: "регистратор",
   uses: "использует",
   dns_at: "DNS",
   account_of: "кабинет",
+  belongs_to: "в проекте",
 };
 
 export const ROLE_REVERSE: Record<string, string> = {
@@ -89,6 +121,16 @@ export const ROLE_REVERSE: Record<string, string> = {
   uses: "ресурсы",
   dns_at: "DNS",
   account_of: "кабинеты",
+  belongs_to: "содержит",
+};
+
+export const ROLE_VERB: Record<string, string> = {
+  hosted_at: "хостится на",
+  registered_at: "зарегистрирован в",
+  uses: "использует",
+  dns_at: "DNS у",
+  account_of: "кабинет у",
+  belongs_to: "входит в",
 };
 
 export const KIND_LABELS: Record<string, string> = {
@@ -156,6 +198,44 @@ export const TRANSPORT_LABELS: Record<string, string> = {
 export function roleLabel(role: string, reverse = false): string {
   const map = reverse ? ROLE_REVERSE : ROLE_LABELS;
   return map[role] || role;
+}
+
+/** Human sentence fragment: «хостится на Beget». */
+export function relationVerb(role: string): string {
+  return ROLE_VERB[role] || roleLabel(role);
+}
+
+export function linkTargetName(link: ResourceLink): string {
+  return (link.counterparty_name || link.target_resource_name || "—").trim() || "—";
+}
+
+export function linkTargetHref(link: ResourceLink): string | null {
+  if (link.counterparty_id) return `/kb/counterparties/${link.counterparty_id}`;
+  if (link.target_resource_id) return `/kb/resources/${link.target_resource_id}`;
+  return null;
+}
+
+/** Full sentence: «Сайт хостится на Beget». */
+export function relationSentence(
+  role: string,
+  subject: string,
+  objectName: string
+): string {
+  const subj = (subject || "").trim() || "Объект";
+  const obj = (objectName || "").trim() || "—";
+  return `${subj} ${relationVerb(role)} ${obj}`;
+}
+
+/** Short stack line: «Beget · хостинг». */
+export function linkStackHint(link: ResourceLink): string {
+  const name = linkTargetName(link);
+  const role = roleLabel(link.role);
+  return `${name} · ${role}`;
+}
+
+export function dependsOnLines(links: ResourceLink[] | undefined | null): string[] {
+  if (!links?.length) return [];
+  return links.map((l) => linkStackHint(l));
 }
 
 export function kindLabel(kind: string): string {

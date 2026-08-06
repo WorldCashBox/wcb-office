@@ -49,6 +49,8 @@ class CounterpartyIn(BaseModel):
     name: str
     type: str = "partner"
     contacts: str = ""
+    summary: str = ""
+    purpose: str = ""
     notes: str = ""
 
 
@@ -62,6 +64,8 @@ class CounterpartyOut(CounterpartyIn):
 class ProjectIn(BaseModel):
     name: str
     kind: str = "other"
+    summary: str = ""
+    purpose: str = ""
     notes: str = ""
 
 
@@ -76,10 +80,13 @@ class ResourceIn(BaseModel):
     name: str
     type: str = "other"
     url: str = ""
+    summary: str = ""
+    purpose: str = ""
     notes: str = ""
     is_ours: bool = False
     counterparty_id: str | None = None
     project_id: str | None = None
+    stack_order: int = 0
 
 
 class ResourceOut(ResourceIn):
@@ -87,6 +94,7 @@ class ResourceOut(ResourceIn):
     created_at: datetime | None = None
     project_name: str | None = None
     counterparty_name: str | None = None
+    outbound_links: list["ResourceLinkOut"] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -152,6 +160,29 @@ class ProjectDetailOut(ProjectOut):
     resources: list[ResourceOut] = Field(default_factory=list)
     counterparties: list[CounterpartyOut] = Field(default_factory=list)
     links: list[ResourceLinkOut] = Field(default_factory=list)
+
+
+class GraphNodeOut(BaseModel):
+    id: str
+    kind: str  # project | resource | counterparty
+    label: str
+    type: str = ""
+    href: str
+    project_id: str | None = None
+    summary: str = ""
+
+
+class GraphEdgeOut(BaseModel):
+    id: str
+    source: str
+    target: str
+    role: str
+    label: str
+
+
+class GraphOut(BaseModel):
+    nodes: list[GraphNodeOut] = Field(default_factory=list)
+    edges: list[GraphEdgeOut] = Field(default_factory=list)
 
 
 class AccessIn(BaseModel):
