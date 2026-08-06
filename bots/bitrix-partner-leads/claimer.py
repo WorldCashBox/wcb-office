@@ -63,19 +63,16 @@ def session_looks_lost(page: Page) -> bool:
 
 
 def extract_cards(frame: Frame) -> list[dict[str, Any]]:
-    """Heuristic card/row extraction from partner leads UI."""
+    """Extract only rows that clearly expose a claim action + look like a lead."""
     cards: list[dict[str, Any]] = []
-    # Try structured rows/cards
     selectors = [
+        "tr",
+        "[role='row']",
         "[class*='lead']",
         "[class*='Lead']",
         "[class*='request']",
         "[class*='Request']",
-        "[class*='ticket']",
-        "[class*='card']",
-        "tr",
-        "[role='row']",
-        ".ui-ctl-element",
+        "[class*='item']",
     ]
     seen_text: set[str] = set()
     for sel in selectors:
@@ -83,48 +80,42 @@ def extract_cards(frame: Frame) -> list[dict[str, Any]]:
             locs = frame.locator(sel).all()
         except Exception:
             continue
-        for loc in locs[:60]:
+        for loc in locs[:80]:
             try:
                 text = (loc.inner_text(timeout=400) or "").strip()
             except Exception:
                 continue
-            if len(text) < 12 or len(text) > 2500:
+            if len(text) < 20 or len(text) > 2000:
                 continue
-            key = text[:200]
+            if not CLAIM_RE.search(text):
+                continue
+            # skip chrome / section headers
+            low = text.lower()
+            if low.count("\n") < 1 and len(text) < 40:
+                continue
+            key = re.sub(r"\s+", " ", text)[:240]
             if key in seen_text:
                 continue
             seen_text.add(key)
-            # Must look like a lead row: has claim button nearby or city-ish content
-            has_claim = bool(CLAIM_RE.search(text))
-            cards.append({"text": text, "has_claim_text": has_claim, "locator": loc, "frame": frame})
+            cards.append({"text": text, "has_claim_text": True, "locator": loc, "frame": frame})
+    # Prefer smaller cards (more specific) — sort by text length ascending
+    cards.sort(key=lambda c: len(c["text"]))
     return cards
 
 
 def find_claim_control(card_loc, frame: Frame):
-    # Prefer button/link inside card
+    # ONLY inside the card — never fall back to "any button on page"
+    _ = frame
+    try:
+        btn = card_loc.locator("button, a, [role=button], input[type=button], span").filter(has_text=CLAIM_RE).first
+        if btn.count() and btn.is_visible():
+            return btn
+    except Exception:
+        pass
     try:
         inner = card_loc.get_by_text(CLAIM_RE).first
         if inner.count() and inner.is_visible():
             return inner
-    except Exception:
-        pass
-    try:
-        btn = card_loc.locator("button, a, [role=button]").filter(has_text=CLAIM_RE).first
-        if btn.count() and btn.is_visible():
-            return btn
-    except Exception:
-        pass
-    # Fallback: any claim in frame
-    try:
-        btn = frame.get_by_role("button", name=CLAIM_RE).first
-        if btn.count() and btn.is_visible():
-            return btn
-    except Exception:
-        pass
-    try:
-        btn = frame.locator("button, a, [role=button]").filter(has_text=CLAIM_RE).first
-        if btn.count() and btn.is_visible():
-            return btn
     except Exception:
         pass
     return None
@@ -345,14 +336,19 @@ class Claimer:
         dry_run = bool(settings.get("dry_run"))
         matched = 0
 
+        claimed_this_poll = 0
         for frame in collect_frames(page):
             cards = extract_cards(frame)
             for card in cards:
+                if claimed_this_poll >= 2:
+                    break
+                if not card.get("has_claim_text"):
+                    continue
                 city = city_match(card["text"], cities)
                 if not city:
                     continue
-                # Prefer cards that expose a claim action; otherwise still try if city matches
                 matched += 1
+                before = len(self.processed)
                 self.handle_match(
                     settings,
                     city=city,
@@ -361,11 +357,16 @@ class Claimer:
                     frame=frame,
                     dry_run=dry_run,
                 )
+                # count only newly processed
+                if len(self.processed) > before:
+                    claimed_this_poll += 1
+            if claimed_this_poll >= 2:
+                break
 
         self.report_status(
             settings,
             session_ok=True,
-            message=f"poll ok, matched={matched}",
+            message=f"poll ok, matched={matched}, acted={claimed_this_poll}",
             last_error=None,
         )
 

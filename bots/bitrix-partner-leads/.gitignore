@@ -2,6 +2,8 @@
 *.local.json
 storage_state.local.json
 .bot_password.local
+chrome_profile_local/
+SAVE.flag
 .env
 .venv/
 __pycache__/
