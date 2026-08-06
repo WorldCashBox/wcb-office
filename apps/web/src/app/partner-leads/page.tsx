@@ -225,6 +225,14 @@ export default function PartnerLeadsPage() {
           </dl>
           {status?.message ? <p className="pl-status__msg">{status.message}</p> : null}
           {status?.last_error ? <p className="error">{status.last_error}</p> : null}
+          {!status?.session_ok ? (
+            <p className="pl-status__msg">
+              Чтобы бот заработал на сервере, один раз сохранить сессию Bitrix: на Hub в{" "}
+              <code>/opt/wcb-office/bots/bitrix-partner-leads</code> выполнить{" "}
+              <code>python login_save.py</code> (под аккаунтом с доступом к marketplace/app/1), затем{" "}
+              <code>systemctl start wcb-bitrix-partner-claimer</code>.
+            </p>
+          ) : null}
         </section>
 
         {settings ? (
