@@ -23,7 +23,7 @@ from app.database import SessionLocal  # noqa: E402
 from app.models import User  # noqa: E402
 from app.security import hash_password  # noqa: E402
 
-ALL_MODULES = ["knowledge", "board", "content", "analytics", "site"]
+ALL_MODULES = ["knowledge", "board", "content", "analytics", "mailings", "site"]
 
 # Bitrix + Saby synced where possible (phones/ids via sync_team_phones.py).
 TEAM = [

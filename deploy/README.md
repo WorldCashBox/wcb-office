@@ -36,8 +36,9 @@ bash /opt/wcb-office/deploy/server-deploy.sh
 | Beget | `BEGET_CREDENTIALS_PATH` | JSON с `cloud_vps.api_token` |
 | Wazzup | `WAZZUP_CREDENTIALS_PATH`, `WAZZUP_PROFILE=wcb` | Live: каналы |
 | СБИС | `secrets/saby/credentials.local.json` | Seed Access (логин CRM); example в `secrets/saby/` |
+| Mail.ru (рассылки) | `MAILRU_CREDENTIALS_PATH` / `secrets/mailru/credentials.local.json` | Профиль `personal` (или `MAIL_SMTP_*`); example: `secrets/mailru/credentials.example.json` |
 
 Seed (`scripts/seed.py`) при деплое подтягивает логины/пароли Beget · Reg.ru · СБИС из `secrets/*` в зашифрованный Access.
-Также `ensure_schema` добавляет колонки паспорта (`summary` / `purpose` / `stack_order`) без Alembic.
+Также `ensure_schema` добавляет колонки паспорта (`summary` / `purpose` / `stack_order`) и таблицы `mailing_*` без Alembic.
 
 Также: `deploy/setup-domains-on-vps.sh`, `deploy/fix-runtime-sso.sh`.

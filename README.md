@@ -11,6 +11,8 @@
 
 **Аналитика:** https://office.worldcashbox.ru/analytics
 
+**Рассылки:** https://office.worldcashbox.ru/mailings — списки CSV, кампании, SMTP (Mail.ru app-password / `MAIL_SMTP_*`).
+
 ## Локально
 
 ```bash

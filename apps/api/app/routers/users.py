@@ -17,7 +17,7 @@ from app.services.modules import load_modules
 router = APIRouter(prefix="/users", tags=["users"])
 
 ALLOWED_ROLES = {r.value for r in UserRole}
-ALL_MODULE_IDS = frozenset({"knowledge", "board", "content", "analytics", "site"})
+ALL_MODULE_IDS = frozenset({"knowledge", "board", "content", "analytics", "mailings", "site"})
 
 
 class UserCreateIn(BaseModel):

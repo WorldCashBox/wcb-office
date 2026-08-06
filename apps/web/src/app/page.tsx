@@ -9,6 +9,7 @@ import { readRecent, rememberRecent, RecentItem } from "@/lib/recent";
 const LOCAL_MODULES: Record<string, string> = {
   knowledge: "/kb",
   analytics: "/analytics",
+  mailings: "/mailings",
 };
 
 function moduleHref(m: ModuleItem) {

@@ -50,6 +50,15 @@ const NAV: NavItem[] = [
     match: (p) => p.startsWith("/analytics"),
   },
   {
+    id: "mailings",
+    moduleId: "mailings",
+    href: "/mailings",
+    label: "Рассылки",
+    hint: "Email",
+    external: false,
+    match: (p) => p.startsWith("/mailings"),
+  },
+  {
     id: "content",
     moduleId: "content",
     href: "https://hub.worldcashbox.ru",

@@ -62,7 +62,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(50), default=UserRole.MANAGER.value)
     org_id: Mapped[str] = mapped_column(String(100), default="wcb")
     modules: Mapped[list] = mapped_column(
-        JSONB, default=lambda: ["knowledge", "board", "content", "analytics", "site"]
+        JSONB,
+        default=lambda: ["knowledge", "board", "content", "analytics", "mailings", "site"],
     )
     # External CRM ids for sync — not shown in UI
     bitrix_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -296,3 +297,86 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+
+
+class MailingList(Base):
+    __tablename__ = "mailing_lists"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    recipients: Mapped[list["MailingRecipient"]] = relationship(
+        back_populates="mailing_list",
+        cascade="all, delete-orphan",
+    )
+    campaigns: Mapped[list["MailingCampaign"]] = relationship(back_populates="mailing_list")
+
+
+class MailingRecipient(Base):
+    __tablename__ = "mailing_recipients"
+    __table_args__ = (
+        UniqueConstraint("list_id", "email", name="uq_mailing_recipient_list_email"),
+    )
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    list_id: Mapped[str] = mapped_column(ForeignKey("mailing_lists.id"), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    tags: Mapped[list] = mapped_column(JSONB, default=list)
+    source: Mapped[str] = mapped_column(String(50), default="csv")  # csv|bitrix|sbis|manual
+    status: Mapped[str] = mapped_column(String(50), default="active")  # active|unsubscribed|bounced
+    unsubscribe_token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    mailing_list: Mapped["MailingList"] = relationship(back_populates="recipients")
+
+
+class MailingCampaign(Base):
+    __tablename__ = "mailing_campaigns"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", index=True)
+    list_id: Mapped[str] = mapped_column(ForeignKey("mailing_lists.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    body_html: Mapped[str] = mapped_column(Text, default="")
+    body_text: Mapped[str] = mapped_column(Text, default="")
+    # draft|sending|sent|failed|cancelled
+    status: Mapped[str] = mapped_column(String(50), default="draft", index=True)
+    consent_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stats: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    mailing_list: Mapped["MailingList"] = relationship(back_populates="campaigns")
+    logs: Mapped[list["MailingSendLog"]] = relationship(
+        back_populates="campaign",
+        cascade="all, delete-orphan",
+    )
+
+
+class MailingSendLog(Base):
+    __tablename__ = "mailing_send_logs"
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "email", name="uq_mailing_send_log_campaign_email"),
+    )
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("mailing_campaigns.id"), nullable=False, index=True)
+    recipient_id: Mapped[str | None] = mapped_column(ForeignKey("mailing_recipients.id"), nullable=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    # pending|sent|error|skipped
+    status: Mapped[str] = mapped_column(String(50), default="pending", index=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    campaign: Mapped["MailingCampaign"] = relationship(back_populates="logs")

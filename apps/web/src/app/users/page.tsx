@@ -8,6 +8,7 @@ import { api, User } from "@/lib/api";
 const MODULE_OPTIONS = [
   { id: "knowledge", label: "База" },
   { id: "analytics", label: "Аналитика" },
+  { id: "mailings", label: "Рассылки" },
   { id: "board", label: "Доска" },
   { id: "content", label: "Контент" },
   { id: "site", label: "Сайт" },

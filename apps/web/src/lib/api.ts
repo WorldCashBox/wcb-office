@@ -104,3 +104,45 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (res.status === 204) return undefined as T;
   return res.json();
 }
+
+export type MailingList = {
+  id: string;
+  name: string;
+  description: string;
+  recipient_count: number;
+  active_count: number;
+  unsubscribed_count: number;
+  created_at?: string | null;
+};
+
+export type MailingCampaign = {
+  id: string;
+  list_id: string;
+  name: string;
+  subject: string;
+  body_html: string;
+  body_text: string;
+  status: string;
+  consent_confirmed: boolean;
+  stats: Record<string, number>;
+  started_at?: string | null;
+  finished_at?: string | null;
+  created_at?: string | null;
+};
+
+export type MailingSendLog = {
+  id: string;
+  email: string;
+  status: string;
+  error: string;
+  sent_at?: string | null;
+  created_at?: string | null;
+};
+
+export type MailingImportResult = {
+  added: number;
+  updated: number;
+  skipped: number;
+  skipped_rows: { row: string; email: string; reason: string }[];
+  total_in_list: number;
+};

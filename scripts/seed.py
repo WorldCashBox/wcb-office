@@ -23,6 +23,10 @@ from app.models import (  # noqa: F401
     AuditEvent,
     Base,
     Counterparty,
+    MailingCampaign,
+    MailingList,
+    MailingRecipient,
+    MailingSendLog,
     OrgSetting,
     PartnerLeadEvent,
     Project,
@@ -236,10 +240,18 @@ async def main() -> None:
                     name="Админ",
                     role="admin",
                     org_id="wcb",
-                    modules=["knowledge", "board", "content", "analytics", "site"],
+                    modules=["knowledge", "board", "content", "analytics", "mailings", "site"],
                 )
             )
             print(f"Seeded admin {settings.seed_admin_email}")
+
+        # Ensure mailings module on existing users (additive dogfood)
+        users = (await db.execute(select(User).where(User.deleted_at.is_(None)))).scalars().all()
+        for u in users:
+            mods = list(u.modules) if isinstance(u.modules, list) else []
+            if "mailings" not in mods:
+                u.modules = [*mods, "mailings"]
+                print(f"Added mailings module to {u.email}")
 
         async def ensure_cp(
             name: str,

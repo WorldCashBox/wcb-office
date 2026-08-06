@@ -42,6 +42,18 @@ class Settings(BaseSettings):
     wazzup_profile: str = "wcb"
     yandex_oauth_token: str = ""
 
+    # Email mailings (SMTP v1; Unisender later via MAIL_PROVIDER)
+    mail_provider: str = "smtp"
+    mail_smtp_host: str = ""
+    mail_smtp_port: int = 465
+    mail_smtp_user: str = ""
+    mail_smtp_password: str = ""
+    mail_from_email: str = ""
+    mail_from_name: str = "WorldCashBox"
+    mailru_credentials_path: str = ""
+    mailru_profile: str = "personal"
+    mail_send_delay_sec: float = 2.5
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in ("production", "prod")
