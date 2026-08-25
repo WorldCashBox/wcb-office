@@ -12,6 +12,7 @@ const MODULE_OPTIONS = [
   { id: "board", label: "Доска" },
   { id: "content", label: "Контент" },
   { id: "site", label: "Сайт" },
+  { id: "chat", label: "Чаты с сайта" },
 ] as const;
 
 const ROLE_OPTIONS = [

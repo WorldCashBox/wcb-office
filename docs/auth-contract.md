@@ -20,9 +20,9 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
   "name": "Имя",
   "role": "admin|manager|viewer",
   "org_id": "wcb",
-  "modules": ["knowledge", "board", "content", "analytics", "site"],
+  "modules": ["knowledge", "board", "content", "analytics", "site", "chat"],
   "iss": "https://office.worldcashbox.ru",
-  "aud": ["office", "hub", "kanban", "site"],
+  "aud": ["office", "hub", "kanban", "site", "chat"],
   "type": "access",
   "exp": 0,
   "iat": 0,
@@ -43,8 +43,11 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 | Content Hub | `content` |
 | Kanban | `board` |
 | worldcashbox.ru/admin | `site` |
+| Site Chat | `chat` |
 
 Пустой `modules` в старых токенах — переходный период (не режем).
+Новые модули, включая Site Chat, не применяют это исключение и проверяют свой id
+fail-closed.
 
 ### Role vs secrets
 
@@ -80,7 +83,7 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 
 1. Прочитать cookie `wcb_access` **или** `Authorization: Bearer`.
 2. `jwt.verify` с `OFFICE_JWT_SECRET`, algorithm HS256.
-3. Проверить `type === "access"`, `aud` содержит своё приложение (`hub` / `kanban` / `office` / `site`).
+3. Проверить `type === "access"`, `aud` содержит своё приложение (`hub` / `kanban` / `office` / `site` / `chat`).
 4. Проверить `modules` содержит нужный module id.
 5. Смапить `sub` или `email` на локального пользователя; при отсутствии — создать stub или отказать.
 6. Нет валидной сессии → redirect на `{OFFICE_URL}/login?next={return_url}` (абсолютный URL на `*.worldcashbox.ru` допустим).

@@ -35,3 +35,9 @@ modules:
     base_url: https://worldcashbox.ru/admin
     menu_path: /
     description: Админка worldcashbox.ru — каталог и контент сайта
+  - id: chat
+    name: Чат
+    sku: sellable
+    base_url: https://chat.worldcashbox.ru/
+    menu_path: /
+    description: Site Chat — виджет и inbox

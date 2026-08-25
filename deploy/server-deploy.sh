@@ -29,7 +29,7 @@ REFRESH_TOKEN_EXPIRE_DAYS=7
 SEED_ADMIN_EMAIL=admin@worldcashbox.ru
 SEED_ADMIN_PASSWORD=$(openssl rand -hex 12)
 TENANT_MODULES_PATH=tenants/wcb/modules.yaml
-CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://kanban.worldcashbox.ru
+CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://kanban.worldcashbox.ru,https://chat.worldcashbox.ru
 EOF
   echo "Wrote .env — save OFFICE_JWT_SECRET for hub/kanban:"
   grep OFFICE_JWT_SECRET .env

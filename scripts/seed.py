@@ -37,7 +37,7 @@ from app.models import (  # noqa: F401
 from app.security import hash_password
 from app.services import partner_leads as partner_leads_svc
 
-WCB_ROOT = ROOT.parent
+WCB_ROOT = next(p for p in ROOT.parents if (p / ".worldcash").is_dir())
 SECRETS_DIR = ROOT / "secrets"
 
 
@@ -135,7 +135,7 @@ def load_site_admin(site: str = "worldcashbox") -> dict[str, str]:
     data, _ = _first_json(
         SECRETS_DIR / site / "admin.local.json",
         Path.home() / ".secrets" / site / "admin.local.json",
-        WCB_ROOT / "worldcashbox_site" / "secrets" / "admin.local.json",
+        WCB_ROOT / "internal" / "sites" / "worldcashbox" / "secrets" / "admin.local.json",
     )
     if data:
         return {
@@ -145,8 +145,8 @@ def load_site_admin(site: str = "worldcashbox") -> dict[str, str]:
         }
 
     env_candidates = [
-        WCB_ROOT / "worldcashbox_site" / ".env.production",
-        WCB_ROOT / "worldcashbox_site" / ".env",
+        WCB_ROOT / "internal" / "sites" / "worldcashbox" / ".env.production",
+        WCB_ROOT / "internal" / "sites" / "worldcashbox" / ".env",
     ]
     for env_path in env_candidates:
         if not env_path.is_file():
@@ -240,18 +240,33 @@ async def main() -> None:
                     name="Админ",
                     role="admin",
                     org_id="wcb",
-                    modules=["knowledge", "board", "content", "analytics", "mailings", "site"],
+                    modules=[
+                        "knowledge",
+                        "board",
+                        "content",
+                        "analytics",
+                        "mailings",
+                        "site",
+                        "chat",
+                    ],
                 )
             )
             print(f"Seeded admin {settings.seed_admin_email}")
 
-        # Ensure mailings module on existing users (additive dogfood)
+        # Ensure mailings/chat modules on existing users (additive dogfood)
         users = (await db.execute(select(User).where(User.deleted_at.is_(None)))).scalars().all()
         for u in users:
             mods = list(u.modules) if isinstance(u.modules, list) else []
+            changed = False
             if "mailings" not in mods:
-                u.modules = [*mods, "mailings"]
-                print(f"Added mailings module to {u.email}")
+                mods.append("mailings")
+                changed = True
+            if u.role == "admin" and "chat" not in mods:
+                mods.append("chat")
+                changed = True
+            if changed:
+                u.modules = mods
+                print(f"Updated modules for {u.email}: {mods}")
 
         async def ensure_cp(
             name: str,
@@ -539,7 +554,7 @@ async def main() -> None:
             "contractor",
             "b24-stk-standart.bitrix24.ru · сделка WCB #527",
             "Клиент: внедрение Bitrix24 + Билайн SIP + Farpost. "
-            "Хаба: .worldcash/integrations/bitrix/clients/stk-standart/ "
+            "Папка: clients/stk-standart/ "
             "(TELEPHONY.md, FARPOST.md, credentials.local.json).",
             summary="Клиент СТК: Bitrix + телефония + Farpost",
             purpose="Карточка внедрения и доступы клиента",
@@ -549,7 +564,7 @@ async def main() -> None:
             "contractor",
             "b24-b52f48.bitrix24.ru · сделка WCB #641",
             "Клиент: внедрение Bitrix24 (ремонт/отделка). "
-            "Код: Dev/work/aserebro-group. Хаба: clients/aserebro-group/.",
+            "Код: Dev/work/aserebro-group. Папка WCB: clients/aserebro-group/.",
             summary="Клиент ASerebro: Bitrix24",
             purpose="Портал и доступы внедрения",
         )
@@ -709,7 +724,7 @@ async def main() -> None:
             notes=(
                 "Основной VPS (Beget Cloud): worldcashbox.ru → /var/www/worldcashbox, "
                 "digital.worldcashbox.ru → /var/www/digital.worldcashbox.ru. "
-                "SSH: ssh -F worldcashbox_site/deploy/ssh-config wcb-site (или wcb-digital)."
+                "SSH: ssh -F internal/sites/worldcashbox/deploy/ssh-config wcb-site (или wcb-digital)."
             ),
             summary="VPS сайтов: worldcashbox / digital",
             purpose="Прод-сервер публичных сайтов",
@@ -727,7 +742,7 @@ async def main() -> None:
             instructions=(
                 "SSH по ключу (не пароль). Alias: wcb-site / wcb-digital.\n"
                 "---\n"
-                "deploy/keys/deploy_key · worldcashbox_site или worldcashbox24/deploy/ssh-config"
+                "deploy/keys/deploy_key · internal/sites/worldcashbox или internal/sites/digital/deploy/ssh-config"
             ),
         )
 
@@ -738,7 +753,7 @@ async def main() -> None:
             notes=(
                 "Hub / Office / Kanban / Farpost-bitrix. "
                 "Пути: /opt/wcb-content-hub, /opt/wcb-office, /var/www/kanban, "
-                "/var/www/farpost-bitrix. SSH: Content Hub/deploy/ssh-config → wcb-hub."
+                "/var/www/farpost-bitrix. SSH: internal/platform/content-hub/deploy/ssh-config → wcb-hub."
             ),
             summary="VPS Hub / Office / Kanban",
             purpose="Внутренние сервисы и Farpost",
@@ -756,7 +771,7 @@ async def main() -> None:
             instructions=(
                 "SSH по ключу. Alias: wcb-hub.\n"
                 "---\n"
-                "Content Hub/deploy/keys/deploy_key · Content Hub/deploy/ssh-config"
+                "internal/platform/content-hub/deploy/keys/deploy_key · …/ssh-config"
             ),
         )
 
@@ -894,7 +909,7 @@ async def main() -> None:
             url="https://worldcashbox.ru/admin/wazzup",
             notes=(
                 "UI ответа по MAX/мосту. Webhook POST /api/wazzup/webhook. "
-                "Дока: worldcashbox_site/WAZZUP_BRIDGE.md. Стор data/wazzup-bridge.json."
+                "Дока: internal/sites/worldcashbox/WAZZUP_BRIDGE.md. Стор data/wazzup-bridge.json."
             ),
             is_ours=True,
             counterparty_id=wazzup.id,
@@ -1093,7 +1108,7 @@ async def main() -> None:
                 "Админ-панель каталога worldcashbox.ru (товары, категории, акции, Wazzup).\n"
                 "Env на VPS сайта: ADMIN_USERNAME / ADMIN_PASSWORD (.env.production).\n"
                 "---\n"
-                "secrets/worldcashbox/admin.local.json · worldcashbox_site/.env.production"
+                "secrets/worldcashbox/admin.local.json · internal/sites/worldcashbox/.env.production"
             ),
             secret=site_admin_creds.get("password"),
         )

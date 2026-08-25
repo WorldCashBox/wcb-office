@@ -16,6 +16,7 @@ const MODULE_LABEL: Record<string, string> = {
   board: "Доска",
   content: "Контент",
   site: "Сайт",
+  chat: "Чаты с сайта",
 };
 
 function initials(name: string): string {

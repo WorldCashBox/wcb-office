@@ -4,20 +4,20 @@
     "domain": "worldcashbox.ru",
     "webmaster_host": "https://worldcashbox.ru",
     "metrika_counter_id": 49121116,
-    "project_path": "worldcashbox_site"
+    "project_path": "internal/sites/worldcashbox"
   },
   "digital": {
     "label": "digital.worldcashbox.ru",
     "domain": "digital.worldcashbox.ru",
     "webmaster_host": "https://digital.worldcashbox.ru",
     "metrika_counter_id": 110560112,
-    "project_path": "Разработка ПО сайт/worldcashbox24"
+    "project_path": "internal/sites/digital"
   },
   "evoboxvl": {
     "label": "EVOBOX, evoboxvl.ru",
     "domain": "evoboxvl.ru",
     "webmaster_host": "https://evoboxvl.ru",
     "metrika_counter_id": 110560113,
-    "project_path": "evobox"
+    "project_path": "internal/sites/evobox"
   }
 }

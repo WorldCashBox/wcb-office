@@ -16,7 +16,7 @@ Opt-out только явно: «без деплоя» / «не пушить».
 ## Ручной fallback
 
 ```bash
-ssh -F "…/Content Hub/deploy/ssh-config" wcb-hub
+ssh -F "…/internal/platform/content-hub/deploy/ssh-config" wcb-hub
 bash /opt/wcb-office/deploy/server-deploy.sh
 ```
 
