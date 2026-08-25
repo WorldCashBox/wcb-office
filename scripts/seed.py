@@ -37,7 +37,7 @@ from app.models import (  # noqa: F401
 from app.security import hash_password
 from app.services import partner_leads as partner_leads_svc
 
-WCB_ROOT = next(p for p in ROOT.parents if (p / ".worldcash").is_dir())
+WCB_ROOT = next((p for p in ROOT.parents if (p / ".worldcash").is_dir()), ROOT.parent)
 SECRETS_DIR = ROOT / "secrets"
 
 
