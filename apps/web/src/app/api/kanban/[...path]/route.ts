@@ -10,15 +10,27 @@ function upstreamBase() {
   return DEFAULT_KANBAN.replace(/\/$/, "");
 }
 
+/** undici fetch forbids setting Cookie — lift wcb_access into Authorization. */
+function authFromRequest(req: NextRequest): string | null {
+  const existing = req.headers.get("authorization");
+  if (existing) return existing;
+  const cookie = req.headers.get("cookie") || "";
+  const match = cookie.match(/(?:^|;\s*)wcb_access=([^;]+)/);
+  if (!match) return null;
+  try {
+    return `Bearer ${decodeURIComponent(match[1]!)}`;
+  } catch {
+    return `Bearer ${match[1]}`;
+  }
+}
+
 async function proxy(req: NextRequest, pathParts: string[]) {
   const subpath = pathParts.join("/");
   const url = new URL(req.url);
   const target = `${upstreamBase()}/api/${subpath}${url.search}`;
 
   const headers = new Headers();
-  const cookie = req.headers.get("cookie");
-  if (cookie) headers.set("cookie", cookie);
-  const authorization = req.headers.get("authorization");
+  const authorization = authFromRequest(req);
   if (authorization) headers.set("authorization", authorization);
   const contentType = req.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
@@ -50,7 +62,6 @@ async function proxy(req: NextRequest, pathParts: string[]) {
     if (v) outHeaders.set(key, v);
   }
 
-  // Rewrite Set-Cookie domain so session cookies stay usable if Kanban sets them
   const setCookies =
     typeof upstream.headers.getSetCookie === "function"
       ? upstream.headers.getSetCookie()
