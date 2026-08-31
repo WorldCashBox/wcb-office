@@ -160,6 +160,47 @@ export function columnKind(title: string): ColumnKind {
   return "other";
 }
 
+export type PlanHorizon = "today" | "week";
+export type PlanStage = "doing" | "review" | "due";
+
+/** Карточка попадает в план: не Done, и (в работе/проверке или due в горизонте). */
+export function isInPlan(
+  columnTitle: string,
+  dueDate: string | null,
+  horizon: PlanHorizon,
+  ref: Date = new Date(),
+): boolean {
+  const kind = columnKind(columnTitle);
+  if (kind === "done") return false;
+  return kind === "doing" || kind === "review" || dueInHorizon(dueDate, horizon, ref);
+}
+
+/**
+ * Стадия внутри колонки человека.
+ * «На срок» — due в горизонте, но карточка ещё не в работе/проверке.
+ */
+export function planStage(
+  columnTitle: string,
+  dueDate: string | null,
+  horizon: PlanHorizon,
+  ref: Date = new Date(),
+): PlanStage | null {
+  if (!isInPlan(columnTitle, dueDate, horizon, ref)) return null;
+  const kind = columnKind(columnTitle);
+  if (kind === "doing") return "doing";
+  if (kind === "review") return "review";
+  if (dueInHorizon(dueDate, horizon, ref)) return "due";
+  return null;
+}
+
+export const PLAN_STAGE_ORDER: PlanStage[] = ["doing", "review", "due"];
+
+export const PLAN_STAGE_LABEL: Record<PlanStage, string> = {
+  doing: "В процессе",
+  review: "На проверке",
+  due: "На срок",
+};
+
 export function parseTasksView(raw: string | null): "plan" | "board" | "digest" {
   if (raw === "board" || raw === "digest" || raw === "plan") return raw;
   return "plan";
