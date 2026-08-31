@@ -59,6 +59,7 @@ class LinkRole(str, enum.Enum):
     USES = "uses"
     DNS_AT = "dns_at"
     ACCOUNT_OF = "account_of"
+    CLIENT = "client"
 
 
 class User(Base):

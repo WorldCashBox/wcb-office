@@ -117,6 +117,7 @@ export const ROLE_LABELS: Record<string, string> = {
   uses: "использует",
   dns_at: "DNS",
   account_of: "кабинет",
+  client: "заказчик",
   belongs_to: "в проекте",
 };
 
@@ -126,6 +127,7 @@ export const ROLE_REVERSE: Record<string, string> = {
   uses: "ресурсы",
   dns_at: "DNS",
   account_of: "кабинеты",
+  client: "заказчик",
   belongs_to: "содержит",
 };
 
@@ -135,6 +137,7 @@ export const ROLE_VERB: Record<string, string> = {
   uses: "использует",
   dns_at: "DNS у",
   account_of: "кабинет у",
+  client: "заказчик",
   belongs_to: "входит в",
 };
 

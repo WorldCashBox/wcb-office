@@ -55,6 +55,7 @@ ROLE_EDGE_LABELS = {
     "uses": "использует",
     "dns_at": "DNS",
     "account_of": "кабинет",
+    "client": "заказчик",
     "belongs_to": "в проекте",
 }
 
@@ -493,13 +494,7 @@ async def get_project(
             cp_map[link.counterparty.id] = link.counterparty
 
     return ProjectDetailOut(
-        id=row.id,
-        name=row.name,
-        kind=row.kind,
-        summary=getattr(row, "summary", "") or "",
-        purpose=getattr(row, "purpose", "") or "",
-        notes=row.notes,
-        created_at=row.created_at,
+        **_project_out(row).model_dump(),
         resources=[
             _resource_out(r, outbound_links=links_by_resource.get(r.id, [])) for r in resources
         ],
@@ -638,6 +633,16 @@ async def get_graph(
                     target=f"resource:{r.id}",
                     role="belongs_to",
                     label=ROLE_EDGE_LABELS["belongs_to"],
+                )
+            )
+        if r.counterparty_id:
+            edges.append(
+                GraphEdgeOut(
+                    id=f"owner:{r.id}",
+                    source=f"resource:{r.id}",
+                    target=f"counterparty:{r.counterparty_id}",
+                    role="client",
+                    label=ROLE_EDGE_LABELS["client"],
                 )
             )
 

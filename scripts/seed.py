@@ -1327,6 +1327,7 @@ async def main() -> None:
         techno_site.summary = "Публичный сайт Технострой"
         techno_site.purpose = "Витрина, SEO, форма заявки"
         techno_site.stack_order = 10
+        await ensure_link(resource_id=techno_site.id, role="client", counterparty_id=cp_techno.id)
         await ensure_link(resource_id=techno_site.id, role="hosted_at", target_resource_id=beget_vps.id)
         await ensure_access(
             resource_id=techno_site.id,
@@ -1361,6 +1362,7 @@ async def main() -> None:
         )
         await ensure_link(resource_id=techno_domain.id, role="registered_at", counterparty_id=beget.id)
         await ensure_link(resource_id=techno_domain.id, role="dns_at", counterparty_id=beget.id)
+        await ensure_link(resource_id=techno_domain.id, role="client", counterparty_id=cp_techno.id)
 
         techno_mail = await ensure_resource(
             name="Почта texnostroy-vl@mail.ru",
