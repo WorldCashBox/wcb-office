@@ -94,9 +94,14 @@ class CounterpartyOut(CounterpartyIn):
 class ProjectIn(BaseModel):
     name: str
     kind: str = "other"
+    status: str = "active"
     summary: str = ""
     purpose: str = ""
     notes: str = ""
+    manager: str = ""
+    executor: str = ""
+    repo_url: str = ""
+    chat_url: str = ""
 
 
 class ProjectOut(ProjectIn):

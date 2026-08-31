@@ -16,6 +16,10 @@ type Props = {
   actions?: ReactNode;
   summary?: string;
   purpose?: string;
+  manager?: string;
+  executor?: string;
+  repoUrl?: string;
+  chatUrl?: string;
   livesAt?: ReactNode;
   dependsOn?: ReactNode;
   dependedBy?: ReactNode;
@@ -47,6 +51,10 @@ export function PassportHead({
   actions,
   summary,
   purpose,
+  manager,
+  executor,
+  repoUrl,
+  chatUrl,
   livesAt,
   dependsOn,
   dependedBy,
@@ -56,6 +64,28 @@ export function PassportHead({
   const rows: PassportField[] = [
     { label: "Что", value: summary?.trim() || null },
     { label: "Зачем", value: purpose?.trim() || null },
+    { label: "Менеджер", value: manager?.trim() || null },
+    { label: "Исполнитель", value: executor?.trim() || null },
+    {
+      label: "Git",
+      value: repoUrl?.trim() ? (
+        <a href={repoUrl.trim()} target="_blank" rel="noreferrer">
+          {repoUrl.trim()}
+        </a>
+      ) : null,
+    },
+    {
+      label: "Чат",
+      value: chatUrl?.trim() ? (
+        chatUrl.trim().startsWith("http") ? (
+          <a href={chatUrl.trim()} target="_blank" rel="noreferrer">
+            {chatUrl.trim()}
+          </a>
+        ) : (
+          chatUrl.trim()
+        )
+      ) : null,
+    },
     { label: "Где живёт", value: livesAt },
     { label: "Зависит от", value: dependsOn },
     { label: "Зависят от меня", value: dependedBy },

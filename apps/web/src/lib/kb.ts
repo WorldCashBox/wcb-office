@@ -12,9 +12,14 @@ export type Project = {
   id: string;
   name: string;
   kind: string;
+  status: string;
   summary: string;
   purpose: string;
   notes: string;
+  manager: string;
+  executor: string;
+  repo_url: string;
+  chat_url: string;
 };
 
 export type ResourceLink = {
@@ -149,14 +154,30 @@ export const RESOURCE_TYPE_LABELS: Record<string, string> = {
   bot: "бот",
   bitrix: "Битрикс",
   hosting: "хостинг",
+  chat: "чат",
+  mail: "почта",
+  repo: "репозиторий",
   other: "прочее",
 };
 
 export const CP_TYPE_LABELS: Record<string, string> = {
   partner: "партнёр",
   contractor: "подрядчик",
+  client: "клиент",
   other: "прочее",
 };
+
+export const PROJECT_STATUS_LABELS: Record<string, string> = {
+  active: "в работе",
+  handoff: "сдача",
+  done: "закрыт",
+  paused: "пауза",
+};
+
+export const PROJECT_STATUS_OPTIONS = Object.entries(PROJECT_STATUS_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 export const KIND_OPTIONS = Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label }));
 export const RESOURCE_TYPE_OPTIONS = Object.entries(RESOURCE_TYPE_LABELS).map(([value, label]) => ({

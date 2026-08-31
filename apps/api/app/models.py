@@ -20,6 +20,7 @@ class UserRole(str, enum.Enum):
 class CounterpartyType(str, enum.Enum):
     PARTNER = "partner"
     CONTRACTOR = "contractor"
+    CLIENT = "client"
     OTHER = "other"
 
 
@@ -31,6 +32,13 @@ class ProjectKind(str, enum.Enum):
     OTHER = "other"
 
 
+class ProjectStatus(str, enum.Enum):
+    ACTIVE = "active"
+    HANDOFF = "handoff"
+    DONE = "done"
+    PAUSED = "paused"
+
+
 class ResourceType(str, enum.Enum):
     SITE = "site"
     BOT = "bot"
@@ -39,6 +47,9 @@ class ResourceType(str, enum.Enum):
     PANEL = "panel"
     BITRIX = "bitrix"
     VPS = "vps"
+    CHAT = "chat"
+    MAIL = "mail"
+    REPO = "repo"
     OTHER = "other"
 
 
@@ -98,9 +109,14 @@ class Project(Base):
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     kind: Mapped[str] = mapped_column(String(50), default=ProjectKind.OTHER.value)
+    status: Mapped[str] = mapped_column(String(50), default=ProjectStatus.ACTIVE.value)
     summary: Mapped[str] = mapped_column(Text, default="")
     purpose: Mapped[str] = mapped_column(Text, default="")
     notes: Mapped[str] = mapped_column(Text, default="")
+    manager: Mapped[str] = mapped_column(String(255), default="")
+    executor: Mapped[str] = mapped_column(String(255), default="")
+    repo_url: Mapped[str] = mapped_column(String(500), default="")
+    chat_url: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

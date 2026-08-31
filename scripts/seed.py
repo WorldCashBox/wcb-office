@@ -135,6 +135,7 @@ def load_site_admin(site: str = "worldcashbox") -> dict[str, str]:
     """Admin panel login for our Next.js sites (ADMIN_USERNAME / ADMIN_PASSWORD)."""
     data, _ = _first_json(
         SECRETS_DIR / site / "admin.local.json",
+        SECRETS_DIR / site / "credentials.local.json",
         Path.home() / ".secrets" / site / "admin.local.json",
         WCB_ROOT / "internal" / "sites" / "worldcashbox" / "secrets" / "admin.local.json",
     )
@@ -202,6 +203,11 @@ async def ensure_schema() -> None:
             "ALTER TABLE counterparties ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE projects ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE projects ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS status VARCHAR(50) NOT NULL DEFAULT 'active'",
+            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS manager VARCHAR(255) NOT NULL DEFAULT ''",
+            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS executor VARCHAR(255) NOT NULL DEFAULT ''",
+            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS repo_url VARCHAR(500) NOT NULL DEFAULT ''",
+            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS chat_url VARCHAR(500) NOT NULL DEFAULT ''",
             "ALTER TABLE resources ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE resources ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE resources ADD COLUMN IF NOT EXISTS stack_order INTEGER NOT NULL DEFAULT 0",
@@ -249,6 +255,25 @@ async def main() -> None:
     saby_creds = load_saby()
     wazzup_meta = load_wazzup_meta()
     site_admin_creds = load_site_admin("worldcashbox")
+    techno_admin_creds = load_site_admin("technostroy")
+    if not techno_admin_creds.get("password"):
+        techno_env = WCB_ROOT / "clients" / "technostroy" / "site" / ".env.production.local"
+        if techno_env.is_file():
+            try:
+                env_text = techno_env.read_text(encoding="utf-8")
+            except OSError:
+                env_text = ""
+            pwd = ""
+            for line in env_text.splitlines():
+                if line.startswith("ADMIN_PASSWORD="):
+                    pwd = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+            if pwd:
+                techno_admin_creds = {
+                    "login": "admin",
+                    "password": pwd,
+                    "url": "https://texnostroy-vl.ru/admin",
+                }
 
     async with SessionLocal() as db:
         existing = (
@@ -330,6 +355,11 @@ async def main() -> None:
             *,
             summary: str = "",
             purpose: str = "",
+            status: str = "active",
+            manager: str = "",
+            executor: str = "",
+            repo_url: str = "",
+            chat_url: str = "",
         ) -> Project:
             row = (await db.execute(select(Project).where(Project.name == name))).scalar_one_or_none()
             if row:
@@ -337,9 +367,25 @@ async def main() -> None:
                 row.notes = notes
                 row.summary = summary
                 row.purpose = purpose
+                row.status = status
+                row.manager = manager
+                row.executor = executor
+                row.repo_url = repo_url
+                row.chat_url = chat_url
                 row.deleted_at = None
                 return row
-            row = Project(name=name, kind=kind, notes=notes, summary=summary, purpose=purpose)
+            row = Project(
+                name=name,
+                kind=kind,
+                notes=notes,
+                summary=summary,
+                purpose=purpose,
+                status=status,
+                manager=manager,
+                executor=executor,
+                repo_url=repo_url,
+                chat_url=chat_url,
+            )
             db.add(row)
             await db.flush()
             return row
@@ -756,9 +802,44 @@ async def main() -> None:
         p_techno = await ensure_project(
             "Technostroy",
             "site",
-            "Сайт Технострой — texnostroy-vl.ru. clients/technostroy.",
-            summary="Клиентский сайт Технострой",
-            purpose="Витрина и заявки Технострой",
+            (
+                "Клиент: ООО «Технострой» (ИНН 2537063055, ОГРН 1092537005197), "
+                "Владивосток, ул. Ильичева, 20Е, офис 1.\n"
+                "Гендиректор на сайте: Тараненко Владислав Александрович "
+                "(подтверждено клиентом 24.08.2026).\n"
+                "\n"
+                "Пакет: визитка (цель A) + формат B по структуре remont125 + SEO S2 + лёгкая своя админка. "
+                "КП: 68 000 ₽ разово + сопровождение 5 000 ₽/мес. Дедлайн в ТЗ: 17.08.2026.\n"
+                "\n"
+                "Материалы: docs/ в clients/technostroy (ТЗ, преза 2023, design-direction, кейсы/фото). "
+                "Яндекс.Диск FESCO: https://disk.yandex.ru/d/Jt_6MG9ijHd8LA\n"
+                "\n"
+                "Условности:\n"
+                "— ЦА 50/50 частные лица и юрлица; не сужать оффер «только под бизнес».\n"
+                "— remont125 — только структура, не тон квартирного ремонта и не калькулятор.\n"
+                "— Именованные объекты и логотипы только из материалов клиента.\n"
+                "— CRM нет. Метрика в брифе «нет»; cookie/privacy и SEO на проде дорабатывались.\n"
+                "— Онлайн-чат в ТЗ: 31.08 клиенту задан вопрос про форму (мессенджер или виджет на сайте).\n"
+                "— Заявки на texnostroy-vl@mail.ru; нужен пароль приложения Mail.ru "
+                "(инструкция docs/client-mailru-app-password.md).\n"
+                "— Домен texnostroy-vl.ru: согласие клиента 27.08, регистрация через Beget WCB "
+                "на реквизиты клиента; SMS на +7 914 653-91-02.\n"
+                "— Телефоны на сайте: +7 914 653-91-02, +7 914 961-98-91, +7 914 337-05-17.\n"
+                "— Два СРО: строительное и проектное. Раздел портфолио: «Завершённые объекты».\n"
+                "— Контент правит клиент через /admin.\n"
+                "\n"
+                "Чат Max «Создание сайта», chat_id=-77403325145146 "
+                "(личный Max Дмитрия; публичной join-ссылки нет).\n"
+                "Участники: клиент, Александра (менеджер WCB), Дмитрий.\n"
+                "Код: clients/technostroy · GitHub WorldCashBox/technostroy · ветка main."
+            ),
+            summary="Сайт Технострой — texnostroy-vl.ru",
+            purpose="Витрина, SEO и заявки для строительной компании во Владивостоке",
+            status="active",
+            manager="Иванова Александра Валерьевна",
+            executor="Лаумец Дмитрий Михайлович",
+            repo_url="https://github.com/WorldCashBox/technostroy",
+            chat_url="max:chat:-77403325145146",
         )
         p_sport = await ensure_project(
             "Sport-class",
@@ -1163,6 +1244,16 @@ async def main() -> None:
                 False,
                 False,
             ),
+            (
+                "texnostroy-vl.ru",
+                "https://texnostroy-vl.ru",
+                p_techno,
+                "Клиентский сайт Технострой. Next.js + лёгкая админка. "
+                "VPS 45.11.92.217 /var/www/texnostroy-vl.ru · PM2 technostroy · порт 3040. "
+                "Домен на Beget, оформлен на ООО «Технострой».",
+                True,
+                False,
+            ),
             ("gymroom.ru", "https://gymroom.ru", p_gym, "Клиентский; IP 185.215.4.51", False, True),
             ("matskova.ru", "https://matskova.ru", p_matskova, "Клиентский; IP 95.163.244.136", False, True),
             ("matskova.com", "https://matskova.com", p_matskova, "Клиентский; IP 176.57.67.172", False, True),
@@ -1211,6 +1302,128 @@ async def main() -> None:
             resource_id=site_by_name["kanban.worldcashbox.ru"].id,
             role="hosted_at",
             target_resource_id=vps_ai.id,
+        )
+
+        # --- Technostroy stack ---
+        cp_techno = await ensure_cp(
+            "ООО Технострой",
+            "client",
+            (
+                "Владивосток, ул. Ильичева, 20Е, офис 1\n"
+                "ИНН 2537063055 · ОГРН 1092537005197\n"
+                "Почта: texnostroy-vl@mail.ru\n"
+                "Тел.: +7 914 653-91-02, +7 914 961-98-91, +7 914 337-05-17\n"
+                "Гендиректор: Тараненко Владислав Александрович"
+            ),
+            (
+                "Клиент сайта texnostroy-vl.ru. Менеджер с нашей стороны — Александра Иванова. "
+                "Чат Max «Создание сайта» (chat_id=-77403325145146)."
+            ),
+            summary="ООО «Технострой» — ремонт и строительство, Владивосток",
+            purpose="Заказчик сайта и сопровождения",
+        )
+        techno_site = site_by_name["texnostroy-vl.ru"]
+        techno_site.counterparty_id = cp_techno.id
+        techno_site.summary = "Публичный сайт Технострой"
+        techno_site.purpose = "Витрина, SEO, форма заявки"
+        techno_site.stack_order = 10
+        await ensure_link(resource_id=techno_site.id, role="hosted_at", target_resource_id=beget_vps.id)
+        await ensure_access(
+            resource_id=techno_site.id,
+            label="Админка сайта",
+            login=techno_admin_creds.get("login") or "admin",
+            url=techno_admin_creds.get("url") or "https://texnostroy-vl.ru/admin",
+            instructions=(
+                "Лёгкая админка: услуги, объекты, тексты, контакты, пароль.\n"
+                "На VPS: data/admin-auth.json и ADMIN_PASSWORD в .env.production.local.\n"
+                "Смена пароля — в /admin/settings.\n"
+                "---\n"
+                "Office secrets/technostroy/admin.local.json · "
+                "clients/technostroy/site/.env.production.local"
+            ),
+            secret=techno_admin_creds.get("password"),
+        )
+
+        techno_domain = await ensure_resource(
+            name="Домен texnostroy-vl.ru",
+            type_="domain",
+            url="https://texnostroy-vl.ru",
+            notes=(
+                "Зарегистрирован через Beget WCB на ООО «Технострой» (согласие клиента 27.08.2026). "
+                "SMS-подтверждение на +7 914 653-91-02. Включён в сопровождение."
+            ),
+            summary="Прод-домен сайта Технострой",
+            purpose="Публичный адрес и почтовый бренд",
+            stack_order=20,
+            is_ours=False,
+            counterparty_id=cp_techno.id,
+            project_id=p_techno.id,
+        )
+        await ensure_link(resource_id=techno_domain.id, role="registered_at", counterparty_id=beget.id)
+        await ensure_link(resource_id=techno_domain.id, role="dns_at", counterparty_id=beget.id)
+
+        techno_mail = await ensure_resource(
+            name="Почта texnostroy-vl@mail.ru",
+            type_="mail",
+            url="mailto:texnostroy-vl@mail.ru",
+            notes=(
+                "Ящик клиента для заявок с сайта. Обычный пароль не нужен — только пароль приложения Mail.ru "
+                "(«Только отправка»). Инструкция клиенту: clients/technostroy/docs/client-mailru-app-password.md. "
+                "На 31.08.2026 app-password ещё ждали от клиента."
+            ),
+            summary="Почта заявок Технострой",
+            purpose="Куда уходят лиды с формы",
+            stack_order=30,
+            is_ours=False,
+            counterparty_id=cp_techno.id,
+            project_id=p_techno.id,
+        )
+        await ensure_access(
+            resource_id=techno_mail.id,
+            label="SMTP app-password",
+            login="texnostroy-vl@mail.ru",
+            url="https://e.mail.ru",
+            instructions=(
+                "Пароль приложения Mail.ru для отправки писем с сайта. "
+                "Не путать с обычным паролем входа.\n"
+                "---\n"
+                "Когда клиент пришлёт — положить в secrets/technostroy/mail.local.json "
+                "и дописать сюда секрет."
+            ),
+        )
+
+        await ensure_resource(
+            name="Max чат «Создание сайта»",
+            type_="chat",
+            url="max:chat:-77403325145146",
+            notes=(
+                "Рабочий чат по сайту. chat_id=-77403325145146. "
+                "Участники: клиент (из Техностроя), Александра Иванова, Дмитрий Лаумец. "
+                "Публичной join-ссылки нет — открывать из Max по названию или id. "
+                "CLI: max.py history -77403325145146"
+            ),
+            summary="Переписка с клиентом по сайту",
+            purpose="Правки, домен, приёмка, доступы",
+            stack_order=40,
+            is_ours=True,
+            counterparty_id=cp_techno.id,
+            project_id=p_techno.id,
+        )
+
+        await ensure_resource(
+            name="Git Technostroy",
+            type_="repo",
+            url="https://github.com/WorldCashBox/technostroy",
+            notes=(
+                "Репозиторий сайта. Локальный путь: clients/technostroy. "
+                "Ветка main. Деплой: site/scripts/deploy_demo_vps.py → VPS 45.11.92.217. "
+                "Правила агента: AGENTS.md + docs/*.md."
+            ),
+            summary="Код сайта Технострой",
+            purpose="Разработка и деплой",
+            stack_order=50,
+            is_ours=True,
+            project_id=p_techno.id,
         )
 
         hub = await ensure_resource(

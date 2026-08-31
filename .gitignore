@@ -1,4 +1,4 @@
-﻿.env
+.env
 .venv/
 __pycache__/
 *.pyc
@@ -8,6 +8,7 @@ data/
 secrets/
 !secrets/**/
 !secrets/**/credentials.example.json
+!secrets/**/*.example.json
 *.local.json
 apps/web/next-env.d.ts
 _deploy.tgz

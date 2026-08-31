@@ -15,6 +15,8 @@ import {
   kindLabel,
   linkTargetHref,
   linkTargetName,
+  PROJECT_STATUS_LABELS,
+  PROJECT_STATUS_OPTIONS,
   ProjectDetail,
   relationVerb,
   roleLabel,
@@ -39,9 +41,14 @@ export default function ProjectDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState("other");
+  const [projectStatus, setProjectStatus] = useState("active");
   const [summary, setSummary] = useState("");
   const [purpose, setPurpose] = useState("");
   const [notes, setNotes] = useState("");
+  const [manager, setManager] = useState("");
+  const [executor, setExecutor] = useState("");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [chatUrl, setChatUrl] = useState("");
 
   const editable = canEditKb(user?.role);
 
@@ -74,9 +81,14 @@ export default function ProjectDetailPage() {
     if (!data) return;
     setName(data.name);
     setKind(data.kind || "other");
+    setProjectStatus(data.status || "active");
     setSummary(data.summary || "");
     setPurpose(data.purpose || "");
     setNotes(data.notes || "");
+    setManager(data.manager || "");
+    setExecutor(data.executor || "");
+    setRepoUrl(data.repo_url || "");
+    setChatUrl(data.chat_url || "");
     setConfirmDelete(false);
     setError("");
     setEditing(true);
@@ -97,9 +109,14 @@ export default function ProjectDetailPage() {
         body: JSON.stringify({
           name: name.trim(),
           kind,
+          status: projectStatus,
           summary: summary.trim(),
           purpose: purpose.trim(),
           notes: notes.trim(),
+          manager: manager.trim(),
+          executor: executor.trim(),
+          repo_url: repoUrl.trim(),
+          chat_url: chatUrl.trim(),
         }),
       });
       await load();
@@ -144,6 +161,10 @@ export default function ProjectDetailPage() {
       text: r.name,
     })) || [];
 
+  const statusChip = data
+    ? `${kindLabel(data.kind)} · ${PROJECT_STATUS_LABELS[data.status] || data.status || "в работе"}`
+    : "";
+
   return (
     <Shell userName={user?.name} title={data?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
@@ -174,7 +195,7 @@ export default function ProjectDetailPage() {
             <PassportHead
               entity="project"
               title={data.name}
-              chip={kindLabel(data.kind)}
+              chip={statusChip}
               actions={
                 editable ? (
                   <>
@@ -193,6 +214,10 @@ export default function ProjectDetailPage() {
               }
               summary={data.summary}
               purpose={data.purpose}
+              manager={data.manager}
+              executor={data.executor}
+              repoUrl={data.repo_url}
+              chatUrl={data.chat_url}
               livesAt={livesAt.length ? <PassportLinkList items={livesAt} /> : undefined}
               dependsOn={dependsOn.length ? <PassportLinkList items={dependsOn} /> : undefined}
               dependedBy={dependedBy.length ? <PassportLinkList items={dependedBy} /> : undefined}
@@ -233,6 +258,16 @@ export default function ProjectDetailPage() {
                     ))}
                   </select>
                 </label>
+                <label className="field">
+                  Статус
+                  <select value={projectStatus} onChange={(e) => setProjectStatus(e.target.value)}>
+                    {PROJECT_STATUS_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <div className="kb-edit__quick">
                 <label className="field">
@@ -244,12 +279,40 @@ export default function ProjectDetailPage() {
                   <input value={purpose} onChange={(e) => setPurpose(e.target.value)} />
                 </label>
               </div>
+              <div className="kb-edit__quick">
+                <label className="field">
+                  Менеджер
+                  <input value={manager} onChange={(e) => setManager(e.target.value)} />
+                </label>
+                <label className="field">
+                  Исполнитель
+                  <input value={executor} onChange={(e) => setExecutor(e.target.value)} />
+                </label>
+              </div>
+              <div className="kb-edit__quick">
+                <label className="field">
+                  Git
+                  <input
+                    value={repoUrl}
+                    onChange={(e) => setRepoUrl(e.target.value)}
+                    placeholder="https://github.com/…"
+                  />
+                </label>
+                <label className="field">
+                  Чат
+                  <input
+                    value={chatUrl}
+                    onChange={(e) => setChatUrl(e.target.value)}
+                    placeholder="max:chat:… / ссылка"
+                  />
+                </label>
+              </div>
               <details className="kb-details">
                 <summary>Заметки</summary>
                 <div className="kb-details__body">
                   <label className="field">
                     Заметки
-                    <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
+                    <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={8} />
                   </label>
                 </div>
               </details>

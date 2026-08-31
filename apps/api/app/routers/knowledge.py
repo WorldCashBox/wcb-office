@@ -129,9 +129,14 @@ def _project_out(row: Project) -> ProjectOut:
         id=row.id,
         name=row.name,
         kind=row.kind,
+        status=getattr(row, "status", "") or "active",
         summary=getattr(row, "summary", "") or "",
         purpose=getattr(row, "purpose", "") or "",
         notes=row.notes,
+        manager=getattr(row, "manager", "") or "",
+        executor=getattr(row, "executor", "") or "",
+        repo_url=getattr(row, "repo_url", "") or "",
+        chat_url=getattr(row, "chat_url", "") or "",
         created_at=row.created_at,
     )
 
