@@ -14,3 +14,7 @@ WCB Office — **тенант №0** модульной CRM-платформы �
 3. Knowledge остаётся `internal_only`.
 
 Не склеивать кодовые базы Hub/Kanban в монолит — только общий auth и меню.
+
+**Доска (board):** UI — in-shell модуль Office `https://office.worldcashbox.ru/board`.
+Данные и HTTP API остаются в сервисе Kanban (`kanban.worldcashbox.ru/api/*`, CLI).
+HTML на kanban-хосте редиректит на Office `/board`.

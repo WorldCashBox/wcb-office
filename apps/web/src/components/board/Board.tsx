@@ -1,0 +1,145 @@
+"use client";
+
+import { useMemo, useEffect, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  closestCorners,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  sortableKeyboardCoordinates,
+} from "@dnd-kit/sortable";
+import { useBoard } from "./BoardProvider";
+import { SortableColumn } from "./SortableColumn";
+import { Card } from "./Card";
+import { AddColumn } from "./AddColumn";
+import type { CardData, BoardData } from "@/lib/kanban/types";
+import { sortCardsByPriority } from "@/lib/kanban/utils";
+
+export function Board() {
+  const { board, moveCard, moveColumn } = useBoard();
+  const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReduceMotion(mq.matches);
+    const onChange = () => setReduceMotion(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const columnsOrdered = useMemo(
+    () => [...board.columns].sort((a, b) => a.order - b.order),
+    [board.columns],
+  );
+
+  function onDragStart(e: DragStartEvent) {
+    const data = e.active.data.current;
+    if (data?.type === "card") setActiveCardId(e.active.id as string);
+  }
+
+  function onDragEnd(e: DragEndEvent) {
+    setActiveCardId(null);
+    const { active, over } = e;
+    if (!over) return;
+    const activeData = active.data.current;
+    if (!activeData) return;
+
+    if (activeData.type === "column") {
+      if (active.id !== over.id) moveColumn(String(active.id), String(over.id));
+      return;
+    }
+
+    if (activeData.type === "card") {
+      const cardId = String(active.id);
+      let toColumnId: string;
+      let toIndex: number;
+      const overId = String(over.id);
+      if (overId.startsWith("column-")) {
+        toColumnId = overId.replace(/^column-/, "");
+        const col = board.columns.find((c) => c.id === toColumnId);
+        toIndex = col ? columnCardsSorted(board, toColumnId).length : 0;
+      } else {
+        const overCard = findCard(board, overId);
+        if (!overCard) return;
+        toColumnId = overCard.columnId;
+        const sorted = columnCardsSorted(board, toColumnId);
+        toIndex = sorted.findIndex((c) => c.id === overCard.id);
+        if (toIndex === -1) return;
+      }
+      const activeCard = findCard(board, cardId);
+      if (!activeCard) return;
+      if (activeCard.columnId === toColumnId) {
+        const sorted = columnCardsSorted(board, toColumnId);
+        const fromIndex = sorted.findIndex((c) => c.id === cardId);
+        if (fromIndex === -1 || fromIndex === toIndex) return;
+        if (fromIndex < toIndex) toIndex -= 1;
+      }
+      void moveCard(cardId, toColumnId, toIndex);
+    }
+  }
+
+  const activeCard = activeCardId ? findCard(board, activeCardId) : null;
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCorners}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setActiveCardId(null)}
+    >
+      <div className="board-scroll">
+        <SortableContext
+          items={columnsOrdered.map((c) => c.id)}
+          strategy={horizontalListSortingStrategy}
+        >
+          {columnsOrdered.map((col) => (
+            <SortableColumn key={col.id} column={col} />
+          ))}
+        </SortableContext>
+        <AddColumn />
+      </div>
+      <DragOverlay
+        dropAnimation={
+          reduceMotion ? null : { duration: 180, easing: "cubic-bezier(0.18,0.67,0.6,1.22)" }
+        }
+      >
+        {activeCard ? (
+          <div className="board-card-overlay">
+            <Card card={activeCard} overlay />
+          </div>
+        ) : null}
+      </DragOverlay>
+    </DndContext>
+  );
+}
+
+function columnCardsSorted(board: BoardData, columnId: string): CardData[] {
+  const col = board.columns.find((c) => c.id === columnId);
+  return col ? sortCardsByPriority(col.cards) : [];
+}
+
+function findCard(board: BoardData, id: string) {
+  for (const col of board.columns) {
+    const c = col.cards.find((card) => card.id === id);
+    if (c) return c;
+  }
+  return null;
+}

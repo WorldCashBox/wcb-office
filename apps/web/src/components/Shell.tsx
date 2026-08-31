@@ -69,10 +69,11 @@ const NAV: NavItem[] = [
   {
     id: "board",
     moduleId: "board",
-    href: "https://kanban.worldcashbox.ru",
+    href: "/board",
     label: "Доска",
     hint: "Канбан",
-    external: true,
+    external: false,
+    match: (p) => p.startsWith("/board"),
   },
   {
     id: "site",

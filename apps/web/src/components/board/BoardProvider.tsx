@@ -1,0 +1,837 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { kanbanFetch } from "@/lib/kanban/api";
+import type {
+  Assignee,
+  Attachment,
+  BoardData,
+  CardData,
+  ColumnData,
+  Filters,
+  ProjectData,
+  SessionUser,
+  Subtask,
+} from "@/lib/kanban/types";
+import {
+  boardUserIdForAuthUsername,
+  cardHasNoProjects,
+  cardMatchesProjectFilter,
+  dueState,
+  getCardProjectIds,
+  normalizePriority,
+  sortCardsByPriority,
+} from "@/lib/kanban/utils";
+
+type ReorderPayload = { id: string; columnId: string; order: number }[];
+
+type BoardContextValue = {
+  board: BoardData;
+  filters: Filters;
+  hasActiveFilters: boolean;
+  filterStats: { visible: number; total: number };
+  /** ID ответственного на доске для текущего пользователя (Ваня, Дима/logos). */
+  myBoardUserId: string | null;
+  /** Видимые карточки с учётом фильтров (для рендера). */
+  visibleCardsByColumn: (columnId: string) => CardData[];
+  selectedCardId: string | null;
+  selectCard: (id: string | null) => void;
+  selectedProjectId: string | null;
+  selectProject: (id: string | null) => void;
+  toast: { message: string; tone: "error" | "success" } | null;
+  clearToast: () => void;
+
+  // Filters
+  setFilters: (f: Partial<Filters>) => void;
+  resetFilters: () => void;
+
+  // Column ops
+  addColumn: (title: string) => Promise<void>;
+  renameColumn: (id: string, title: string) => Promise<void>;
+  deleteColumn: (id: string) => Promise<void>;
+  moveColumn: (activeId: string, overId: string) => Promise<void>;
+
+  // Card ops
+  addCard: (columnId: string, title: string, projectIds?: string[] | null) => Promise<string>;
+  updateCard: (
+    id: string,
+    patch: Partial<Pick<CardData, "title" | "description" | "priority" | "dueDate" | "projectId" | "projectIds">>,
+  ) => Promise<boolean>;
+  deleteCard: (id: string) => Promise<void>;
+  moveCard: (cardId: string, toColumnId: string, toIndex: number) => Promise<void>;
+
+  // Assignees
+  addAssignee: (cardId: string, userId: string) => Promise<boolean>;
+  removeAssignee: (cardId: string, userId: string) => Promise<void>;
+
+  // Subtasks
+  addSubtask: (cardId: string, title: string) => Promise<void>;
+  updateSubtask: (id: string, patch: Partial<Pick<Subtask, "title" | "done">>) => Promise<void>;
+  deleteSubtask: (id: string) => Promise<void>;
+
+  // Attachments
+  uploadAttachment: (cardId: string, file: File) => Promise<boolean>;
+  deleteAttachment: (attachmentId: string) => Promise<void>;
+
+  // Projects
+  addProject: (data: {
+    title: string;
+    description?: string | null;
+    url?: string | null;
+    status?: ProjectData["status"];
+  }) => Promise<string | null>;
+  updateProject: (
+    id: string,
+    patch: Partial<Pick<ProjectData, "title" | "description" | "url" | "status" | "color">>,
+  ) => Promise<boolean>;
+  deleteProject: (id: string) => Promise<void>;
+};
+
+const BoardContext = createContext<BoardContextValue | null>(null);
+
+const EMPTY_FILTERS: Filters = {
+  search: "",
+  assigneeId: null,
+  projectId: null,
+  priority: null,
+  overdueOnly: false,
+};
+
+function recountProjects(board: BoardData): BoardData {
+  const counts = new Map<string, number>();
+  for (const col of board.columns) {
+    for (const card of col.cards) {
+      for (const projectId of getCardProjectIds(card)) {
+        counts.set(projectId, (counts.get(projectId) ?? 0) + 1);
+      }
+    }
+  }
+  return {
+    ...board,
+    projects: board.projects.map((p) => ({ ...p, taskCount: counts.get(p.id) ?? 0 })),
+  };
+}
+
+export function BoardProvider({
+  initialBoard,
+  sessionUser = null,
+  children,
+}: {
+  initialBoard: BoardData;
+  sessionUser?: SessionUser | null;
+  children: ReactNode;
+}) {
+  const [board, setBoard] = useState<BoardData>(initialBoard);
+  const [filters, setFiltersState] = useState<Filters>(EMPTY_FILTERS);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; tone: "error" | "success" } | null>(null);
+  const clearToast = useCallback(() => setToast(null), []);
+
+  // Ссылка на актуальный борд для debounce-сейвов
+  const boardRef = useRef(board);
+  boardRef.current = board;
+
+  const replaceBoard = useCallback((updater: (b: BoardData) => BoardData) => {
+    setBoard((prev) => updater(prev));
+  }, []);
+
+  const restoreBoard = useCallback((snapshot: BoardData) => {
+    setBoard(snapshot);
+  }, []);
+
+  const apiError = useCallback((message = "Не удалось сохранить изменения") => {
+    setToast({ message, tone: "error" });
+  }, []);
+
+  const apiSuccess = useCallback((message: string) => {
+    setToast({ message, tone: "success" });
+  }, []);
+
+  const setFilters = useCallback((f: Partial<Filters>) => {
+    setFiltersState((prev) => ({ ...prev, ...f }));
+  }, []);
+
+  const resetFilters = useCallback(() => setFiltersState(EMPTY_FILTERS), []);
+
+  const matchesFilters = useCallback(
+    (card: CardData): boolean => {
+      if (filters.search.trim()) {
+        const q = filters.search.toLowerCase();
+        const hay = (card.title + " " + (card.description ?? "")).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (filters.assigneeId && !card.assignees.some((a) => a.id === filters.assigneeId))
+        return false;
+      if (filters.projectId === "__none__") {
+        if (!cardHasNoProjects(card)) return false;
+      } else if (filters.projectId && !cardMatchesProjectFilter(card, filters.projectId)) return false;
+      if (filters.priority && card.priority !== filters.priority) return false;
+      if (filters.overdueOnly && dueState(card.dueDate) !== "overdue") return false;
+      return true;
+    },
+    [filters],
+  );
+
+  const myBoardUserId = useMemo(
+    () => (sessionUser ? boardUserIdForAuthUsername(sessionUser.username) : null),
+    [sessionUser],
+  );
+
+  const hasActiveFilters = useMemo(
+    () =>
+      !!(
+        filters.search.trim() ||
+        filters.assigneeId ||
+        filters.projectId ||
+        filters.priority ||
+        filters.overdueOnly
+      ),
+    [filters],
+  );
+
+  const filterStats = useMemo(() => {
+    let total = 0;
+    let visible = 0;
+    for (const col of board.columns) {
+      total += col.cards.length;
+      visible += col.cards.filter(matchesFilters).length;
+    }
+    return { total, visible };
+  }, [board.columns, matchesFilters]);
+
+  const visibleCardsByColumn = useCallback(
+    (columnId: string) => {
+      const col = board.columns.find((c) => c.id === columnId);
+      if (!col) return [];
+      return sortCardsByPriority(col.cards.filter(matchesFilters));
+    },
+    [board, matchesFilters],
+  );
+
+  const resortColumn = useCallback(
+    async (columnId: string) => {
+      let payload: ReorderPayload = [];
+      replaceBoard((b) => ({
+        ...b,
+        columns: b.columns.map((c) => {
+          if (c.id !== columnId) return c;
+          const sorted = sortCardsByPriority(c.cards).map((card, i) => ({
+            ...card,
+            order: i,
+          }));
+          payload = sorted.map((card) => ({
+            id: card.id,
+            columnId,
+            order: card.order,
+          }));
+          return { ...c, cards: sorted };
+        }),
+      }));
+      if (payload.length === 0) return;
+      const res = await kanbanFetch("cards/reorder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cards: payload }),
+      });
+      if (!res.ok) apiError();
+    },
+    [replaceBoard, apiError],
+  );
+
+  // ---------- Column ops ----------
+  const addColumn = useCallback(async (title: string) => {
+    const res = await kanbanFetch("columns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ boardId: boardRef.current.id, title }),
+    });
+    if (!res.ok) {
+      apiError("Не удалось создать колонку");
+      throw new Error("Не удалось создать колонку");
+    }
+    const created = (await res.json()) as ColumnData;
+    replaceBoard((b) => ({
+      ...b,
+      columns: [...b.columns, { ...created, cards: [] }],
+    }));
+  }, [replaceBoard, apiError]);
+
+  const renameColumn = useCallback(async (id: string, title: string) => {
+    const snapshot = boardRef.current;
+    replaceBoard((b) => ({
+      ...b,
+      columns: b.columns.map((c) => (c.id === id ? { ...c, title } : c)),
+    }));
+    const res = await kanbanFetch(`columns/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    if (!res.ok) {
+      restoreBoard(snapshot);
+      apiError();
+    }
+  }, [replaceBoard, restoreBoard, apiError]);
+
+  const deleteColumn = useCallback(async (id: string) => {
+    const snapshot = boardRef.current;
+    const res = await kanbanFetch(`columns/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      apiError("Не удалось удалить колонку");
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    replaceBoard((b) => {
+      const col = b.columns.find((c) => c.id === id);
+      const neighbor = b.columns.find((c) => c.id === (data.movedTo ?? ""));
+      const remaining = b.columns.filter((c) => c.id !== id);
+      if (col && neighbor) {
+        return {
+          ...b,
+          columns: remaining.map((c) =>
+            c.id === neighbor.id ? { ...c, cards: [...c.cards, ...col.cards] } : c,
+          ),
+        };
+      }
+      return { ...b, columns: remaining };
+    });
+    void snapshot;
+  }, [replaceBoard, apiError]);
+
+  const moveColumn = useCallback(
+    async (activeId: string, overId: string) => {
+      const snapshot = boardRef.current;
+      let payload: { id: string; order: number }[] = [];
+      replaceBoard((b) => {
+        const cols = [...b.columns].sort((a, c) => a.order - c.order);
+        const from = cols.findIndex((c) => c.id === activeId);
+        const to = cols.findIndex((c) => c.id === overId);
+        if (from === -1 || to === -1) return b;
+        const [moved] = cols.splice(from, 1);
+        cols.splice(to, 0, moved!);
+        const reordered = cols.map((c, i) => ({ ...c, order: i }));
+        payload = reordered.map((c) => ({ id: c.id, order: c.order }));
+        return { ...b, columns: reordered };
+      });
+      const res = await kanbanFetch("columns/reorder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ columns: payload }),
+      });
+      if (!res.ok) {
+        restoreBoard(snapshot);
+        apiError();
+      }
+    },
+    [replaceBoard, restoreBoard, apiError],
+  );
+
+  // ---------- Card ops ----------
+  const addCard = useCallback(async (columnId: string, title: string, projectIds?: string[] | null) => {
+    const ids = projectIds?.length ? projectIds : [];
+    const res = await kanbanFetch("cards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ columnId, title, projectIds: ids }),
+    });
+    if (!res.ok) {
+      apiError("Не удалось создать задачу");
+      throw new Error("Не удалось создать задачу");
+    }
+    const created = (await res.json()) as { id: string; priority: unknown; projectId?: string | null; projectIds?: string[] } & CardData;
+    const resolvedIds = created.projectIds?.length ? created.projectIds : ids;
+    const newCard: CardData = {
+      ...created,
+      projectIds: resolvedIds,
+      projectId: resolvedIds[0] ?? created.projectId ?? null,
+      priority: normalizePriority(created.priority),
+      assignees: [],
+      subtasks: [],
+      attachments: [],
+    };
+    replaceBoard((b) =>
+      recountProjects({
+        ...b,
+        columns: b.columns.map((c) =>
+          c.id === columnId ? { ...c, cards: [...c.cards, newCard] } : c,
+        ),
+      }),
+    );
+    apiSuccess("Задача создана");
+    await resortColumn(columnId);
+    return newCard.id;
+  }, [replaceBoard, apiError, apiSuccess, resortColumn]);
+
+  const updateCard = useCallback(
+    async (
+      id: string,
+      patch: Partial<Pick<CardData, "title" | "description" | "priority" | "dueDate" | "projectId" | "projectIds">>,
+    ) => {
+      const snapshot = boardRef.current;
+      replaceBoard((b) =>
+        recountProjects({
+          ...b,
+          columns: b.columns.map((c) => ({
+            ...c,
+            cards: c.cards.map((card) => {
+              if (card.id !== id) return card;
+              const next = { ...card, ...patch };
+              if (patch.projectIds !== undefined) {
+                next.projectIds = patch.projectIds;
+                next.projectId = patch.projectIds[0] ?? null;
+              }
+              return next;
+            }),
+          })),
+        }),
+      );
+      const res = await kanbanFetch(`cards/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) {
+        restoreBoard(snapshot);
+        apiError();
+        return false;
+      }
+      if (patch.priority !== undefined) {
+        const colId = boardRef.current.columns.find((c) =>
+          c.cards.some((card) => card.id === id),
+        )?.id;
+        if (colId) await resortColumn(colId);
+      }
+      return true;
+    },
+    [replaceBoard, restoreBoard, apiError, resortColumn],
+  );
+
+  const deleteCard = useCallback(async (id: string) => {
+    const snapshot = boardRef.current;
+    replaceBoard((b) => ({
+      ...b,
+      columns: b.columns.map((c) => ({ ...c, cards: c.cards.filter((card) => card.id !== id) })),
+    }));
+    setSelectedCardId((cur) => (cur === id ? null : cur));
+    const res = await kanbanFetch(`cards/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      restoreBoard(snapshot);
+      apiError("Не удалось удалить задачу");
+    }
+  }, [replaceBoard, restoreBoard, apiError]);
+
+  const moveCard = useCallback(
+    async (cardId: string, toColumnId: string, toIndex: number) => {
+      const snapshot = boardRef.current;
+      let fromColumnId: string | null = null;
+      let payload: ReorderPayload = [];
+      replaceBoard((b) => {
+        let movedCard: CardData | undefined;
+        const cols = b.columns.map((c) => {
+          if (c.cards.some((card) => card.id === cardId)) {
+            movedCard = c.cards.find((card) => card.id === cardId);
+            fromColumnId = c.id;
+            return { ...c, cards: c.cards.filter((card) => card.id !== cardId) };
+          }
+          return c;
+        });
+        if (!movedCard) return b;
+        const moved: CardData = { ...movedCard, columnId: toColumnId };
+        cols.forEach((c) => {
+          if (c.id === toColumnId) {
+            const next = [...c.cards];
+            next.splice(toIndex, 0, moved);
+            c.cards = next;
+          }
+        });
+        const result = { ...b, columns: cols };
+        payload = [];
+        for (const c of result.columns) {
+          const wasTouched = c.id === toColumnId || c.id === fromColumnId;
+          if (wasTouched) {
+            c.cards = c.cards.map((card, i) => ({ ...card, order: i }));
+            c.cards.forEach((card) =>
+              payload.push({ id: card.id, columnId: c.id, order: card.order }),
+            );
+          }
+        }
+        return result;
+      });
+      if (payload.length) {
+        const res = await kanbanFetch("cards/reorder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cards: payload }),
+        });
+        if (!res.ok) {
+          restoreBoard(snapshot);
+          apiError();
+          return;
+        }
+        if (fromColumnId) await resortColumn(fromColumnId);
+        if (toColumnId !== fromColumnId) await resortColumn(toColumnId);
+      }
+    },
+    [replaceBoard, restoreBoard, apiError, resortColumn],
+  );
+
+  // ---------- Assignees ----------
+  const addAssignee = useCallback(
+    async (cardId: string, userId: string): Promise<boolean> => {
+      const res = await kanbanFetch(`cards/${cardId}/assignees`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId }),
+      });
+      if (res.status === 400) return false;
+      if (!res.ok) {
+        apiError("Не удалось назначить ответственного");
+        return false;
+      }
+      const user = boardRef.current.users.find((u) => u.id === userId);
+      if (!user) return false;
+      const assignee: Assignee = {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        avatarColor: user.avatarColor,
+      };
+      replaceBoard((b) => ({
+        ...b,
+        columns: b.columns.map((c) => ({
+          ...c,
+          cards: c.cards.map((card) =>
+            card.id === cardId
+              ? { ...card, assignees: [...card.assignees, assignee] }
+              : card,
+          ),
+        })),
+      }));
+      return true;
+    },
+    [replaceBoard, apiError],
+  );
+
+  const removeAssignee = useCallback(
+    async (cardId: string, userId: string) => {
+      const snapshot = boardRef.current;
+      replaceBoard((b) => ({
+        ...b,
+        columns: b.columns.map((c) => ({
+          ...c,
+          cards: c.cards.map((card) =>
+            card.id === cardId
+              ? { ...card, assignees: card.assignees.filter((a) => a.id !== userId) }
+              : card,
+          ),
+        })),
+      }));
+      const res = await kanbanFetch(`cards/${cardId}/assignees?userId=${userId}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        restoreBoard(snapshot);
+        apiError();
+      }
+    },
+    [replaceBoard, restoreBoard, apiError],
+  );
+
+  // ---------- Subtasks ----------
+  const addSubtask = useCallback(async (cardId: string, title: string) => {
+    const res = await kanbanFetch("subtasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cardId, title }),
+    });
+    if (!res.ok) {
+      apiError("Не удалось добавить подзадачу");
+      return;
+    }
+    const created = (await res.json()) as Subtask;
+    replaceBoard((b) => ({
+      ...b,
+      columns: b.columns.map((c) => ({
+        ...c,
+        cards: c.cards.map((card) =>
+          card.id === cardId ? { ...card, subtasks: [...card.subtasks, created] } : card,
+        ),
+      })),
+    }));
+  }, [replaceBoard, apiError]);
+
+  const updateSubtask = useCallback(
+    async (id: string, patch: Partial<Pick<Subtask, "title" | "done">>) => {
+      const snapshot = boardRef.current;
+      replaceBoard((b) => ({
+        ...b,
+        columns: b.columns.map((c) => ({
+          ...c,
+          cards: c.cards.map((card) => ({
+            ...card,
+            subtasks: card.subtasks.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+          })),
+        })),
+      }));
+      const res = await kanbanFetch(`subtasks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) {
+        restoreBoard(snapshot);
+        apiError();
+      }
+    },
+    [replaceBoard, restoreBoard, apiError],
+  );
+
+  const deleteSubtask = useCallback(async (id: string) => {
+    const snapshot = boardRef.current;
+    replaceBoard((b) => ({
+      ...b,
+      columns: b.columns.map((c) => ({
+        ...c,
+        cards: c.cards.map((card) => ({
+          ...card,
+          subtasks: card.subtasks.filter((s) => s.id !== id),
+        })),
+      })),
+    }));
+    const res = await kanbanFetch(`subtasks/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      restoreBoard(snapshot);
+      apiError();
+    }
+  }, [replaceBoard, restoreBoard, apiError]);
+
+  const uploadAttachment = useCallback(
+    async (cardId: string, file: File): Promise<boolean> => {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await kanbanFetch(`cards/${cardId}/attachments`, {
+        method: "POST",
+        body: form,
+      });
+      if (!res.ok) {
+        apiError("Не удалось загрузить файл");
+        return false;
+      }
+      const created = (await res.json()) as Attachment;
+      replaceBoard((b) => ({
+        ...b,
+        columns: b.columns.map((c) => ({
+          ...c,
+          cards: c.cards.map((card) =>
+            card.id === cardId
+              ? { ...card, attachments: [...card.attachments, created] }
+              : card,
+          ),
+        })),
+      }));
+      return true;
+    },
+    [replaceBoard, apiError],
+  );
+
+  const deleteAttachment = useCallback(
+    async (attachmentId: string) => {
+      const snapshot = boardRef.current;
+      replaceBoard((b) => ({
+        ...b,
+        columns: b.columns.map((c) => ({
+          ...c,
+          cards: c.cards.map((card) => ({
+            ...card,
+            attachments: card.attachments.filter((a) => a.id !== attachmentId),
+          })),
+        })),
+      }));
+      const res = await kanbanFetch(`attachments/${attachmentId}`, { method: "DELETE" });
+      if (!res.ok) {
+        restoreBoard(snapshot);
+        apiError("Не удалось удалить файл");
+      }
+    },
+    [replaceBoard, restoreBoard, apiError],
+  );
+
+  const selectCard = useCallback((id: string | null) => setSelectedCardId(id), []);
+  const selectProject = useCallback((id: string | null) => setSelectedProjectId(id), []);
+
+  const addProject = useCallback(
+    async (data: {
+      title: string;
+      description?: string | null;
+      url?: string | null;
+      status?: ProjectData["status"];
+    }) => {
+      const res = await kanbanFetch("projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          boardId: boardRef.current.id,
+          ...data,
+        }),
+      });
+      if (!res.ok) {
+        apiError("Не удалось создать проект");
+        return null;
+      }
+      const created = (await res.json()) as ProjectData;
+      replaceBoard((b) => ({
+        ...b,
+        projects: [
+          ...b.projects,
+          { ...created, taskCount: 0 },
+        ],
+      }));
+      apiSuccess("Проект создан");
+      return created.id;
+    },
+    [replaceBoard, apiError, apiSuccess],
+  );
+
+  const updateProject = useCallback(
+    async (
+      id: string,
+      patch: Partial<Pick<ProjectData, "title" | "description" | "url" | "status" | "color">>,
+    ) => {
+      const snapshot = boardRef.current;
+      replaceBoard((b) => ({
+        ...b,
+        projects: b.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+      }));
+      const res = await kanbanFetch(`projects/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) {
+        restoreBoard(snapshot);
+        apiError();
+        return false;
+      }
+      return true;
+    },
+    [replaceBoard, restoreBoard, apiError],
+  );
+
+  const deleteProject = useCallback(
+    async (id: string) => {
+      const snapshot = boardRef.current;
+      replaceBoard((b) =>
+        recountProjects({
+          ...b,
+          projects: b.projects.filter((p) => p.id !== id),
+          columns: b.columns.map((c) => ({
+            ...c,
+            cards: c.cards.map((card) => {
+              const ids = getCardProjectIds(card).filter((pid) => pid !== id);
+              return {
+                ...card,
+                projectIds: ids,
+                projectId: ids[0] ?? null,
+              };
+            }),
+          })),
+        }),
+      );
+      setSelectedProjectId((cur) => (cur === id ? null : cur));
+      const res = await kanbanFetch(`projects/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        restoreBoard(snapshot);
+        apiError("Не удалось удалить проект");
+      }
+    },
+    [replaceBoard, restoreBoard, apiError],
+  );
+
+  const value = useMemo<BoardContextValue>(
+    () => ({
+      board,
+      filters,
+      hasActiveFilters,
+      filterStats,
+      myBoardUserId,
+      visibleCardsByColumn,
+      selectedCardId,
+      selectCard,
+      selectedProjectId,
+      selectProject,
+      toast,
+      clearToast,
+      setFilters,
+      resetFilters,
+      addColumn,
+      renameColumn,
+      deleteColumn,
+      moveColumn,
+      addCard,
+      updateCard,
+      deleteCard,
+      moveCard,
+      addAssignee,
+      removeAssignee,
+      addSubtask,
+      updateSubtask,
+      deleteSubtask,
+      uploadAttachment,
+      deleteAttachment,
+      addProject,
+      updateProject,
+      deleteProject,
+    }),
+    [
+      board,
+      filters,
+      hasActiveFilters,
+      filterStats,
+      myBoardUserId,
+      visibleCardsByColumn,
+      selectedCardId,
+      selectCard,
+      selectedProjectId,
+      selectProject,
+      toast,
+      clearToast,
+      setFilters,
+      resetFilters,
+      addColumn,
+      renameColumn,
+      deleteColumn,
+      moveColumn,
+      addCard,
+      updateCard,
+      deleteCard,
+      moveCard,
+      addAssignee,
+      removeAssignee,
+      addSubtask,
+      updateSubtask,
+      deleteSubtask,
+      uploadAttachment,
+      deleteAttachment,
+      addProject,
+      updateProject,
+      deleteProject,
+    ],
+  );
+
+  return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
+}
+
+export function useBoard() {
+  const ctx = useContext(BoardContext);
+  if (!ctx) throw new Error("useBoard must be used within BoardProvider");
+  return ctx;
+}

@@ -20,8 +20,8 @@ modules:
   - id: board
     name: Доска
     sku: internal
-    base_url: https://kanban.worldcashbox.ru
-    menu_path: /
+    base_url: https://office.worldcashbox.ru/board
+    menu_path: /board
     description: Канбан задач команды
   - id: content
     name: Контент
