@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "apps" / "api"))
 from sqlalchemy import select  # noqa: E402
 
 from app.database import SessionLocal  # noqa: E402
+from app.fio import apply_fio, format_fio, split_fio  # noqa: E402
 from app.models import User  # noqa: E402
 from app.security import hash_password  # noqa: E402
 
@@ -29,7 +30,9 @@ ALL_MODULES = ["knowledge", "board", "content", "analytics", "mailings", "site"]
 TEAM = [
     {
         "email": "karishavl@bk.ru",
-        "name": "Анищенко Карина Александровна",
+        "last_name": "Анищенко",
+        "first_name": "Карина",
+        "middle_name": "Александровна",
         "role": "admin",
         "modules": ALL_MODULES,
         "phone": "+7 (924) 730-21-18",
@@ -40,7 +43,9 @@ TEAM = [
     },
     {
         "email": "laumetsdima@mail.ru",
-        "name": "Лаумец Дмитрий Михайлович",
+        "last_name": "Лаумец",
+        "first_name": "Дмитрий",
+        "middle_name": "Михайлович",
         "role": "admin",
         "modules": ALL_MODULES,
         "phone": "+7 (962) 091-32-78",
@@ -51,7 +56,9 @@ TEAM = [
     },
     {
         "email": "sobchak347@gmail.com",
-        "name": "Шутов Иван Павлович",
+        "last_name": "Шутов",
+        "first_name": "Иван",
+        "middle_name": "Павлович",
         "role": "admin",
         "modules": ALL_MODULES,
         "phone": "+7 (919) 534-54-76",
@@ -62,7 +69,9 @@ TEAM = [
     },
     {
         "email": "ai3137800@gmail.com",
-        "name": "Иванова Александра Валерьевна",
+        "last_name": "Иванова",
+        "first_name": "Александра",
+        "middle_name": "Валерьевна",
         "role": "manager",
         "modules": ["knowledge"],
         "phone": "+7 (908) 459-20-65",
@@ -73,7 +82,9 @@ TEAM = [
     },
     {
         "email": "valeria@worldcashbox.ru",
-        "name": "Канаева Валерия Дмитриевна",
+        "last_name": "Канаева",
+        "first_name": "Валерия",
+        "middle_name": "Дмитриевна",
         "role": "manager",
         "modules": ["knowledge", "content", "site"],
         "saby_id": "125423",
@@ -82,7 +93,9 @@ TEAM = [
     },
     {
         "email": "lyasya15@mail.ru",
-        "name": "Борисова Алина Юрьевна",
+        "last_name": "Борисова",
+        "first_name": "Алина",
+        "middle_name": "Юрьевна",
         "role": "manager",
         "modules": ["knowledge"],
         "phone": "+7 (902) 068-55-85",
@@ -116,7 +129,17 @@ async def main() -> None:
                     if existing:
                         break
             if existing:
-                existing.name = row["name"]
+                last = row.get("last_name")
+                first = row.get("first_name")
+                middle = row.get("middle_name")
+                if not first and row.get("name"):
+                    last, first, middle = split_fio(row["name"])
+                apply_fio(
+                    existing,
+                    last_name=last or "",
+                    first_name=first or "",
+                    middle_name=middle or "",
+                )
                 existing.role = row["role"]
                 existing.modules = list(row["modules"])
                 if row.get("phone"):
@@ -142,17 +165,25 @@ async def main() -> None:
                 updated.append(
                     {
                         "email": existing.email,
-                        "name": row["name"],
+                        "name": existing.name,
                         "password": None,
                         "note": "profile synced from team seed",
                     }
                 )
                 continue
+            last = row.get("last_name") or ""
+            first = row.get("first_name") or ""
+            middle = row.get("middle_name") or ""
+            if not first and row.get("name"):
+                last, first, middle = split_fio(row["name"])
             password = token_urlsafe(12)
             db.add(
                 User(
                     email=email,
-                    name=row["name"],
+                    last_name=last,
+                    first_name=first,
+                    middle_name=middle,
+                    name=format_fio(last, first, middle),
                     phone=row.get("phone") or "",
                     phone_ext=row.get("phone_ext") or "",
                     role=row["role"],
@@ -163,7 +194,9 @@ async def main() -> None:
                     org_id="wcb",
                 )
             )
-            created.append({"email": email, "name": row["name"], "password": password})
+            created.append(
+                {"email": email, "name": format_fio(last, first, middle), "password": password}
+            )
         await db.commit()
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)

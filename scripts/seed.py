@@ -34,6 +34,7 @@ from app.models import (  # noqa: F401
     ResourceLink,
     User,
 )
+from app.fio import apply_fio, split_fio
 from app.security import hash_password
 from app.services import partner_leads as partner_leads_svc
 
@@ -194,6 +195,9 @@ async def ensure_schema() -> None:
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_ext VARCHAR(32) NOT NULL DEFAULT ''",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS bitrix_id VARCHAR(64)",
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS saby_id VARCHAR(64)",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(100) NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(100) NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_name VARCHAR(100) NOT NULL DEFAULT ''",
             "ALTER TABLE counterparties ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE counterparties ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE projects ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
@@ -203,6 +207,24 @@ async def ensure_schema() -> None:
             "ALTER TABLE resources ADD COLUMN IF NOT EXISTS stack_order INTEGER NOT NULL DEFAULT 0",
         ):
             await conn.execute(text(stmt))
+
+    # Backfill FIO parts from legacy single `name` (Фамилия Имя Отчество).
+    async with SessionLocal() as db:
+        rows = (
+            await db.execute(
+                select(User).where(
+                    User.deleted_at.is_(None),
+                    User.first_name == "",
+                    User.name != "",
+                )
+            )
+        ).scalars().all()
+        for u in rows:
+            last, first, middle = split_fio(u.name)
+            apply_fio(u, last_name=last, first_name=first, middle_name=middle)
+        if rows:
+            await db.commit()
+            print(f"Backfilled FIO for {len(rows)} user(s)")
 
 
 async def main() -> None:
@@ -237,6 +259,9 @@ async def main() -> None:
                 User(
                     email=settings.seed_admin_email,
                     password_hash=hash_password(settings.seed_admin_password),
+                    last_name="",
+                    first_name="Админ",
+                    middle_name="",
                     name="Админ",
                     role="admin",
                     org_id="wcb",

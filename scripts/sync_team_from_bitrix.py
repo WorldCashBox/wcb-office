@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "apps" / "api"))
 from sqlalchemy import select  # noqa: E402
 
 from app.database import SessionLocal  # noqa: E402
+from app.fio import apply_fio, split_fio  # noqa: E402
 from app.models import User  # noqa: E402
 
 # Match by current Office email → Bitrix-sourced fields.
@@ -84,7 +85,8 @@ async def main() -> None:
                 continue
 
             before = {"email": user.email, "name": user.name}
-            user.name = row["name"]
+            last, first, middle = split_fio(row["name"])
+            apply_fio(user, last_name=last, first_name=first, middle_name=middle)
             new_email = row.get("email")
             if new_email:
                 new_email = new_email.lower().strip()

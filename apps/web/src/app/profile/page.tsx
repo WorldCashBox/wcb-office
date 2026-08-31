@@ -19,11 +19,18 @@ const MODULE_LABEL: Record<string, string> = {
   chat: "Чаты с сайта",
 };
 
-function initials(name: string): string {
+function initials(name: string, lastName?: string, firstName?: string): string {
+  const last = (lastName || "").trim();
+  const first = (firstName || "").trim();
+  if (last && first) return (last[0] + first[0]).toUpperCase();
+  if (last || first) {
+    const one = last || first;
+    return one.slice(0, 2).toUpperCase();
+  }
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 function roleClass(role: string): string {
@@ -41,7 +48,9 @@ function formatApiError(err: unknown, fallback: string): string {
 
 export default function ProfilePage() {
   const [me, setMe] = useState<User | null>(null);
-  const [name, setName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [middleName, setMiddleName] = useState("");
   const [phone, setPhone] = useState("");
   const [phoneExt, setPhoneExt] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -54,14 +63,20 @@ export default function ProfilePage() {
   const [contactsNotice, setContactsNotice] = useState("");
   const [passwordNotice, setPasswordNotice] = useState("");
 
+  function applyUser(u: User) {
+    setMe(u);
+    setLastName(u.last_name ?? "");
+    setFirstName(u.first_name ?? "");
+    setMiddleName(u.middle_name ?? "");
+    setPhone(u.phone ?? "");
+    setPhoneExt(u.phone_ext ?? "");
+  }
+
   async function load() {
     setError("");
     try {
       const u = await api<User>("/api/v1/auth/me");
-      setMe(u);
-      setName(u.name);
-      setPhone(u.phone ?? "");
-      setPhoneExt(u.phone_ext ?? "");
+      applyUser(u);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось загрузить профиль");
     } finally {
@@ -79,7 +94,9 @@ export default function ProfilePage() {
 
   const contactsDirty =
     !!me &&
-    (name.trim() !== me.name ||
+    (lastName.trim() !== (me.last_name ?? "") ||
+      firstName.trim() !== (me.first_name ?? "") ||
+      middleName.trim() !== (me.middle_name ?? "") ||
       phone.trim() !== (me.phone ?? "") ||
       phoneExt.trim() !== (me.phone_ext ?? ""));
 
@@ -93,15 +110,14 @@ export default function ProfilePage() {
       const updated = await api<User>("/api/v1/auth/me", {
         method: "PATCH",
         body: JSON.stringify({
-          name: name.trim(),
+          last_name: lastName.trim(),
+          first_name: firstName.trim(),
+          middle_name: middleName.trim(),
           phone: phone.trim(),
           phone_ext: phoneExt.trim(),
         }),
       });
-      setMe(updated);
-      setName(updated.name);
-      setPhone(updated.phone ?? "");
-      setPhoneExt(updated.phone_ext ?? "");
+      applyUser(updated);
       setContactsNotice("Контакты сохранены");
     } catch (err) {
       setError(formatApiError(err, "Не удалось сохранить контакты"));
@@ -175,7 +191,7 @@ export default function ProfilePage() {
             className={`people-avatar people-avatar--${role} profile__avatar`}
             aria-hidden
           >
-            {initials(me.name)}
+            {initials(me.name, me.last_name, me.first_name)}
           </span>
           <div className="profile__identity-text">
             <h1 className="page-title">{me.name}</h1>
@@ -212,19 +228,43 @@ export default function ProfilePage() {
               <h2 id="profile-contacts-title" className="profile__panel-title">
                 Контакты
               </h2>
-              <p className="profile__panel-lead">Имя и телефоны в Office. Email меняет администратор.</p>
+              <p className="profile__panel-lead">ФИО и телефоны в Office. Email меняет администратор.</p>
             </div>
             <div className="profile__grid">
               <label className="field">
+                Фамилия
+                <input
+                  value={lastName}
+                  onChange={(e) => {
+                    setLastName(e.target.value);
+                    setContactsNotice("");
+                  }}
+                  autoComplete="family-name"
+                  disabled={contactsBusy}
+                />
+              </label>
+              <label className="field">
                 Имя
                 <input
-                  value={name}
+                  value={firstName}
                   onChange={(e) => {
-                    setName(e.target.value);
+                    setFirstName(e.target.value);
                     setContactsNotice("");
                   }}
                   required
-                  autoComplete="name"
+                  autoComplete="given-name"
+                  disabled={contactsBusy}
+                />
+              </label>
+              <label className="field">
+                Отчество
+                <input
+                  value={middleName}
+                  onChange={(e) => {
+                    setMiddleName(e.target.value);
+                    setContactsNotice("");
+                  }}
+                  autoComplete="additional-name"
                   disabled={contactsBusy}
                 />
               </label>
@@ -262,7 +302,7 @@ export default function ProfilePage() {
               <button
                 className="btn btn-primary"
                 type="submit"
-                disabled={contactsBusy || !contactsDirty || !name.trim()}
+                disabled={contactsBusy || !contactsDirty || !firstName.trim()}
               >
                 {contactsBusy ? "Сохранение…" : "Сохранить контакты"}
               </button>

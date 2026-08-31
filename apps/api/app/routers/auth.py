@@ -7,6 +7,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.models import User
 from app.rate_limit import allow as rate_allow
+from app.fio import apply_fio
 from app.schemas import LoginRequest, MeUpdateIn, PublicConfig, TokenResponse, UserOut
 from app.security import (
     ACCESS_COOKIE,
@@ -150,16 +151,21 @@ async def update_me(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UserOut:
-    """Self-service: name/phone and optional password change. Not roles or modules."""
+    """Self-service: FIO/phone and optional password change. Not roles or modules."""
     changed: list[str] = []
 
-    if payload.name is not None:
-        name = payload.name.strip()
-        if not name:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name cannot be empty")
-        if name != user.name:
-            user.name = name
-            changed.append("name")
+    if payload.last_name is not None or payload.first_name is not None or payload.middle_name is not None:
+        next_first = payload.first_name if payload.first_name is not None else user.first_name
+        if not (next_first or "").strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Имя не может быть пустым")
+        changed.extend(
+            apply_fio(
+                user,
+                last_name=payload.last_name,
+                first_name=payload.first_name,
+                middle_name=payload.middle_name,
+            )
+        )
 
     if payload.phone is not None:
         phone = payload.phone.strip()

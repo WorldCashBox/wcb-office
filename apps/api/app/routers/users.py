@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import require_roles
 from app.models import User, UserRole
+from app.fio import apply_fio, format_fio
 from app.schemas import UserOut
 from app.security import hash_password
 from app.services import audit as audit_svc
@@ -24,7 +25,9 @@ ALL_MODULE_IDS = frozenset(
 
 class UserCreateIn(BaseModel):
     email: EmailStr
-    name: str = Field(min_length=1, max_length=255)
+    last_name: str = Field(default="", max_length=100)
+    first_name: str = Field(min_length=1, max_length=100)
+    middle_name: str = Field(default="", max_length=100)
     phone: str = Field(default="", max_length=64)
     phone_ext: str = Field(default="", max_length=32)
     role: str = UserRole.MANAGER.value
@@ -33,7 +36,9 @@ class UserCreateIn(BaseModel):
 
 
 class UserUpdateIn(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=255)
+    last_name: str | None = Field(default=None, max_length=100)
+    first_name: str | None = Field(default=None, max_length=100)
+    middle_name: str | None = Field(default=None, max_length=100)
     phone: str | None = Field(default=None, max_length=64)
     phone_ext: str | None = Field(default=None, max_length=32)
     role: str | None = None
@@ -99,9 +104,17 @@ async def create_user(
         temp_password = token_urlsafe(12)
         password = temp_password
 
+    last_name = payload.last_name.strip()
+    first_name = payload.first_name.strip()
+    middle_name = payload.middle_name.strip()
+    if not first_name:
+        raise HTTPException(status_code=400, detail="Имя не может быть пустым")
     user = User(
         email=email,
-        name=payload.name.strip(),
+        last_name=last_name,
+        first_name=first_name,
+        middle_name=middle_name,
+        name=format_fio(last_name, first_name, middle_name),
         phone=payload.phone.strip(),
         phone_ext=payload.phone_ext.strip(),
         role=_validate_role(payload.role),
@@ -143,8 +156,16 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if payload.name is not None:
-        user.name = payload.name.strip()
+    if payload.last_name is not None or payload.first_name is not None or payload.middle_name is not None:
+        next_first = payload.first_name if payload.first_name is not None else user.first_name
+        if not (next_first or "").strip():
+            raise HTTPException(status_code=400, detail="Имя не может быть пустым")
+        apply_fio(
+            user,
+            last_name=payload.last_name,
+            first_name=payload.first_name,
+            middle_name=payload.middle_name,
+        )
     if payload.phone is not None:
         user.phone = payload.phone.strip()
     if payload.phone_ext is not None:

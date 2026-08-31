@@ -26,7 +26,9 @@ type RoleFilter = "all" | RoleId;
 type UserCreateOut = User & { temporary_password?: string | null };
 
 type Draft = {
-  name: string;
+  last_name: string;
+  first_name: string;
+  middle_name: string;
   email: string;
   phone: string;
   phone_ext: string;
@@ -43,7 +45,9 @@ type Notice = {
 };
 
 const emptyDraft = (): Draft => ({
-  name: "",
+  last_name: "",
+  first_name: "",
+  middle_name: "",
   email: "",
   phone: "",
   phone_ext: "",
@@ -60,11 +64,18 @@ function moduleLabel(id: string): string {
   return MODULE_OPTIONS.find((m) => m.id === id)?.label ?? id;
 }
 
-function initials(name: string): string {
+function initials(name: string, lastName?: string, firstName?: string): string {
+  const last = (lastName || "").trim();
+  const first = (firstName || "").trim();
+  if (last && first) return (last[0] + first[0]).toUpperCase();
+  if (last || first) {
+    const one = last || first;
+    return one.slice(0, 2).toUpperCase();
+  }
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 function toggleModule(list: string[], id: string): string[] {
@@ -85,8 +96,8 @@ export default function UsersPage() {
   const [q, setQ] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [copied, setCopied] = useState(false);
-  const addNameRef = useRef<HTMLInputElement>(null);
-  const editNameRef = useRef<HTMLInputElement>(null);
+  const addFirstNameRef = useRef<HTMLInputElement>(null);
+  const editFirstNameRef = useRef<HTMLInputElement>(null);
 
   async function load() {
     setError("");
@@ -114,13 +125,13 @@ export default function UsersPage() {
 
   useEffect(() => {
     if (adding) {
-      requestAnimationFrame(() => addNameRef.current?.focus());
+      requestAnimationFrame(() => addFirstNameRef.current?.focus());
     }
   }, [adding]);
 
   useEffect(() => {
     if (editingId) {
-      requestAnimationFrame(() => editNameRef.current?.focus());
+      requestAnimationFrame(() => editFirstNameRef.current?.focus());
     }
   }, [editingId]);
 
@@ -155,7 +166,9 @@ export default function UsersPage() {
     setNotice(null);
     try {
       const body: Record<string, unknown> = {
-        name: draft.name.trim(),
+        last_name: draft.last_name.trim(),
+        first_name: draft.first_name.trim(),
+        middle_name: draft.middle_name.trim(),
         email: draft.email.trim(),
         phone: draft.phone.trim(),
         phone_ext: draft.phone_ext.trim(),
@@ -191,7 +204,9 @@ export default function UsersPage() {
     setAdding(false);
     setEditingId(u.id);
     setEditDraft({
-      name: u.name,
+      last_name: u.last_name || "",
+      first_name: u.first_name || "",
+      middle_name: u.middle_name || "",
       email: u.email,
       phone: u.phone || "",
       phone_ext: u.phone_ext || "",
@@ -214,7 +229,9 @@ export default function UsersPage() {
     setNotice(null);
     try {
       const body: Record<string, unknown> = {
-        name: editDraft.name.trim(),
+        last_name: editDraft.last_name.trim(),
+        first_name: editDraft.first_name.trim(),
+        middle_name: editDraft.middle_name.trim(),
         phone: editDraft.phone.trim(),
         phone_ext: editDraft.phone_ext.trim(),
         role: editDraft.role,
@@ -367,13 +384,29 @@ export default function UsersPage() {
             <h2 className="people-form__title">Новый человек</h2>
             <div className="people-form__grid">
               <label className="field">
+                Фамилия
+                <input
+                  value={draft.last_name}
+                  onChange={(e) => setDraft({ ...draft, last_name: e.target.value })}
+                  autoComplete="family-name"
+                />
+              </label>
+              <label className="field">
                 Имя
                 <input
-                  ref={addNameRef}
-                  value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  ref={addFirstNameRef}
+                  value={draft.first_name}
+                  onChange={(e) => setDraft({ ...draft, first_name: e.target.value })}
                   required
-                  autoComplete="name"
+                  autoComplete="given-name"
+                />
+              </label>
+              <label className="field">
+                Отчество
+                <input
+                  value={draft.middle_name}
+                  onChange={(e) => setDraft({ ...draft, middle_name: e.target.value })}
+                  autoComplete="additional-name"
                 />
               </label>
               <label className="field">
@@ -537,14 +570,35 @@ export default function UsersPage() {
                     <form className="people-form people-form--inline" onSubmit={saveEdit}>
                       <div className="people-form__grid">
                         <label className="field">
+                          Фамилия
+                          <input
+                            value={editDraft.last_name}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, last_name: e.target.value })
+                            }
+                            autoComplete="family-name"
+                          />
+                        </label>
+                        <label className="field">
                           Имя
                           <input
-                            ref={editNameRef}
-                            value={editDraft.name}
+                            ref={editFirstNameRef}
+                            value={editDraft.first_name}
                             onChange={(e) =>
-                              setEditDraft({ ...editDraft, name: e.target.value })
+                              setEditDraft({ ...editDraft, first_name: e.target.value })
                             }
                             required
+                            autoComplete="given-name"
+                          />
+                        </label>
+                        <label className="field">
+                          Отчество
+                          <input
+                            value={editDraft.middle_name}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, middle_name: e.target.value })
+                            }
+                            autoComplete="additional-name"
                           />
                         </label>
                         <label className="field">
@@ -643,7 +697,7 @@ export default function UsersPage() {
                   ) : (
                     <div className="people-row">
                       <span className={`people-avatar people-avatar--${role}`} aria-hidden="true">
-                        {initials(u.name)}
+                        {initials(u.name, u.last_name, u.first_name)}
                       </span>
                       <div className="people-row__main">
                         <div className="people-row__title-line">

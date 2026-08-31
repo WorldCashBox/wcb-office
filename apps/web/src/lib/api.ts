@@ -11,6 +11,9 @@ export type User = {
   id: string;
   email: string;
   name: string;
+  last_name?: string;
+  first_name?: string;
+  middle_name?: string;
   phone?: string;
   phone_ext?: string;
   role: string;

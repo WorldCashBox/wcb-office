@@ -13,6 +13,9 @@ class UserOut(BaseModel):
     id: str
     email: str
     name: str
+    last_name: str = ""
+    first_name: str = ""
+    middle_name: str = ""
     phone: str = ""
     phone_ext: str = ""
     role: str
@@ -25,7 +28,9 @@ class UserOut(BaseModel):
 class MeUpdateIn(BaseModel):
     """Self-service profile: contacts and/or password. Role/modules/email are admin-only."""
 
-    name: str | None = Field(default=None, min_length=1, max_length=255)
+    last_name: str | None = Field(default=None, max_length=100)
+    first_name: str | None = Field(default=None, max_length=100)
+    middle_name: str | None = Field(default=None, max_length=100)
     phone: str | None = Field(default=None, max_length=64)
     phone_ext: str | None = Field(default=None, max_length=32)
     current_password: str | None = None
@@ -35,6 +40,15 @@ class MeUpdateIn(BaseModel):
     def password_needs_current(self) -> "MeUpdateIn":
         if self.password is not None and not self.current_password:
             raise ValueError("current_password is required to set a new password")
+        return self
+
+    @model_validator(mode="after")
+    def fio_needs_first_name(self) -> "MeUpdateIn":
+        fio_touched = (
+            self.last_name is not None or self.first_name is not None or self.middle_name is not None
+        )
+        if fio_touched and self.first_name is not None and not self.first_name.strip():
+            raise ValueError("Имя не может быть пустым")
         return self
 
 

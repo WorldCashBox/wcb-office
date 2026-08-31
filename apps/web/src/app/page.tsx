@@ -73,13 +73,14 @@ export default function HomePage() {
 
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
+  const greetName = user?.first_name?.trim() || "";
 
   return (
     <Shell userName={user?.name}>
       <header className="dash-head">
         <h1 className="page-title">
           {hello}
-          {user?.name ? `, ${user.name.split(" ")[0]}` : ""}
+          {greetName ? `, ${greetName}` : ""}
         </h1>
         <p className="page-lead">Модули слева. Здесь — поиск по базе и быстрый доступ.</p>
       </header>
