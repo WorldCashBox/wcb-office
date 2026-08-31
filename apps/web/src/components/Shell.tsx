@@ -281,7 +281,7 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
           <button
             type="button"
             className="sidebar-rail"
-            aria-label="Показать меню"
+            aria-label="Показать навигацию"
             aria-expanded={sidebarPeek}
             aria-controls="office-sidebar"
             onFocus={() => setSidebarPeek(true)}
@@ -303,21 +303,21 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
             setSidebarPeek(false);
           }}
         >
-          <div className="sidebar__brand">
-            <BrandLockup showOfficeBadge />
-          </div>
-          {nav}
-          <div className="sidebar__foot">
+          <div className="sidebar__head">
+            <div className="sidebar__brand">
+              <BrandLockup showOfficeBadge />
+            </div>
             <button
               type="button"
               className="sidebar-pin"
               aria-pressed={sidebarPinned}
+              title={sidebarPinned ? "Скрыть панель" : "Закрепить панель"}
               onClick={() => setPinned(!sidebarPinned)}
             >
-              {sidebarPinned ? "Скрыть меню" : "Закрепить меню"}
+              {sidebarPinned ? "Скрыть" : "Закрепить"}
             </button>
-            <ThemeToggle />
           </div>
+          {nav}
         </aside>
       </div>
 
@@ -325,7 +325,7 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
         <button
           type="button"
           className="nav-backdrop"
-          aria-label="Закрыть меню"
+          aria-label="Закрыть навигацию"
           onClick={() => setMenuOpen(false)}
         />
       ) : null}
@@ -339,9 +339,10 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
             aria-controls="office-sidebar-drawer"
             onClick={() => setMenuOpen((v) => !v)}
           >
-            Меню
+            Разделы
           </button>
           <div className="topbar-user">
+            <ThemeToggle />
             <NotificationBell />
             {displayName ? (
               <Link
@@ -361,14 +362,17 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
       </div>
 
       {menuOpen ? (
-        <div id="office-sidebar-drawer" className="sidebar-drawer" role="dialog" aria-modal="true" aria-label="Меню">
+        <div
+          id="office-sidebar-drawer"
+          className="sidebar-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Разделы"
+        >
           <div className="sidebar__brand">
             <BrandLockup showOfficeBadge />
           </div>
           {nav}
-          <div className="sidebar__foot">
-            <ThemeToggle />
-          </div>
         </div>
       ) : null}
     </div>

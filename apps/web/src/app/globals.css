@@ -223,6 +223,19 @@ select {
   padding: 0.25rem 0.4rem 0.5rem;
 }
 
+.sidebar__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.sidebar__head .sidebar__brand {
+  min-width: 0;
+  flex: 1;
+  padding-bottom: 0.25rem;
+}
+
 .sidebar__foot {
   margin-top: auto;
   padding: 0.35rem 0.4rem 0;
@@ -232,18 +245,18 @@ select {
 }
 
 .sidebar-pin {
-  width: 100%;
-  text-align: left;
+  flex: none;
   border: 0;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 500;
-  padding: 0.45rem 0.65rem;
+  padding: 0.4rem 0.55rem;
   border-radius: var(--radius-sm);
   cursor: pointer;
   min-height: 2.4rem;
+  white-space: nowrap;
   transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color);
 }
 
@@ -933,6 +946,23 @@ html[data-theme="dark"] .dash-row__action {
 
 .theme-toggle:hover {
   background: var(--nav-hover);
+  color: var(--ink);
+}
+
+.topbar-user .theme-toggle {
+  width: auto;
+  text-align: center;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 0.85rem;
+  padding: 0.45rem 0.75rem;
+  min-height: 2.5rem;
+}
+
+.topbar-user .theme-toggle:hover {
+  background: var(--nav-hover);
+  border-color: var(--border-strong);
   color: var(--ink);
 }
 
