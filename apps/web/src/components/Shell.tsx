@@ -7,6 +7,19 @@ import { api, clearLegacyToken } from "@/lib/api";
 import { BrandLockup } from "@/components/BrandLockup";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import {
+  IconAnalytics,
+  IconAudit,
+  IconBoard,
+  IconContent,
+  IconExternal,
+  IconKnowledge,
+  IconLeads,
+  IconMailings,
+  IconOverview,
+  IconPeople,
+  IconSite,
+} from "@/components/NavIcons";
 import { rememberRecent } from "@/lib/recent";
 
 const SIDEBAR_MODE_KEY = "wcb_office_sidebar_mode";
@@ -43,10 +56,13 @@ function writeSidebarMode(mode: SidebarMode) {
   }
 }
 
+type NavIcon = (props?: { size?: number; className?: string }) => React.ReactElement;
+
 type NavItem = {
   id: string;
   href: string;
   label: string;
+  icon: NavIcon;
   external: boolean;
   /** If set, item is shown only when user has this module (or id === "office"). */
   moduleId?: string;
@@ -60,6 +76,7 @@ const NAV: NavItem[] = [
     id: "office",
     href: "/",
     label: "Обзор",
+    icon: IconOverview,
     external: false,
     match: (p) => p === "/",
   },
@@ -68,6 +85,7 @@ const NAV: NavItem[] = [
     moduleId: "knowledge",
     href: "/kb",
     label: "База",
+    icon: IconKnowledge,
     external: false,
     match: (p) => p.startsWith("/kb"),
   },
@@ -76,6 +94,7 @@ const NAV: NavItem[] = [
     moduleId: "analytics",
     href: "/analytics",
     label: "Аналитика",
+    icon: IconAnalytics,
     external: false,
     match: (p) => p.startsWith("/analytics"),
   },
@@ -84,6 +103,7 @@ const NAV: NavItem[] = [
     moduleId: "mailings",
     href: "/mailings",
     label: "Рассылки",
+    icon: IconMailings,
     external: false,
     match: (p) => p.startsWith("/mailings"),
   },
@@ -92,6 +112,7 @@ const NAV: NavItem[] = [
     moduleId: "content",
     href: "https://hub.worldcashbox.ru",
     label: "Контент",
+    icon: IconContent,
     external: true,
   },
   {
@@ -99,6 +120,7 @@ const NAV: NavItem[] = [
     moduleId: "board",
     href: "/board",
     label: "Доска",
+    icon: IconBoard,
     external: false,
     match: (p) => p.startsWith("/board"),
   },
@@ -107,12 +129,14 @@ const NAV: NavItem[] = [
     moduleId: "site",
     href: "https://worldcashbox.ru/admin",
     label: "Сайт",
+    icon: IconSite,
     external: true,
   },
   {
     id: "users",
     href: "/users",
     label: "Люди",
+    icon: IconPeople,
     external: false,
     adminOnly: true,
     match: (p) => p.startsWith("/users"),
@@ -121,6 +145,7 @@ const NAV: NavItem[] = [
     id: "partner-leads",
     href: "/partner-leads",
     label: "Заявки",
+    icon: IconLeads,
     external: false,
     adminOnly: true,
     match: (p) => p.startsWith("/partner-leads"),
@@ -129,6 +154,7 @@ const NAV: NavItem[] = [
     id: "audit",
     href: "/audit",
     label: "Журнал",
+    icon: IconAudit,
     external: false,
     adminOnly: true,
     match: (p) => p.startsWith("/audit"),
@@ -275,7 +301,23 @@ export function Shell({ children, title, userName, userModules, userRole }: Shel
       <ul className="side-nav__list">
         {visibleNav.map((item) => {
           const active = !item.external && item.match ? item.match(pathname) : false;
-          const className = `side-nav__link${active ? " is-active" : ""}`;
+          const className = `side-nav__link${active ? " is-active" : ""}${
+            item.external ? " is-external" : ""
+          }`;
+          const Icon = item.icon;
+          const body = (
+            <>
+              <span className="side-nav__icon">
+                <Icon size={18} />
+              </span>
+              <span className="side-nav__label">{item.label}</span>
+              {item.external ? (
+                <span className="side-nav__external" title="Откроется в новой вкладке">
+                  <IconExternal size={13} />
+                </span>
+              ) : null}
+            </>
+          );
           if (item.external) {
             return (
               <li key={item.id}>
@@ -284,9 +326,10 @@ export function Shell({ children, title, userName, userModules, userRole }: Shel
                   href={item.href}
                   target="_blank"
                   rel="noreferrer"
+                  aria-label={`${item.label}, откроется в новой вкладке`}
                   onClick={() => onNavClick(item)}
                 >
-                  {item.label}
+                  {body}
                 </a>
               </li>
             );
@@ -294,7 +337,7 @@ export function Shell({ children, title, userName, userModules, userRole }: Shel
           return (
             <li key={item.id}>
               <Link className={className} href={item.href} onClick={() => onNavClick(item)}>
-                {item.label}
+                {body}
               </Link>
             </li>
           );
