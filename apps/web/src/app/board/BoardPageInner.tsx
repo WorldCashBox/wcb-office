@@ -5,11 +5,18 @@ import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 import { kanbanFetch } from "@/lib/kanban/api";
-import { BOARD_ID, type BoardData } from "@/lib/kanban/types";
-import { normalizePriority, sessionFromOfficeEmail } from "@/lib/kanban/utils";
+import { BOARD_ID, type BoardData, type Assignee } from "@/lib/kanban/types";
+import { normalizePriority, sessionFromOfficeUser } from "@/lib/kanban/utils";
 import { BoardProvider } from "@/components/board/BoardProvider";
 import { BoardApp } from "@/components/board/BoardApp";
 import { rememberRecent } from "@/lib/recent";
+
+type DirectoryUser = {
+  id: string;
+  email: string;
+  name: string;
+  first_name?: string;
+};
 
 function normalizeBoard(raw: BoardData): BoardData {
   return {
@@ -47,23 +54,55 @@ export default function BoardPageInner() {
       href: "/board",
       external: false,
     });
-    Promise.all([api<User>("/api/v1/auth/me"), kanbanFetch(`boards/${BOARD_ID}`)])
-      .then(async ([u, boardRes]) => {
-        setUser(u);
+
+    (async () => {
+      try {
+        const me = await api<User>("/api/v1/auth/me");
+        setUser(me);
+
+        const directory = await api<DirectoryUser[]>("/api/v1/users/directory");
+        const syncRes = await kanbanFetch("users/sync", {
+          method: "POST",
+          body: JSON.stringify({
+            users: directory.map((u) => ({
+              id: u.id,
+              name: u.name,
+              email: u.email,
+            })),
+          }),
+        });
+        if (!syncRes.ok) {
+          const text = await syncRes.text();
+          throw new Error(text || `Синхронизация сотрудников (${syncRes.status})`);
+        }
+        const syncJson = (await syncRes.json()) as { users?: Assignee[] };
+
+        const boardRes = await kanbanFetch(`boards/${BOARD_ID}`);
         if (!boardRes.ok) {
           const text = await boardRes.text();
           throw new Error(text || `Доска недоступна (${boardRes.status})`);
         }
-        const data = (await boardRes.json()) as BoardData;
-        setBoard(normalizeBoard(data));
-      })
-      .catch((e: Error) => setError(e.message || "Ошибка загрузки"))
-      .finally(() => setLoading(false));
+        const data = normalizeBoard((await boardRes.json()) as BoardData);
+        if (syncJson.users?.length) {
+          data.users = syncJson.users.map((u) => ({
+            id: u.id,
+            name: u.name,
+            email: u.email ?? null,
+            avatarColor: u.avatarColor,
+          }));
+        }
+        setBoard(data);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Ошибка загрузки");
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, []);
 
   const sessionUser = useMemo(() => {
     if (!user) return null;
-    return sessionFromOfficeEmail(user.email, user.name, user.role);
+    return sessionFromOfficeUser(user);
   }, [user]);
 
   const allowed = !!user?.modules?.includes("board");
@@ -76,7 +115,7 @@ export default function BoardPageInner() {
         <p className="error">{error}</p>
       ) : !allowed ? (
         <p className="error">Нет доступа к модулю доски</p>
-      ) : !board ? (
+      ) : !board || !sessionUser ? (
         <p className="error">Доска не найдена</p>
       ) : (
         <BoardProvider initialBoard={board} sessionUser={sessionUser}>

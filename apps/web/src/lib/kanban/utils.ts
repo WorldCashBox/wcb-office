@@ -88,41 +88,25 @@ export function formatRelativeTime(ts: number): string {
   return new Date(ts).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
 }
 
-/** Office email → kanban auth username for «мои задачи». */
-const EMAIL_TO_AUTH: Record<string, { id: string; username: string }> = {
-  "karina@worldcashbox.ru": { id: "auth-karina", username: "karina" },
-  "ivan@worldcashbox.ru": { id: "auth-vanya", username: "ваня" },
-  "dmitry@worldcashbox.ru": { id: "auth-logos", username: "logos" },
-  "karishavl@bk.ru": { id: "auth-karina", username: "karina" },
-  "sobchak347@gmail.com": { id: "auth-vanya", username: "ваня" },
-  "laumetsdima@mail.ru": { id: "auth-logos", username: "logos" },
-  "admin@worldcashbox.ru": { id: "auth-logos", username: "logos" },
-};
-
-const AUTH_TO_BOARD_USER: Record<string, string> = {
-  karina: "user-karina",
-  logos: "user-dimchik",
-  dmitry: "user-dimchik",
-  ваня: "user-vanya",
-  vanya: "user-vanya",
-  ivan: "user-vanya",
-};
-
-export function sessionFromOfficeEmail(
-  email: string,
-  name: string,
-  role: string,
-): { id: string; username: string; name: string; role: "admin" | "user" } | null {
-  const mapped = EMAIL_TO_AUTH[email.trim().toLowerCase()];
-  if (!mapped) return null;
+/** Сессия доски = пользователь Office (id = UUID). */
+export function sessionFromOfficeUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  first_name?: string;
+  role: string;
+}): { id: string; username: string; name: string; role: "admin" | "user" } {
+  const email = user.email.trim().toLowerCase();
+  const short = (user.first_name || "").trim();
   return {
-    id: mapped.id,
-    username: mapped.username,
-    name: name || mapped.username,
-    role: role === "admin" ? "admin" : "user",
+    id: user.id,
+    username: email,
+    name: short || user.name || email,
+    role: user.role === "admin" ? "admin" : "user",
   };
 }
 
-export function boardUserIdForAuthUsername(username: string): string | null {
-  return AUTH_TO_BOARD_USER[username.trim().toLowerCase()] ?? null;
+/** Id «Мои» = Office UUID сессии. */
+export function boardUserIdForSession(session: { id: string } | null): string | null {
+  return session?.id ?? null;
 }

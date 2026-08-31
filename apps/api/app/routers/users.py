@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import require_roles
+from app.dependencies import get_current_user, require_roles
 from app.models import User, UserRole
 from app.fio import apply_fio, format_fio
 from app.schemas import UserOut
@@ -21,6 +21,14 @@ ALLOWED_ROLES = {r.value for r in UserRole}
 ALL_MODULE_IDS = frozenset(
     {"knowledge", "board", "content", "analytics", "mailings", "site", "chat"}
 )
+DIRECTORY_SKIP_EMAILS = frozenset({"admin@worldcashbox.ru"})
+
+
+class DirectoryUserOut(BaseModel):
+    id: str
+    email: str
+    name: str
+    first_name: str = ""
 
 
 class UserCreateIn(BaseModel):
@@ -72,6 +80,35 @@ def _validate_modules(modules: list[str]) -> list[str]:
         if mid not in cleaned:
             cleaned.append(mid)
     return cleaned
+
+
+@router.get("/directory", response_model=list[DirectoryUserOut])
+async def list_directory(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[DirectoryUserOut]:
+    """Каталог сотрудников для доски и других модулей (без админ-полей)."""
+    rows = (
+        await db.execute(select(User).where(User.deleted_at.is_(None)).order_by(User.name))
+    ).scalars().all()
+    out: list[DirectoryUserOut] = []
+    for u in rows:
+        email = (u.email or "").strip().lower()
+        if email in DIRECTORY_SKIP_EMAILS:
+            continue
+        if email.startswith("bot-") or email.startswith("bot@"):
+            continue
+        first = (u.first_name or "").strip()
+        display = first or (u.name or "").strip() or email
+        out.append(
+            DirectoryUserOut(
+                id=u.id,
+                email=email,
+                name=display,
+                first_name=first,
+            )
+        )
+    return out
 
 
 @router.get("", response_model=list[UserOut])

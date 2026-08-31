@@ -22,7 +22,7 @@ import type {
   Subtask,
 } from "@/lib/kanban/types";
 import {
-  boardUserIdForAuthUsername,
+  boardUserIdForSession,
   cardHasNoProjects,
   cardMatchesProjectFilter,
   dueState,
@@ -182,7 +182,7 @@ export function BoardProvider({
   );
 
   const myBoardUserId = useMemo(
-    () => (sessionUser ? boardUserIdForAuthUsername(sessionUser.username) : null),
+    () => boardUserIdForSession(sessionUser),
     [sessionUser],
   );
 
