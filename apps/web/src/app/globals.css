@@ -55,8 +55,10 @@
   --radius-sm: 7px;
   --font: "Onest", ui-sans-serif, system-ui, sans-serif;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-color: ease;
   --sidebar-w: 15.5rem;
+  --sidebar-rail-w: 0.75rem;
   --z-header: 40;
   --z-sidebar: 50;
   --z-backdrop: 45;
@@ -200,6 +202,10 @@ select {
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
 }
 
+.sidebar-host {
+  display: contents;
+}
+
 .sidebar {
   position: sticky;
   top: 0;
@@ -220,6 +226,112 @@ select {
 .sidebar__foot {
   margin-top: auto;
   padding: 0.35rem 0.4rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.sidebar-pin {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  min-height: 2.4rem;
+  transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color);
+}
+
+.sidebar-pin:hover {
+  background: var(--nav-hover);
+  color: var(--ink);
+}
+
+.sidebar-rail {
+  display: none;
+}
+
+@media (min-width: 801px) {
+  html[data-sidebar="unpinned"] .shell,
+  .shell.is-sidebar-unpinned {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-sidebar="unpinned"] .sidebar-host,
+  .shell.is-sidebar-unpinned .sidebar-host {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: var(--sidebar-rail-w);
+    z-index: var(--z-sidebar);
+  }
+
+  html[data-sidebar="unpinned"] .shell.is-sidebar-peek .sidebar-host,
+  .shell.is-sidebar-unpinned.is-sidebar-peek .sidebar-host {
+    width: var(--sidebar-w);
+  }
+
+  html[data-sidebar="unpinned"] .sidebar,
+  .shell.is-sidebar-unpinned .sidebar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--sidebar-w);
+    height: 100%;
+    transform: translateX(-100%);
+    transition: transform 240ms var(--ease-drawer);
+    box-shadow: none;
+  }
+
+  html[data-sidebar="unpinned"] .shell.is-sidebar-peek .sidebar,
+  .shell.is-sidebar-unpinned.is-sidebar-peek .sidebar {
+    transform: translateX(0);
+    box-shadow: 10px 0 32px color-mix(in srgb, var(--ink) 12%, transparent);
+  }
+
+  html[data-sidebar="unpinned"] .sidebar-rail,
+  .shell.is-sidebar-unpinned .sidebar-rail {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--sidebar-rail-w);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    z-index: 2;
+  }
+
+  html[data-sidebar="unpinned"] .sidebar-rail::after,
+  .shell.is-sidebar-unpinned .sidebar-rail::after {
+    content: "";
+    position: absolute;
+    top: 28%;
+    bottom: 28%;
+    left: 0;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: color-mix(in srgb, var(--brand-600) 65%, transparent);
+    opacity: 0.85;
+    transition: opacity 140ms var(--ease-color);
+  }
+
+  html[data-sidebar="unpinned"] .shell.is-sidebar-peek .sidebar-rail,
+  .shell.is-sidebar-unpinned.is-sidebar-peek .sidebar-rail {
+    pointer-events: none;
+  }
+
+  html[data-sidebar="unpinned"] .shell.is-sidebar-peek .sidebar-rail::after,
+  .shell.is-sidebar-unpinned.is-sidebar-peek .sidebar-rail::after {
+    opacity: 0;
+  }
 }
 
 .side-nav__label {
@@ -1870,7 +1982,13 @@ a.card-btn {
     grid-template-columns: 1fr;
   }
 
-  .sidebar {
+  .sidebar-host {
+    display: contents;
+  }
+
+  .sidebar,
+  .sidebar-pin,
+  .sidebar-rail {
     display: none;
   }
 
@@ -1911,6 +2029,11 @@ a.card-btn {
 
   .an-spinner {
     animation: none;
+  }
+
+  html[data-sidebar="unpinned"] .sidebar,
+  .shell.is-sidebar-unpinned .sidebar {
+    transition: none;
   }
 }
 

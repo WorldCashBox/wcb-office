@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken } from "@/lib/api";
@@ -8,6 +8,8 @@ import { BrandLockup } from "@/components/BrandLockup";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { rememberRecent } from "@/lib/recent";
+
+const SIDEBAR_PIN_KEY = "wcb_office_sidebar_pinned";
 
 type NavItem = {
   id: string;
@@ -123,10 +125,22 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
   const pathname = usePathname();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(true);
+  const [sidebarPeek, setSidebarPeek] = useState(false);
   const [modules, setModules] = useState<string[] | undefined>(userModules);
   const [role, setRole] = useState<string | undefined>(userRole);
   const [displayName, setDisplayName] = useState<string | undefined>(userName);
   const titleId = useId();
+
+  useLayoutEffect(() => {
+    try {
+      const pinned = localStorage.getItem(SIDEBAR_PIN_KEY) !== "0";
+      setSidebarPinned(pinned);
+      document.documentElement.setAttribute("data-sidebar", pinned ? "pinned" : "unpinned");
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   useEffect(() => {
     if (userModules) setModules(userModules);
@@ -149,16 +163,30 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
 
   useEffect(() => {
     setMenuOpen(false);
+    setSidebarPeek(false);
   }, [pathname]);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !(sidebarPeek && !sidebarPinned)) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key !== "Escape") return;
+      if (menuOpen) setMenuOpen(false);
+      if (sidebarPeek && !sidebarPinned) setSidebarPeek(false);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen]);
+  }, [menuOpen, sidebarPeek, sidebarPinned]);
+
+  function setPinned(next: boolean) {
+    setSidebarPinned(next);
+    setSidebarPeek(false);
+    try {
+      localStorage.setItem(SIDEBAR_PIN_KEY, next ? "1" : "0");
+      document.documentElement.setAttribute("data-sidebar", next ? "pinned" : "unpinned");
+    } catch {
+      /* ignore */
+    }
+  }
 
   async function logout() {
     try {
@@ -227,16 +255,71 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
   );
 
   return (
-    <div className={`shell${menuOpen ? " is-nav-open" : ""}`}>
-      <aside className="sidebar" aria-label="Навигация офиса">
-        <div className="sidebar__brand">
-          <BrandLockup showOfficeBadge />
-        </div>
-        {nav}
-        <div className="sidebar__foot">
-          <ThemeToggle />
-        </div>
-      </aside>
+    <div
+      className={[
+        "shell",
+        menuOpen ? "is-nav-open" : "",
+        sidebarPinned ? "" : "is-sidebar-unpinned",
+        !sidebarPinned && sidebarPeek ? "is-sidebar-peek" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      <div
+        className="sidebar-host"
+        onMouseEnter={() => {
+          if (!sidebarPinned) setSidebarPeek(true);
+        }}
+        onMouseLeave={(e) => {
+          if (sidebarPinned) return;
+          const active = document.activeElement;
+          if (active && e.currentTarget.contains(active)) return;
+          setSidebarPeek(false);
+        }}
+      >
+        {!sidebarPinned ? (
+          <button
+            type="button"
+            className="sidebar-rail"
+            aria-label="Показать меню"
+            aria-expanded={sidebarPeek}
+            aria-controls="office-sidebar"
+            onFocus={() => setSidebarPeek(true)}
+            onClick={() => setSidebarPeek(true)}
+          />
+        ) : null}
+
+        <aside
+          id="office-sidebar"
+          className="sidebar"
+          aria-label="Навигация офиса"
+          onFocusCapture={() => {
+            if (!sidebarPinned) setSidebarPeek(true);
+          }}
+          onBlurCapture={(e) => {
+            if (sidebarPinned) return;
+            const next = e.relatedTarget as Node | null;
+            if (next && e.currentTarget.contains(next)) return;
+            setSidebarPeek(false);
+          }}
+        >
+          <div className="sidebar__brand">
+            <BrandLockup showOfficeBadge />
+          </div>
+          {nav}
+          <div className="sidebar__foot">
+            <button
+              type="button"
+              className="sidebar-pin"
+              aria-pressed={sidebarPinned}
+              onClick={() => setPinned(!sidebarPinned)}
+            >
+              {sidebarPinned ? "Скрыть меню" : "Закрепить меню"}
+            </button>
+            <ThemeToggle />
+          </div>
+        </aside>
+      </div>
 
       {menuOpen ? (
         <button
