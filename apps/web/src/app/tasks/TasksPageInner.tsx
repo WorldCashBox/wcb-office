@@ -9,6 +9,7 @@ import { BOARD_ID, type BoardData, type Assignee } from "@/lib/kanban/types";
 import { normalizePriority, sessionFromOfficeUser } from "@/lib/kanban/utils";
 import { BoardProvider } from "@/components/board/BoardProvider";
 import { BoardApp } from "@/components/board/BoardApp";
+import { TasksViewTabs } from "@/components/board/TasksViewTabs";
 import { rememberRecent } from "@/lib/recent";
 
 type DirectoryUser = {
@@ -118,7 +119,13 @@ export default function TasksPageInner() {
   const allowed = !!user?.modules?.includes("board");
 
   return (
-    <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role}>
+    <Shell
+      title="Задачи"
+      topbarExtra={<TasksViewTabs />}
+      userName={user?.name}
+      userModules={user?.modules}
+      userRole={user?.role}
+    >
       {loading ? (
         <p className="empty-hint">Загружаем задачи…</p>
       ) : error ? (

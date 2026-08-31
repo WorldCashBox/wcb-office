@@ -171,12 +171,21 @@ type ShellProps = {
   children: React.ReactNode;
   /** Override topbar title (entity name on detail pages). */
   title?: string;
+  /** Extra controls in the topbar (e.g. view switcher). */
+  topbarExtra?: React.ReactNode;
   userName?: string;
   userModules?: string[];
   userRole?: string;
 };
 
-export function Shell({ children, title, userName, userModules, userRole }: ShellProps) {
+export function Shell({
+  children,
+  title,
+  topbarExtra,
+  userName,
+  userModules,
+  userRole,
+}: ShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -498,6 +507,7 @@ export function Shell({ children, title, userName, userModules, userRole }: Shel
           ) : (
             <span className="topbar-title topbar-title--spacer" aria-hidden />
           )}
+          {topbarExtra ? <div className="topbar-extra">{topbarExtra}</div> : null}
           <div className="topbar-user">
             <ThemeToggle />
             <NotificationBell />
