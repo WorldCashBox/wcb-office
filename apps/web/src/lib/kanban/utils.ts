@@ -223,16 +223,24 @@ export const PLAN_STAGE_LABEL: Record<PlanStage, string> = {
   due: "На срок",
 };
 
-/** Активное сопровождение без срока в выбранном горизонте (не дублирует верхний план). */
+/**
+ * На фоне — сопровождение, не попавшее в план по сроку:
+ * - «В ожидании» (ждём внешнее, срок необязателен);
+ * - «В процессе» / «На проверке» только если срок задан, но вне горизонта.
+ * Без срока в работе — не фон, смотреть на доске.
+ */
 export function isBackgroundTask(
   columnTitle: string,
   dueDate: string | null,
   horizon: PlanHorizon,
   ref: Date = new Date(),
 ): boolean {
+  if (isInPlan(columnTitle, dueDate, horizon, ref)) return false;
+
   const kind = columnKind(columnTitle);
-  if (!isActiveColumnKind(kind)) return false;
-  return !isInPlan(columnTitle, dueDate, horizon, ref);
+  if (kind === "waiting") return true;
+  if (kind === "doing" || kind === "review") return !!dueDate;
+  return false;
 }
 
 export function parseTasksView(raw: string | null): TasksView {
