@@ -622,13 +622,6 @@ export default function MailingsPage() {
 
   return (
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
-      <header className="dash-head">
-        <h1 className="page-title">Рассылки</h1>
-        <p className="page-lead">
-          Загрузите список клиентов, напишите предложение и отправьте. Сначала — тест себе.
-        </p>
-      </header>
-
       {loading ? <p className="empty-hint">Загружаем…</p> : null}
       {error ? (
         <p className="error" role="alert">

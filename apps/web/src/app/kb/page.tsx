@@ -260,7 +260,6 @@ function KnowledgeInner() {
     <Shell userName={user?.name}>
       <div className="kb-index">
         <header className="kb-index__head">
-          <h1 className="page-title">Техкарты</h1>
           <button
             className="btn btn-primary"
             type="button"

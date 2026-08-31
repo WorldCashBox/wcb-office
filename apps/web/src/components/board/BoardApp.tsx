@@ -7,7 +7,7 @@ import { BoardToolbar } from "./BoardToolbar";
 import { CardModal } from "./CardModal";
 
 export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
-  const { board, selectCard, toast, clearToast } = useBoard();
+  const { selectCard, toast, clearToast } = useBoard();
 
   useEffect(() => {
     if (deepCardId) selectCard(deepCardId);
@@ -21,12 +21,6 @@ export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
 
   return (
     <div className="board">
-      <header className="board-head">
-        <div>
-          <h1 className="page-title">{board.title}</h1>
-          <p className="page-lead">Фронт работ команды — колонки, ответственные, приоритеты.</p>
-        </div>
-      </header>
       <BoardToolbar />
       <div className="board-canvas">
         <Board />

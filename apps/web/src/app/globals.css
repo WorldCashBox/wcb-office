@@ -857,6 +857,14 @@ html[data-theme="dark"] .brand-lockup__subtitle {
   margin-bottom: 1.15rem;
 }
 
+.dash-hello {
+  margin: 0;
+  font-size: clamp(1.45rem, 1.1vw + 1.15rem, 1.75rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
 .dash-search {
   display: flex;
   gap: 0.5rem;
@@ -1157,15 +1165,9 @@ html[data-theme="dark"] .badge--ours {
 .kb-index__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 0.75rem;
   margin-bottom: 1rem;
-}
-
-.kb-index__head .page-title {
-  margin: 0;
-  font-weight: 700;
-  letter-spacing: -0.02em;
 }
 
 .kb-toolbar {
@@ -2157,14 +2159,10 @@ a.card-btn {
 .an-top {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: flex-end;
   gap: 0.75rem 1.25rem;
   margin-bottom: 0.75rem;
-}
-
-.an-top__title .page-lead {
-  margin-top: 0.15rem;
 }
 
 .an-top__controls {
@@ -2680,18 +2678,10 @@ html[data-theme="dark"] .an-ext:hover {
 /* —— People (SSO access) —— */
 .people__head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: flex-end;
   gap: 0.85rem;
   margin-bottom: 1.15rem;
-}
-
-.people__head .page-title {
-  margin-bottom: 0.25rem;
-}
-
-.people__head-text {
-  min-width: 0;
 }
 
 .people-toolbar {
@@ -3331,9 +3321,9 @@ html[data-theme="dark"] .audit-pill--reveal {
 .pl-head {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 1rem;
-  align-items: flex-start;
+  align-items: center;
 }
 
 .pl-head__actions {
@@ -4253,8 +4243,12 @@ html[data-theme="dark"] .audit-pill--reveal {
   min-width: 0;
 }
 
-.profile__identity-text .page-title {
+.profile__name {
   margin: 0 0 0.2rem;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
   text-wrap: balance;
 }
 
@@ -4265,6 +4259,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   gap: 0.35rem 0.45rem;
   margin: 0;
   font-size: 0.92rem;
+  color: var(--muted);
 }
 
 .profile__meta-sep {

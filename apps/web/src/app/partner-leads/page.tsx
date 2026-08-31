@@ -168,13 +168,6 @@ export default function PartnerLeadsPage() {
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="pl-page">
         <header className="pl-head">
-          <div>
-            <h1 className="pl-title">Партнёрские заявки Bitrix</h1>
-            <p className="pl-lead">
-              Бот смотрит только общую ленту со слотом «Ещё можно взять» и кнопкой «Взять заявку».
-              Список «В работе» не трогает. Лимит на день — как в партнёрке Bitrix.
-            </p>
-          </div>
           <div className="pl-head__actions">
             <button type="button" className="btn btn--ghost" onClick={() => load()} disabled={busy}>
               Обновить

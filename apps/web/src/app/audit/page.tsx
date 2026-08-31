@@ -122,9 +122,6 @@ export default function AuditPage() {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
         <div className="audit">
-          <header className="people__head">
-            <h1 className="page-title">Журнал</h1>
-          </header>
           <div className="people-denied" role="status">
             <p className="people-denied__title">Только для администраторов</p>
             <p className="people-denied__text">
@@ -140,12 +137,6 @@ export default function AuditPage() {
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="audit">
         <header className="people__head">
-          <div className="people__head-text">
-            <h1 className="page-title">Журнал</h1>
-            <p className="page-lead">
-              Кто что менял и кто открывал секреты. Записи только добавляются, не правятся.
-            </p>
-          </div>
           <button
             className="btn"
             type="button"

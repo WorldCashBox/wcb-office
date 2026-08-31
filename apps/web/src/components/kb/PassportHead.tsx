@@ -41,7 +41,7 @@ function isEmptyPassportValue(value: ReactNode): boolean {
 
 export function PassportHead({
   entity,
-  title,
+  title: _title,
   chip,
   meta,
   actions,
@@ -63,10 +63,11 @@ export function PassportHead({
 
   return (
     <header className={`kb-detail-head kb-detail-head--${entity} kb-passport`}>
-      <div className="kb-detail-head__top">
-        <h1 className="page-title">{title}</h1>
-        {actions ? <div className="kb-detail-actions">{actions}</div> : null}
-      </div>
+      {actions ? (
+        <div className="kb-detail-head__top">
+          <div className="kb-detail-actions">{actions}</div>
+        </div>
+      ) : null}
       <p className="kb-detail-meta">
         <span className={`kb-entity-chip kb-entity-chip--${entity}`}>{chip}</span>
         {meta}

@@ -303,9 +303,6 @@ export default function UsersPage() {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
         <div className="people">
-          <header className="people__head">
-            <h1 className="page-title">Люди</h1>
-          </header>
           <div className="people-denied" role="status">
             <p className="people-denied__title">Только для администраторов</p>
             <p className="people-denied__text">
@@ -322,10 +319,6 @@ export default function UsersPage() {
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="people">
         <header className="people__head">
-          <div className="people__head-text">
-            <h1 className="page-title">Люди</h1>
-            <p className="page-lead">Кто входит в Office SSO и к каким модулям имеет доступ.</p>
-          </div>
           <button
             className="btn btn-primary"
             type="button"

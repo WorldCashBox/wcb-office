@@ -306,7 +306,7 @@ export default function ResourceDetailPage() {
       : "Сайт";
 
   return (
-    <Shell userName={user?.name}>
+    <Shell userName={user?.name} title={resource?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
         <Link href="/kb">Техкарты</Link>
         <span aria-hidden="true">/</span>
@@ -438,7 +438,6 @@ export default function ResourceDetailPage() {
           ) : (
             <form className="kb-edit" onSubmit={onSave}>
               <p className="kb-edit-eyebrow">Правка ресурса</p>
-              <h1 className="page-title">{resource.name}</h1>
               <div className="kb-edit__quick">
                 <label className="field">
                   Название

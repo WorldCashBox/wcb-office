@@ -78,11 +78,10 @@ export default function HomePage() {
   return (
     <Shell userName={user?.name}>
       <header className="dash-head">
-        <h1 className="page-title">
+        <p className="dash-hello">
           {hello}
           {greetName ? `, ${greetName}` : ""}
-        </h1>
-        <p className="page-lead">Модули слева. Здесь — поиск по базе и быстрый доступ.</p>
+        </p>
       </header>
 
       <form className="dash-search" onSubmit={onSearch} role="search">

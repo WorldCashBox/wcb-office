@@ -161,7 +161,7 @@ export default function ProfilePage() {
   if (loading) {
     return (
       <Shell>
-        <p className="page-lead">Загрузка профиля…</p>
+        <p className="empty-hint">Загрузка профиля…</p>
       </Shell>
     );
   }
@@ -170,9 +170,6 @@ export default function ProfilePage() {
     return (
       <Shell>
         <div className="profile">
-          <header className="profile__head">
-            <h1 className="page-title">Профиль</h1>
-          </header>
           <p className="error" role="alert">
             {error || "Не удалось загрузить профиль"}
           </p>
@@ -194,8 +191,8 @@ export default function ProfilePage() {
             {initials(me.name, me.last_name, me.first_name)}
           </span>
           <div className="profile__identity-text">
-            <h1 className="page-title">{me.name}</h1>
-            <p className="page-lead profile__meta">
+            <p className="profile__name">{me.name}</p>
+            <p className="profile__meta">
               <span>{me.email}</span>
               <span className="profile__meta-sep" aria-hidden>
                 ·
@@ -228,7 +225,6 @@ export default function ProfilePage() {
               <h2 id="profile-contacts-title" className="profile__panel-title">
                 Контакты
               </h2>
-              <p className="profile__panel-lead">ФИО и телефоны в Office. Email меняет администратор.</p>
             </div>
             <div className="profile__grid">
               <label className="field">
@@ -321,9 +317,6 @@ export default function ProfilePage() {
               <h2 id="profile-password-title" className="profile__panel-title">
                 Пароль
               </h2>
-              <p className="profile__panel-lead">
-                Один пароль для Office, Hub и Канбана. Минимум 8 символов.
-              </p>
             </div>
             <div className="profile__grid profile__grid--password">
               <label className="field">

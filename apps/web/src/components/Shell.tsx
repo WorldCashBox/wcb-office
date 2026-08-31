@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken } from "@/lib/api";
@@ -47,7 +47,6 @@ type NavItem = {
   id: string;
   href: string;
   label: string;
-  hint: string;
   external: boolean;
   /** If set, item is shown only when user has this module (or id === "office"). */
   moduleId?: string;
@@ -61,7 +60,6 @@ const NAV: NavItem[] = [
     id: "office",
     href: "/",
     label: "Обзор",
-    hint: "Дашборд",
     external: false,
     match: (p) => p === "/",
   },
@@ -70,7 +68,6 @@ const NAV: NavItem[] = [
     moduleId: "knowledge",
     href: "/kb",
     label: "База",
-    hint: "Техкарты",
     external: false,
     match: (p) => p.startsWith("/kb"),
   },
@@ -79,7 +76,6 @@ const NAV: NavItem[] = [
     moduleId: "analytics",
     href: "/analytics",
     label: "Аналитика",
-    hint: "Метрика",
     external: false,
     match: (p) => p.startsWith("/analytics"),
   },
@@ -88,7 +84,6 @@ const NAV: NavItem[] = [
     moduleId: "mailings",
     href: "/mailings",
     label: "Рассылки",
-    hint: "Email",
     external: false,
     match: (p) => p.startsWith("/mailings"),
   },
@@ -97,7 +92,6 @@ const NAV: NavItem[] = [
     moduleId: "content",
     href: "https://hub.worldcashbox.ru",
     label: "Контент",
-    hint: "Content Hub",
     external: true,
   },
   {
@@ -105,7 +99,6 @@ const NAV: NavItem[] = [
     moduleId: "board",
     href: "/board",
     label: "Доска",
-    hint: "Канбан",
     external: false,
     match: (p) => p.startsWith("/board"),
   },
@@ -114,14 +107,12 @@ const NAV: NavItem[] = [
     moduleId: "site",
     href: "https://worldcashbox.ru/admin",
     label: "Сайт",
-    hint: "Админка",
     external: true,
   },
   {
     id: "users",
     href: "/users",
     label: "Люди",
-    hint: "Доступы",
     external: false,
     adminOnly: true,
     match: (p) => p.startsWith("/users"),
@@ -130,7 +121,6 @@ const NAV: NavItem[] = [
     id: "partner-leads",
     href: "/partner-leads",
     label: "Заявки",
-    hint: "Партнёрка Bitrix",
     external: false,
     adminOnly: true,
     match: (p) => p.startsWith("/partner-leads"),
@@ -139,21 +129,28 @@ const NAV: NavItem[] = [
     id: "audit",
     href: "/audit",
     label: "Журнал",
-    hint: "Действия",
     external: false,
     adminOnly: true,
     match: (p) => p.startsWith("/audit"),
   },
 ];
 
+function titleFromPath(pathname: string): string {
+  if (pathname.startsWith("/profile")) return "Профиль";
+  const hit = NAV.find((item) => !item.external && item.match?.(pathname));
+  return hit?.label ?? "";
+}
+
 type ShellProps = {
   children: React.ReactNode;
+  /** Override topbar title (entity name on detail pages). */
+  title?: string;
   userName?: string;
   userModules?: string[];
   userRole?: string;
 };
 
-export function Shell({ children, userName, userModules, userRole }: ShellProps) {
+export function Shell({ children, title, userName, userModules, userRole }: ShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -163,12 +160,12 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
   const [modules, setModules] = useState<string[] | undefined>(userModules);
   const [role, setRole] = useState<string | undefined>(userRole);
   const [displayName, setDisplayName] = useState<string | undefined>(userName);
-  const titleId = useId();
 
   const overlay = sidebarMode !== "pinned";
   const navVisible = sidebarMode === "pinned" || sidebarOpen;
   const showRail = sidebarMode === "hover" && !sidebarOpen;
   const showBackdrop = overlay && sidebarOpen && (sidebarMode === "manual" || openedByButton);
+  const pageTitle = (title ?? titleFromPath(pathname)).trim();
 
   useLayoutEffect(() => {
     const mode = readSidebarMode();
@@ -274,10 +271,7 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
   const menuExpanded = mobileOpen || (overlay ? sidebarOpen : true);
 
   const nav = (
-    <nav className="side-nav" aria-labelledby={titleId}>
-      <p id={titleId} className="side-nav__label">
-        Модули
-      </p>
+    <nav className="side-nav" aria-label="Модули">
       <ul className="side-nav__list">
         {visibleNav.map((item) => {
           const active = !item.external && item.match ? item.match(pathname) : false;
@@ -292,8 +286,7 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
                   rel="noreferrer"
                   onClick={() => onNavClick(item)}
                 >
-                  <span className="side-nav__name">{item.label}</span>
-                  <span className="side-nav__hint">{item.hint}</span>
+                  {item.label}
                 </a>
               </li>
             );
@@ -301,8 +294,7 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
           return (
             <li key={item.id}>
               <Link className={className} href={item.href} onClick={() => onNavClick(item)}>
-                <span className="side-nav__name">{item.label}</span>
-                <span className="side-nav__hint">{item.hint}</span>
+                {item.label}
               </Link>
             </li>
           );
@@ -458,6 +450,11 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
           >
             Меню
           </button>
+          {pageTitle ? (
+            <h1 className="topbar-title">{pageTitle}</h1>
+          ) : (
+            <span className="topbar-title topbar-title--spacer" aria-hidden />
+          )}
           <div className="topbar-user">
             <ThemeToggle />
             <NotificationBell />

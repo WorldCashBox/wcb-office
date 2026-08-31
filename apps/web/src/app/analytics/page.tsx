@@ -284,11 +284,6 @@ export default function AnalyticsPage() {
     <Shell userName={user?.name}>
       <div className={`an${isRefreshing ? " is-refreshing" : ""}`}>
         <header className="an-top">
-          <div className="an-top__title">
-            <h1 className="page-title">Аналитика</h1>
-            <p className="page-lead">Метрика и Вебмастер по сайтам WCB</p>
-          </div>
-
           <div className="an-top__controls">
             <div className="an-period" role="group" aria-label="Период">
               {DAY_OPTIONS.map((d) => (

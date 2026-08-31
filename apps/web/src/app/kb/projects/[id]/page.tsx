@@ -145,7 +145,7 @@ export default function ProjectDetailPage() {
     })) || [];
 
   return (
-    <Shell userName={user?.name}>
+    <Shell userName={user?.name} title={data?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
         <Link href="/kb">Техкарты</Link>
         <span aria-hidden="true">/</span>
@@ -218,7 +218,6 @@ export default function ProjectDetailPage() {
           ) : (
             <form className="kb-edit" onSubmit={onSave}>
               <p className="kb-edit-eyebrow">Правка проекта</p>
-              <h1 className="page-title">{data.name}</h1>
               <div className="kb-edit__quick">
                 <label className="field">
                   Название
