@@ -220,20 +220,24 @@ select {
 }
 
 .sidebar__brand {
-  padding: 0.25rem 0.4rem 0.5rem;
+  padding: 0.25rem 0.15rem 0.25rem 0.4rem;
 }
 
 .sidebar__head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.35rem;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
 }
 
 .sidebar__head .sidebar__brand {
   min-width: 0;
   flex: 1;
-  padding-bottom: 0.25rem;
+  overflow: hidden;
+}
+
+.sidebar__head .brand-lockup {
+  max-width: 100%;
 }
 
 .sidebar__foot {
@@ -246,23 +250,32 @@ select {
 
 .sidebar-pin {
   flex: none;
-  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  min-width: 2.4rem;
+  min-height: 2.4rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 500;
-  padding: 0.4rem 0.55rem;
-  border-radius: var(--radius-sm);
   cursor: pointer;
-  min-height: 2.4rem;
-  white-space: nowrap;
-  transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color);
+  transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color),
+    border-color 140ms var(--ease-color);
 }
 
 .sidebar-pin:hover {
   background: var(--nav-hover);
   color: var(--ink);
+  border-color: var(--border);
+}
+
+.sidebar-pin__icon {
+  display: flex;
+  line-height: 0;
 }
 
 .sidebar-rail {
@@ -441,6 +454,31 @@ html[data-theme="dark"] .side-nav__link.is-active {
 .menu-toggle {
   display: none;
   margin-right: auto;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-color), border-color 140ms var(--ease-color),
+    color 140ms var(--ease-color);
+}
+
+.menu-toggle:hover {
+  background: var(--nav-hover);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.menu-toggle__icon {
+  display: flex;
+  line-height: 0;
 }
 
 .topbar-user {
@@ -929,41 +967,32 @@ html[data-theme="dark"] .dash-row__action {
 }
 
 .theme-toggle {
-  width: 100%;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 500;
-  padding: 0.45rem 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-secondary);
   cursor: pointer;
-  min-height: 2.4rem;
-  transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color);
+  transition: background-color 140ms var(--ease-color), border-color 140ms var(--ease-color),
+    color 140ms var(--ease-color);
 }
 
 .theme-toggle:hover {
   background: var(--nav-hover);
-  color: var(--ink);
-}
-
-.topbar-user .theme-toggle {
-  width: auto;
-  text-align: center;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink-secondary);
-  font-size: 0.85rem;
-  padding: 0.45rem 0.75rem;
-  min-height: 2.5rem;
-}
-
-.topbar-user .theme-toggle:hover {
-  background: var(--nav-hover);
   border-color: var(--border-strong);
   color: var(--ink);
+}
+
+.theme-toggle__icon {
+  display: flex;
+  line-height: 0;
 }
 
 .field {
@@ -1960,10 +1989,6 @@ a.card-btn {
   position: absolute;
   top: 1rem;
   right: 1rem;
-}
-
-.login-theme .theme-toggle {
-  width: auto;
 }
 
 .login-wrap {

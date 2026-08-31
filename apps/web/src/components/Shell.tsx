@@ -311,10 +311,44 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
               type="button"
               className="sidebar-pin"
               aria-pressed={sidebarPinned}
+              aria-label={sidebarPinned ? "Скрыть панель" : "Закрепить панель"}
               title={sidebarPinned ? "Скрыть панель" : "Закрепить панель"}
               onClick={() => setPinned(!sidebarPinned)}
             >
-              {sidebarPinned ? "Скрыть" : "Закрепить"}
+              <span className="sidebar-pin__icon" aria-hidden>
+                {sidebarPinned ? (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                    <path
+                      d="M4 4.75h9.5A2.75 2.75 0 0 1 16.25 7.5v9A2.75 2.75 0 0 1 13.5 19.25H4"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M13.5 4.75v14.5M8.25 9.5 5.75 12l2.5 2.5"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                    <path
+                      d="M15 4.75v4.2l2.7 2.7V14H6.3v-2.35L9 8.95V4.75"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M12 14v5.25"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                )}
+              </span>
             </button>
           </div>
           {nav}
@@ -334,12 +368,33 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
         <header className="topbar">
           <button
             type="button"
-            className="btn btn-ghost menu-toggle"
+            className="menu-toggle"
             aria-expanded={menuOpen}
             aria-controls="office-sidebar-drawer"
+            aria-label={menuOpen ? "Закрыть разделы" : "Открыть разделы"}
             onClick={() => setMenuOpen((v) => !v)}
           >
-            Разделы
+            <span className="menu-toggle__icon" aria-hidden>
+              {menuOpen ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M6.5 6.5l11 11M17.5 6.5l-11 11"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M4.5 7h15M4.5 12h15M4.5 17h15"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              )}
+            </span>
           </button>
           <div className="topbar-user">
             <ThemeToggle />
