@@ -97,6 +97,10 @@ const EMAIL_TO_AUTH: Record<string, { id: string; username: string }> = {
   "karina@worldcashbox.ru": { id: "auth-karina", username: "karina" },
   "ivan@worldcashbox.ru": { id: "auth-vanya", username: "ваня" },
   "dmitry@worldcashbox.ru": { id: "auth-logos", username: "logos" },
+  "karishavl@bk.ru": { id: "auth-karina", username: "karina" },
+  "sobchak347@gmail.com": { id: "auth-vanya", username: "ваня" },
+  "laumetsdima@mail.ru": { id: "auth-logos", username: "logos" },
+  "admin@worldcashbox.ru": { id: "auth-logos", username: "logos" },
 };
 
 const AUTH_TO_BOARD_USER: Record<string, string> = {
