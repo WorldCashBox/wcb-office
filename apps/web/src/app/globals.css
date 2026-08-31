@@ -258,23 +258,29 @@ select {
   gap: 0.1rem;
 }
 
+.sidebar-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.25rem;
+  padding: 0.15rem;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
 .sidebar-mode {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  justify-content: center;
   width: 100%;
-  text-align: left;
-  border: 0;
+  min-height: 2.4rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-sm) - 2px);
   background: transparent;
   color: var(--muted);
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 500;
-  padding: 0.45rem 0.55rem;
-  border-radius: var(--radius-sm);
   cursor: pointer;
-  min-height: 2.4rem;
-  transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color);
+  transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color),
+    border-color 140ms var(--ease-color);
 }
 
 .sidebar-mode:hover {
@@ -282,14 +288,16 @@ select {
   color: var(--ink);
 }
 
+.sidebar-mode.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
 .sidebar-mode__icon {
   display: flex;
   line-height: 0;
-  flex: none;
-}
-
-.sidebar-mode__text {
-  min-width: 0;
 }
 
 .sidebar-rail {
@@ -2077,7 +2085,7 @@ a.card-btn {
   }
 
   .sidebar,
-  .sidebar-mode,
+  .sidebar-modes,
   .sidebar-rail {
     display: none;
   }

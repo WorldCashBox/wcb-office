@@ -16,13 +16,10 @@ type SidebarMode = "pinned" | "hover" | "manual";
 
 const MODE_ORDER: SidebarMode[] = ["pinned", "hover", "manual"];
 
-const MODE_META: Record<
-  SidebarMode,
-  { label: string; nextHint: string }
-> = {
-  pinned: { label: "Закреплено", nextHint: "Следующий режим: по наведению" },
-  hover: { label: "По наведению", nextHint: "Следующий режим: только по кнопке «Меню»" },
-  manual: { label: "По кнопке", nextHint: "Следующий режим: закрепить" },
+const MODE_META: Record<SidebarMode, { label: string }> = {
+  pinned: { label: "Закреплено" },
+  hover: { label: "По наведению" },
+  manual: { label: "По кнопке «Меню»" },
 };
 
 function readSidebarMode(): SidebarMode {
@@ -222,11 +219,6 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
     writeSidebarMode(mode);
   }
 
-  function cycleMode() {
-    const i = MODE_ORDER.indexOf(sidebarMode);
-    setMode(MODE_ORDER[(i + 1) % MODE_ORDER.length]);
-  }
-
   function openOverlay(by: "hover" | "button") {
     setSidebarOpen(true);
     setOpenedByButton(by === "button");
@@ -279,7 +271,6 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
     return allowed.includes(item.moduleId);
   });
 
-  const modeMeta = MODE_META[sidebarMode];
   const menuExpanded = mobileOpen || (overlay ? sidebarOpen : true);
 
   const nav = (
@@ -320,59 +311,69 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
     </nav>
   );
 
-  const modeButton = (
-    <button
-      type="button"
-      className="sidebar-mode"
-      aria-label={`Режим навигации: ${modeMeta.label}. ${modeMeta.nextHint}`}
-      title={`${modeMeta.label}. ${modeMeta.nextHint}`}
-      onClick={cycleMode}
-    >
-      <span className="sidebar-mode__icon" aria-hidden>
-        {sidebarMode === "pinned" ? (
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M15 4.75v4.2l2.7 2.7V14H6.3v-2.35L9 8.95V4.75"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-            <path d="M12 14v5.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        ) : sidebarMode === "hover" ? (
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M4 5.5h8.5A2.5 2.5 0 0 1 15 8v8a2.5 2.5 0 0 1-2.5 2.5H4"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M18.5 8.5c1.4 1.2 2.2 2.7 2.2 4.3s-.8 3.1-2.2 4.3"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            />
-            <path
-              d="M16.4 10.2c.85.75 1.35 1.7 1.35 2.8s-.5 2.05-1.35 2.8"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            />
-          </svg>
-        ) : (
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M4.5 7h15M4.5 12h15M4.5 17h15"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            />
-          </svg>
-        )}
-      </span>
-      <span className="sidebar-mode__text">{modeMeta.label}</span>
-    </button>
+  const modeSwitcher = (
+    <div className="sidebar-modes" role="radiogroup" aria-label="Режим навигации">
+      {MODE_ORDER.map((mode) => {
+        const active = sidebarMode === mode;
+        const label = MODE_META[mode].label;
+        return (
+          <button
+            key={mode}
+            type="button"
+            className={`sidebar-mode${active ? " is-active" : ""}`}
+            role="radio"
+            aria-checked={active}
+            aria-label={label}
+            title={label}
+            onClick={() => setMode(mode)}
+          >
+            <span className="sidebar-mode__icon" aria-hidden>
+              {mode === "pinned" ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M15 4.75v4.2l2.7 2.7V14H6.3v-2.35L9 8.95V4.75"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                  <path d="M12 14v5.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
+              ) : mode === "hover" ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M4 5.5h8.5A2.5 2.5 0 0 1 15 8v8a2.5 2.5 0 0 1-2.5 2.5H4"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M18.5 8.5c1.4 1.2 2.2 2.7 2.2 4.3s-.8 3.1-2.2 4.3"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M16.4 10.2c.85.75 1.35 1.7 1.35 2.8s-.5 2.05-1.35 2.8"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M4.5 7h15M4.5 12h15M4.5 17h15"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 
   return (
@@ -430,7 +431,7 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
             <BrandLockup showOfficeBadge />
           </div>
           {nav}
-          <div className="sidebar__foot">{modeButton}</div>
+          <div className="sidebar__foot">{modeSwitcher}</div>
         </aside>
       </div>
 
