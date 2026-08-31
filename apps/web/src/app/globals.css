@@ -742,6 +742,14 @@ html[data-theme="dark"] .notif__item.is-unread {
   height: 1.85rem;
   display: block;
   object-fit: contain;
+  flex: none;
+}
+
+.brand-lockup__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
 }
 
 .brand-lockup__text {
@@ -759,17 +767,18 @@ html[data-theme="dark"] .notif__item.is-unread {
   color: var(--logo-cashbox);
 }
 
-.brand-lockup__badge {
-  margin-left: 0.1rem;
-  font-size: 0.72rem;
+.brand-lockup__subtitle {
+  display: block;
+  font-size: 0.6875rem;
   font-weight: 600;
-  color: var(--muted);
-  letter-spacing: 0.01em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brand-600);
+  line-height: 1;
 }
 
-.brand-lockup__badge::before {
-  content: "· ";
-  color: var(--muted);
+html[data-theme="dark"] .brand-lockup__subtitle {
+  color: var(--brand-300);
 }
 
 /* —— Type —— */

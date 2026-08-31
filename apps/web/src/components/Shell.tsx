@@ -325,7 +325,7 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
       type="button"
       className="sidebar-mode"
       aria-label={`Режим навигации: ${modeMeta.label}. ${modeMeta.nextHint}`}
-      title={`${modeMeta.label} · ${modeMeta.nextHint}`}
+      title={`${modeMeta.label}. ${modeMeta.nextHint}`}
       onClick={cycleMode}
     >
       <span className="sidebar-mode__icon" aria-hidden>
