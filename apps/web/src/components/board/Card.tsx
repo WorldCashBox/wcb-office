@@ -30,9 +30,9 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
   const doneCount = card.subtasks.filter((s) => s.done).length;
   const total = card.subtasks.length;
   const priorityMeta = PRIORITIES[card.priority];
-  const projectTitles = getCardProjectIds(card)
-    .map((id) => board.projects.find((p) => p.id === id)?.title)
-    .filter(Boolean) as string[];
+  const cardProjects = getCardProjectIds(card)
+    .map((id) => board.projects.find((p) => p.id === id))
+    .filter(Boolean) as { id: string; title: string; color: string }[];
   const wasDraggingRef = useRef(false);
   const due = dueState(card.dueDate);
   const dueLabel = formatDueDate(card.dueDate);
@@ -96,8 +96,18 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
             </span>
           ) : null}
         </div>
-        {projectTitles.length > 0 ? (
-          <p className="board-card__projects-line">{projectTitles.join(" · ")}</p>
+        {cardProjects.length > 0 ? (
+          <div className="board-card__projects">
+            {cardProjects.map((project) => (
+              <span
+                key={project.id}
+                className="board-chip"
+                style={{ backgroundColor: `${project.color}22`, color: project.color }}
+              >
+                {project.title}
+              </span>
+            ))}
+          </div>
         ) : null}
         <div className="board-card__meta">
           <div className="board-card__meta-left">

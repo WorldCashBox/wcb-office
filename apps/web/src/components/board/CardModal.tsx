@@ -361,6 +361,7 @@ export function CardModal() {
                           key={p.id}
                           type="button"
                           className="board-project-tag"
+                          style={{ backgroundColor: `${p.color}22`, color: p.color }}
                           onClick={() => {
                             const next = projectIds.filter((pid) => pid !== p.id);
                             setProjectIds(next);
