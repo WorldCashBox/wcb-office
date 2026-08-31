@@ -90,13 +90,21 @@ export function PlanView() {
           Неделя
         </button>
         <span className="muted board-plan__count">
-          {total === 0 ? "Нет задач в плане" : `${total} в плане`}
+          {total === 0
+            ? horizon === "today"
+              ? "Нет задач на сегодня"
+              : "Нет задач на эту неделю"
+            : horizon === "today"
+              ? `${total} на сегодня`
+              : `${total} на неделю`}
         </span>
       </div>
 
       {columns.length === 0 ? (
         <p className="empty-hint board-plan__empty-all">
-          Нет задач в плане на выбранный горизонт
+          {horizon === "today"
+            ? "Поставьте срок «сегодня» у задач, которые планируете закрыть"
+            : "Поставьте срок на эту неделю у задач плана"}
         </p>
       ) : (
         <div className="board-plan__scroll board-scroll">

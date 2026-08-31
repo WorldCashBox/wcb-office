@@ -182,21 +182,20 @@ export function columnKind(title: string): ColumnKind {
 export type PlanHorizon = "today" | "week";
 export type PlanStage = "doing" | "review" | "due";
 
-/** Карточка попадает в план: не Done, и (в работе/проверке или due в горизонте). */
+/** В план — только незакрытые задачи со сроком в выбранном горизонте. */
 export function isInPlan(
   columnTitle: string,
   dueDate: string | null,
   horizon: PlanHorizon,
   ref: Date = new Date(),
 ): boolean {
-  const kind = columnKind(columnTitle);
-  if (kind === "done") return false;
-  return kind === "doing" || kind === "review" || dueInHorizon(dueDate, horizon, ref);
+  if (columnKind(columnTitle) === "done") return false;
+  return dueInHorizon(dueDate, horizon, ref);
 }
 
 /**
- * Стадия внутри колонки человека.
- * «На срок» — due в горизонте, но карточка ещё не в работе/проверке.
+ * Стадия внутри колонки человека среди задач на выбранный срок.
+ * «На срок» — ещё не взяли в работу / не на проверке.
  */
 export function planStage(
   columnTitle: string,
@@ -208,8 +207,7 @@ export function planStage(
   const kind = columnKind(columnTitle);
   if (kind === "doing") return "doing";
   if (kind === "review") return "review";
-  if (dueInHorizon(dueDate, horizon, ref)) return "due";
-  return null;
+  return "due";
 }
 
 export const PLAN_STAGE_ORDER: PlanStage[] = ["doing", "review", "due"];
