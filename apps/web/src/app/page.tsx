@@ -77,109 +77,109 @@ export default function HomePage() {
 
   return (
     <Shell userName={user?.name}>
-      <header className="dash-head">
+      <div className="dash">
         <p className="dash-hello">
           {hello}
           {greetName ? `, ${greetName}` : ""}
         </p>
-      </header>
 
-      <form className="dash-search" onSubmit={onSearch} role="search">
-        <label className="visually-hidden" htmlFor="dash-q">
-          Поиск в техкартах
-        </label>
-        <input
-          id="dash-q"
-          className="input"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Найти в базе: Beget, партнёр, бот…"
-          autoComplete="off"
-        />
-        <button className="btn btn-primary" type="submit">
-          В базу
-        </button>
-      </form>
+        <form className="dash-search" onSubmit={onSearch} role="search">
+          <label className="visually-hidden" htmlFor="dash-q">
+            Поиск в техкартах
+          </label>
+          <input
+            id="dash-q"
+            className="input"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Найти в базе: Beget, партнёр, бот…"
+            autoComplete="off"
+          />
+          <button className="btn btn-primary" type="submit">
+            В базу
+          </button>
+        </form>
 
-      {error ? <p className="error">{error}</p> : null}
+        {error ? <p className="error">{error}</p> : null}
 
-      <section className="dash-section" aria-labelledby="dash-modules">
-        <h2 id="dash-modules" className="section-title">
-          Модули
-        </h2>
-        {loading && !modules.length ? <p className="empty-hint">Загружаем…</p> : null}
-        {!loading && !error && modules.length === 0 ? (
-          <p className="empty-hint">Модули пока не подключены.</p>
-        ) : null}
-        <ul className="dash-list">
-          {modules.map((m) => (
-            <li key={m.id}>
-              <button type="button" className="dash-row" onClick={() => openModule(m)}>
-                <span className="dash-row__main">
-                  <span className="dash-row__title">{m.name}</span>
-                  <span className="dash-row__desc">{m.description || m.base_url}</span>
-                </span>
-                <span className="dash-row__action">{isExternal(m) ? "Открыть" : "Перейти"}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="dash-section" aria-labelledby="dash-recent">
-        <h2 id="dash-recent" className="section-title">
-          Недавнее
-        </h2>
-        {recent.length === 0 ? (
-          <p className="empty-hint">Пока пусто — откройте модуль из списка или меню слева.</p>
-        ) : (
-          <ul className="dash-list dash-list--compact">
-            {recent.map((r) => (
-              <li key={`${r.id}-${r.at}`}>
-                {r.external ? (
-                  <a
-                    className="dash-row"
-                    href={r.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() =>
-                      rememberRecent({
-                        id: r.id,
-                        label: r.label,
-                        href: r.href,
-                        external: true,
-                      })
-                    }
-                  >
-                    <span className="dash-row__main">
-                      <span className="dash-row__title">{r.label}</span>
-                    </span>
-                    <span className="dash-row__action">Открыть</span>
-                  </a>
-                ) : (
-                  <a
-                    className="dash-row"
-                    href={r.href}
-                    onClick={() =>
-                      rememberRecent({
-                        id: r.id,
-                        label: r.label,
-                        href: r.href,
-                        external: false,
-                      })
-                    }
-                  >
-                    <span className="dash-row__main">
-                      <span className="dash-row__title">{r.label}</span>
-                    </span>
-                    <span className="dash-row__action">Перейти</span>
-                  </a>
-                )}
+        <section className="dash-section" aria-labelledby="dash-modules">
+          <h2 id="dash-modules" className="section-title">
+            Модули
+          </h2>
+          {loading && !modules.length ? <p className="empty-hint">Загружаем…</p> : null}
+          {!loading && !error && modules.length === 0 ? (
+            <p className="empty-hint">Модули пока не подключены.</p>
+          ) : null}
+          <ul className="dash-list">
+            {modules.map((m) => (
+              <li key={m.id}>
+                <button type="button" className="dash-row" onClick={() => openModule(m)}>
+                  <span className="dash-row__main">
+                    <span className="dash-row__title">{m.name}</span>
+                    <span className="dash-row__desc">{m.description || m.base_url}</span>
+                  </span>
+                  <span className="dash-row__action">{isExternal(m) ? "Открыть" : "Перейти"}</span>
+                </button>
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+
+        <section className="dash-section" aria-labelledby="dash-recent">
+          <h2 id="dash-recent" className="section-title">
+            Недавнее
+          </h2>
+          {recent.length === 0 ? (
+            <p className="empty-hint">Пока пусто — откройте модуль из списка или меню слева.</p>
+          ) : (
+            <ul className="dash-list dash-list--compact">
+              {recent.map((r) => (
+                <li key={`${r.id}-${r.at}`}>
+                  {r.external ? (
+                    <a
+                      className="dash-row"
+                      href={r.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() =>
+                        rememberRecent({
+                          id: r.id,
+                          label: r.label,
+                          href: r.href,
+                          external: true,
+                        })
+                      }
+                    >
+                      <span className="dash-row__main">
+                        <span className="dash-row__title">{r.label}</span>
+                      </span>
+                      <span className="dash-row__action">Открыть</span>
+                    </a>
+                  ) : (
+                    <a
+                      className="dash-row"
+                      href={r.href}
+                      onClick={() =>
+                        rememberRecent({
+                          id: r.id,
+                          label: r.label,
+                          href: r.href,
+                          external: false,
+                        })
+                      }
+                    >
+                      <span className="dash-row__main">
+                        <span className="dash-row__title">{r.label}</span>
+                      </span>
+                      <span className="dash-row__action">Перейти</span>
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </Shell>
   );
 }

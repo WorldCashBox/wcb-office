@@ -259,17 +259,6 @@ function KnowledgeInner() {
   return (
     <Shell userName={user?.name}>
       <div className="kb-index">
-        <header className="kb-index__head">
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={() => setAdding((v) => !v)}
-            aria-expanded={adding}
-          >
-            {adding ? "Отмена" : "Добавить"}
-          </button>
-        </header>
-
         {error ? (
           <p className="error" role="alert">
             {error}
@@ -290,6 +279,14 @@ function KnowledgeInner() {
           />
           <button className="btn" type="submit">
             Найти
+          </button>
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={() => setAdding((v) => !v)}
+            aria-expanded={adding}
+          >
+            {adding ? "Отмена" : "Добавить"}
           </button>
         </form>
 

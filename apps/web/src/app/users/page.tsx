@@ -318,22 +318,6 @@ export default function UsersPage() {
   return (
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="people">
-        <header className="people__head">
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={() => {
-              setAdding((v) => !v);
-              setEditingId(null);
-              setError("");
-            }}
-            aria-expanded={adding}
-            disabled={busy}
-          >
-            {adding ? "Отмена" : "Добавить"}
-          </button>
-        </header>
-
         {error ? (
           <p className="error" role="alert">
             {error}
@@ -371,6 +355,33 @@ export default function UsersPage() {
             </button>
           </div>
         ) : null}
+
+        <div className="people-toolbar">
+          <label className="visually-hidden" htmlFor="people-q">
+            Поиск по имени или email
+          </label>
+          <input
+            id="people-q"
+            className="input"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Имя, email или телефон…"
+            autoComplete="off"
+          />
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={() => {
+              setAdding((v) => !v);
+              setEditingId(null);
+              setError("");
+            }}
+            aria-expanded={adding}
+            disabled={busy}
+          >
+            {adding ? "Отмена" : "Добавить"}
+          </button>
+        </div>
 
         {adding ? (
           <form className="people-form" onSubmit={onCreate}>
@@ -490,20 +501,6 @@ export default function UsersPage() {
             </div>
           </form>
         ) : null}
-
-        <div className="people-toolbar">
-          <label className="visually-hidden" htmlFor="people-q">
-            Поиск по имени или email
-          </label>
-          <input
-            id="people-q"
-            className="input"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Имя, email или телефон…"
-            autoComplete="off"
-          />
-        </div>
 
         <div className="people-segs" role="group" aria-label="Фильтр по роли">
           {(

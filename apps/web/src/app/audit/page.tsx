@@ -136,7 +136,21 @@ export default function AuditPage() {
   return (
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="audit">
-        <header className="people__head">
+        <div className="audit__toolbar">
+          <div className="people-segs audit__filters" role="tablist" aria-label="Фильтр журнала">
+            {FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                role="tab"
+                aria-selected={filter === f.id}
+                className={`people-seg${filter === f.id ? " is-active" : ""}`}
+                onClick={() => setFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
           <button
             className="btn"
             type="button"
@@ -145,21 +159,6 @@ export default function AuditPage() {
           >
             Обновить
           </button>
-        </header>
-
-        <div className="people-segs audit__filters" role="tablist" aria-label="Фильтр журнала">
-          {FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              role="tab"
-              aria-selected={filter === f.id}
-              className={`people-seg${filter === f.id ? " is-active" : ""}`}
-              onClick={() => setFilter(f.id)}
-            >
-              {f.label}
-            </button>
-          ))}
         </div>
 
         {error ? (

@@ -283,36 +283,34 @@ export default function AnalyticsPage() {
   return (
     <Shell userName={user?.name}>
       <div className={`an${isRefreshing ? " is-refreshing" : ""}`}>
-        <header className="an-top">
-          <div className="an-top__controls">
-            <div className="an-period" role="group" aria-label="Период">
-              {DAY_OPTIONS.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  className={`an-period__btn${days === d ? " is-active" : ""}`}
-                  aria-pressed={days === d}
-                  disabled={loading || refreshing}
-                  onClick={() => setDays(d)}
-                >
-                  {d} дн.
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => load(false)}
-              disabled={loading || refreshing}
-            >
-              {refreshing ? "Обновление…" : "Обновить"}
-            </button>
-            <span className="an-top__meta" aria-live="polite">
-              {isRefreshing ? <span className="an-spinner" aria-hidden="true" /> : null}
-              {lastUpdated ? `обновлено ${formatTime(lastUpdated)}` : loading ? "загрузка…" : null}
-            </span>
+        <div className="an-top" role="toolbar" aria-label="Период и обновление">
+          <div className="an-period" role="group" aria-label="Период">
+            {DAY_OPTIONS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={`an-period__btn${days === d ? " is-active" : ""}`}
+                aria-pressed={days === d}
+                disabled={loading || refreshing}
+                onClick={() => setDays(d)}
+              >
+                {d} дн.
+              </button>
+            ))}
           </div>
-        </header>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => load(false)}
+            disabled={loading || refreshing}
+          >
+            {refreshing ? "Обновление…" : "Обновить"}
+          </button>
+          <span className="an-top__meta" aria-live="polite">
+            {isRefreshing ? <span className="an-spinner" aria-hidden="true" /> : null}
+            {lastUpdated ? `обновлено ${formatTime(lastUpdated)}` : loading ? "загрузка…" : null}
+          </span>
+        </div>
 
         {error ? (
           <p className="error" role="alert">

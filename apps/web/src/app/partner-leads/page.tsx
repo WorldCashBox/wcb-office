@@ -167,38 +167,36 @@ export default function PartnerLeadsPage() {
   return (
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="pl-page">
-        <header className="pl-head">
-          <div className="pl-head__actions">
-            <button type="button" className="btn btn--ghost" onClick={() => load()} disabled={busy}>
-              Обновить
+        <div className="pl-toolbar">
+          <button type="button" className="btn" onClick={() => load()} disabled={busy}>
+            Обновить
+          </button>
+          {me?.role === "admin" ? (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={async () => {
+                if (!window.confirm("Очистить историю ложных/старых событий бота?")) return;
+                setBusy(true);
+                setError("");
+                try {
+                  const res = await api<{ deleted: number }>("/api/v1/partner-leads/events", {
+                    method: "DELETE",
+                  });
+                  setNotice(`История очищена (${res.deleted}).`);
+                  await load();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Не очистилось");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Очистить историю
             </button>
-            {me?.role === "admin" ? (
-              <button
-                type="button"
-                className="btn btn--ghost"
-                disabled={busy}
-                onClick={async () => {
-                  if (!window.confirm("Очистить историю ложных/старых событий бота?")) return;
-                  setBusy(true);
-                  setError("");
-                  try {
-                    const res = await api<{ deleted: number }>("/api/v1/partner-leads/events", {
-                      method: "DELETE",
-                    });
-                    setNotice(`История очищена (${res.deleted}).`);
-                    await load();
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : "Не очистилось");
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                Очистить историю
-              </button>
-            ) : null}
-          </div>
-        </header>
+          ) : null}
+        </div>
 
         {error ? (
           <p className="error" role="alert">
