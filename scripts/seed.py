@@ -711,6 +711,70 @@ async def main() -> None:
             summary="Серверы и панели инфраструктуры",
             purpose="Где крутятся все сервисы и как зайти по SSH",
         )
+        p_amo = await ensure_project(
+            "AmoCRM партнёрка",
+            "partner",
+            "Партнёрская программа AmoCRM.",
+            summary="Партнёрка AmoCRM",
+            purpose="Вести партнёрский статус и интеграции Amo",
+        )
+        p_fn = await ensure_project(
+            "Сайт с ФН",
+            "site",
+            "Сайт с фискальным накопителем (ИП Карпычева). Код: internal/sites/fn-kassa.",
+            summary="Сайт ФН / кассы",
+            purpose="Запуск витрины фискальных накопителей",
+        )
+        p_template = await ensure_project(
+            "Типовой сайт",
+            "site",
+            "Шаблон сайта для быстрого запуска клиентов.",
+            summary="Типовой клиентский сайт",
+            purpose="Ускорить запуск однотипных сайтов",
+        )
+        p_dlp = await ensure_project(
+            "Защита от утечек",
+            "other",
+            "Инициатива по защите конфиденциальных данных.",
+            summary="Защита от утечек",
+            purpose="Снизить риск утечки внутренних данных",
+        )
+        p_excel = await ensure_project(
+            "Excel Manager",
+            "app",
+            "Внутренний Excel-инструмент (excel-alina).",
+            summary="Excel-инструмент команды",
+            purpose="Сводные таблицы и правки по фидбеку",
+        )
+        p_chen = await ensure_project(
+            "Чэнь Bitrix",
+            "bitrix",
+            "Клиент Чэнь — документы и настройки Bitrix24.",
+            summary="Внедрение/сопровождение Чэнь на Bitrix24",
+            purpose="Документы и портал клиента Чэнь",
+        )
+        p_techno = await ensure_project(
+            "Technostroy",
+            "site",
+            "Сайт Технострой — texnostroy-vl.ru. clients/technostroy.",
+            summary="Клиентский сайт Технострой",
+            purpose="Витрина и заявки Технострой",
+        )
+        p_sport = await ensure_project(
+            "Sport-class",
+            "site",
+            "ЦСП «Спорт-класс» — anosportclassvl.ru, Tilda Members.",
+            summary="Сайт и ЛК Спорт-класс",
+            purpose="Сайт и обучающий кабинет клиента",
+        )
+        p_site_chat = await ensure_project(
+            "Site Chat",
+            "app",
+            "Виджет чата и inbox — chat.worldcashbox.ru.",
+            summary="Модуль chat платформы",
+            purpose="Заявки и переписка с сайта",
+        )
+        _ = (p_amo, p_fn, p_template, p_dlp, p_excel, p_chen, p_techno, p_sport, p_site_chat)
 
         # --- Infra / panels ---
         beget_panel = await ensure_resource(
