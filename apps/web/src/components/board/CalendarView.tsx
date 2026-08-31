@@ -87,6 +87,7 @@ export function CalendarView() {
   const todayIso = toIsoDate(new Date());
   const [cursorMonth, setCursorMonth] = useState(() => startOfMonth(new Date()));
   const [selectedIso, setSelectedIso] = useState(todayIso);
+  const [showUndated, setShowUndated] = useState(false);
 
   const monthIsoPrefix = `${cursorMonth.getFullYear()}-${String(cursorMonth.getMonth() + 1).padStart(2, "0")}`;
 
@@ -175,8 +176,15 @@ export function CalendarView() {
           {monthDatedCount === 0
             ? "Нет задач со сроком в этом месяце"
             : `${monthDatedCount} со сроком`}
+          {undated.length > 0 ? ` · ${undated.length} без срока` : ""}
         </span>
       </div>
+
+      {monthDatedCount === 0 ? (
+        <p className="empty-hint board-cal__hint">
+          В сетке только задачи с датой срока. Остальные — в блоке «Без срока» ниже.
+        </p>
+      ) : null}
 
       <div className="board-cal__grid" role="grid" aria-label="Календарь задач">
         {WEEKDAYS.map((label) => (
@@ -281,28 +289,43 @@ export function CalendarView() {
         )}
       </section>
 
-      <section className="board-cal__undated" aria-labelledby="cal-undated-heading">
-        <h2 id="cal-undated-heading" className="board-digest__heading">
-          Без срока
-          <span className="muted"> {undated.length}</span>
-        </h2>
-        {undated.length === 0 ? (
-          <p className="empty-hint">Все отфильтрованные задачи со сроком</p>
-        ) : (
-          <ul className="board-plan__list">
-            {undated.map((row) => (
-              <li key={row.id}>
-                <TaskRow
-                  row={row}
-                  projectById={projectById}
-                  selected={selectedCardId === row.id}
-                  onSelect={() => selectCard(row.id)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {undated.length > 0 ? (
+        <section className="board-cal__undated" aria-labelledby="cal-undated-heading">
+          <div className="board-cal__undated-head">
+            <h2 id="cal-undated-heading" className="board-digest__heading">
+              Без срока
+              <span className="muted"> {undated.length}</span>
+            </h2>
+            <button
+              type="button"
+              className="board-chip-btn"
+              aria-expanded={showUndated}
+              onClick={() => setShowUndated((v) => !v)}
+            >
+              {showUndated ? "Скрыть" : "Показать"}
+            </button>
+          </div>
+          {showUndated ? (
+            <ul className="board-plan__list">
+              {undated.map((row) => (
+                <li key={row.id}>
+                  <TaskRow
+                    row={row}
+                    projectById={projectById}
+                    selected={selectedCardId === row.id}
+                    onSelect={() => selectCard(row.id)}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="empty-hint">
+              Не попадают в календарь — у них нет даты срока. Раскройте список или задайте срок в
+              карточке.
+            </p>
+          )}
+        </section>
+      ) : null}
 
       {datedCount === 0 && undated.length === 0 ? (
         <p className="empty-hint">Нет задач по текущим фильтрам</p>

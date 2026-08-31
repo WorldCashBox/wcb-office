@@ -5524,11 +5524,27 @@ html[data-theme="dark"] .audit-pill--reveal {
   padding-inline: 0.25rem;
 }
 
+.board-cal__hint {
+  margin: 0;
+}
+
 .board-cal__day-panel,
 .board-cal__undated {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
+}
+
+.board-cal__undated-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+}
+
+.board-cal__undated-head .board-digest__heading {
+  margin: 0;
+  flex: 1 1 auto;
 }
 
 .board-toolbar {
