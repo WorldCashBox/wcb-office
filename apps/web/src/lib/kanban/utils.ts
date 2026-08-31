@@ -88,6 +88,83 @@ export function formatRelativeTime(ts: number): string {
   return new Date(ts).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
 }
 
+/** Относительное время для activity (unix seconds). */
+export function formatActivityTime(unixSec: number): string {
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSec);
+  if (diff < 60) return "только что";
+  if (diff < 3600) return `${Math.floor(diff / 60)} мин назад`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} ч назад`;
+  if (diff < 604800) return `${Math.floor(diff / 86400)} дн назад`;
+  return new Date(unixSec * 1000).toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "short",
+  });
+}
+
+export function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function startOfLocalDay(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+export function addLocalDays(d: Date, days: number): Date {
+  const next = startOfLocalDay(d);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+/** Понедельник текущей недели (локально). */
+export function startOfWeekMonday(d: Date): Date {
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  return addLocalDays(d, diff);
+}
+
+export function endOfWeekSunday(d: Date): Date {
+  return addLocalDays(startOfWeekMonday(d), 6);
+}
+
+export function dayBoundsUnix(d: Date): { since: number; until: number } {
+  const start = startOfLocalDay(d);
+  const end = addLocalDays(start, 1);
+  return {
+    since: Math.floor(start.getTime() / 1000),
+    until: Math.floor(end.getTime() / 1000) - 1,
+  };
+}
+
+export function dueInHorizon(
+  dueDate: string | null,
+  horizon: "today" | "week",
+  ref: Date = new Date(),
+): boolean {
+  if (!dueDate) return false;
+  if (horizon === "today") return dueDate === toIsoDate(ref);
+  const start = toIsoDate(startOfWeekMonday(ref));
+  const end = toIsoDate(endOfWeekSunday(ref));
+  return dueDate >= start && dueDate <= end;
+}
+
+export type ColumnKind = "doing" | "review" | "done" | "other";
+
+export function columnKind(title: string): ColumnKind {
+  const t = title.trim().toLowerCase();
+  if (t === "готово" || t === "done") return "done";
+  if (t === "в процессе" || t === "doing") return "doing";
+  if (t === "на проверке" || t === "review") return "review";
+  return "other";
+}
+
+export function parseTasksView(raw: string | null): "plan" | "board" | "digest" {
+  if (raw === "board" || raw === "digest" || raw === "plan") return raw;
+  return "plan";
+}
+
 /** Сессия доски = пользователь Office (id = UUID). */
 export function sessionFromOfficeUser(user: {
   id: string;

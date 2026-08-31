@@ -13,7 +13,7 @@ const ROLE_LABEL: Record<string, string> = {
 const MODULE_LABEL: Record<string, string> = {
   knowledge: "База",
   analytics: "Аналитика",
-  board: "Доска",
+  board: "Задачи",
   content: "Контент",
   site: "Сайт",
   chat: "Чаты с сайта",

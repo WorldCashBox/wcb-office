@@ -40,6 +40,8 @@ type BoardContextValue = {
   filterStats: { visible: number; total: number };
   /** ID ответственного на доске для текущего пользователя (Ваня, Дима/logos). */
   myBoardUserId: string | null;
+  /** Карточка проходит текущие фильтры тулбара. */
+  matchesFilters: (card: CardData) => boolean;
   /** Видимые карточки с учётом фильтров (для рендера). */
   visibleCardsByColumn: (columnId: string) => CardData[];
   selectedCardId: string | null;
@@ -763,6 +765,7 @@ export function BoardProvider({
       hasActiveFilters,
       filterStats,
       myBoardUserId,
+      matchesFilters,
       visibleCardsByColumn,
       selectedCardId,
       selectCard,
@@ -797,6 +800,7 @@ export function BoardProvider({
       hasActiveFilters,
       filterStats,
       myBoardUserId,
+      matchesFilters,
       visibleCardsByColumn,
       selectedCardId,
       selectCard,

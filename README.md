@@ -3,7 +3,7 @@
 Единый вход и оболочка модулей WorldCashBox (dogfood модульной платформы).
 
 **Production:** https://office.worldcashbox.ru  
-**Доска:** https://office.worldcashbox.ru/board  
+**Задачи:** https://office.worldcashbox.ru/tasks  
 **Техкарты:** https://office.worldcashbox.ru/kb
 
 Связность: проекты ↔ ресурсы ↔ контрагенты (роли `hosted_at` / `registered_at` / …). На карточках Beget и Reg.ru — live-инвентарь API (только WCB): баланс, тариф, VPS/домены, облачные сервисы Beget. Credentials: см. `deploy/README.md` и `.env.example`.

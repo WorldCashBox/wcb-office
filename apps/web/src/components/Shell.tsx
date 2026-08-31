@@ -118,11 +118,11 @@ const NAV: NavItem[] = [
   {
     id: "board",
     moduleId: "board",
-    href: "/board",
-    label: "Доска",
+    href: "/tasks",
+    label: "Задачи",
     icon: IconBoard,
     external: false,
-    match: (p) => p.startsWith("/board"),
+    match: (p) => p.startsWith("/tasks") || p.startsWith("/board"),
   },
   {
     id: "site",

@@ -18,11 +18,11 @@ modules:
     menu_path: /mailings
     description: Email-рассылки — списки, кампании, SMTP
   - id: board
-    name: Доска
+    name: Задачи
     sku: internal
-    base_url: https://office.worldcashbox.ru/board
-    menu_path: /board
-    description: Канбан задач команды
+    base_url: https://office.worldcashbox.ru/tasks
+    menu_path: /tasks
+    description: Задачи команды — план, доска, итог
   - id: content
     name: Контент
     sku: sellable

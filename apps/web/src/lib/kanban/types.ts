@@ -85,6 +85,20 @@ export type CommentData = {
   createdAt: number;
 };
 
+export type ActivityItem = {
+  id: string;
+  boardId: string;
+  cardId: string | null;
+  actorId: string | null;
+  actorName: string;
+  action: string;
+  message: string;
+  meta: Record<string, unknown> | null;
+  createdAt: number;
+};
+
+export type TasksView = "plan" | "board" | "digest";
+
 export type SessionUser = {
   id: string;
   username: string;

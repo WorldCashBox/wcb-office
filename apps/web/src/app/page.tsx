@@ -10,7 +10,7 @@ const LOCAL_MODULES: Record<string, string> = {
   knowledge: "/kb",
   analytics: "/analytics",
   mailings: "/mailings",
-  board: "/board",
+  board: "/tasks",
 };
 
 function moduleHref(m: ModuleItem) {

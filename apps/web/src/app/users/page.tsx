@@ -9,7 +9,7 @@ const MODULE_OPTIONS = [
   { id: "knowledge", label: "База" },
   { id: "analytics", label: "Аналитика" },
   { id: "mailings", label: "Рассылки" },
-  { id: "board", label: "Доска" },
+  { id: "board", label: "Задачи" },
   { id: "content", label: "Контент" },
   { id: "site", label: "Сайт" },
   { id: "chat", label: "Чаты с сайта" },

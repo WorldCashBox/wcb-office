@@ -39,7 +39,7 @@ function normalizeBoard(raw: BoardData): BoardData {
   };
 }
 
-export default function BoardPageInner() {
+export default function TasksPageInner() {
   const search = useSearchParams();
   const deepCardId = search.get("card");
   const [user, setUser] = useState<User | null>(null);
@@ -50,8 +50,8 @@ export default function BoardPageInner() {
   useEffect(() => {
     rememberRecent({
       id: "board",
-      label: "Доска",
-      href: "/board",
+      label: "Задачи",
+      href: "/tasks",
       external: false,
     });
 
@@ -61,30 +61,40 @@ export default function BoardPageInner() {
         setUser(me);
 
         const directory = await api<DirectoryUser[]>("/api/v1/users/directory");
-        const syncRes = await kanbanFetch("users/sync", {
-          method: "POST",
-          body: JSON.stringify({
-            users: directory.map((u) => ({
-              id: u.id,
-              name: u.name,
-              email: u.email,
-            })),
-          }),
-        });
-        if (!syncRes.ok) {
-          const text = await syncRes.text();
-          throw new Error(text || `Синхронизация сотрудников (${syncRes.status})`);
+        let syncedUsers: Assignee[] | undefined;
+        try {
+          const syncRes = await kanbanFetch("users/sync", {
+            method: "POST",
+            body: JSON.stringify({
+              users: directory.map((u) => ({
+                id: u.id,
+                name: u.name,
+                email: u.email,
+              })),
+            }),
+          });
+          if (syncRes.ok) {
+            const syncJson = (await syncRes.json()) as { users?: Assignee[] };
+            syncedUsers = syncJson.users;
+          } else {
+            console.warn(`Kanban users/sync failed (${syncRes.status})`);
+          }
+        } catch (syncErr) {
+          console.warn("Kanban users/sync error", syncErr);
         }
-        const syncJson = (await syncRes.json()) as { users?: Assignee[] };
 
         const boardRes = await kanbanFetch(`boards/${BOARD_ID}`);
         if (!boardRes.ok) {
           const text = await boardRes.text();
-          throw new Error(text || `Доска недоступна (${boardRes.status})`);
+          const short =
+            text.trim().startsWith("<") || text.length > 200
+              ? `Задачи недоступны (${boardRes.status})`
+              : text || `Задачи недоступны (${boardRes.status})`;
+          throw new Error(short);
         }
         const data = normalizeBoard((await boardRes.json()) as BoardData);
-        if (syncJson.users?.length) {
-          data.users = syncJson.users.map((u) => ({
+        if (syncedUsers?.length) {
+          data.users = syncedUsers.map((u) => ({
             id: u.id,
             name: u.name,
             email: u.email ?? null,
@@ -110,13 +120,13 @@ export default function BoardPageInner() {
   return (
     <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role}>
       {loading ? (
-        <p className="empty-hint">Загружаем доску…</p>
+        <p className="empty-hint">Загружаем задачи…</p>
       ) : error ? (
         <p className="error">{error}</p>
       ) : !allowed ? (
-        <p className="error">Нет доступа к модулю доски</p>
+        <p className="error">Нет доступа к модулю задач</p>
       ) : !board || !sessionUser ? (
-        <p className="error">Доска не найдена</p>
+        <p className="error">Задачи не найдены</p>
       ) : (
         <BoardProvider initialBoard={board} sessionUser={sessionUser}>
           <BoardApp deepCardId={deepCardId} />

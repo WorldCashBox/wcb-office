@@ -39,7 +39,8 @@ export function Board() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  /* Колёсико: вертикальный жест → горизонтальный скролл колонок */
+  /* Колёсико: вертикальный жест → горизонтальный скролл колонок,
+     но не перехватываем, пока внутри стадии ещё есть куда скроллить */
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -49,6 +50,17 @@ export function Board() {
       const dy = e.deltaY;
       if (Math.abs(dx) > Math.abs(dy)) return;
       if (dy === 0) return;
+
+      const target = e.target;
+      if (target instanceof Element) {
+        const cardsEl = target.closest(".board-column__cards");
+        if (cardsEl instanceof HTMLElement) {
+          const canDown = cardsEl.scrollTop + cardsEl.clientHeight < cardsEl.scrollHeight - 1;
+          const canUp = cardsEl.scrollTop > 1;
+          if ((dy > 0 && canDown) || (dy < 0 && canUp)) return;
+        }
+      }
+
       const max = el.scrollWidth - el.clientWidth;
       if (max <= 0) return;
       const next = Math.min(max, Math.max(0, el.scrollLeft + dy));
