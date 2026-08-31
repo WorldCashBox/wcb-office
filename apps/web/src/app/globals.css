@@ -220,24 +220,7 @@ select {
 }
 
 .sidebar__brand {
-  padding: 0.25rem 0.15rem 0.25rem 0.4rem;
-}
-
-.sidebar__head {
-  display: flex;
-  align-items: center;
-  gap: 0.2rem;
-  min-width: 0;
-}
-
-.sidebar__head .sidebar__brand {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-}
-
-.sidebar__head .brand-lockup {
-  max-width: 100%;
+  padding: 0.25rem 0.4rem 0.5rem;
 }
 
 .sidebar__foot {
@@ -248,34 +231,38 @@ select {
   gap: 0.1rem;
 }
 
-.sidebar-pin {
-  flex: none;
+.sidebar-mode {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  min-width: 2.4rem;
-  min-height: 2.4rem;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  gap: 0.45rem;
+  width: 100%;
+  text-align: left;
+  border: 0;
   background: transparent;
   color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color),
-    border-color 140ms var(--ease-color);
+  min-height: 2.4rem;
+  transition: background-color 140ms var(--ease-color), color 140ms var(--ease-color);
 }
 
-.sidebar-pin:hover {
+.sidebar-mode:hover {
   background: var(--nav-hover);
   color: var(--ink);
-  border-color: var(--border);
 }
 
-.sidebar-pin__icon {
+.sidebar-mode__icon {
   display: flex;
   line-height: 0;
+  flex: none;
+}
+
+.sidebar-mode__text {
+  min-width: 0;
 }
 
 .sidebar-rail {
@@ -283,29 +270,45 @@ select {
 }
 
 @media (min-width: 801px) {
-  html[data-sidebar="unpinned"] .shell,
-  .shell.is-sidebar-unpinned {
+  html[data-sidebar="hover"] .shell,
+  html[data-sidebar="manual"] .shell,
+  .shell.is-sidebar-hover,
+  .shell.is-sidebar-manual {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  html[data-sidebar="unpinned"] .sidebar-host,
-  .shell.is-sidebar-unpinned .sidebar-host {
+  html[data-sidebar="hover"] .sidebar-host,
+  html[data-sidebar="manual"] .sidebar-host,
+  .shell.is-sidebar-hover .sidebar-host,
+  .shell.is-sidebar-manual .sidebar-host {
     display: block;
     position: fixed;
     top: 0;
     left: 0;
     bottom: 0;
-    width: var(--sidebar-rail-w);
+    width: 0;
     z-index: var(--z-sidebar);
+    pointer-events: none;
   }
 
-  html[data-sidebar="unpinned"] .shell.is-sidebar-peek .sidebar-host,
-  .shell.is-sidebar-unpinned.is-sidebar-peek .sidebar-host {
+  html[data-sidebar="hover"] .shell:not(.is-sidebar-open) .sidebar-host,
+  .shell.is-sidebar-hover:not(.is-sidebar-open) .sidebar-host {
+    width: var(--sidebar-rail-w);
+    pointer-events: auto;
+  }
+
+  html[data-sidebar="hover"] .shell.is-sidebar-open .sidebar-host,
+  html[data-sidebar="manual"] .shell.is-sidebar-open .sidebar-host,
+  .shell.is-sidebar-hover.is-sidebar-open .sidebar-host,
+  .shell.is-sidebar-manual.is-sidebar-open .sidebar-host {
     width: var(--sidebar-w);
+    pointer-events: auto;
   }
 
-  html[data-sidebar="unpinned"] .sidebar,
-  .shell.is-sidebar-unpinned .sidebar {
+  html[data-sidebar="hover"] .sidebar,
+  html[data-sidebar="manual"] .sidebar,
+  .shell.is-sidebar-hover .sidebar,
+  .shell.is-sidebar-manual .sidebar {
     position: absolute;
     top: 0;
     left: 0;
@@ -314,16 +317,19 @@ select {
     transform: translateX(-100%);
     transition: transform 240ms var(--ease-drawer);
     box-shadow: none;
+    pointer-events: auto;
   }
 
-  html[data-sidebar="unpinned"] .shell.is-sidebar-peek .sidebar,
-  .shell.is-sidebar-unpinned.is-sidebar-peek .sidebar {
+  html[data-sidebar="hover"] .shell.is-sidebar-open .sidebar,
+  html[data-sidebar="manual"] .shell.is-sidebar-open .sidebar,
+  .shell.is-sidebar-hover.is-sidebar-open .sidebar,
+  .shell.is-sidebar-manual.is-sidebar-open .sidebar {
     transform: translateX(0);
     box-shadow: 10px 0 32px color-mix(in srgb, var(--ink) 12%, transparent);
   }
 
-  html[data-sidebar="unpinned"] .sidebar-rail,
-  .shell.is-sidebar-unpinned .sidebar-rail {
+  html[data-sidebar="hover"] .sidebar-rail,
+  .shell.is-sidebar-hover .sidebar-rail {
     display: block;
     position: absolute;
     inset: 0 auto 0 0;
@@ -333,10 +339,11 @@ select {
     background: transparent;
     cursor: pointer;
     z-index: 2;
+    pointer-events: auto;
   }
 
-  html[data-sidebar="unpinned"] .sidebar-rail::after,
-  .shell.is-sidebar-unpinned .sidebar-rail::after {
+  html[data-sidebar="hover"] .sidebar-rail::after,
+  .shell.is-sidebar-hover .sidebar-rail::after {
     content: "";
     position: absolute;
     top: 28%;
@@ -349,14 +356,25 @@ select {
     transition: opacity 140ms var(--ease-color);
   }
 
-  html[data-sidebar="unpinned"] .shell.is-sidebar-peek .sidebar-rail,
-  .shell.is-sidebar-unpinned.is-sidebar-peek .sidebar-rail {
+  html[data-sidebar="hover"] .shell.is-sidebar-open .sidebar-rail,
+  .shell.is-sidebar-hover.is-sidebar-open .sidebar-rail {
     pointer-events: none;
   }
 
-  html[data-sidebar="unpinned"] .shell.is-sidebar-peek .sidebar-rail::after,
-  .shell.is-sidebar-unpinned.is-sidebar-peek .sidebar-rail::after {
+  html[data-sidebar="hover"] .shell.is-sidebar-open .sidebar-rail::after,
+  .shell.is-sidebar-hover.is-sidebar-open .sidebar-rail::after {
     opacity: 0;
+  }
+
+  .shell.is-sidebar-hover .nav-backdrop,
+  .shell.is-sidebar-manual .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    border: 0;
+    background: color-mix(in srgb, #0b100c 28%, transparent);
+    z-index: var(--z-backdrop);
+    cursor: pointer;
   }
 }
 
@@ -452,28 +470,9 @@ html[data-theme="dark"] .side-nav__link.is-active {
 }
 
 .menu-toggle {
-  display: none;
+  display: inline-flex;
   margin-right: auto;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition: background-color 140ms var(--ease-color), border-color 140ms var(--ease-color),
-    color 140ms var(--ease-color);
-}
-
-.menu-toggle:hover {
-  background: var(--nav-hover);
-  border-color: var(--border-strong);
-  color: var(--ink);
+  min-width: 5.5rem;
 }
 
 .menu-toggle__icon {
@@ -2042,7 +2041,7 @@ a.card-btn {
   }
 
   .sidebar,
-  .sidebar-pin,
+  .sidebar-mode,
   .sidebar-rail {
     display: none;
   }
@@ -2086,8 +2085,10 @@ a.card-btn {
     animation: none;
   }
 
-  html[data-sidebar="unpinned"] .sidebar,
-  .shell.is-sidebar-unpinned .sidebar {
+  html[data-sidebar="hover"] .sidebar,
+  html[data-sidebar="manual"] .sidebar,
+  .shell.is-sidebar-hover .sidebar,
+  .shell.is-sidebar-manual .sidebar {
     transition: none;
   }
 }

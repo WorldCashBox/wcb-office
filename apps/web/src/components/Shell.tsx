@@ -9,7 +9,42 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { rememberRecent } from "@/lib/recent";
 
-const SIDEBAR_PIN_KEY = "wcb_office_sidebar_pinned";
+const SIDEBAR_MODE_KEY = "wcb_office_sidebar_mode";
+const SIDEBAR_PIN_LEGACY_KEY = "wcb_office_sidebar_pinned";
+
+type SidebarMode = "pinned" | "hover" | "manual";
+
+const MODE_ORDER: SidebarMode[] = ["pinned", "hover", "manual"];
+
+const MODE_META: Record<
+  SidebarMode,
+  { label: string; nextHint: string }
+> = {
+  pinned: { label: "Закреплено", nextHint: "Следующий режим: по наведению" },
+  hover: { label: "По наведению", nextHint: "Следующий режим: только по кнопке «Меню»" },
+  manual: { label: "По кнопке", nextHint: "Следующий режим: закрепить" },
+};
+
+function readSidebarMode(): SidebarMode {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_MODE_KEY);
+    if (raw === "pinned" || raw === "hover" || raw === "manual") return raw;
+    if (localStorage.getItem(SIDEBAR_PIN_LEGACY_KEY) === "0") return "hover";
+  } catch {
+    /* ignore */
+  }
+  return "pinned";
+}
+
+function writeSidebarMode(mode: SidebarMode) {
+  try {
+    localStorage.setItem(SIDEBAR_MODE_KEY, mode);
+    localStorage.setItem(SIDEBAR_PIN_LEGACY_KEY, mode === "pinned" ? "1" : "0");
+    document.documentElement.setAttribute("data-sidebar", mode);
+  } catch {
+    /* ignore */
+  }
+}
 
 type NavItem = {
   id: string;
@@ -124,22 +159,24 @@ type ShellProps = {
 export function Shell({ children, userName, userModules, userRole }: ShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [sidebarPinned, setSidebarPinned] = useState(true);
-  const [sidebarPeek, setSidebarPeek] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarMode, setSidebarMode] = useState<SidebarMode>("pinned");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [openedByButton, setOpenedByButton] = useState(false);
   const [modules, setModules] = useState<string[] | undefined>(userModules);
   const [role, setRole] = useState<string | undefined>(userRole);
   const [displayName, setDisplayName] = useState<string | undefined>(userName);
   const titleId = useId();
 
+  const overlay = sidebarMode !== "pinned";
+  const navVisible = sidebarMode === "pinned" || sidebarOpen;
+  const showRail = sidebarMode === "hover" && !sidebarOpen;
+  const showBackdrop = overlay && sidebarOpen && (sidebarMode === "manual" || openedByButton);
+
   useLayoutEffect(() => {
-    try {
-      const pinned = localStorage.getItem(SIDEBAR_PIN_KEY) !== "0";
-      setSidebarPinned(pinned);
-      document.documentElement.setAttribute("data-sidebar", pinned ? "pinned" : "unpinned");
-    } catch {
-      /* ignore */
-    }
+    const mode = readSidebarMode();
+    setSidebarMode(mode);
+    document.documentElement.setAttribute("data-sidebar", mode);
   }, []);
 
   useEffect(() => {
@@ -162,30 +199,55 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
   }, [userModules, userRole, userName]);
 
   useEffect(() => {
-    setMenuOpen(false);
-    setSidebarPeek(false);
+    setMobileOpen(false);
+    setSidebarOpen(false);
+    setOpenedByButton(false);
   }, [pathname]);
 
   useEffect(() => {
-    if (!menuOpen && !(sidebarPeek && !sidebarPinned)) return;
+    if (!mobileOpen && !(overlay && sidebarOpen)) return;
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
-      if (menuOpen) setMenuOpen(false);
-      if (sidebarPeek && !sidebarPinned) setSidebarPeek(false);
+      if (mobileOpen) setMobileOpen(false);
+      if (overlay && sidebarOpen) closeOverlay();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen, sidebarPeek, sidebarPinned]);
+  }, [mobileOpen, overlay, sidebarOpen]);
 
-  function setPinned(next: boolean) {
-    setSidebarPinned(next);
-    setSidebarPeek(false);
-    try {
-      localStorage.setItem(SIDEBAR_PIN_KEY, next ? "1" : "0");
-      document.documentElement.setAttribute("data-sidebar", next ? "pinned" : "unpinned");
-    } catch {
-      /* ignore */
+  function setMode(mode: SidebarMode) {
+    setSidebarMode(mode);
+    setSidebarOpen(false);
+    setOpenedByButton(false);
+    writeSidebarMode(mode);
+  }
+
+  function cycleMode() {
+    const i = MODE_ORDER.indexOf(sidebarMode);
+    setMode(MODE_ORDER[(i + 1) % MODE_ORDER.length]);
+  }
+
+  function openOverlay(by: "hover" | "button") {
+    setSidebarOpen(true);
+    setOpenedByButton(by === "button");
+  }
+
+  function closeOverlay() {
+    setSidebarOpen(false);
+    setOpenedByButton(false);
+  }
+
+  function onMenuClick() {
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 800px)").matches) {
+      setMobileOpen((v) => !v);
+      return;
     }
+    if (sidebarMode === "pinned") {
+      document.getElementById("office-sidebar")?.querySelector<HTMLElement>("a,button")?.focus();
+      return;
+    }
+    if (sidebarOpen) closeOverlay();
+    else openOverlay("button");
   }
 
   async function logout() {
@@ -205,7 +267,8 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
       href: item.href,
       external: item.external,
     });
-    setMenuOpen(false);
+    setMobileOpen(false);
+    if (overlay) closeOverlay();
   }
 
   const allowed = modules ?? null;
@@ -215,6 +278,9 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
     if (!allowed) return true;
     return allowed.includes(item.moduleId);
   });
+
+  const modeMeta = MODE_META[sidebarMode];
+  const menuExpanded = mobileOpen || (overlay ? sidebarOpen : true);
 
   const nav = (
     <nav className="side-nav" aria-labelledby={titleId}>
@@ -254,13 +320,68 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
     </nav>
   );
 
+  const modeButton = (
+    <button
+      type="button"
+      className="sidebar-mode"
+      aria-label={`Режим навигации: ${modeMeta.label}. ${modeMeta.nextHint}`}
+      title={`${modeMeta.label} · ${modeMeta.nextHint}`}
+      onClick={cycleMode}
+    >
+      <span className="sidebar-mode__icon" aria-hidden>
+        {sidebarMode === "pinned" ? (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M15 4.75v4.2l2.7 2.7V14H6.3v-2.35L9 8.95V4.75"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <path d="M12 14v5.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        ) : sidebarMode === "hover" ? (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M4 5.5h8.5A2.5 2.5 0 0 1 15 8v8a2.5 2.5 0 0 1-2.5 2.5H4"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M18.5 8.5c1.4 1.2 2.2 2.7 2.2 4.3s-.8 3.1-2.2 4.3"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            <path
+              d="M16.4 10.2c.85.75 1.35 1.7 1.35 2.8s-.5 2.05-1.35 2.8"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        ) : (
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M4.5 7h15M4.5 12h15M4.5 17h15"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        )}
+      </span>
+      <span className="sidebar-mode__text">{modeMeta.label}</span>
+    </button>
+  );
+
   return (
     <div
       className={[
         "shell",
-        menuOpen ? "is-nav-open" : "",
-        sidebarPinned ? "" : "is-sidebar-unpinned",
-        !sidebarPinned && sidebarPeek ? "is-sidebar-peek" : "",
+        mobileOpen ? "is-nav-open" : "",
+        `is-sidebar-${sidebarMode}`,
+        overlay && sidebarOpen ? "is-sidebar-open" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -268,24 +389,25 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
       <div
         className="sidebar-host"
         onMouseEnter={() => {
-          if (!sidebarPinned) setSidebarPeek(true);
+          if (sidebarMode === "hover") openOverlay("hover");
         }}
         onMouseLeave={(e) => {
-          if (sidebarPinned) return;
+          if (sidebarMode !== "hover") return;
+          if (openedByButton) return;
           const active = document.activeElement;
           if (active && e.currentTarget.contains(active)) return;
-          setSidebarPeek(false);
+          closeOverlay();
         }}
       >
-        {!sidebarPinned ? (
+        {showRail ? (
           <button
             type="button"
             className="sidebar-rail"
             aria-label="Показать навигацию"
-            aria-expanded={sidebarPeek}
+            aria-expanded={sidebarOpen}
             aria-controls="office-sidebar"
-            onFocus={() => setSidebarPeek(true)}
-            onClick={() => setSidebarPeek(true)}
+            onFocus={() => openOverlay("hover")}
+            onClick={() => openOverlay("button")}
           />
         ) : null}
 
@@ -293,74 +415,34 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
           id="office-sidebar"
           className="sidebar"
           aria-label="Навигация офиса"
+          aria-hidden={overlay && !navVisible ? true : undefined}
           onFocusCapture={() => {
-            if (!sidebarPinned) setSidebarPeek(true);
+            if (sidebarMode === "hover") openOverlay("hover");
           }}
           onBlurCapture={(e) => {
-            if (sidebarPinned) return;
+            if (sidebarMode !== "hover" || openedByButton) return;
             const next = e.relatedTarget as Node | null;
             if (next && e.currentTarget.contains(next)) return;
-            setSidebarPeek(false);
+            closeOverlay();
           }}
         >
-          <div className="sidebar__head">
-            <div className="sidebar__brand">
-              <BrandLockup showOfficeBadge />
-            </div>
-            <button
-              type="button"
-              className="sidebar-pin"
-              aria-pressed={sidebarPinned}
-              aria-label={sidebarPinned ? "Скрыть панель" : "Закрепить панель"}
-              title={sidebarPinned ? "Скрыть панель" : "Закрепить панель"}
-              onClick={() => setPinned(!sidebarPinned)}
-            >
-              <span className="sidebar-pin__icon" aria-hidden>
-                {sidebarPinned ? (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                    <path
-                      d="M4 4.75h9.5A2.75 2.75 0 0 1 16.25 7.5v9A2.75 2.75 0 0 1 13.5 19.25H4"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M13.5 4.75v14.5M8.25 9.5 5.75 12l2.5 2.5"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                ) : (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                    <path
-                      d="M15 4.75v4.2l2.7 2.7V14H6.3v-2.35L9 8.95V4.75"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="M12 14v5.25"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                )}
-              </span>
-            </button>
+          <div className="sidebar__brand">
+            <BrandLockup showOfficeBadge />
           </div>
           {nav}
+          <div className="sidebar__foot">{modeButton}</div>
         </aside>
       </div>
 
-      {menuOpen ? (
+      {showBackdrop || mobileOpen ? (
         <button
           type="button"
           className="nav-backdrop"
           aria-label="Закрыть навигацию"
-          onClick={() => setMenuOpen(false)}
+          onClick={() => {
+            setMobileOpen(false);
+            closeOverlay();
+          }}
         />
       ) : null}
 
@@ -368,33 +450,12 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
         <header className="topbar">
           <button
             type="button"
-            className="menu-toggle"
-            aria-expanded={menuOpen}
-            aria-controls="office-sidebar-drawer"
-            aria-label={menuOpen ? "Закрыть разделы" : "Открыть разделы"}
-            onClick={() => setMenuOpen((v) => !v)}
+            className="btn menu-toggle"
+            aria-expanded={menuExpanded}
+            aria-controls={overlay || mobileOpen ? "office-sidebar" : "office-sidebar-drawer"}
+            onClick={onMenuClick}
           >
-            <span className="menu-toggle__icon" aria-hidden>
-              {menuOpen ? (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                  <path
-                    d="M6.5 6.5l11 11M17.5 6.5l-11 11"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              ) : (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                  <path
-                    d="M4.5 7h15M4.5 12h15M4.5 17h15"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              )}
-            </span>
+            Меню
           </button>
           <div className="topbar-user">
             <ThemeToggle />
@@ -416,13 +477,13 @@ export function Shell({ children, userName, userModules, userRole }: ShellProps)
         <main className="main">{children}</main>
       </div>
 
-      {menuOpen ? (
+      {mobileOpen ? (
         <div
           id="office-sidebar-drawer"
           className="sidebar-drawer"
           role="dialog"
           aria-modal="true"
-          aria-label="Разделы"
+          aria-label="Меню"
         >
           <div className="sidebar__brand">
             <BrandLockup showOfficeBadge />
