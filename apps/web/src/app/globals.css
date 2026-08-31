@@ -5199,9 +5199,99 @@ html[data-theme="dark"] .audit-pill--reveal {
   margin: 0.75rem 0.25rem;
 }
 
+.board-plan__main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
 .board-plan__scroll {
   flex: 1;
   min-height: 0;
+}
+
+.board-plan__background {
+  flex-shrink: 0;
+  max-height: 12rem;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  padding: 0.55rem 0.25rem 0.65rem;
+  background: color-mix(in srgb, var(--page) 92%, var(--ink) 3%);
+}
+
+.board-plan__background-title {
+  margin: 0 0 0.45rem;
+  padding: 0 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.board-plan__background-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  align-items: flex-start;
+}
+
+.board-plan__bg-group {
+  flex: 1 1 14rem;
+  min-width: min(100%, 14rem);
+  max-width: 22rem;
+}
+
+.board-plan__bg-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+  padding: 0 0.15rem;
+}
+
+.board-plan__bg-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.82rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-plan__bg-count {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-plan__list--compact {
+  gap: 0.25rem;
+}
+
+.board-plan__row--compact {
+  padding: 0.4rem 0.55rem;
+  gap: 0.2rem;
+}
+
+.board-plan__row--compact .board-plan__row-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.board-plan__row--compact .board-plan__row-meta {
+  gap: 0.25rem 0.35rem;
+}
+
+.board-avatar--sm {
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: 0.62rem;
+  flex-shrink: 0;
 }
 
 .board-plan__col-head {
@@ -5363,6 +5453,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .board-cal {
   height: 100%;
+  min-height: 0;
   overflow: auto;
   padding: 0.15rem 0.25rem 1rem;
   display: flex;
@@ -5399,8 +5490,8 @@ html[data-theme="dark"] .audit-pill--reveal {
   gap: 1px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow: hidden;
   background: var(--border);
+  flex-shrink: 0;
 }
 
 .board-cal__weekday {
@@ -5413,7 +5504,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board-cal__cell {
-  min-height: 5.5rem;
+  min-height: 4.25rem;
   display: flex;
   flex-direction: column;
   align-items: stretch;
