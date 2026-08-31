@@ -5361,6 +5361,176 @@ html[data-theme="dark"] .audit-pill--reveal {
   white-space: nowrap;
 }
 
+.board-cal {
+  height: 100%;
+  overflow: auto;
+  padding: 0.15rem 0.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.board-cal__nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.15rem 0 0.35rem;
+  background: linear-gradient(
+    to bottom,
+    var(--page) 70%,
+    color-mix(in srgb, var(--page) 0%, transparent)
+  );
+}
+
+.board-cal__title {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-transform: capitalize;
+  min-width: 8rem;
+}
+
+.board-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--border);
+}
+
+.board-cal__weekday {
+  padding: 0.4rem 0.35rem;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--page) 92%, var(--ink) 4%);
+}
+
+.board-cal__cell {
+  min-height: 5.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.2rem;
+  padding: 0.35rem;
+  text-align: left;
+  border: 0;
+  background: var(--page);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.board-cal__cell:hover {
+  background: color-mix(in srgb, var(--ink) 3%, var(--page));
+}
+
+.board-cal__cell:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--btn-primary-bg) 70%, transparent);
+  outline-offset: -2px;
+  z-index: 1;
+}
+
+.board-cal__cell.is-outside {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--page) 88%, var(--ink) 4%);
+}
+
+.board-cal__cell.is-today {
+  background: color-mix(in srgb, var(--btn-primary-bg) 8%, var(--page));
+}
+
+.board-cal__cell.is-selected {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--btn-primary-bg) 45%, var(--border));
+  background: color-mix(in srgb, var(--btn-primary-bg) 10%, var(--page));
+}
+
+.board-cal__cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.board-cal__daynum {
+  font-size: 0.82rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.board-cal__dot {
+  display: none;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15rem;
+  text-align: center;
+  color: var(--btn-primary-fg);
+  background: var(--btn-primary-bg);
+}
+
+.board-cal__chips {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.board-cal__chip {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  padding: 0.15rem 0.3rem;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  cursor: pointer;
+}
+
+.board-cal__chip:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.board-cal__chip.is-selected,
+.board-cal__chip:focus-visible {
+  background: color-mix(in srgb, var(--btn-primary-bg) 18%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--btn-primary-bg) 50%, transparent);
+}
+
+.board-cal__more {
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: var(--muted);
+  padding-inline: 0.25rem;
+}
+
+.board-cal__day-panel,
+.board-cal__undated {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
 .board-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -6131,5 +6301,23 @@ html[data-theme="dark"] .audit-pill--reveal {
     flex-direction: column;
     align-items: flex-start;
     gap: 0.2rem;
+  }
+
+  .board-cal__cell {
+    min-height: 2.75rem;
+    padding: 0.3rem;
+  }
+
+  .board-cal__chips,
+  .board-cal__more {
+    display: none;
+  }
+
+  .board-cal__dot {
+    display: inline-block;
+  }
+
+  .board-cal__cell-head {
+    justify-content: space-between;
   }
 }

@@ -8,6 +8,7 @@ import { cn, parseTasksView } from "@/lib/kanban/utils";
 const VIEWS: { id: TasksView; label: string }[] = [
   { id: "plan", label: "План" },
   { id: "board", label: "Доска" },
+  { id: "calendar", label: "Календарь" },
   { id: "digest", label: "Итог" },
 ];
 

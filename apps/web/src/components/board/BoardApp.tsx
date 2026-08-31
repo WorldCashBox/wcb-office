@@ -6,6 +6,7 @@ import { parseTasksView } from "@/lib/kanban/utils";
 import { useBoard } from "./BoardProvider";
 import { Board } from "./Board";
 import { BoardToolbar } from "./BoardToolbar";
+import { CalendarView } from "./CalendarView";
 import { CardModal } from "./CardModal";
 import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
@@ -37,6 +38,7 @@ export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
       >
         {view === "plan" ? <PlanView /> : null}
         {view === "board" ? <Board /> : null}
+        {view === "calendar" ? <CalendarView /> : null}
         {view === "digest" ? <DigestView /> : null}
       </div>
 

@@ -97,7 +97,7 @@ export type ActivityItem = {
   createdAt: number;
 };
 
-export type TasksView = "plan" | "board" | "digest";
+export type TasksView = "plan" | "board" | "calendar" | "digest";
 
 export type SessionUser = {
   id: string;

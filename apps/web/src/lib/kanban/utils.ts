@@ -1,4 +1,4 @@
-import type { CardData, Priority } from "./types";
+import type { CardData, Priority, TasksView } from "./types";
 import { PRIORITY_DEFAULT, PRIORITY_MAX, PRIORITY_MIN } from "./types";
 
 export { PRIORITY_MIN, PRIORITY_MAX };
@@ -129,6 +129,25 @@ export function endOfWeekSunday(d: Date): Date {
   return addLocalDays(startOfWeekMonday(d), 6);
 }
 
+export function startOfMonth(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+export function addMonths(d: Date, months: number): Date {
+  return new Date(d.getFullYear(), d.getMonth() + months, 1);
+}
+
+/** 42 ячейки (6×7) от понедельника до воскресенья, включая соседние месяцы. */
+export function monthGridDays(month: Date): Date[] {
+  const first = startOfMonth(month);
+  const gridStart = startOfWeekMonday(first);
+  const days: Date[] = [];
+  for (let i = 0; i < 42; i++) {
+    days.push(addLocalDays(gridStart, i));
+  }
+  return days;
+}
+
 export function dayBoundsUnix(d: Date): { since: number; until: number } {
   const start = startOfLocalDay(d);
   const end = addLocalDays(start, 1);
@@ -201,8 +220,10 @@ export const PLAN_STAGE_LABEL: Record<PlanStage, string> = {
   due: "На срок",
 };
 
-export function parseTasksView(raw: string | null): "plan" | "board" | "digest" {
-  if (raw === "board" || raw === "digest" || raw === "plan") return raw;
+export function parseTasksView(raw: string | null): TasksView {
+  if (raw === "board" || raw === "digest" || raw === "plan" || raw === "calendar") {
+    return raw;
+  }
   return "plan";
 }
 
