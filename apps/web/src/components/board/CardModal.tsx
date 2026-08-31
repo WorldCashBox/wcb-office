@@ -352,26 +352,53 @@ export function CardModal() {
               {board.projects.length > 0 ? (
                 <div className="board-field">
                   <span>Проекты</span>
-                  <div className="board-project-checks">
-                    {board.projects.map((p) => {
-                      const on = projectIds.includes(p.id);
+                  <div className="board-projects">
+                    {projectIds.map((id) => {
+                      const p = board.projects.find((x) => x.id === id);
+                      if (!p) return null;
                       return (
-                        <label key={p.id} className={`board-project-chip${on ? " is-on" : ""}`}>
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            onChange={() => {
-                              const next = on
-                                ? projectIds.filter((id) => id !== p.id)
-                                : [...projectIds, p.id];
-                              setProjectIds(next);
-                              void persist({ projectIds: next });
-                            }}
-                          />
-                          {p.title}
-                        </label>
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="board-project-tag"
+                          onClick={() => {
+                            const next = projectIds.filter((pid) => pid !== p.id);
+                            setProjectIds(next);
+                            void persist({ projectIds: next });
+                          }}
+                          aria-label={`Убрать проект «${p.title}»`}
+                        >
+                          <span>{p.title}</span>
+                          <span aria-hidden="true">×</span>
+                        </button>
                       );
                     })}
+                    {board.projects.some((p) => !projectIds.includes(p.id)) ? (
+                      <select
+                        className="input board-assignee-select"
+                        value=""
+                        aria-label="Добавить проект"
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          e.target.value = "";
+                          if (!id) return;
+                          const next = [...projectIds, id];
+                          setProjectIds(next);
+                          void persist({ projectIds: next });
+                        }}
+                      >
+                        <option value="">
+                          {projectIds.length === 0 ? "Выбрать проект…" : "Добавить…"}
+                        </option>
+                        {board.projects
+                          .filter((p) => !projectIds.includes(p.id))
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.title}
+                            </option>
+                          ))}
+                      </select>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
