@@ -88,17 +88,30 @@ export function formatRelativeTime(ts: number): string {
   return new Date(ts).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
 }
 
-/** Относительное время для activity (unix seconds). */
-export function formatActivityTime(unixSec: number): string {
-  const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSec);
-  if (diff < 60) return "только что";
-  if (diff < 3600) return `${Math.floor(diff / 60)} мин назад`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} ч назад`;
-  if (diff < 604800) return `${Math.floor(diff / 86400)} дн назад`;
-  return new Date(unixSec * 1000).toLocaleDateString("ru-RU", {
-    day: "numeric",
-    month: "short",
+/** Часы:минуты для итога дня (unix seconds → локальное время). */
+export function formatDigestClock(unixSec: number): string {
+  return new Date(unixSec * 1000).toLocaleTimeString("ru-RU", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
   });
+}
+
+/** События, которые имеют смысл в «Итоге» (не каждое поле карточки). */
+const DIGEST_ACTIONS = new Set([
+  "card_created",
+  "card_moved",
+  "card_deleted",
+  "comment_added",
+  "assignee_added",
+  "assignee_removed",
+  "attachment_added",
+  "subtask_added",
+  "subtask_done",
+]);
+
+export function isDigestWorthyAction(action: string): boolean {
+  return DIGEST_ACTIONS.has(action);
 }
 
 export function toIsoDate(d: Date): string {

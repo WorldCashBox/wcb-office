@@ -7,7 +7,8 @@ import { BOARD_ID } from "@/lib/kanban/types";
 import {
   addLocalDays,
   dayBoundsUnix,
-  formatActivityTime,
+  formatDigestClock,
+  isDigestWorthyAction,
   startOfLocalDay,
   toIsoDate,
 } from "@/lib/kanban/utils";
@@ -32,6 +33,33 @@ function formatDayLabel(d: Date): string {
     day: "numeric",
     month: "short",
   });
+}
+
+function DigestRow({
+  item,
+  onOpen,
+}: {
+  item: ActivityItem;
+  onOpen: (cardId: string) => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="board-digest__row"
+        disabled={!item.cardId}
+        onClick={() => item.cardId && onOpen(item.cardId)}
+      >
+        <time
+          className="muted board-digest__row-time"
+          dateTime={new Date(item.createdAt * 1000).toISOString()}
+        >
+          {formatDigestClock(item.createdAt)}
+        </time>
+        <span className="board-digest__row-main">{item.message}</span>
+      </button>
+    </li>
+  );
 }
 
 export function DigestView() {
@@ -74,6 +102,7 @@ export function DigestView() {
     const done: ActivityItem[] = [];
     const rest: ActivityItem[] = [];
     for (const item of items) {
+      if (!isDigestWorthyAction(item.action)) continue;
       if (isDoneMove(item)) done.push(item);
       else rest.push(item);
     }
@@ -133,19 +162,7 @@ export function DigestView() {
             ) : (
               <ul className="board-digest__list">
                 {closed.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className="board-digest__row"
-                      disabled={!item.cardId}
-                      onClick={() => item.cardId && selectCard(item.cardId)}
-                    >
-                      <span className="board-digest__row-main">{item.message}</span>
-                      <span className="muted board-digest__row-time">
-                        {formatActivityTime(item.createdAt)}
-                      </span>
-                    </button>
-                  </li>
+                  <DigestRow key={item.id} item={item} onOpen={selectCard} />
                 ))}
               </ul>
             )}
@@ -161,19 +178,7 @@ export function DigestView() {
             ) : (
               <ul className="board-digest__list">
                 {other.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className="board-digest__row"
-                      disabled={!item.cardId}
-                      onClick={() => item.cardId && selectCard(item.cardId)}
-                    >
-                      <span className="board-digest__row-main">{item.message}</span>
-                      <span className="muted board-digest__row-time">
-                        {formatActivityTime(item.createdAt)}
-                      </span>
-                    </button>
-                  </li>
+                  <DigestRow key={item.id} item={item} onOpen={selectCard} />
                 ))}
               </ul>
             )}
