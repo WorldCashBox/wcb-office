@@ -169,14 +169,19 @@ export function dueInHorizon(
   return dueDate >= start && dueDate <= end;
 }
 
-export type ColumnKind = "doing" | "review" | "done" | "other";
+export type ColumnKind = "doing" | "review" | "waiting" | "done" | "other";
 
 export function columnKind(title: string): ColumnKind {
   const t = title.trim().toLowerCase();
   if (t === "готово" || t === "done") return "done";
   if (t === "в процессе" || t === "doing") return "doing";
   if (t === "на проверке" || t === "review") return "review";
+  if (t === "в ожидании" || t === "waiting") return "waiting";
   return "other";
+}
+
+export function isActiveColumnKind(kind: ColumnKind): boolean {
+  return kind === "doing" || kind === "review" || kind === "waiting";
 }
 
 export type PlanHorizon = "today" | "week";
@@ -217,6 +222,18 @@ export const PLAN_STAGE_LABEL: Record<PlanStage, string> = {
   review: "На проверке",
   due: "На срок",
 };
+
+/** Активное сопровождение без срока в выбранном горизонте (не дублирует верхний план). */
+export function isBackgroundTask(
+  columnTitle: string,
+  dueDate: string | null,
+  horizon: PlanHorizon,
+  ref: Date = new Date(),
+): boolean {
+  const kind = columnKind(columnTitle);
+  if (!isActiveColumnKind(kind)) return false;
+  return !isInPlan(columnTitle, dueDate, horizon, ref);
+}
 
 export function parseTasksView(raw: string | null): TasksView {
   if (raw === "board" || raw === "digest" || raw === "plan" || raw === "calendar") {
