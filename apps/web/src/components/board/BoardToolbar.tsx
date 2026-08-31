@@ -1,6 +1,7 @@
 "use client";
 
 import { useBoard } from "./BoardProvider";
+import { Select } from "@/components/Select";
 import { PRIORITIES, PRIORITY_LEVELS } from "@/lib/kanban/types";
 
 export function BoardToolbar() {
@@ -24,50 +25,51 @@ export function BoardToolbar() {
         aria-label="Поиск по задачам"
       />
       <div className="board-toolbar__filters">
-        <select
-          className="input"
-          value={filters.projectId ?? ""}
-          onChange={(e) => setFilters({ projectId: e.target.value || null })}
+        <Select
+          className="board-toolbar__select"
           aria-label="Проект"
-        >
-          <option value="">Все проекты</option>
-          <option value="__none__">Без проекта</option>
-          {board.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.title}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input"
-          value={filters.assigneeId ?? ""}
-          onChange={(e) => setFilters({ assigneeId: e.target.value || null })}
+          value={filters.projectId ?? ""}
+          placeholder="Все проекты"
+          onChange={(v) => setFilters({ projectId: v || null })}
+          options={[
+            { value: "", label: "Все проекты" },
+            { value: "__none__", label: "Без проекта" },
+            ...board.projects.map((p) => ({
+              value: p.id,
+              label: p.title,
+              color: p.color,
+            })),
+          ]}
+        />
+        <Select
+          className="board-toolbar__select"
           aria-label="Ответственный"
-        >
-          <option value="">Все</option>
-          {board.users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input"
-          value={filters.priority ?? ""}
-          onChange={(e) =>
+          value={filters.assigneeId ?? ""}
+          placeholder="Все"
+          onChange={(v) => setFilters({ assigneeId: v || null })}
+          options={[
+            { value: "", label: "Все" },
+            ...board.users.map((u) => ({ value: u.id, label: u.name })),
+          ]}
+        />
+        <Select
+          className="board-toolbar__select"
+          aria-label="Приоритет"
+          value={filters.priority != null ? String(filters.priority) : ""}
+          placeholder="Любой приоритет"
+          onChange={(v) =>
             setFilters({
-              priority: e.target.value ? (Number(e.target.value) as 1 | 2 | 3 | 4 | 5) : null,
+              priority: v ? (Number(v) as 1 | 2 | 3 | 4 | 5) : null,
             })
           }
-          aria-label="Приоритет"
-        >
-          <option value="">Любой приоритет</option>
-          {PRIORITY_LEVELS.map((p) => (
-            <option key={p} value={p}>
-              {PRIORITIES[p].label}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: "Любой приоритет" },
+            ...PRIORITY_LEVELS.map((p) => ({
+              value: String(p),
+              label: PRIORITIES[p].label,
+            })),
+          ]}
+        />
         <label className="board-check">
           <input
             type="checkbox"

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useBoard } from "./BoardProvider";
 import { CardComments } from "./CardComments";
+import { Select } from "@/components/Select";
 import {
   MAX_ASSIGNEES,
   PRIORITIES,
@@ -259,21 +260,19 @@ export function CardModal() {
               <div className="board-meta-strip">
                 <label className="board-field">
                   <span>Приоритет</span>
-                  <select
-                    className="input"
-                    value={priority}
-                    onChange={(e) => {
-                      const p = Number(e.target.value) as Priority;
+                  <Select
+                    aria-label="Приоритет"
+                    value={String(priority)}
+                    onChange={(v) => {
+                      const p = Number(v) as Priority;
                       setPriority(p);
                       void persist({ priority: p });
                     }}
-                  >
-                    {PRIORITY_LEVELS.map((p) => (
-                      <option key={p} value={p}>
-                        {PRIORITIES[p].label}
-                      </option>
-                    ))}
-                  </select>
+                    options={PRIORITY_LEVELS.map((p) => ({
+                      value: String(p),
+                      label: PRIORITIES[p].label,
+                    }))}
+                  />
                 </label>
                 <label className="board-field">
                   <span>Срок</span>
@@ -325,25 +324,22 @@ export function CardModal() {
                     </button>
                   ))}
                   {canAddAssignee ? (
-                    <select
-                      className="input board-assignee-select"
-                      value=""
+                    <Select
+                      className="board-assignee-select"
                       aria-label="Добавить ответственного"
-                      onChange={async (e) => {
-                        const id = e.target.value;
-                        e.target.value = "";
+                      value=""
+                      placeholder="Добавить…"
+                      clearAfterSelect
+                      onChange={async (id) => {
                         if (!id) return;
                         const ok = await addAssignee(card.id, id);
                         setAssigneeError(ok ? "" : `Максимум ${MAX_ASSIGNEES} ответственных`);
                       }}
-                    >
-                      <option value="">Добавить…</option>
-                      {availableAssignees.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={availableAssignees.map((u) => ({
+                        value: u.id,
+                        label: u.name,
+                      }))}
+                    />
                   ) : null}
                 </div>
                 {assigneeError ? <p className="error">{assigneeError}</p> : null}
@@ -375,30 +371,26 @@ export function CardModal() {
                       );
                     })}
                     {board.projects.some((p) => !projectIds.includes(p.id)) ? (
-                      <select
-                        className="input board-assignee-select"
-                        value=""
+                      <Select
+                        className="board-assignee-select"
                         aria-label="Добавить проект"
-                        onChange={(e) => {
-                          const id = e.target.value;
-                          e.target.value = "";
+                        value=""
+                        placeholder={projectIds.length === 0 ? "Выбрать проект…" : "Добавить…"}
+                        clearAfterSelect
+                        onChange={(id) => {
                           if (!id) return;
                           const next = [...projectIds, id];
                           setProjectIds(next);
                           void persist({ projectIds: next });
                         }}
-                      >
-                        <option value="">
-                          {projectIds.length === 0 ? "Выбрать проект…" : "Добавить…"}
-                        </option>
-                        {board.projects
+                        options={board.projects
                           .filter((p) => !projectIds.includes(p.id))
-                          .map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.title}
-                            </option>
-                          ))}
-                      </select>
+                          .map((p) => ({
+                            value: p.id,
+                            label: p.title,
+                            color: p.color,
+                          }))}
+                      />
                     ) : null}
                   </div>
                 </div>
