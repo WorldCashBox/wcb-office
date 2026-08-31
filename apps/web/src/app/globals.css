@@ -5300,8 +5300,34 @@ html[data-theme="dark"] .audit-pill--reveal {
 .board-modal__head-actions {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem;
   flex-shrink: 0;
+}
+
+.board-modal__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.board-modal__close:hover {
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  color: var(--ink);
+}
+
+.board-modal__close:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--btn-primary-bg) 70%, transparent);
+  outline-offset: 2px;
 }
 
 .board-save {
@@ -5312,6 +5338,26 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board-save[data-state="error"] {
+  color: var(--danger);
+}
+
+.board-modal__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--page);
+}
+
+.board-modal__delete {
+  width: 2.35rem;
+  height: 2.35rem;
+}
+
+.board-icon-btn.is-danger:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
 }
 

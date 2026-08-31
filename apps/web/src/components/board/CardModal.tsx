@@ -53,7 +53,6 @@ export function CardModal() {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tab, setTab] = useState<CardTab>("details");
-  const titleRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
@@ -82,7 +81,6 @@ export function CardModal() {
     setTab("details");
     if (isNew) {
       restoreFocusRef.current = document.activeElement as HTMLElement | null;
-      window.setTimeout(() => titleRef.current?.focus(), 50);
     }
   }, [found?.card.id]);
 
@@ -178,7 +176,6 @@ export function CardModal() {
             <p className="board-modal__column">{column.title}</p>
             <input
               id="board-card-title"
-              ref={titleRef}
               className="board-modal__title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -200,23 +197,12 @@ export function CardModal() {
                     ? "Ошибка"
                     : ""}
             </span>
-            {confirmDelete ? (
-              <button
-                type="button"
-                className="btn btn-danger-solid"
-                onClick={() => {
-                  void deleteCard(card.id);
-                  close();
-                }}
-              >
-                Удалить?
-              </button>
-            ) : (
-              <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
-                Удалить
-              </button>
-            )}
-            <button type="button" className="board-icon-btn" onClick={close} aria-label="Закрыть">
+            <button
+              type="button"
+              className="board-modal__close"
+              onClick={close}
+              aria-label="Закрыть"
+            >
               ×
             </button>
           </div>
@@ -482,6 +468,39 @@ export function CardModal() {
             </div>
           )}
         </div>
+
+        <footer className="board-modal__foot">
+          {confirmDelete ? (
+            <button
+              type="button"
+              className="btn btn-danger-solid"
+              onClick={() => {
+                void deleteCard(card.id);
+                close();
+              }}
+            >
+              Удалить задачу?
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="board-icon-btn is-danger board-modal__delete"
+              onClick={() => setConfirmDelete(true)}
+              aria-label="Удалить задачу"
+              title="Удалить задачу"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m2 0v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7h12zM10 11v6M14 11v6"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
+        </footer>
       </div>
     </div>
   );

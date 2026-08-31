@@ -14,7 +14,7 @@ type ColumnProps = {
 };
 
 export function Column({ column, columnHandleProps }: ColumnProps) {
-  const { board, visibleCardsByColumn, hasActiveFilters, resetFilters, addCard, renameColumn, deleteColumn } =
+  const { board, visibleCardsByColumn, hasActiveFilters, resetFilters, addCard, renameColumn, deleteColumn, filters } =
     useBoard();
   const cards = visibleCardsByColumn(column.id);
   const totalInColumn = board.columns.find((c) => c.id === column.id)?.cards.length ?? 0;
@@ -61,8 +61,10 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
       setNewTitle("");
       return;
     }
+    const projectIds =
+      filters.projectId && filters.projectId !== "__none__" ? [filters.projectId] : [];
     try {
-      await addCard(column.id, title);
+      await addCard(column.id, title, projectIds);
       setNewTitle("");
       inputRef.current?.focus();
     } catch {
