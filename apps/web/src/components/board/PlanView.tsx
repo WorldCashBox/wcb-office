@@ -31,11 +31,6 @@ type PlanColumn = {
   stages: { stage: PlanStage; rows: PlanRow[] }[];
 };
 
-type BackgroundGroup = {
-  user: Assignee | null;
-  rows: BackgroundRow[];
-};
-
 export function PlanView() {
   const { board, matchesFilters, selectCard, selectedCardId } = useBoard();
   const [horizon, setHorizon] = useState<PlanHorizon>("today");
@@ -81,7 +76,7 @@ export function PlanView() {
     return { columns: next, total: sorted.length };
   }, [board.columns, board.users, horizon, matchesFilters]);
 
-  const backgroundGroups = useMemo(() => {
+  const backgroundRows = useMemo(() => {
     const all: BackgroundRow[] = [];
     for (const col of board.columns) {
       for (const card of col.cards) {
@@ -90,19 +85,8 @@ export function PlanView() {
         all.push({ ...card, columnTitle: col.title });
       }
     }
-    const sorted = sortCardsByPriority(all);
-    const groups: BackgroundGroup[] = [];
-    for (const user of board.users) {
-      const rows = sorted.filter((row) => row.assignees.some((a) => a.id === user.id));
-      if (rows.length === 0) continue;
-      groups.push({ user, rows });
-    }
-    const unassigned = sorted.filter((row) => row.assignees.length === 0);
-    if (unassigned.length > 0) {
-      groups.push({ user: null, rows: unassigned });
-    }
-    return { groups, total: sorted.length };
-  }, [board.columns, board.users, horizon, matchesFilters]);
+    return sortCardsByPriority(all);
+  }, [board.columns, horizon, matchesFilters]);
 
   return (
     <div className="board-plan">
@@ -202,54 +186,30 @@ export function PlanView() {
           </div>
         )}
 
-        {backgroundGroups.groups.length > 0 ? (
-          <section className="board-plan__background" aria-labelledby="plan-background-heading">
-            <h2 id="plan-background-heading" className="board-plan__background-title">
-              На фоне
-              <span className="muted"> {backgroundGroups.total}</span>
-            </h2>
-            <div className="board-plan__background-body">
-              {backgroundGroups.groups.map(({ user, rows }) => {
-                const key = user?.id ?? "__none__";
-                const title = user?.name ?? "Без ответственного";
-                return (
-                  <div key={key} className="board-plan__bg-group">
-                    <header className="board-plan__bg-head">
-                      {user ? (
-                        <span
-                          className="board-avatar board-avatar--sm"
-                          style={{ background: user.avatarColor }}
-                          aria-hidden
-                        >
-                          {initials(user.name)}
-                        </span>
-                      ) : (
-                        <span className="board-avatar board-avatar--sm board-avatar--empty" aria-hidden>
-                          —
-                        </span>
-                      )}
-                      <span className="board-plan__bg-name">{title}</span>
-                      <span className="muted board-plan__bg-count">{rows.length}</span>
-                    </header>
-                    <ul className="board-plan__list board-plan__list--compact">
-                      {rows.map((row) => (
-                        <li key={`bg-${key}-${row.id}`}>
-                          <PlanTaskRow
-                            row={row}
-                            projectById={projectById}
-                            selected={selectedCardId === row.id}
-                            compact
-                            showColumnTitle
-                            onSelect={selectCard}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+        {backgroundRows.length > 0 ? (
+          <details className="board-plan__background">
+            <summary className="board-plan__background-summary">
+              <span>
+                На фоне
+                <span className="muted"> {backgroundRows.length}</span>
+              </span>
+            </summary>
+            <ul className="board-plan__list board-plan__list--compact board-plan__background-list">
+              {backgroundRows.map((row) => (
+                <li key={`bg-${row.id}`}>
+                  <PlanTaskRow
+                    row={row}
+                    projectById={projectById}
+                    selected={selectedCardId === row.id}
+                    compact
+                    showAssignee
+                    showColumnTitle
+                    onSelect={selectCard}
+                  />
+                </li>
+              ))}
+            </ul>
+          </details>
         ) : null}
       </div>
     </div>

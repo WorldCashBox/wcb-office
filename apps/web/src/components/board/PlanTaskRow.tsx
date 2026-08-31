@@ -1,8 +1,8 @@
 "use client";
 
-import type { CardData, ProjectData } from "@/lib/kanban/types";
+import type { Assignee, CardData, ProjectData } from "@/lib/kanban/types";
 import { PRIORITIES } from "@/lib/kanban/types";
-import { cn, dueState, formatDueDate, getCardProjectIds } from "@/lib/kanban/utils";
+import { cn, dueState, formatDueDate, getCardProjectIds, initials } from "@/lib/kanban/utils";
 
 type Props = {
   row: CardData & { columnTitle: string };
@@ -10,6 +10,8 @@ type Props = {
   selected: boolean;
   compact?: boolean;
   showColumnTitle?: boolean;
+  /** Показать первого ответственного (для плоского списка «На фоне»). */
+  showAssignee?: boolean;
   onSelect: (id: string) => void;
 };
 
@@ -19,6 +21,7 @@ export function PlanTaskRow({
   selected,
   compact = false,
   showColumnTitle = false,
+  showAssignee = false,
   onSelect,
 }: Props) {
   const projects = getCardProjectIds(row)
@@ -27,6 +30,7 @@ export function PlanTaskRow({
   const due = dueState(row.dueDate);
   const dueLabel = formatDueDate(row.dueDate);
   const prio = PRIORITIES[row.priority];
+  const assignee: Assignee | undefined = row.assignees[0];
 
   return (
     <button
@@ -40,6 +44,22 @@ export function PlanTaskRow({
     >
       <span className="board-plan__row-title">{row.title}</span>
       <span className="board-plan__row-meta">
+        {showAssignee ? (
+          assignee ? (
+            <span className="board-plan__row-assignee" title={assignee.name}>
+              <span
+                className="board-avatar board-avatar--sm"
+                style={{ background: assignee.avatarColor }}
+                aria-hidden
+              >
+                {initials(assignee.name)}
+              </span>
+              <span>{assignee.name}</span>
+            </span>
+          ) : (
+            <span className="board-muted">Без ответственного</span>
+          )
+        ) : null}
         {projects.map((p) => (
           <span
             key={p!.id}
