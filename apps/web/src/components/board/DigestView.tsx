@@ -99,12 +99,37 @@ export function DigestView() {
   }, [day, load]);
 
   const { closed, other } = useMemo(() => {
+    // Последний перенос карточки за день — иначе «в Готово» остаётся в Итоге после возврата в работу.
+    const lastMoveByCard = new Map<string, ActivityItem>();
+    const moves = items
+      .filter((item) => item.action === "card_moved" && item.cardId)
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    for (const move of moves) {
+      lastMoveByCard.set(move.cardId!, move);
+    }
+
+    const closedIds = new Set<string>();
+    for (const [cardId, move] of lastMoveByCard) {
+      if (isDoneMove(move)) closedIds.add(cardId);
+    }
+
     const done: ActivityItem[] = [];
     const rest: ActivityItem[] = [];
     for (const item of items) {
       if (!isDigestWorthyAction(item.action)) continue;
-      if (isDoneMove(item)) done.push(item);
-      else rest.push(item);
+
+      if (item.action === "card_moved" && item.cardId) {
+        const last = lastMoveByCard.get(item.cardId);
+        if (isDoneMove(item)) {
+          // В «Закрыто» — только финальный за день перенос в Готово.
+          if (last?.id === item.id && closedIds.has(item.cardId)) done.push(item);
+          continue;
+        }
+        rest.push(item);
+        continue;
+      }
+
+      rest.push(item);
     }
     return { closed: done, other: rest };
   }, [items]);
