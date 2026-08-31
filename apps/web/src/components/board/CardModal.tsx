@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useBoard } from "./BoardProvider";
 import { CardComments } from "./CardComments";
 import {
@@ -14,6 +14,9 @@ import { getCardProjectIds, initials } from "@/lib/kanban/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 type CardTab = "details" | "discussion";
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function CardModal() {
   const {
@@ -51,8 +54,14 @@ export function CardModal() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [tab, setTab] = useState<CardTab>("details");
   const titleRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const openedRef = useRef<string | null>(null);
+
+  const close = useCallback(() => {
+    selectCard(null);
+  }, [selectCard]);
 
   useEffect(() => {
     if (!found) {
@@ -71,7 +80,10 @@ export function CardModal() {
     setSaveState("idle");
     setConfirmDelete(false);
     setTab("details");
-    if (isNew) window.setTimeout(() => titleRef.current?.focus(), 50);
+    if (isNew) {
+      restoreFocusRef.current = document.activeElement as HTMLElement | null;
+      window.setTimeout(() => titleRef.current?.focus(), 50);
+    }
   }, [found?.card.id]);
 
   useEffect(() => {
@@ -82,12 +94,40 @@ export function CardModal() {
 
   useEffect(() => {
     if (!found) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") selectCard(null);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close();
+        return;
+      }
+      if (e.key !== "Tab" || !panel) return;
+      const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => !el.hasAttribute("disabled") && el.offsetParent !== null,
+      );
+      if (nodes.length === 0) return;
+      const first = nodes[0]!;
+      const last = nodes[nodes.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     }
+
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [found, selectCard]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      const restore = restoreFocusRef.current;
+      if (restore && typeof restore.focus === "function") {
+        window.setTimeout(() => restore.focus(), 0);
+      }
+    };
+  }, [found, close]);
 
   const markSaved = useCallback((ok: boolean) => {
     setSaveState(ok ? "saved" : "error");
@@ -110,22 +150,34 @@ export function CardModal() {
     markSaved(ok);
   }
 
+  function onTabKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setTab((prev) => (prev === "details" ? "discussion" : "details"));
+  }
+
   if (!found) return null;
   const { card, column } = found;
+  const availableAssignees = board.users.filter(
+    (u) => !card.assignees.some((a) => a.id === u.id),
+  );
+  const canAddAssignee = card.assignees.length < MAX_ASSIGNEES && availableAssignees.length > 0;
 
   return (
-    <div className="board-modal-backdrop" onClick={() => selectCard(null)} role="presentation">
+    <div className="board-modal-backdrop" onClick={close} role="presentation">
       <div
+        ref={panelRef}
         className="board-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={card.title}
+        aria-labelledby="board-card-title"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="board-modal__head">
-          <div>
-            <p className="muted">{column.title}</p>
+          <div className="board-modal__head-main">
+            <p className="board-modal__column">{column.title}</p>
             <input
+              id="board-card-title"
               ref={titleRef}
               className="board-modal__title"
               value={title}
@@ -135,10 +187,11 @@ export function CardModal() {
                 if (t && t !== card.title) void persist({ title: t });
                 else setTitle(card.title);
               }}
+              aria-label="Название задачи"
             />
           </div>
           <div className="board-modal__head-actions">
-            <span className="board-save" data-state={saveState}>
+            <span className="board-save" data-state={saveState} aria-live="polite">
               {saveState === "saving"
                 ? "Сохранение…"
                 : saveState === "saved"
@@ -150,28 +203,38 @@ export function CardModal() {
             {confirmDelete ? (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-danger-solid"
                 onClick={() => {
                   void deleteCard(card.id);
-                  selectCard(null);
+                  close();
                 }}
               >
                 Удалить?
               </button>
             ) : (
-              <button type="button" className="btn-ghost" onClick={() => setConfirmDelete(true)}>
+              <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
                 Удалить
               </button>
             )}
-            <button type="button" className="btn-ghost" onClick={() => selectCard(null)} aria-label="Закрыть">
+            <button type="button" className="board-icon-btn" onClick={close} aria-label="Закрыть">
               ×
             </button>
           </div>
         </header>
 
-        <div className="board-modal__tabs">
+        <div
+          className="board-modal__tabs"
+          role="tablist"
+          aria-label="Разделы карточки"
+          onKeyDown={onTabKeyDown}
+        >
           <button
             type="button"
+            role="tab"
+            id="board-tab-details"
+            aria-selected={tab === "details"}
+            aria-controls="board-panel-details"
+            tabIndex={tab === "details" ? 0 : -1}
             className={tab === "details" ? "is-active" : undefined}
             onClick={() => setTab("details")}
           >
@@ -179,6 +242,11 @@ export function CardModal() {
           </button>
           <button
             type="button"
+            role="tab"
+            id="board-tab-discussion"
+            aria-selected={tab === "discussion"}
+            aria-controls="board-panel-discussion"
+            tabIndex={tab === "discussion" ? 0 : -1}
             className={tab === "discussion" ? "is-active" : undefined}
             onClick={() => setTab("discussion")}
           >
@@ -188,27 +256,21 @@ export function CardModal() {
 
         <div className="board-modal__body">
           {tab === "discussion" ? (
-            <CardComments cardId={card.id} />
+            <div
+              role="tabpanel"
+              id="board-panel-discussion"
+              aria-labelledby="board-tab-discussion"
+            >
+              <CardComments cardId={card.id} />
+            </div>
           ) : (
-            <>
-              <label className="board-field">
-                <span>Описание</span>
-                <textarea
-                  className="input"
-                  rows={4}
-                  value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
-                  onBlur={() => {
-                    const next = desc.trim() || null;
-                    if (next !== (card.description ?? null)) {
-                      void persist({ description: next });
-                    }
-                  }}
-                  placeholder="Зачем задача и что мешает…"
-                />
-              </label>
-
-              <div className="board-field-row">
+            <div
+              role="tabpanel"
+              id="board-panel-details"
+              aria-labelledby="board-tab-details"
+              className="board-modal__details"
+            >
+              <div className="board-meta-strip">
                 <label className="board-field">
                   <span>Приоритет</span>
                   <select
@@ -241,30 +303,22 @@ export function CardModal() {
                 </label>
               </div>
 
-              <div className="board-field">
-                <span>Проекты</span>
-                <div className="board-project-checks">
-                  {board.projects.map((p) => {
-                    const on = projectIds.includes(p.id);
-                    return (
-                      <label key={p.id} className="board-check">
-                        <input
-                          type="checkbox"
-                          checked={on}
-                          onChange={() => {
-                            const next = on
-                              ? projectIds.filter((id) => id !== p.id)
-                              : [...projectIds, p.id];
-                            setProjectIds(next);
-                            void persist({ projectIds: next });
-                          }}
-                        />
-                        <span style={{ color: p.color }}>{p.title}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
+              <label className="board-field">
+                <span>Описание</span>
+                <textarea
+                  className="input"
+                  rows={4}
+                  value={desc}
+                  onChange={(e) => setDesc(e.target.value)}
+                  onBlur={() => {
+                    const next = desc.trim() || null;
+                    if (next !== (card.description ?? null)) {
+                      void persist({ description: next });
+                    }
+                  }}
+                  placeholder="Зачем задача и что мешает…"
+                />
+              </label>
 
               <div className="board-field">
                 <span>Ответственные</span>
@@ -275,34 +329,66 @@ export function CardModal() {
                       type="button"
                       className="board-assignee"
                       onClick={() => void removeAssignee(card.id, a.id)}
-                      title="Снять"
+                      aria-label={`Снять ${a.name}`}
                     >
                       <span className="board-avatar" style={{ background: a.avatarColor }}>
                         {initials(a.name)}
                       </span>
-                      {a.name} ×
+                      <span>{a.name}</span>
+                      <span aria-hidden="true">×</span>
                     </button>
                   ))}
-                  {card.assignees.length < MAX_ASSIGNEES
-                    ? board.users
-                        .filter((u) => !card.assignees.some((a) => a.id === u.id))
-                        .map((u) => (
-                          <button
-                            key={u.id}
-                            type="button"
-                            className="btn-ghost"
-                            onClick={async () => {
-                              const ok = await addAssignee(card.id, u.id);
-                              setAssigneeError(ok ? "" : "Максимум 2 ответственных");
-                            }}
-                          >
-                            + {u.name}
-                          </button>
-                        ))
-                    : null}
+                  {canAddAssignee ? (
+                    <select
+                      className="input board-assignee-select"
+                      value=""
+                      aria-label="Добавить ответственного"
+                      onChange={async (e) => {
+                        const id = e.target.value;
+                        e.target.value = "";
+                        if (!id) return;
+                        const ok = await addAssignee(card.id, id);
+                        setAssigneeError(ok ? "" : `Максимум ${MAX_ASSIGNEES} ответственных`);
+                      }}
+                    >
+                      <option value="">Добавить…</option>
+                      {availableAssignees.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
                 </div>
                 {assigneeError ? <p className="error">{assigneeError}</p> : null}
               </div>
+
+              {board.projects.length > 0 ? (
+                <div className="board-field">
+                  <span>Проекты</span>
+                  <div className="board-project-checks">
+                    {board.projects.map((p) => {
+                      const on = projectIds.includes(p.id);
+                      return (
+                        <label key={p.id} className={`board-project-chip${on ? " is-on" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            onChange={() => {
+                              const next = on
+                                ? projectIds.filter((id) => id !== p.id)
+                                : [...projectIds, p.id];
+                              setProjectIds(next);
+                              void persist({ projectIds: next });
+                            }}
+                          />
+                          {p.title}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="board-field">
                 <span>Подзадачи</span>
@@ -334,6 +420,7 @@ export function CardModal() {
                     value={subtaskInput}
                     onChange={(e) => setSubtaskInput(e.target.value)}
                     placeholder="Новая подзадача…"
+                    aria-label="Новая подзадача"
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -372,6 +459,7 @@ export function CardModal() {
                       <button
                         type="button"
                         className="board-icon-btn"
+                        aria-label={`Удалить файл «${a.originalName}»`}
                         onClick={() => void deleteAttachment(a.id)}
                       >
                         ×
@@ -379,16 +467,19 @@ export function CardModal() {
                     </li>
                   ))}
                 </ul>
-                <input
-                  type="file"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void uploadAttachment(card.id, file);
-                    e.target.value = "";
-                  }}
-                />
+                <label className="board-file-input">
+                  <span className="btn-ghost">Прикрепить файл</span>
+                  <input
+                    type="file"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void uploadAttachment(card.id, file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>

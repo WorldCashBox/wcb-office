@@ -91,8 +91,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
             type="button"
             {...columnHandleProps}
             className="board-icon-btn"
-            aria-label="Перетащить колонку"
-            tabIndex={-1}
+            aria-label={`Перетащить колонку «${column.title}»`}
           >
             ⋮⋮
           </button>
@@ -130,7 +129,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
                   setTitleDraft(column.title);
                   setEditingTitle(true);
                 }}
-                aria-label="Переименовать"
+                aria-label={`Переименовать колонку «${column.title}»`}
               >
                 ✎
               </button>

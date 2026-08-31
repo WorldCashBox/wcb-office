@@ -82,7 +82,7 @@ export function CardComments({
             const color =
               board.users.find((u) => u.id === c.authorId)?.avatarColor ??
               board.users.find((u) => u.name === c.authorName)?.avatarColor ??
-              "#6366f1";
+              "var(--btn-primary-bg)";
             return (
               <li key={c.id} className="board-comments__item">
                 <span className="board-avatar" style={{ background: color }}>

@@ -57,10 +57,6 @@ export function sortCardsByPriority<T extends { priority: Priority; order: numbe
   return [...cards].sort((a, b) => b.priority - a.priority || a.order - b.order);
 }
 
-export function priorityStripeOpacity(priority: Priority): number {
-  return 0.35 + (priority - 1) * 0.15;
-}
-
 export function getCardProjectIds(card: Pick<CardData, "projectId" | "projectIds">): string[] {
   if (card.projectIds?.length) return card.projectIds;
   return card.projectId ? [card.projectId] : [];

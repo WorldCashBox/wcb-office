@@ -11,7 +11,6 @@ import {
   dueState,
   getCardProjectIds,
   initials,
-  priorityStripeOpacity,
 } from "@/lib/kanban/utils";
 import { useBoard } from "./BoardProvider";
 
@@ -31,12 +30,13 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
   const doneCount = card.subtasks.filter((s) => s.done).length;
   const total = card.subtasks.length;
   const priorityMeta = PRIORITIES[card.priority];
-  const cardProjects = getCardProjectIds(card)
-    .map((id) => board.projects.find((p) => p.id === id))
-    .filter(Boolean);
+  const projectTitles = getCardProjectIds(card)
+    .map((id) => board.projects.find((p) => p.id === id)?.title)
+    .filter(Boolean) as string[];
   const wasDraggingRef = useRef(false);
   const due = dueState(card.dueDate);
   const dueLabel = formatDueDate(card.dueDate);
+  const showPrio = card.priority >= 4;
 
   useEffect(() => {
     if (isDragging) wasDraggingRef.current = true;
@@ -83,38 +83,21 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
         overlay && "is-overlay",
       )}
     >
-      <div
-        className="board-card__stripe"
-        style={{
-          backgroundColor: priorityMeta.dot,
-          opacity: priorityStripeOpacity(card.priority),
-        }}
-      />
       <div className="board-card__body">
         <div className="board-card__top">
           <span className="board-card__title">{card.title}</span>
-          <span
-            className="board-card__prio"
-            style={{ color: priorityMeta.color, background: priorityMeta.bg }}
-          >
-            {priorityMeta.short}
-          </span>
+          {showPrio ? (
+            <span
+              className="board-card__prio"
+              style={{ color: priorityMeta.color, background: priorityMeta.bg }}
+              title={priorityMeta.label}
+            >
+              {priorityMeta.short}
+            </span>
+          ) : null}
         </div>
-        {card.description ? (
-          <p className="board-card__desc">{card.description}</p>
-        ) : null}
-        {cardProjects.length > 0 ? (
-          <div className="board-card__projects">
-            {cardProjects.map((project) => (
-              <span
-                key={project!.id}
-                className="board-chip"
-                style={{ backgroundColor: `${project!.color}22`, color: project!.color }}
-              >
-                {project!.title}
-              </span>
-            ))}
-          </div>
+        {projectTitles.length > 0 ? (
+          <p className="board-card__projects-line">{projectTitles.join(" · ")}</p>
         ) : null}
         <div className="board-card__meta">
           <div className="board-card__meta-left">
@@ -127,21 +110,25 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
               </span>
             ) : null}
             {card.attachments.length > 0 ? (
-              <span className="board-muted">📎 {card.attachments.length}</span>
+              <span className="board-muted" title="Вложения">
+                {card.attachments.length} влож.
+              </span>
             ) : null}
           </div>
-          <div className="board-avatars">
-            {card.assignees.map((a) => (
-              <span
-                key={a.id}
-                className="board-avatar"
-                style={{ background: a.avatarColor }}
-                title={a.name}
-              >
-                {initials(a.name)}
-              </span>
-            ))}
-          </div>
+          {card.assignees.length > 0 ? (
+            <div className="board-avatars">
+              {card.assignees.map((a) => (
+                <span
+                  key={a.id}
+                  className="board-avatar"
+                  style={{ background: a.avatarColor }}
+                  title={a.name}
+                >
+                  {initials(a.name)}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

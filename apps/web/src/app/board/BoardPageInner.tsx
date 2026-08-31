@@ -71,7 +71,7 @@ export default function BoardPageInner() {
   return (
     <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role}>
       {loading ? (
-        <p className="muted">Загрузка доски…</p>
+        <p className="empty-hint">Загружаем доску…</p>
       ) : error ? (
         <p className="error">{error}</p>
       ) : !allowed ? (

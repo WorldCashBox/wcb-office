@@ -104,9 +104,39 @@ export const PRIORITIES: Record<
   Priority,
   { label: string; short: string; color: string; bg: string; dot: string }
 > = {
-  1: { label: "1 — минимальный", short: "1", color: "#71717a", bg: "rgba(113,113,122,0.12)", dot: "#71717a" },
-  2: { label: "2 — низкий", short: "2", color: "#10b981", bg: "rgba(16,185,129,0.12)", dot: "#10b981" },
-  3: { label: "3 — обычный", short: "3", color: "#f59e0b", bg: "rgba(245,158,11,0.12)", dot: "#f59e0b" },
-  4: { label: "4 — важный", short: "4", color: "#f97316", bg: "rgba(249,115,22,0.14)", dot: "#f97316" },
-  5: { label: "5 — срочно", short: "5", color: "#ef4444", bg: "rgba(239,68,68,0.14)", dot: "#ef4444" },
+  1: {
+    label: "1 — минимальный",
+    short: "1",
+    color: "var(--prio-1)",
+    bg: "var(--prio-1-bg)",
+    dot: "var(--prio-1)",
+  },
+  2: {
+    label: "2 — низкий",
+    short: "2",
+    color: "var(--prio-2)",
+    bg: "var(--prio-2-bg)",
+    dot: "var(--prio-2)",
+  },
+  3: {
+    label: "3 — обычный",
+    short: "3",
+    color: "var(--prio-3)",
+    bg: "var(--prio-3-bg)",
+    dot: "var(--prio-3)",
+  },
+  4: {
+    label: "4 — важный",
+    short: "4",
+    color: "var(--prio-4)",
+    bg: "var(--prio-4-bg)",
+    dot: "var(--prio-4)",
+  },
+  5: {
+    label: "5 — срочно",
+    short: "5",
+    color: "var(--prio-5)",
+    bg: "var(--prio-5-bg)",
+    dot: "var(--prio-5)",
+  },
 };
