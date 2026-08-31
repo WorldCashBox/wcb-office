@@ -5046,10 +5046,12 @@ html[data-theme="dark"] .audit-pill--reveal {
 .main:has(.board) {
   width: 100%;
   max-width: none;
+  min-width: 0;
   padding: 0.75rem clamp(0.75rem, 1.5vw, 1.25rem) 1.25rem;
   display: flex;
   flex-direction: column;
   min-height: calc(100vh - 4rem);
+  overflow: hidden;
 }
 
 .board {
@@ -5058,6 +5060,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   gap: 0.75rem;
   flex: 1;
   min-height: 0;
+  min-width: 0;
 }
 
 .board-head .page-lead {
@@ -5105,20 +5108,28 @@ html[data-theme="dark"] .audit-pill--reveal {
 .board-canvas {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   margin: 0 -0.25rem;
+  overflow: hidden;
 }
 
 .board-scroll {
   display: flex;
   gap: 0.75rem;
+  align-items: stretch;
   height: 100%;
   min-height: 28rem;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 0.25rem 0.25rem 1rem;
   scroll-snap-type: x proximity;
 }
 
 .board-col-wrap {
+  flex: 0 0 auto;
   height: 100%;
 }
 
@@ -5689,16 +5700,6 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .board-assignee:hover {
   border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
-}
-
-.board-assignee-select {
-  min-width: 9.5rem;
-  width: auto;
-}
-
-.board-toolbar select.input {
-  min-width: 8.5rem;
-  max-width: 14rem;
 }
 
 .board-file-input {

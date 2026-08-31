@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useEffect, useState } from "react";
+import { useMemo, useEffect, useState, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -29,6 +29,7 @@ export function Board() {
   const { board, moveCard, moveColumn } = useBoard();
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -36,6 +37,27 @@ export function Board() {
     const onChange = () => setReduceMotion(mq.matches);
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  /* Колёсико: вертикальный жест → горизонтальный скролл колонок */
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      const dx = e.deltaX;
+      const dy = e.deltaY;
+      if (Math.abs(dx) > Math.abs(dy)) return;
+      if (dy === 0) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 0) return;
+      const next = Math.min(max, Math.max(0, el.scrollLeft + dy));
+      if (next === el.scrollLeft) return;
+      e.preventDefault();
+      el.scrollLeft = next;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
   const sensors = useSensors(
@@ -105,7 +127,7 @@ export function Board() {
       onDragEnd={onDragEnd}
       onDragCancel={() => setActiveCardId(null)}
     >
-      <div className="board-scroll">
+      <div ref={scrollRef} className="board-scroll">
         <SortableContext
           items={columnsOrdered.map((c) => c.id)}
           strategy={horizontalListSortingStrategy}
