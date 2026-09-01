@@ -45,10 +45,10 @@ export function ProjectStack({ project, resources, compact, showHeader = true }:
               <li key={r.id} className="kb-stack__item">
                 <Link href={`/kb/resources/${r.id}`} className="kb-stack__main">
                   <span className="kb-stack__body">
-                    <span className="kb-stack__type">{resourceTypeLabel(r.type)}</span>
                     <span className="kb-stack__name">{r.name}</span>
+                    <span className="kb-stack__type">{resourceTypeLabel(r.type)}</span>
                     {hints.length > 0 ? (
-                      <span className="kb-stack__deps">{hints.join(" · ")}</span>
+                      <span className="kb-stack__deps">{hints.join(", ")}</span>
                     ) : r.summary ? (
                       <span className="kb-stack__deps">{r.summary}</span>
                     ) : null}

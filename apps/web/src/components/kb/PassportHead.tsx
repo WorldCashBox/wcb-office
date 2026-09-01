@@ -45,7 +45,7 @@ function isEmptyPassportValue(value: ReactNode): boolean {
 
 export function PassportHead({
   entity,
-  title: _title,
+  title,
   chip,
   meta,
   actions,
@@ -61,8 +61,9 @@ export function PassportHead({
   notes,
   footer,
 }: Props) {
+  const lead = summary?.trim() || "";
+
   const rows: PassportField[] = [
-    { label: "Что", value: summary?.trim() || null },
     { label: "Зачем", value: purpose?.trim() || null },
     { label: "Менеджер", value: manager?.trim() || null },
     { label: "Исполнитель", value: executor?.trim() || null },
@@ -98,12 +99,14 @@ export function PassportHead({
           <div className="kb-detail-actions">{actions}</div>
         </div>
       ) : null}
+      <h1 className="kb-passport__title">{title}</h1>
+      {lead ? <p className="kb-passport__lead">{lead}</p> : null}
       <p className="kb-detail-meta">
         <span className={`kb-entity-chip kb-entity-chip--${entity}`}>{chip}</span>
         {meta}
       </p>
       {rows.length > 0 ? (
-        <dl className="kb-passport__grid">
+        <dl className="kb-passport__grid kb-passport__grid--secondary">
           {rows.map((row) => (
             <div key={row.label} className="kb-passport__row">
               <dt>{row.label}</dt>

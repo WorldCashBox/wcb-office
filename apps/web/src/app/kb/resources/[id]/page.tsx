@@ -116,8 +116,8 @@ export default function ResourceDetailPage() {
   }, [editable]);
 
   useEffect(() => {
-    const base = "Техкарты · WorldCashbox Офис";
-    document.title = resource?.name ? `${resource.name} · ${base}` : base;
+    const base = "База — WorldCashbox Офис";
+    document.title = resource?.name ? `${resource.name} — ${base}` : base;
   }, [resource?.name]);
 
   function flash(msg: string) {
@@ -308,7 +308,7 @@ export default function ResourceDetailPage() {
   return (
     <Shell userName={user?.name} title={resource?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
-        <Link href="/kb">Техкарты</Link>
+        <Link href="/kb">База</Link>
         <span aria-hidden="true">/</span>
         {resource?.project_id && resource.project_name ? (
           <>

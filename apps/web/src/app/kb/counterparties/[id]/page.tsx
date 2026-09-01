@@ -76,8 +76,8 @@ export default function CounterpartyDetailPage() {
   }, [id, load]);
 
   useEffect(() => {
-    const base = "Техкарты · WorldCashbox Офис";
-    document.title = data?.name ? `${data.name} · ${base}` : base;
+    const base = "База — WorldCashbox Офис";
+    document.title = data?.name ? `${data.name} — ${base}` : base;
   }, [data?.name]);
 
   const providerKey = data ? LIVE_PROVIDERS[data.name.trim().toLowerCase()] : undefined;
@@ -215,7 +215,7 @@ export default function CounterpartyDetailPage() {
   return (
     <Shell userName={user?.name} title={data?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
-        <Link href="/kb?tab=places">Техкарты</Link>
+        <Link href="/kb?tab=places">База</Link>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{data?.name || "…"}</span>
       </nav>
@@ -277,7 +277,7 @@ export default function CounterpartyDetailPage() {
                     g.items.map((item) => ({
                       key: item.id,
                       href: `/kb/resources/${item.resource_id}`,
-                      text: `${item.resource_name || "ресурс"} · ${roleLabel(g.role, true)}`,
+                      text: `${item.resource_name || "ресурс"} (${roleLabel(g.role, true)})`,
                     }))
                   );
                   return items.length ? <PassportLinkList items={items} /> : undefined;
@@ -445,7 +445,7 @@ export default function CounterpartyDetailPage() {
               <p className="kb-detail-meta">
                 данные из кабинета
                 {data.live?.fetched_at
-                  ? ` · ${new Date(data.live.fetched_at).toLocaleString("ru-RU")}`
+                  ? `, ${new Date(data.live.fetched_at).toLocaleString("ru-RU")}`
                   : ""}
               </p>
               {liveSummary.length > 0 ? (
@@ -454,7 +454,7 @@ export default function CounterpartyDetailPage() {
                     <span key={part.label + part.value}>
                       {idx > 0 ? (
                         <span className="kb-live__sep" aria-hidden="true">
-                          ·
+                          ,{" "}
                         </span>
                       ) : null}
                       <span className={part.warn ? "kb-live__warn" : undefined}>
@@ -483,7 +483,7 @@ export default function CounterpartyDetailPage() {
                       const label = String(
                         item.domain || item.name || item.label || item.plainId || item.ip || `#${idx + 1}`
                       );
-                      const meta = liveMetaParts(item).join(" · ");
+                      const meta = liveMetaParts(item).join(", ");
                       const warn = item.expiring_soon === true;
                       return (
                         <li key={label + String(item.channelId || item.id || idx)}>
@@ -510,7 +510,7 @@ export default function CounterpartyDetailPage() {
                   <ul className="kb-plain-list">
                     {liveCloudServices.map((item, idx) => {
                       const label = String(item.name || item.id || `#${idx + 1}`);
-                      const meta = liveMetaParts(item).join(" · ");
+                      const meta = liveMetaParts(item).join(", ");
                       return (
                         <li key={String(item.id || label)}>
                           <span>{label}</span>
@@ -524,7 +524,7 @@ export default function CounterpartyDetailPage() {
 
               {data.unmatched.length > 0 ? (
                 <div className="kb-group">
-                  <h3 className="kb-group__title">нет в техкартах</h3>
+                  <h3 className="kb-group__title">нет в базе</h3>
                   <ul className="kb-plain-list">
                     {data.unmatched.map((item, idx) => (
                       <li key={String(item.label || item.channelId || idx)}>

@@ -249,7 +249,7 @@ export function EgoMap({ graph, centerId, height = 260 }: Props) {
                   {n.label}
                   <span className="kb-ego__links-meta">
                     {kindLabel}
-                    {role ? ` · ${role}` : ""}
+                    {role ? ` (${role})` : ""}
                   </span>
                 </Link>
               </li>

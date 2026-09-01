@@ -400,7 +400,7 @@ export function neighborLinks(
       ? `${self.label} ↔ ${other.label} (${e.label})`
       : fromSelf
         ? relationSentence(e.role, self.label, other.label)
-        : `${other.label} · ${e.label || ROLE_LABELS[e.role] || e.role} · ${self.label}`;
+        : `${other.label} (${e.label || ROLE_LABELS[e.role] || e.role}) → ${self.label}`;
     out.push({ edge: e, other, sentence });
   }
   return out;

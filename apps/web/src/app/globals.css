@@ -1052,15 +1052,6 @@ html[data-theme="dark"] .dash-row__action {
   background: var(--surface-muted);
 }
 
-.kb-seg__dot {
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0.4;
-  flex-shrink: 0;
-}
-
 .kb-seg--project.is-active {
   background: var(--kb-project-soft);
   color: var(--kb-project);
@@ -1074,13 +1065,6 @@ html[data-theme="dark"] .dash-row__action {
 .kb-seg--resource.is-active {
   background: var(--kb-resource-soft);
   color: var(--kb-resource);
-}
-
-.kb-seg--project.is-active .kb-seg__dot,
-.kb-seg--counterparty.is-active .kb-seg__dot,
-.kb-seg--resource.is-active .kb-seg__dot {
-  opacity: 1;
-  background: currentColor;
 }
 
 .kb-seg__n {
@@ -1343,7 +1327,11 @@ html[data-theme="dark"] .kb-seg--resource.is-active {
   align-items: center;
   justify-content: flex-end;
   gap: 0.5rem;
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.35rem;
+}
+
+.kb-passport .kb-detail-meta {
+  margin-top: 0.55rem;
 }
 
 .kb-detail-actions {
@@ -1756,7 +1744,6 @@ html[data-theme="dark"] .kb-plain-list a:hover {
 }
 
 .kb-live__sep {
-  margin: 0 0.45rem;
   color: var(--muted);
 }
 
@@ -3320,11 +3307,46 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 
 /* —— KB passport / stacks / map —— */
+.kb-passport__title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.kb-passport__lead {
+  margin: 0.4rem 0 0;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--ink);
+  text-wrap: pretty;
+  max-width: 65ch;
+}
+
 .kb-passport__grid {
   margin: 0.85rem 0 0;
   display: grid;
   gap: 0.55rem 1rem;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.kb-passport__grid--secondary {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+}
+
+.kb-passport__grid--secondary .kb-passport__row dt {
+  font-size: 0.78rem;
+  font-weight: 550;
+}
+
+.kb-passport__grid--secondary .kb-passport__row dd {
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
 }
 
 .kb-passport__row {
@@ -3422,17 +3444,16 @@ html[data-theme="dark"] .audit-pill--reveal {
   align-items: stretch;
   padding: 0.55rem 0.65rem;
   border-radius: calc(var(--radius) - 2px);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   counter-increment: stack;
 }
 
 .kb-stack__main {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 0.55rem;
-  row-gap: 0.12rem;
-  align-items: baseline;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  column-gap: 0.5rem;
+  align-items: start;
   text-decoration: none;
   color: inherit;
   min-width: 0;
@@ -3440,49 +3461,40 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .kb-stack__main::before {
   content: counter(stack);
-  grid-row: 1 / span 2;
-  align-self: center;
-  width: 1.35rem;
-  height: 1.35rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.3rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  line-height: 1;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.06em;
-  background: var(--kb-resource-soft);
-  color: var(--kb-resource);
+  color: var(--muted);
 }
 
 .kb-stack__body {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 0.55rem;
-  row-gap: 0.12rem;
+  gap: 0.12rem;
   min-width: 0;
-}
-
-.kb-stack__type {
-  font-size: 0.75rem;
-  font-weight: 650;
-  color: var(--kb-resource);
-  text-transform: lowercase;
 }
 
 .kb-stack__name {
   font-weight: 650;
+  font-size: 0.98rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--ink);
+}
+
+.kb-stack__type {
+  font-size: 0.78rem;
+  font-weight: 550;
+  color: var(--muted);
+  text-transform: lowercase;
 }
 
 .kb-stack__deps {
-  grid-column: 1 / -1;
   font-size: 0.82rem;
   color: var(--muted);
+  line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3534,12 +3546,14 @@ html[data-theme="dark"] .audit-pill--reveal {
   margin: 0;
   font-size: 1.05rem;
   font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 
 .kb-place__summary {
   margin: 0.25rem 0 0;
   font-size: 0.9rem;
-  color: var(--ink-secondary);
+  color: var(--ink);
   line-height: 1.4;
 }
 
@@ -3547,6 +3561,11 @@ html[data-theme="dark"] .audit-pill--reveal {
   margin: 0.35rem 0 0;
   font-size: 0.82rem;
   color: var(--muted);
+  line-height: 1.4;
+}
+
+.kb-place__meta-line {
+  display: block;
 }
 
 .kb-ego {

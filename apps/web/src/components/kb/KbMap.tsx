@@ -173,7 +173,7 @@ export function KbMap({ graph }: Props) {
 
       {!isOverview ? (
         <p className="kb-map__legend-hint">
-          наведите на узел — путь связей · клик открывает карточку · перетащите фон · Ctrl/⌘ + колёсико
+          наведите на узел — путь связей; клик открывает карточку; перетащите фон; Ctrl/⌘ + колёсико
         </p>
       ) : null}
 
@@ -247,7 +247,7 @@ export function KbMap({ graph }: Props) {
                   : panel.box.kind === "counterparty"
                     ? "площадка"
                     : "ресурс"}
-                {panel.box.meta ? ` · ${panel.box.meta}` : ""}
+                {panel.box.meta ? `, ${panel.box.meta}` : ""}
               </p>
               <h3 className="kb-map__panel-title">{panel.box.label}</h3>
               {panel.links.length === 0 ? (

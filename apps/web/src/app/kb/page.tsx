@@ -144,7 +144,7 @@ function KnowledgeInner() {
   }, [seg]);
 
   useEffect(() => {
-    document.title = "Техкарты · WorldCashbox Офис";
+    document.title = "База — WorldCashbox Офис";
   }, []);
 
   function syncUrl(nextQ: string, nextSeg: Seg) {
@@ -305,7 +305,6 @@ function KnowledgeInner() {
               className={`kb-seg ${tone}${seg === id ? " is-active" : ""}`}
               onClick={() => changeSeg(id)}
             >
-              <span className="kb-seg__dot" aria-hidden="true" />
               {label}
               <span className="kb-seg__n">{n}</span>
             </button>
@@ -317,10 +316,10 @@ function KnowledgeInner() {
             Найдено: проекты {searchHits.projects}, ресурсы {searchHits.resources}, площадки{" "}
             {searchHits.places}
             {seg === "stacks" && stacks.length === 0 && searchHits.places > 0
-              ? " · смотрите вкладку «Площадки»"
+              ? ". Откройте вкладку «Площадки»."
               : ""}
             {seg === "places" && counterparties.length === 0 && searchHits.resources > 0
-              ? " · смотрите вкладку «Стеки»"
+              ? ". Откройте вкладку «Стеки»."
               : ""}
           </p>
         ) : null}
@@ -484,7 +483,13 @@ function KnowledgeInner() {
                       {cp.purpose ? `: ${cp.purpose}` : ""}
                     </p>
                     {parts.length > 0 ? (
-                      <p className="kb-place__meta">{parts.join(" · ")}</p>
+                      <p className="kb-place__meta">
+                        {parts.map((part) => (
+                          <span key={part} className="kb-place__meta-line">
+                            {part}
+                          </span>
+                        ))}
+                      </p>
                     ) : null}
                   </Link>
                   {cabinet ? (

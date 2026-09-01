@@ -68,8 +68,8 @@ export default function ProjectDetailPage() {
   }, [id, load]);
 
   useEffect(() => {
-    const base = "Техкарты · WorldCashbox Офис";
-    document.title = data?.name ? `${data.name} · ${base}` : base;
+    const base = "База — WorldCashbox Офис";
+    document.title = data?.name ? `${data.name} — ${base}` : base;
   }, [data?.name]);
 
   function flash(msg: string) {
@@ -162,13 +162,13 @@ export default function ProjectDetailPage() {
     })) || [];
 
   const statusChip = data
-    ? `${kindLabel(data.kind)} · ${PROJECT_STATUS_LABELS[data.status] || data.status || "в работе"}`
+    ? `${kindLabel(data.kind)}, ${PROJECT_STATUS_LABELS[data.status] || data.status || "в работе"}`
     : "";
 
   return (
     <Shell userName={user?.name} title={data?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
-        <Link href="/kb">Техкарты</Link>
+        <Link href="/kb">База</Link>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{data?.name || "…"}</span>
       </nav>

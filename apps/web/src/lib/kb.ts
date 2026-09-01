@@ -250,11 +250,11 @@ export function relationSentence(
   return `${subj} ${relationVerb(role)} ${obj}`;
 }
 
-/** Short stack line: «Beget · хостинг». */
+/** Short stack line: «Beget (хостинг)». */
 export function linkStackHint(link: ResourceLink): string {
   const name = linkTargetName(link);
   const role = roleLabel(link.role);
-  return `${name} · ${role}`;
+  return `${name} (${role})`;
 }
 
 export function dependsOnLines(links: ResourceLink[] | undefined | null): string[] {
