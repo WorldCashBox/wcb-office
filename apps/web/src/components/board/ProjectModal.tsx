@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useBoard } from "./BoardProvider";
 import { PROJECT_STATUSES, type ProjectStatus } from "@/lib/kanban/types";
-import { getCardProjectIds } from "@/lib/kanban/utils";
+import { getCardProjectIds, isProjectArchived, sortProjectsByOrder } from "@/lib/kanban/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -30,10 +30,11 @@ export function ProjectModal() {
   } = useBoard();
 
   const isNew = selectedProjectId === "__new__";
+  const isManage = selectedProjectId === "__manage__";
   const project = useMemo(() => {
-    if (!selectedProjectId || isNew) return null;
+    if (!selectedProjectId || isNew || isManage) return null;
     return board.projects.find((p) => p.id === selectedProjectId) ?? null;
-  }, [board.projects, selectedProjectId, isNew]);
+  }, [board.projects, selectedProjectId, isNew, isManage]);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -62,7 +63,7 @@ export function ProjectModal() {
     if (!panel) return;
     const focusables = panel.querySelectorAll<HTMLElement>(FOCUSABLE);
     focusables[0]?.focus();
-  }, [selectedProjectId, isNew]);
+  }, [selectedProjectId, isNew, isManage]);
 
   useEffect(() => {
     if (isNew) {
@@ -81,7 +82,7 @@ export function ProjectModal() {
       setStatus(project.status);
       setConfirmDelete(false);
     }
-  }, [project, isNew]);
+  }, [project, isNew, isManage]);
 
   const linkedTasks = useMemo(() => {
     if (!project) return [];
@@ -172,11 +173,13 @@ export function ProjectModal() {
     if (!project) return;
     await deleteProject(project.id);
     setConfirmDelete(false);
+    selectProject("__manage__");
   }
 
   if (!selectedProjectId) return null;
-  if (!isNew && !project) return null;
+  if (!isNew && !isManage && !project) return null;
 
+  const managed = sortProjectsByOrder(board.projects);
   const taskCount = project?.taskCount ?? linkedTasks.length;
   const statusMeta = PROJECT_STATUSES[project?.status ?? status];
 
@@ -197,7 +200,11 @@ export function ProjectModal() {
       >
         <header className="board-modal__head">
           <div className="board-modal__head-main">
-            {isNew ? (
+            {isManage ? (
+              <h2 id="project-modal-title" className="board-modal__column">
+                Проекты
+              </h2>
+            ) : isNew ? (
               <h2 id="project-modal-title" className="board-modal__column">
                 Новый проект
               </h2>
@@ -220,7 +227,7 @@ export function ProjectModal() {
             )}
           </div>
           <div className="board-modal__head-actions">
-            {!isNew ? (
+            {!isNew && !isManage ? (
               <span className="board-save" data-state={saveState} aria-live="polite">
                 {saveState === "saving"
                   ? "Сохранение…"
@@ -230,6 +237,15 @@ export function ProjectModal() {
                       ? "Ошибка"
                       : ""}
               </span>
+            ) : null}
+            {!isNew && !isManage ? (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => selectProject("__manage__")}
+              >
+                К списку
+              </button>
             ) : null}
             <button
               type="button"
@@ -243,7 +259,45 @@ export function ProjectModal() {
         </header>
 
         <div className="board-modal__body board-modal__body--scroll">
-          {isNew ? (
+          {isManage ? (
+            <div className="board-modal__details">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => selectProject("__new__")}
+              >
+                Новый проект
+              </button>
+              {managed.length === 0 ? (
+                <p className="muted">Пока нет проектов</p>
+              ) : (
+                <ul className="board-project-tasks">
+                  {managed.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        className="board-project-task"
+                        onClick={() => selectProject(p.id)}
+                      >
+                        <span className="board-project-task__title">
+                          <span
+                            className="board-project-chip__dot"
+                            style={{ backgroundColor: p.color }}
+                            aria-hidden
+                          />
+                          {p.title}
+                          {isProjectArchived(p.status) ? (
+                            <span className="muted"> · архив</span>
+                          ) : null}
+                        </span>
+                        <span className="muted">{p.taskCount}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : isNew ? (
             <div className="board-modal__details">
               <label className="board-field">
                 <span>Название</span>

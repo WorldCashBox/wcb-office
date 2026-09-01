@@ -5688,6 +5688,25 @@ html[data-theme="dark"] .audit-pill--reveal {
   flex: 2 1 18rem;
 }
 
+.board-toolbar__project {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.board-toolbar__project .board-toolbar__select {
+  min-width: 10rem;
+}
+
+.board-toolbar__project .btn,
+.board-toolbar__project .btn-ghost {
+  min-height: 2.25rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
 .board-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
@@ -6303,6 +6322,9 @@ html[data-theme="dark"] .audit-pill--reveal {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 .board-project-show {

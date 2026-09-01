@@ -10,7 +10,6 @@ import { CalendarView } from "./CalendarView";
 import { CardModal } from "./CardModal";
 import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
-import { ProjectBar } from "./ProjectBar";
 import { ProjectModal } from "./ProjectModal";
 
 export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
@@ -31,7 +30,6 @@ export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
   return (
     <div className="board">
       <BoardToolbar />
-      <ProjectBar />
 
       <div
         className="board-canvas"

@@ -14,7 +14,11 @@ export function BoardToolbar() {
     hasActiveFilters,
     filterStats,
     myBoardUserId,
+    selectProject,
   } = useBoard();
+
+  const selectedId =
+    filters.projectId && filters.projectId !== "__none__" ? filters.projectId : null;
 
   return (
     <div className="board-toolbar">
@@ -26,18 +30,34 @@ export function BoardToolbar() {
         aria-label="Поиск по задачам"
       />
       <div className="board-toolbar__filters">
-        <Select
-          className="board-toolbar__select"
-          aria-label="Проект"
-          value={filters.projectId ?? ""}
-          placeholder="Все проекты"
-          onChange={(v) => setFilters({ projectId: v || null })}
-          options={[
-            { value: "", label: "Все проекты" },
-            { value: "__none__", label: "Без проекта" },
-            ...projectFilterOptions(board.projects),
-          ]}
-        />
+        <div className="board-toolbar__project">
+          <Select
+            className="board-toolbar__select"
+            aria-label="Фильтр по проекту"
+            value={filters.projectId ?? ""}
+            placeholder="Все проекты"
+            onChange={(v) => setFilters({ projectId: v || null })}
+            options={[
+              { value: "", label: "Все проекты" },
+              { value: "__none__", label: "Без проекта" },
+              ...projectFilterOptions(board.projects),
+            ]}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => selectProject("__new__")}
+          >
+            Новый проект
+          </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => selectProject(selectedId ?? "__manage__")}
+          >
+            {selectedId ? "Править" : "Проекты"}
+          </button>
+        </div>
         <Select
           className="board-toolbar__select"
           aria-label="Ответственный"
