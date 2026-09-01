@@ -11,6 +11,7 @@ import {
   IconAnalytics,
   IconAudit,
   IconBoard,
+  IconChat,
   IconContent,
   IconExternal,
   IconKnowledge,
@@ -130,6 +131,14 @@ const NAV: NavItem[] = [
     href: "https://worldcashbox.ru/admin",
     label: "Сайт",
     icon: IconSite,
+    external: true,
+  },
+  {
+    id: "chat",
+    moduleId: "chat",
+    href: "https://chat.worldcashbox.ru",
+    label: "Чат",
+    icon: IconChat,
     external: true,
   },
   {

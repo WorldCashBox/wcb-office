@@ -1,6 +1,6 @@
 # @wcb/ui — product UI contract
 
-Shared tokens and controls for WorldCashBox platform modules (Office, Content Hub, later chat / CRM / site admin). This is **task-focused product UI**, not marketing.
+Shared tokens and controls for WorldCashBox platform modules (Office, Content Hub, Site Chat; later CRM / site admin). This is **task-focused product UI**, not marketing.
 
 Canon: Office. Modules may keep feature CSS locally. Do not put domain tokens (KB entity hues, board priority, Hub inbox) in this package.
 
