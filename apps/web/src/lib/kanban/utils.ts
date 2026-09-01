@@ -1,4 +1,4 @@
-import type { CardData, Priority, TasksView } from "./types";
+import type { CardData, Priority, ProjectData, ProjectStatus, TasksView } from "./types";
 import { PRIORITY_DEFAULT, PRIORITY_MAX, PRIORITY_MIN } from "./types";
 
 export { PRIORITY_MIN, PRIORITY_MAX };
@@ -73,6 +73,43 @@ export function cardMatchesProjectFilter(
   if (!filterProjectId) return true;
   if (filterProjectId === "__none__") return cardHasNoProjects(card);
   return getCardProjectIds(card).includes(filterProjectId);
+}
+
+export function isProjectArchived(status: ProjectStatus): boolean {
+  return status === "done";
+}
+
+export function sortProjectsByOrder<T extends Pick<ProjectData, "order" | "title">>(
+  projects: T[],
+): T[] {
+  return [...projects].sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, "ru"));
+}
+
+/** Активные и на паузе — для бара и назначения на задачи. */
+export function visibleProjects(
+  projects: ProjectData[],
+  opts?: { includeArchived?: boolean },
+): ProjectData[] {
+  const list = opts?.includeArchived
+    ? projects
+    : projects.filter((p) => !isProjectArchived(p.status));
+  return sortProjectsByOrder(list);
+}
+
+/** Для фильтров: сначала живые, архивные в конце с префиксом в label. */
+export function projectFilterOptions(
+  projects: ProjectData[],
+): { value: string; label: string; color: string }[] {
+  const live = sortProjectsByOrder(projects.filter((p) => !isProjectArchived(p.status)));
+  const archived = sortProjectsByOrder(projects.filter((p) => isProjectArchived(p.status)));
+  return [
+    ...live.map((p) => ({ value: p.id, label: p.title, color: p.color })),
+    ...archived.map((p) => ({
+      value: p.id,
+      label: `Архив: ${p.title}`,
+      color: p.color,
+    })),
+  ];
 }
 
 export function formatRelativeTime(ts: number): string {

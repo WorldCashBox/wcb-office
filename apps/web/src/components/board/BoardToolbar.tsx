@@ -3,6 +3,7 @@
 import { useBoard } from "./BoardProvider";
 import { Select } from "@/components/Select";
 import { PRIORITIES, PRIORITY_LEVELS } from "@/lib/kanban/types";
+import { projectFilterOptions } from "@/lib/kanban/utils";
 
 export function BoardToolbar() {
   const {
@@ -34,11 +35,7 @@ export function BoardToolbar() {
           options={[
             { value: "", label: "Все проекты" },
             { value: "__none__", label: "Без проекта" },
-            ...board.projects.map((p) => ({
-              value: p.id,
-              label: p.title,
-              color: p.color,
-            })),
+            ...projectFilterOptions(board.projects),
           ]}
         />
         <Select

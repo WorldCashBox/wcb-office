@@ -10,6 +10,8 @@ import { CalendarView } from "./CalendarView";
 import { CardModal } from "./CardModal";
 import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
+import { ProjectBar } from "./ProjectBar";
+import { ProjectModal } from "./ProjectModal";
 
 export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
   const { selectCard, toast, clearToast } = useBoard();
@@ -29,6 +31,7 @@ export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
   return (
     <div className="board">
       <BoardToolbar />
+      <ProjectBar />
 
       <div
         className="board-canvas"
@@ -43,6 +46,7 @@ export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
       </div>
 
       <CardModal />
+      <ProjectModal />
       {toast ? (
         <div className={`board-toast is-${toast.tone}`} role="status">
           {toast.message}

@@ -749,6 +749,9 @@ export function BoardProvider({
         }),
       );
       setSelectedProjectId((cur) => (cur === id ? null : cur));
+      setFiltersState((prev) =>
+        prev.projectId === id ? { ...prev, projectId: null } : prev,
+      );
       const res = await kanbanFetch(`projects/${id}`, { method: "DELETE" });
       if (!res.ok) {
         restoreBoard(snapshot);

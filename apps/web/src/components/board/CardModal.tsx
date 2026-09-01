@@ -11,7 +11,7 @@ import {
   PRIORITY_LEVELS,
   type Priority,
 } from "@/lib/kanban/types";
-import { getCardProjectIds, initials } from "@/lib/kanban/utils";
+import { getCardProjectIds, initials, isProjectArchived, visibleProjects } from "@/lib/kanban/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 type CardTab = "details" | "discussion";
@@ -365,12 +365,15 @@ export function CardModal() {
                           }}
                           aria-label={`Убрать проект «${p.title}»`}
                         >
-                          <span>{p.title}</span>
+                          <span>
+                            {p.title}
+                            {isProjectArchived(p.status) ? " (архив)" : ""}
+                          </span>
                           <span aria-hidden="true">×</span>
                         </button>
                       );
                     })}
-                    {board.projects.some((p) => !projectIds.includes(p.id)) ? (
+                    {visibleProjects(board.projects).some((p) => !projectIds.includes(p.id)) ? (
                       <Select
                         className="board-assignee-select"
                         aria-label="Добавить проект"
@@ -383,7 +386,7 @@ export function CardModal() {
                           setProjectIds(next);
                           void persist({ projectIds: next });
                         }}
-                        options={board.projects
+                        options={visibleProjects(board.projects)
                           .filter((p) => !projectIds.includes(p.id))
                           .map((p) => ({
                             value: p.id,

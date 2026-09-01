@@ -154,3 +154,25 @@ export const PRIORITIES: Record<
     dot: "var(--prio-5)",
   },
 };
+
+/** `done` в API = архив в UI (без soft-delete в схеме). */
+export const PROJECT_STATUSES: Record<
+  ProjectStatus,
+  { label: string; color: string; bg: string }
+> = {
+  active: {
+    label: "Активный",
+    color: "var(--ok, #1a7f4b)",
+    bg: "color-mix(in srgb, var(--ok, #1a7f4b) 14%, transparent)",
+  },
+  paused: {
+    label: "На паузе",
+    color: "var(--prio-3)",
+    bg: "var(--prio-3-bg)",
+  },
+  done: {
+    label: "Архив",
+    color: "var(--muted)",
+    bg: "color-mix(in srgb, var(--muted) 14%, transparent)",
+  },
+};
