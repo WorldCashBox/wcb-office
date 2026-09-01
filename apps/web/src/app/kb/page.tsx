@@ -4,7 +4,7 @@ import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { KbMap } from "@/components/kb/KbMap";
-import { ProjectStack } from "@/components/kb/ProjectStack";
+import { StackCatalog } from "@/components/kb/StackCatalog";
 import { api, User } from "@/lib/api";
 import { rememberRecent } from "@/lib/recent";
 import {
@@ -446,9 +446,7 @@ function KnowledgeInner() {
             {!loading && stacks.length === 0 ? (
               <p className="empty-hint">Нет проектов.</p>
             ) : null}
-            {stacks.map(({ project, resources: res }) => (
-              <ProjectStack key={project.id} project={project} resources={res} />
-            ))}
+            <StackCatalog stacks={stacks} />
             {orphanResources.length > 0 ? (
               <section className="kb-block">
                 <h2 className="section-title">Вне проектов</h2>

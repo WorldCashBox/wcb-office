@@ -390,6 +390,22 @@ async def main() -> None:
             await db.flush()
             return row
 
+        async def rename_resource(old_name: str, new_name: str) -> None:
+            if old_name == new_name:
+                return
+            old_row = (
+                await db.execute(select(Resource).where(Resource.name == old_name))
+            ).scalar_one_or_none()
+            if not old_row:
+                return
+            clash = (
+                await db.execute(select(Resource).where(Resource.name == new_name))
+            ).scalar_one_or_none()
+            if clash and clash.id != old_row.id:
+                return
+            old_row.name = new_name
+            await db.flush()
+
         async def ensure_resource(
             *,
             name: str,
@@ -858,8 +874,12 @@ async def main() -> None:
         _ = (p_amo, p_fn, p_template, p_dlp, p_excel, p_chen, p_techno, p_sport, p_site_chat)
 
         # --- Infra / panels ---
+        await rename_resource("Beget панель", "Панель")
+        await rename_resource("Beget VPS 45.11.92.217", "45.11.92.217")
+        await rename_resource("ИИ VPS 155.212.132.213", "155.212.132.213")
+
         beget_panel = await ensure_resource(
-            name="Beget панель",
+            name="Панель",
             type_="panel",
             url="https://cp.beget.com",
             notes=(
@@ -888,7 +908,7 @@ async def main() -> None:
         )
 
         beget_vps = await ensure_resource(
-            name="Beget VPS 45.11.92.217",
+            name="45.11.92.217",
             type_="vps",
             url="ssh://root@45.11.92.217",
             notes=(
@@ -917,7 +937,7 @@ async def main() -> None:
         )
 
         vps_ai = await ensure_resource(
-            name="ИИ VPS 155.212.132.213",
+            name="155.212.132.213",
             type_="vps",
             url="ssh://root@155.212.132.213",
             notes=(

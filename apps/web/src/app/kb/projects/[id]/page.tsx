@@ -329,7 +329,7 @@ export default function ProjectDetailPage() {
 
           <section className="kb-block">
             <h2 className="section-title">Стек</h2>
-            <ProjectStack project={data} resources={data.resources} showHeader={false} />
+            <ProjectStack project={data} resources={data.resources} plain showHeader={false} />
           </section>
 
           {graph ? (

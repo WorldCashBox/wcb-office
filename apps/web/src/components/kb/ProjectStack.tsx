@@ -1,18 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { dependsOnLines, Project, Resource, resourceTypeLabel } from "@/lib/kb";
+import { Project, Resource, resourceTypeLabel } from "@/lib/kb";
 
 type StackResource = Resource & { outbound_links?: Resource["outbound_links"] };
 
 type Props = {
   project: Project;
   resources: StackResource[];
-  compact?: boolean;
+  /** Plain list without project card chrome (accordion body or project detail). */
+  plain?: boolean;
   showHeader?: boolean;
 };
 
-export function ProjectStack({ project, resources, compact, showHeader = true }: Props) {
+export function ProjectStack({ project, resources, plain, showHeader = true }: Props) {
   const sorted = [...resources].sort((a, b) => {
     const ao = a.stack_order ?? 0;
     const bo = b.stack_order ?? 0;
@@ -20,8 +21,10 @@ export function ProjectStack({ project, resources, compact, showHeader = true }:
     return a.name.localeCompare(b.name, "ru");
   });
 
+  const rootClass = plain ? "kb-stack kb-stack--plain" : "kb-stack";
+
   return (
-    <article className={`kb-stack${compact ? " kb-stack--compact" : ""}`}>
+    <article className={rootClass}>
       {showHeader ? (
         <header className="kb-stack__head">
           <Link href={`/kb/projects/${project.id}`} className="kb-stack__hit">
@@ -35,33 +38,20 @@ export function ProjectStack({ project, resources, compact, showHeader = true }:
       {sorted.length === 0 ? (
         <p className="empty-hint">В стеке пока нет ресурсов.</p>
       ) : (
-        <ol className="kb-stack__list">
+        <ul className="kb-stack__list">
           {sorted.map((r) => {
-            const hints = dependsOnLines(r.outbound_links);
             const open = r.url?.trim();
-            const siteLabel =
-              r.type === "panel" || r.type === "hosting" || r.type === "domain" ? "Кабинет" : "Сайт";
             return (
               <li key={r.id} className="kb-stack__item">
                 <Link href={`/kb/resources/${r.id}`} className="kb-stack__main">
                   <span className="kb-stack__body">
                     <span className="kb-stack__name">{r.name}</span>
                     <span className="kb-stack__type">{resourceTypeLabel(r.type)}</span>
-                    {hints.length > 0 ? (
-                      <span className="kb-stack__deps">{hints.join(", ")}</span>
-                    ) : r.summary ? (
-                      <span className="kb-stack__deps">{r.summary}</span>
-                    ) : null}
                   </span>
                 </Link>
                 {open ? (
-                  <a
-                    className="kb-stack__action"
-                    href={open}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {siteLabel}
+                  <a className="kb-stack__action" href={open} target="_blank" rel="noreferrer">
+                    Открыть
                   </a>
                 ) : (
                   <span className="kb-stack__action kb-stack__action--empty" aria-hidden="true" />
@@ -69,7 +59,7 @@ export function ProjectStack({ project, resources, compact, showHeader = true }:
               </li>
             );
           })}
-        </ol>
+        </ul>
       )}
     </article>
   );
