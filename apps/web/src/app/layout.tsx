@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@wcb/ui/index.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

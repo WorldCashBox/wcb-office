@@ -14,6 +14,8 @@
 
 **Рассылки:** https://office.worldcashbox.ru/mailings — списки CSV, кампании, SMTP (Mail.ru app-password / `MAIL_SMTP_*`).
 
+**UI:** токены и базовые controls — пакет `@wcb/ui`. Канон: `internal/platform/ui`. В этом репо — snapshot `apps/web/vendor/wcb-ui` (после правок канона: `python scripts/sync_consumers.py` из папки ui). Feature CSS остаётся в `apps/web/src/app/globals.css`.
+
 ## Локально
 
 ```bash
