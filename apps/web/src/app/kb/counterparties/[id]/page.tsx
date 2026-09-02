@@ -6,7 +6,8 @@ import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { AccessCards } from "@/components/AccessCards";
 import { EgoMap } from "@/components/kb/EgoMap";
-import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
+import { KbIconButton } from "@/components/kb/KbIconButton";
+import { PassportHead } from "@/components/kb/PassportHead";
 import { api, User } from "@/lib/api";
 import {
   Access,
@@ -242,7 +243,7 @@ export default function CounterpartyDetailPage() {
             <PassportHead
               entity="counterparty"
               title={data.name}
-              chip={cpTypeLabel(data.type)}
+              metaLine={cpTypeLabel(data.type)}
               meta={
                 <>
                   {data.contacts ? <span>{data.contacts}</span> : null}
@@ -256,33 +257,23 @@ export default function CounterpartyDetailPage() {
               actions={
                 editable ? (
                   <>
-                    <button ref={editBtnRef} className="btn" type="button" onClick={beginEdit}>
-                      Изменить
-                    </button>
-                    <button
-                      className="btn btn-danger"
-                      type="button"
+                    <KbIconButton
+                      ref={editBtnRef}
+                      icon="edit"
+                      label="Изменить"
+                      onClick={beginEdit}
+                    />
+                    <KbIconButton
+                      icon="delete"
+                      label="Удалить"
+                      danger
                       onClick={() => setConfirmDelete(true)}
-                    >
-                      Удалить
-                    </button>
+                    />
                   </>
                 ) : null
               }
               summary={data.summary}
               purpose={data.purpose}
-              dependedBy={
-                (() => {
-                  const items = (data.links_by_role || []).flatMap((g) =>
-                    g.items.map((item) => ({
-                      key: item.id,
-                      href: `/kb/resources/${item.resource_id}`,
-                      text: `${item.resource_name || "ресурс"} (${roleLabel(g.role, true)})`,
-                    }))
-                  );
-                  return items.length ? <PassportLinkList items={items} /> : undefined;
-                })()
-              }
               notes={data.notes}
               footer={
                 confirmDelete ? (
@@ -303,8 +294,7 @@ export default function CounterpartyDetailPage() {
               }
             />
           ) : (
-            <form className="kb-edit" onSubmit={onSave}>
-              <p className="kb-edit-eyebrow">Правка площадки</p>
+            <form className="kb-edit kb-edit--inline" onSubmit={onSave}>
               <div className="kb-edit__quick">
                 <label className="field">
                   Название
@@ -359,26 +349,6 @@ export default function CounterpartyDetailPage() {
             </form>
           )}
 
-          {graph ? (
-            <section className="kb-block">
-              <h2 className="section-title">Связи рядом</h2>
-              <EgoMap graph={graph} centerId={`counterparty:${id}`} />
-            </section>
-          ) : null}
-
-          {secretsOk && accesses.length > 0 ? (
-            <section className="kb-block">
-              <h2 className="section-title">Доступы</h2>
-              <AccessCards
-                accesses={accesses}
-                showResource
-                onReveal={revealAccess}
-                onHide={hideAccess}
-                onError={(msg) => setError(msg)}
-              />
-            </section>
-          ) : null}
-
           {data.projects.length > 0 ? (
             <section className="kb-block">
               <h2 className="section-title">Проекты</h2>
@@ -393,7 +363,7 @@ export default function CounterpartyDetailPage() {
           ) : null}
 
           <section className="kb-block">
-            <h2 className="section-title">Связи</h2>
+            <h2 className="section-title">Ресурсы</h2>
             {data.links_by_role.length === 0 && ownedExtra.length === 0 ? (
               <p className="empty-hint">Пока пусто.</p>
             ) : null}
@@ -425,6 +395,19 @@ export default function CounterpartyDetailPage() {
               </div>
             ) : null}
           </section>
+
+          {secretsOk && accesses.length > 0 ? (
+            <section className="kb-block">
+              <h2 className="section-title">Доступы</h2>
+              <AccessCards
+                accesses={accesses}
+                showResource
+                onReveal={revealAccess}
+                onHide={hideAccess}
+                onError={(msg) => setError(msg)}
+              />
+            </section>
+          ) : null}
 
           {secretsOk && providerKey ? (
             <section className="kb-block kb-live">
@@ -534,6 +517,13 @@ export default function CounterpartyDetailPage() {
                   </ul>
                 </div>
               ) : null}
+            </section>
+          ) : null}
+
+          {graph ? (
+            <section className="kb-block">
+              <h2 className="section-title">Связи рядом</h2>
+              <EgoMap graph={graph} centerId={`counterparty:${id}`} />
             </section>
           ) : null}
         </>

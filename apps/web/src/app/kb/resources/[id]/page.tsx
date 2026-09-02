@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { AccessCards } from "@/components/AccessCards";
 import { EgoMap } from "@/components/kb/EgoMap";
+import { KbIconButton } from "@/components/kb/KbIconButton";
 import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
 import { RelationList } from "@/components/kb/RelationList";
 import { api, User } from "@/lib/api";
@@ -23,6 +24,7 @@ import {
   ResourceLink,
   RESOURCE_TYPE_OPTIONS,
   resourceTypeLabel,
+  resourceWriteBody,
   ROLE_OPTIONS,
 } from "@/lib/kb";
 
@@ -157,18 +159,20 @@ export default function ResourceDetailPage() {
     try {
       const updated = await api<Resource>(`/api/v1/knowledge/resources/${id}`, {
         method: "PATCH",
-        body: JSON.stringify({
-          name: name.trim(),
-          type: typeVal,
-          url: url.trim(),
-          summary: summary.trim(),
-          purpose: purpose.trim(),
-          notes: notes.trim(),
-          is_ours: isOurs,
-          counterparty_id: counterpartyId || null,
-          project_id: projectId || null,
-          stack_order: stackOrder,
-        }),
+        body: JSON.stringify(
+          resourceWriteBody({
+            name: name.trim(),
+            type: typeVal,
+            url: url.trim(),
+            summary: summary.trim(),
+            purpose: purpose.trim(),
+            notes: notes.trim(),
+            is_ours: isOurs,
+            counterparty_id: counterpartyId || null,
+            project_id: projectId || null,
+            stack_order: stackOrder,
+          })
+        ),
       });
       setResource(updated);
       setEditing(false);
@@ -341,7 +345,7 @@ export default function ResourceDetailPage() {
             <PassportHead
               entity="resource"
               title={resource.name}
-              chip={resourceTypeLabel(resource.type)}
+              metaLine={resourceTypeLabel(resource.type)}
               meta={
                 <>
                   {resource.project_id && resource.project_name ? (
@@ -357,16 +361,18 @@ export default function ResourceDetailPage() {
               actions={
                 editable ? (
                   <>
-                    <button ref={editBtnRef} className="btn" type="button" onClick={beginEdit}>
-                      Изменить
-                    </button>
-                    <button
-                      className="btn btn-danger"
-                      type="button"
+                    <KbIconButton
+                      ref={editBtnRef}
+                      icon="edit"
+                      label="Изменить"
+                      onClick={beginEdit}
+                    />
+                    <KbIconButton
+                      icon="delete"
+                      label="Удалить"
+                      danger
                       onClick={() => setPendingDelete({ kind: "resource" })}
-                    >
-                      Удалить
-                    </button>
+                    />
                   </>
                 ) : null
               }
@@ -436,8 +442,7 @@ export default function ResourceDetailPage() {
               }
             />
           ) : (
-            <form className="kb-edit" onSubmit={onSave}>
-              <p className="kb-edit-eyebrow">Правка ресурса</p>
+            <form className="kb-edit kb-edit--inline" onSubmit={onSave}>
               <div className="kb-edit__quick">
                 <label className="field">
                   Название
@@ -539,9 +544,11 @@ export default function ResourceDetailPage() {
             <div className="kb-section-head">
               <h2 className="section-title">Связи</h2>
               {editable && !addingLink ? (
-                <button className="btn" type="button" onClick={() => setAddingLink(true)}>
-                  Добавить
-                </button>
+                <KbIconButton
+                  icon="plus"
+                  label="Добавить связь"
+                  onClick={() => setAddingLink(true)}
+                />
               ) : null}
             </div>
             <RelationList
@@ -597,27 +604,18 @@ export default function ResourceDetailPage() {
             ) : null}
           </section>
 
-          {graph ? (
-            <section className="kb-block">
-              <h2 className="section-title">Связи рядом</h2>
-              <EgoMap graph={graph} centerId={`resource:${id}`} />
-            </section>
-          ) : null}
-
           <section className="kb-block">
             <div className="kb-section-head">
               <h2 className="section-title">Доступы</h2>
               {secretsOk && !addingAccess ? (
-                <button
-                  className="btn"
-                  type="button"
+                <KbIconButton
+                  icon="plus"
+                  label="Добавить доступ"
                   onClick={() => {
                     resetAccessForm();
                     setAddingAccess(true);
                   }}
-                >
-                  Добавить
-                </button>
+                />
               ) : null}
             </div>
             {accesses.length === 0 && !addingAccess ? <p className="empty-hint">Нет записей.</p> : null}
@@ -706,6 +704,13 @@ export default function ResourceDetailPage() {
               </form>
             ) : null}
           </section>
+
+          {graph ? (
+            <section className="kb-block">
+              <h2 className="section-title">Связи рядом</h2>
+              <EgoMap graph={graph} centerId={`resource:${id}`} />
+            </section>
+          ) : null}
         </>
       ) : null}
     </Shell>

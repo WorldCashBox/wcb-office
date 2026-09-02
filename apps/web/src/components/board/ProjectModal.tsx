@@ -10,6 +10,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useBoard } from "./BoardProvider";
+import { CompactCrossLinks } from "@/components/kb/CompactCrossLinks";
 import { api } from "@/lib/api";
 import { PROJECT_STATUSES, type ProjectStatus } from "@/lib/kanban/types";
 import { getCardProjectIds, isProjectArchived, sortProjectsByOrder } from "@/lib/kanban/utils";
@@ -235,14 +236,6 @@ export function ProjectModal() {
     } finally {
       setSavingKbLinks(false);
     }
-  }
-
-  function toggleKbLink(kbId: string) {
-    const next = kbLinkIds.includes(kbId)
-      ? kbLinkIds.filter((x) => x !== kbId)
-      : [...kbLinkIds, kbId];
-    setKbLinkIds(next);
-    void saveKbLinks(next);
   }
 
   if (!selectedProjectId) return null;
@@ -483,32 +476,34 @@ export function ProjectModal() {
               </label>
 
               <div>
-                <p className="board-modal__section-title">Проекты в Базе</p>
-                {kbProjects.length === 0 ? (
-                  <p className="muted">Нет проектов в Базе или нет доступа</p>
-                ) : (
-                  <ul className="board-kb-links">
-                    {kbProjects
-                      .slice()
-                      .sort((a, b) => a.name.localeCompare(b.name, "ru"))
-                      .map((p) => (
-                        <li key={p.id}>
-                          <label className="board-kb-links__item">
-                            <input
-                              type="checkbox"
-                              checked={kbLinkIds.includes(p.id)}
-                              disabled={savingKbLinks}
-                              onChange={() => toggleKbLink(p.id)}
-                            />
-                            <span>{p.name}</span>
-                          </label>
-                          <Link href={`/kb/projects/${p.id}`} className="board-kb-links__open">
-                            открыть
-                          </Link>
-                        </li>
-                      ))}
-                  </ul>
-                )}
+                <p className="board-modal__section-title">В Базе</p>
+                <CompactCrossLinks
+                  linked={kbProjects
+                    .filter((p) => kbLinkIds.includes(p.id))
+                    .map((p) => ({
+                      id: p.id,
+                      label: p.name,
+                      href: `/kb/projects/${p.id}`,
+                    }))}
+                  catalog={kbProjects.map((p) => ({
+                    id: p.id,
+                    label: p.name,
+                    href: `/kb/projects/${p.id}`,
+                  }))}
+                  editable
+                  saving={savingKbLinks}
+                  emptyHint={
+                    kbProjects.length === 0
+                      ? "Нет проектов в Базе или нет доступа"
+                      : "Не связано с Базой"
+                  }
+                  addLabel="Связать с Базой"
+                  searchPlaceholder="Проект в Базе…"
+                  onChange={(ids) => {
+                    setKbLinkIds(ids);
+                    void saveKbLinks(ids);
+                  }}
+                />
               </div>
 
               <div>

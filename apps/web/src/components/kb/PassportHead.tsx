@@ -11,7 +11,8 @@ export type PassportField = {
 type Props = {
   entity: "project" | "resource" | "counterparty";
   title: string;
-  chip: string;
+  /** Quiet meta facts joined with middots (replaces colored chip cluster). */
+  metaLine?: string;
   meta?: ReactNode;
   actions?: ReactNode;
   summary?: string;
@@ -25,6 +26,8 @@ type Props = {
   dependedBy?: ReactNode;
   notes?: string;
   footer?: ReactNode;
+  /** @deprecated use metaLine */
+  chip?: string;
 };
 
 function isEmptyPassportValue(value: ReactNode): boolean {
@@ -46,6 +49,7 @@ function isEmptyPassportValue(value: ReactNode): boolean {
 export function PassportHead({
   entity,
   title,
+  metaLine,
   chip,
   meta,
   actions,
@@ -62,9 +66,10 @@ export function PassportHead({
   footer,
 }: Props) {
   const lead = summary?.trim() || "";
+  const why = purpose?.trim() || "";
+  const quietMeta = (metaLine || chip || "").trim();
 
   const rows: PassportField[] = [
-    { label: "Зачем", value: purpose?.trim() || null },
     { label: "Менеджер", value: manager?.trim() || null },
     { label: "Исполнитель", value: executor?.trim() || null },
     {
@@ -93,28 +98,41 @@ export function PassportHead({
   ].filter((r) => !isEmptyPassportValue(r.value));
 
   return (
-    <header className={`kb-detail-head kb-detail-head--${entity} kb-passport`}>
-      {actions ? (
-        <div className="kb-detail-head__top">
-          <div className="kb-detail-actions">{actions}</div>
-        </div>
+    <header className={`kb-entity-head kb-entity-head--${entity}`}>
+      <div className="kb-entity-head__title-row">
+        <h1 className="kb-entity-head__title">{title}</h1>
+        {actions ? <div className="kb-entity-head__actions">{actions}</div> : null}
+      </div>
+
+      {lead ? <p className="kb-entity-head__lead">{lead}</p> : null}
+      {why ? <p className="kb-entity-head__why">{why}</p> : null}
+
+      {quietMeta || meta ? (
+        <p className="kb-entity-head__meta">
+          {quietMeta ? <span>{quietMeta}</span> : null}
+          {quietMeta && meta ? (
+            <span className="kb-entity-head__dot" aria-hidden="true">
+              ·
+            </span>
+          ) : null}
+          {meta}
+        </p>
       ) : null}
-      <h1 className="kb-passport__title">{title}</h1>
-      {lead ? <p className="kb-passport__lead">{lead}</p> : null}
-      <p className="kb-detail-meta">
-        <span className={`kb-entity-chip kb-entity-chip--${entity}`}>{chip}</span>
-        {meta}
-      </p>
+
       {rows.length > 0 ? (
-        <dl className="kb-passport__grid kb-passport__grid--secondary">
-          {rows.map((row) => (
-            <div key={row.label} className="kb-passport__row">
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
+        <details className="kb-entity-head__facts">
+          <summary>Подробнее</summary>
+          <dl className="kb-entity-head__grid">
+            {rows.map((row) => (
+              <div key={row.label} className="kb-entity-head__row">
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       ) : null}
+
       {notes ? <p className="muted kb-notes kb-mt">{notes}</p> : null}
       {footer}
     </header>

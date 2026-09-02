@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { KbIconButton } from "@/components/kb/KbIconButton";
 import {
   linkTargetHref,
   linkTargetName,
@@ -48,9 +49,12 @@ export function RelationList({
             </span>
             {editable && onAskDelete ? (
               <span className="kb-plain-list__actions">
-                <button className="btn btn-ghost" type="button" onClick={() => onAskDelete(l.id)}>
-                  Убрать
-                </button>
+                <KbIconButton
+                  icon="unlink"
+                  label="Убрать связь"
+                  danger
+                  onClick={() => onAskDelete(l.id)}
+                />
               </span>
             ) : null}
             {pendingDeleteId === l.id ? (

@@ -235,6 +235,36 @@ export function canEditKb(role: string | undefined | null): boolean {
   return role === "admin" || role === "manager";
 }
 
+/** Full ResourceIn body for PATCH/POST (API replaces all fields). */
+export function resourceWriteBody(
+  r: Pick<
+    Resource,
+    | "name"
+    | "type"
+    | "url"
+    | "summary"
+    | "purpose"
+    | "notes"
+    | "is_ours"
+    | "counterparty_id"
+    | "project_id"
+    | "stack_order"
+  > & { project_id?: string | null; stack_order?: number }
+) {
+  return {
+    name: r.name,
+    type: r.type || "other",
+    url: r.url || "",
+    summary: r.summary || "",
+    purpose: r.purpose || "",
+    notes: r.notes || "",
+    is_ours: Boolean(r.is_ours),
+    counterparty_id: r.counterparty_id || null,
+    project_id: r.project_id ?? null,
+    stack_order: r.stack_order ?? 0,
+  };
+}
+
 export function canSeeSecrets(role: string | undefined | null): boolean {
   return role === "admin";
 }
