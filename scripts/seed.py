@@ -208,6 +208,7 @@ async def ensure_schema() -> None:
             "ALTER TABLE projects ADD COLUMN IF NOT EXISTS executor VARCHAR(255) NOT NULL DEFAULT ''",
             "ALTER TABLE projects ADD COLUMN IF NOT EXISTS repo_url VARCHAR(500) NOT NULL DEFAULT ''",
             "ALTER TABLE projects ADD COLUMN IF NOT EXISTS chat_url VARCHAR(500) NOT NULL DEFAULT ''",
+            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS scope VARCHAR(50) NOT NULL DEFAULT 'internal'",
             "ALTER TABLE resources ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE resources ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE resources ADD COLUMN IF NOT EXISTS stack_order INTEGER NOT NULL DEFAULT 0",
@@ -353,6 +354,7 @@ async def main() -> None:
             kind: str,
             notes: str,
             *,
+            scope: str = "internal",
             summary: str = "",
             purpose: str = "",
             status: str = "active",
@@ -364,6 +366,7 @@ async def main() -> None:
             row = (await db.execute(select(Project).where(Project.name == name))).scalar_one_or_none()
             if row:
                 row.kind = kind
+                row.scope = scope
                 row.notes = notes
                 row.summary = summary
                 row.purpose = purpose
@@ -377,6 +380,7 @@ async def main() -> None:
             row = Project(
                 name=name,
                 kind=kind,
+                scope=scope,
                 notes=notes,
                 summary=summary,
                 purpose=purpose,
@@ -670,6 +674,7 @@ async def main() -> None:
             "Wazzup партнёрка",
             "partner",
             "Кабинет https://app.wazzup24.com · каналы на +7 994 010-72-72 (WA/TG/MAX).",
+            scope="partner",
             summary="Партнёрский кабинет Wazzup и каналы",
             purpose="Управлять мессенджер-каналами и API",
         )
@@ -677,6 +682,7 @@ async def main() -> None:
             "WorldCashBox сайт",
             "site",
             "Корпоративный сайт worldcashbox.ru",
+            scope="internal",
             summary="Корпоративный сайт worldcashbox.ru",
             purpose="Витрина, заявки, админка сайта",
         )
@@ -684,6 +690,7 @@ async def main() -> None:
             "Digital",
             "site",
             "digital.worldcashbox.ru",
+            scope="internal",
             summary="Сайт digital.worldcashbox.ru",
             purpose="Digital-направление WCB",
         )
@@ -691,6 +698,7 @@ async def main() -> None:
             "Office",
             "app",
             "office.worldcashbox.ru — SSO и техкарты",
+            scope="internal",
             summary="Внутренний офис: SSO и техкарты",
             purpose="Единый вход команды и база инфраструктуры",
         )
@@ -698,6 +706,7 @@ async def main() -> None:
             "Content Hub",
             "app",
             "hub.worldcashbox.ru — контент",
+            scope="internal",
             summary="Контент-хаб hub.worldcashbox.ru",
             purpose="Контент и публикации",
         )
@@ -705,6 +714,7 @@ async def main() -> None:
             "Kanban",
             "app",
             "Доска задач команды · kanban.worldcashbox.ru",
+            scope="internal",
             summary="Доска задач kanban.worldcashbox.ru",
             purpose="Видимость работ для команды и руководства",
         )
@@ -712,6 +722,7 @@ async def main() -> None:
             "EvoBox",
             "site",
             "evoboxvl.ru",
+            scope="client",
             summary="Клиентский/продуктовый сайт evoboxvl.ru",
             purpose="Витрина EvoBox и заявки",
         )
@@ -719,6 +730,7 @@ async def main() -> None:
             "GymRoom",
             "site",
             "Клиентский gymroom.ru",
+            scope="client",
             summary="Клиентский сайт gymroom.ru",
             purpose="Сайт клиента GymRoom",
         )
@@ -726,6 +738,7 @@ async def main() -> None:
             "Matskova",
             "site",
             "Клиентские matskova.ru / .com",
+            scope="client",
             summary="Клиентские сайты Matskova",
             purpose="Сайты клиента Matskova",
         )
@@ -733,6 +746,7 @@ async def main() -> None:
             "Dobrozal",
             "site",
             "Клиентские dobrozal.ru / bobrozal.ru",
+            scope="client",
             summary="Клиентские сайты Dobrozal",
             purpose="Сайты клиента Dobrozal",
         )
@@ -740,6 +754,7 @@ async def main() -> None:
             "Bitrix24 CRM WCB",
             "bitrix",
             "Портал https://worldcashbox.bitrix24.ru · воронки 0 (внедрение) и 7 (лицензии).",
+            scope="internal",
             summary="Внутренний Bitrix24 WCB",
             purpose="CRM внедрений и лицензий B24",
         )
@@ -747,6 +762,7 @@ async def main() -> None:
             "СТК Bitrix + телефония",
             "bitrix",
             "Портал клиента b24-stk-standart · Farpost на ИИ VPS /var/www/farpost-bitrix.",
+            scope="client",
             summary="Внедрение СТК: Bitrix + SIP + Farpost",
             purpose="Клиентский портал и интеграции СТК",
         )
@@ -754,6 +770,7 @@ async def main() -> None:
             "ASerebro Bitrix",
             "bitrix",
             "Портал клиента b24-b52f48.bitrix24.ru",
+            scope="client",
             summary="Внедрение ASerebro на Bitrix24",
             purpose="Клиентский портал ASerebro",
         )
@@ -762,6 +779,7 @@ async def main() -> None:
             "other",
             "SEO / Метрика / Вебмастер / GSC / GA4. Живые цифры — /analytics. "
             "CLI: tools/marketing.py. Корень: marketing/.",
+            scope="internal",
             summary="SEO и веб-аналитика",
             purpose="Метрики, вебмастера, отчёты",
         )
@@ -770,6 +788,7 @@ async def main() -> None:
             "other",
             "VPS Beget: 45.11.92.217 (сайты) и 155.212.132.213 (Hub/Office/Kanban). "
             "См. .worldcash/deploy/servers.json.",
+            scope="infra",
             summary="Серверы и панели инфраструктуры",
             purpose="Где крутятся все сервисы и как зайти по SSH",
         )
@@ -777,6 +796,7 @@ async def main() -> None:
             "AmoCRM партнёрка",
             "partner",
             "Партнёрская программа AmoCRM.",
+            scope="partner",
             summary="Партнёрка AmoCRM",
             purpose="Вести партнёрский статус и интеграции Amo",
         )
@@ -784,6 +804,7 @@ async def main() -> None:
             "Сайт с ФН",
             "site",
             "Сайт с фискальным накопителем (ИП Карпычева). Код: internal/sites/fn-kassa.",
+            scope="client",
             summary="Сайт ФН / кассы",
             purpose="Запуск витрины фискальных накопителей",
         )
@@ -791,6 +812,7 @@ async def main() -> None:
             "Типовой сайт",
             "site",
             "Шаблон сайта для быстрого запуска клиентов.",
+            scope="client",
             summary="Типовой клиентский сайт",
             purpose="Ускорить запуск однотипных сайтов",
         )
@@ -798,6 +820,7 @@ async def main() -> None:
             "Защита от утечек",
             "other",
             "Инициатива по защите конфиденциальных данных.",
+            scope="internal",
             summary="Защита от утечек",
             purpose="Снизить риск утечки внутренних данных",
         )
@@ -805,6 +828,7 @@ async def main() -> None:
             "Excel Manager",
             "app",
             "Внутренний Excel-инструмент (excel-alina).",
+            scope="internal",
             summary="Excel-инструмент команды",
             purpose="Сводные таблицы и правки по фидбеку",
         )
@@ -812,6 +836,7 @@ async def main() -> None:
             "Чэнь Bitrix",
             "bitrix",
             "Клиент Чэнь — документы и настройки Bitrix24.",
+            scope="client",
             summary="Внедрение/сопровождение Чэнь на Bitrix24",
             purpose="Документы и портал клиента Чэнь",
         )
@@ -849,6 +874,7 @@ async def main() -> None:
                 "Участники: клиент, Александра (менеджер WCB), Дмитрий.\n"
                 "Код: clients/technostroy · GitHub WorldCashBox/technostroy · ветка main."
             ),
+            scope="client",
             summary="Сайт Технострой — texnostroy-vl.ru",
             purpose="Витрина, SEO и заявки для строительной компании во Владивостоке",
             status="active",
@@ -861,6 +887,7 @@ async def main() -> None:
             "Sport-class",
             "site",
             "ЦСП «Спорт-класс» — anosportclassvl.ru, Tilda Members.",
+            scope="client",
             summary="Сайт и ЛК Спорт-класс",
             purpose="Сайт и обучающий кабинет клиента",
         )
@@ -868,6 +895,7 @@ async def main() -> None:
             "Site Chat",
             "app",
             "Виджет чата и inbox — chat.worldcashbox.ru.",
+            scope="internal",
             summary="Модуль chat платформы",
             purpose="Заявки и переписка с сайта",
         )

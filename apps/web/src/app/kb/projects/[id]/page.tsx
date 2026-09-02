@@ -13,6 +13,8 @@ import {
   GraphData,
   KIND_OPTIONS,
   kindLabel,
+  SCOPE_OPTIONS,
+  scopeLabel,
   linkTargetHref,
   linkTargetName,
   PROJECT_STATUS_LABELS,
@@ -41,6 +43,7 @@ export default function ProjectDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState("other");
+  const [scope, setScope] = useState("internal");
   const [projectStatus, setProjectStatus] = useState("active");
   const [summary, setSummary] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -81,6 +84,7 @@ export default function ProjectDetailPage() {
     if (!data) return;
     setName(data.name);
     setKind(data.kind || "other");
+    setScope(data.scope || "internal");
     setProjectStatus(data.status || "active");
     setSummary(data.summary || "");
     setPurpose(data.purpose || "");
@@ -109,6 +113,7 @@ export default function ProjectDetailPage() {
         body: JSON.stringify({
           name: name.trim(),
           kind,
+          scope,
           status: projectStatus,
           summary: summary.trim(),
           purpose: purpose.trim(),
@@ -162,7 +167,7 @@ export default function ProjectDetailPage() {
     })) || [];
 
   const statusChip = data
-    ? `${kindLabel(data.kind)}, ${PROJECT_STATUS_LABELS[data.status] || data.status || "в работе"}`
+    ? `${scopeLabel(data.scope || "internal")}, ${kindLabel(data.kind)}, ${PROJECT_STATUS_LABELS[data.status] || data.status || "в работе"}`
     : "";
 
   return (
@@ -252,6 +257,16 @@ export default function ProjectDetailPage() {
                   Тип
                   <select value={kind} onChange={(e) => setKind(e.target.value)}>
                     {KIND_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Раздел
+                  <select value={scope} onChange={(e) => setScope(e.target.value)}>
+                    {SCOPE_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label}
                       </option>

@@ -3508,6 +3508,95 @@ html[data-theme="dark"] .audit-pill--reveal {
   width: 4.5rem;
 }
 
+.kb-stack-catalog-wrap {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.kb-stack-stats {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.kb-stack-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.85rem;
+}
+
+.kb-stack-filter {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 550;
+  min-height: 2.15rem;
+  padding: 0.3rem 0.65rem;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.kb-stack-filter:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--border) 70%, var(--ink));
+}
+
+.kb-stack-filter.is-active {
+  color: var(--ink);
+  font-weight: 650;
+  border-color: color-mix(in srgb, var(--kb-project) 35%, var(--border));
+  background: color-mix(in srgb, var(--kb-project-soft) 55%, var(--surface));
+}
+
+.kb-stack-section {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.kb-stack-section__title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.kb-stack-section--internal .kb-stack-section__title {
+  color: color-mix(in srgb, var(--kb-project) 80%, var(--muted));
+}
+
+.kb-stack-section--client .kb-stack-section__title {
+  color: color-mix(in srgb, var(--kb-cp) 80%, var(--muted));
+}
+
+.kb-stack-section--infra .kb-stack-section__title {
+  color: color-mix(in srgb, var(--kb-resource) 80%, var(--muted));
+}
+
+.kb-stack-section--partner .kb-stack-section__title {
+  color: var(--ink-secondary);
+}
+
+.kb-stack-section--internal .kb-stack-fold {
+  border-left: 3px solid color-mix(in srgb, var(--kb-project) 45%, transparent);
+}
+
+.kb-stack-section--client .kb-stack-fold {
+  border-left: 3px solid color-mix(in srgb, var(--kb-cp) 45%, transparent);
+}
+
+.kb-stack-section--infra .kb-stack-fold {
+  border-left: 3px solid color-mix(in srgb, var(--kb-resource) 45%, transparent);
+}
+
+.kb-stack-section--partner .kb-stack-fold {
+  border-left: 3px solid color-mix(in srgb, var(--border) 90%, var(--ink));
+}
+
 .kb-stack-catalog {
   margin: 0;
   padding: 0;
@@ -3590,17 +3679,16 @@ html[data-theme="dark"] .audit-pill--reveal {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   font-weight: 600;
+  min-width: 1.25rem;
+  text-align: right;
 }
 
-.kb-stack-fold__open {
+.kb-stack-fold__card-btn {
+  min-height: 2rem;
+  padding: 0.25rem 0.65rem;
   font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  text-decoration: none;
-}
-
-.kb-stack-fold__open:hover {
-  color: var(--ink);
+  font-weight: 650;
+  line-height: 1.2;
 }
 
 .kb-stack-fold__body {

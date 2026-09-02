@@ -94,6 +94,7 @@ class CounterpartyOut(CounterpartyIn):
 class ProjectIn(BaseModel):
     name: str
     kind: str = "other"
+    scope: str = "internal"
     status: str = "active"
     summary: str = ""
     purpose: str = ""

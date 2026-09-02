@@ -32,6 +32,13 @@ class ProjectKind(str, enum.Enum):
     OTHER = "other"
 
 
+class ProjectScope(str, enum.Enum):
+    INTERNAL = "internal"
+    CLIENT = "client"
+    INFRA = "infra"
+    PARTNER = "partner"
+
+
 class ProjectStatus(str, enum.Enum):
     ACTIVE = "active"
     HANDOFF = "handoff"
@@ -110,6 +117,7 @@ class Project(Base):
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     kind: Mapped[str] = mapped_column(String(50), default=ProjectKind.OTHER.value)
+    scope: Mapped[str] = mapped_column(String(50), default=ProjectScope.INTERNAL.value)
     status: Mapped[str] = mapped_column(String(50), default=ProjectStatus.ACTIVE.value)
     summary: Mapped[str] = mapped_column(Text, default="")
     purpose: Mapped[str] = mapped_column(Text, default="")

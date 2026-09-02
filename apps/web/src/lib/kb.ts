@@ -12,6 +12,7 @@ export type Project = {
   id: string;
   name: string;
   kind: string;
+  scope: string;
   status: string;
   summary: string;
   purpose: string;
@@ -183,6 +184,30 @@ export const PROJECT_STATUS_OPTIONS = Object.entries(PROJECT_STATUS_LABELS).map(
 }));
 
 export const KIND_OPTIONS = Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label }));
+
+export const SCOPE_LABELS: Record<string, string> = {
+  internal: "Внутрянка",
+  client: "Клиенты",
+  infra: "Инфра",
+  partner: "Партнёрки",
+};
+
+export const SCOPE_ORDER = ["internal", "client", "infra", "partner"] as const;
+
+export const SCOPE_OPTIONS = Object.entries(SCOPE_LABELS).map(([value, label]) => ({ value, label }));
+
+export const STACK_KIND_FILTERS = [
+  { id: "all", label: "Все" },
+  { id: "site", label: "Сайты" },
+  { id: "bitrix", label: "Битрикс" },
+  { id: "app", label: "Приложения" },
+  { id: "partner", label: "Партнёрки" },
+  { id: "other", label: "Прочее" },
+] as const;
+
+export function scopeLabel(scope: string): string {
+  return SCOPE_LABELS[scope] || scope;
+}
 export const RESOURCE_TYPE_OPTIONS = Object.entries(RESOURCE_TYPE_LABELS).map(([value, label]) => ({
   value,
   label,

@@ -130,6 +130,7 @@ def _project_out(row: Project) -> ProjectOut:
         id=row.id,
         name=row.name,
         kind=row.kind,
+        scope=getattr(row, "scope", "") or "internal",
         status=getattr(row, "status", "") or "active",
         summary=getattr(row, "summary", "") or "",
         purpose=getattr(row, "purpose", "") or "",

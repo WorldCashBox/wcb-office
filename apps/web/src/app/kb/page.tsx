@@ -4,6 +4,7 @@ import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { KbMap } from "@/components/kb/KbMap";
+import { StackKindFilters } from "@/components/kb/StackKindFilters";
 import { StackCatalog } from "@/components/kb/StackCatalog";
 import { api, User } from "@/lib/api";
 import { rememberRecent } from "@/lib/recent";
@@ -15,6 +16,9 @@ import {
   Resource,
   resourceTypeLabel,
   roleLabel,
+  SCOPE_LABELS,
+  SCOPE_OPTIONS,
+  SCOPE_ORDER,
 } from "@/lib/kb";
 import Link from "next/link";
 
@@ -54,6 +58,8 @@ function KnowledgeInner() {
   const [summary, setSummary] = useState("");
   const [purpose, setPurpose] = useState("");
   const [typeVal, setTypeVal] = useState("site");
+  const [scopeVal, setScopeVal] = useState("internal");
+  const [kindFilter, setKindFilter] = useState("all");
   const [projectId, setProjectId] = useState("");
   const [loading, setLoading] = useState(true);
   const [searchHits, setSearchHits] = useState({ projects: 0, places: 0, resources: 0 });
@@ -171,7 +177,7 @@ function KnowledgeInner() {
     if (addKind === "project") {
       await api("/api/v1/knowledge/projects", {
         method: "POST",
-        body: JSON.stringify({ name, kind: typeVal, summary, purpose }),
+        body: JSON.stringify({ name, kind: typeVal, scope: scopeVal, summary, purpose }),
       });
     } else if (addKind === "counterparty") {
       await api("/api/v1/knowledge/counterparties", {
@@ -255,6 +261,26 @@ function KnowledgeInner() {
     () => resources.filter((r) => !r.project_id).sort((a, b) => a.name.localeCompare(b.name, "ru")),
     [resources]
   );
+
+  const filteredStacks = useMemo(() => {
+    if (kindFilter === "all") return stacks;
+    return stacks.filter(({ project }) => project.kind === kindFilter);
+  }, [stacks, kindFilter]);
+
+  const stackSections = useMemo(() => {
+    const byScope = new Map<string, typeof stacks>();
+    for (const entry of filteredStacks) {
+      const scope = entry.project.scope || "internal";
+      const list = byScope.get(scope) || [];
+      list.push(entry);
+      byScope.set(scope, list);
+    }
+    return SCOPE_ORDER.map((scope) => ({
+      scope,
+      label: SCOPE_LABELS[scope] || scope,
+      stacks: byScope.get(scope) || [],
+    })).filter((section) => section.stacks.length > 0);
+  }, [filteredStacks]);
 
   return (
     <Shell userName={user?.name}>
@@ -408,16 +434,28 @@ function KnowledgeInner() {
               </>
             ) : null}
             {addKind === "project" ? (
-              <label className="field">
-                Тип
-                <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
-                  <option value="site">сайт</option>
-                  <option value="bitrix">битрикс</option>
-                  <option value="app">приложение</option>
-                  <option value="partner">партнёрка</option>
-                  <option value="other">прочее</option>
-                </select>
-              </label>
+              <>
+                <label className="field">
+                  Тип
+                  <select value={typeVal} onChange={(e) => setTypeVal(e.target.value)}>
+                    <option value="site">сайт</option>
+                    <option value="bitrix">битрикс</option>
+                    <option value="app">приложение</option>
+                    <option value="partner">партнёрка</option>
+                    <option value="other">прочее</option>
+                  </select>
+                </label>
+                <label className="field">
+                  Раздел
+                  <select value={scopeVal} onChange={(e) => setScopeVal(e.target.value)}>
+                    {SCOPE_OPTIONS.map(({ value, label }) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
             ) : null}
             {addKind === "counterparty" ? (
               <label className="field">
@@ -443,10 +481,17 @@ function KnowledgeInner() {
 
         {seg === "stacks" ? (
           <div className="kb-stacks">
+            <StackKindFilters value={kindFilter} onChange={setKindFilter} />
             {!loading && stacks.length === 0 ? (
               <p className="empty-hint">Нет проектов.</p>
             ) : null}
-            <StackCatalog stacks={stacks} />
+            {!loading && stacks.length > 0 ? (
+              <StackCatalog
+                sections={stackSections}
+                shown={filteredStacks.length}
+                total={stacks.length}
+              />
+            ) : null}
             {orphanResources.length > 0 ? (
               <section className="kb-block">
                 <h2 className="section-title">Вне проектов</h2>
