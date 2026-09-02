@@ -179,6 +179,23 @@ def load_site_admin(site: str = "worldcashbox") -> dict[str, str]:
     return {}
 
 
+def load_sport_class_tilda() -> dict[str, str]:
+    """Tilda Members login for ЦСП «Спорт-класс»."""
+    data, _ = _first_json(
+        SECRETS_DIR / "sport-class" / "credentials.local.json",
+        WCB_ROOT / "clients" / "sport-class" / "credentials.local.json",
+    )
+    if not data:
+        return {}
+    tilda = data.get("tilda") or {}
+    return {
+        "email": str(tilda.get("email") or "").strip(),
+        "password": str(tilda.get("password") or "").strip(),
+        "project_id": str(tilda.get("project_id") or "").strip(),
+        "members_url": str(tilda.get("members_url") or "https://members.tilda.ru/14155773/").strip(),
+    }
+
+
 async def ensure_schema() -> None:
     """create_all + additive columns for existing DBs (no Alembic yet)."""
     async with engine.begin() as conn:
@@ -257,6 +274,7 @@ async def main() -> None:
     wazzup_meta = load_wazzup_meta()
     site_admin_creds = load_site_admin("worldcashbox")
     techno_admin_creds = load_site_admin("technostroy")
+    sport_tilda_creds = load_sport_class_tilda()
     if not techno_admin_creds.get("password"):
         techno_env = WCB_ROOT / "clients" / "technostroy" / "site" / ".env.production.local"
         if techno_env.is_file():
@@ -653,11 +671,36 @@ async def main() -> None:
         aserebro_cp = await ensure_cp(
             "ASerebro Group",
             "contractor",
-            "b24-b52f48.bitrix24.ru · сделка WCB #641",
-            "Клиент: внедрение Bitrix24 (ремонт/отделка). "
-            "Код: Dev/work/aserebro-group. Папка WCB: clients/aserebro-group/.",
-            summary="Клиент ASerebro: Bitrix24",
-            purpose="Портал и доступы внедрения",
+            (
+                "Вероника (админ CRM): +7 994 024-39-69 · budushee_primoriya_vld@bk.ru\n"
+                "aserebro.group@bk.ru · prim.aserebrogroup.ru · aserebrogroup.ru\n"
+                "Портал: b24-b52f48.bitrix24.ru · сделка WCB #641\n"
+                "Max: max:chat:-77182568065220 (чат «АСеребро»)"
+            ),
+            (
+                "Клиент: ремонт и отделка, 2 региона (Владивосток + Иркутск).\n"
+                "Канон кода: clients/aserebro-group/ (монорепо wcb, отдельного GitHub нет).\n"
+                "Старый демо-портал b24-m7k964 — архив, не использовать.\n"
+                "Лицензия Bitrix24 до ~01.05.2027 (поле сделки WCB #641).\n"
+                "\n"
+                "Команда WCB: ведущий — Лаумец Дмитрий (laumetsdima@mail.ru); "
+                "интеграторы — vl@worldcashbox.ru, laumetsdima@mail.ru.\n"
+                "\n"
+                "Статус (09.2026):\n"
+                "— Готово: 2 воронки, поля, роботы продаж, смарт-процессы, шаблоны DOCX, "
+                "Tilda webhook (тест), Wazzup (привязка), фильтры списка (просроченные, бригадиры, Silver).\n"
+                "— В работе / открыто: телефония (2 номера ВЛД+ИРК, клиент просил UIS), "
+                "роли Wazzup, права по регионам, обучение команды, роботы исполнения, "
+                "боевая публикация Tilda webhook, Stworka admin у WCB нет.\n"
+                "\n"
+                "Особенность заказчика (Max 08–09.2026): до стадии «Договор подписан» "
+                "CRM почти не используют — основная работа начинается после подписания.\n"
+                "\n"
+                "Preflight агента: clients/aserebro-group/PREFLIGHT.md → NOTES.md → "
+                "knowledge/bitrix/GOTCHAS.md. Не начинать с REST/Playwright, пока не прочитано."
+            ),
+            summary="Клиент ASerebro: Bitrix24, 2 региона, ремонт/отделка",
+            purpose="Карточка внедрения, доступы и handoff для команды WCB",
         )
         await ensure_cp(
             "Автокартель (ИП Иванов)",
@@ -769,10 +812,70 @@ async def main() -> None:
         p_aserebro = await ensure_project(
             "ASerebro Bitrix",
             "bitrix",
-            "Портал клиента b24-b52f48.bitrix24.ru",
+            (
+                "Портал https://b24-b52f48.bitrix24.ru/ · сделка WCB #641.\n"
+                "Воронки: cat=0 Владивосток (NEW/WON), cat=1 Иркутск (C1:NEW/C1:WON).\n"
+                "Сайты Tilda: prim.aserebrogroup.ru → cat 0, aserebrogroup.ru → cat 1.\n"
+                "Max-чат с клиентом: max:chat:-77182568065220.\n"
+                "\n"
+                "=== HANDOFF: с чего начать ===\n"
+                "1. PREFLIGHT.md — классификация жалобы, REST vs UI, verify.\n"
+                "2. NOTES.md — последние инциденты и открытые вопросы.\n"
+                "3. AGENTS.md — маршрут «жалоба → документ → скрипт».\n"
+                "4. knowledge/bitrix/GOTCHAS.md — эмпирика B24 (DocGen, роботы, фильтры).\n"
+                "\n"
+                "=== Две воронки — всегда отдельно ===\n"
+                "Владивосток category_id=0, стадии без префикса. "
+                "Иркутск category_id=1, стадии с префиксом C1:.\n"
+                "Бригадир: UF_CRM_FOREMAN_NAME (ВЛД) / UF_CRM_FOREMAN_IRK (ИРК).\n"
+                "Запрещено без явного запроса: «Скопировать роботов на другую воронку» в UI.\n"
+                "\n"
+                "=== REST vs UI ===\n"
+                "REST (scripts/b24_client.py): поля, сделки, бэкфилл дат, отчёты.\n"
+                "UI + Playwright: роботы стадий, триггеры, Open Lines, телефония, права CRM.\n"
+                "Фильтры списка: automation/setup_deal_list_filters.py (не кликать UI с нуля).\n"
+                "Шаблоны DOCX: setup_document_templates.py — только по явному запросу.\n"
+                "\n"
+                "=== Договор / срок / PDF (частая жалоба) ===\n"
+                "Пайплайн: UF_CRM_WORK_DAYS (число) → робот на «Договор подписан» → "
+                "UF_CRM_WORK_END_DATE = workdateadd(начало, N раб. дней) + "
+                "UF_CRM_WORK_DAYS_MONEY для прописи ~W=Y.\n"
+                "CLOSEDATE (календарь «Дата завершения») ≠ UF_CRM_WORK_END_DATE.\n"
+                "PDF читает поля на момент генерации — после правок карточки нужна новая генерация.\n"
+                "Скрипты: patch_work_end_money_twin.py, setup_contract_end_task.py --sync-dates.\n"
+                "Док: docs/11_robot_work_end.md.\n"
+                "\n"
+                "=== Карта документов ===\n"
+                "ТЗ: docs/01_… · для заказчика: docs/02_… · пользователи: docs/08_…\n"
+                "Роботы: docs/03_… · Tilda: docs/05_… · Stworka: docs/06_…\n"
+                "Wazzup роли: docs/12_… · QA: docs/09_… · БП встреча: docs/10_…\n"
+                "\n"
+                "=== Скрипты (PowerShell, из clients/aserebro-group) ===\n"
+                "scripts/setup_phase1.py … phase3 · setup_lean_deal_card.py --client\n"
+                "automation/setup_robots_playwright.py --apply --tier p2\n"
+                "automation/setup_deal_list_filters.py · setup_contract_end_task.py --all\n"
+                "Playwright профиль: automation/.auth/chrome-profile.\n"
+                "\n"
+                "=== Инциденты (кратко) ===\n"
+                "24–28.08: робот считал календарные дни → переключили на workdateadd (рабочие).\n"
+                "28.08: формула с |floatval ломала расчёт → patch_work_end_document_expr.py.\n"
+                "01.09: срок не попадал в договор → исправлено, 19 сделок досчитаны.\n"
+                "28.08: пресеты фильтров (просроченные, бригадиры ВЛД·/Ирк·, Silver Box).\n"
+                "\n"
+                "=== Открытые запросы клиента (Max) ===\n"
+                "Телефония: 2 номера (ВЛД + ИРК), провайдер — UIS или иной (см. docs/01 §7).\n"
+                "Кнопка «договор сдан/акт подписан» — фильтры есть, отдельной стадии нет.\n"
+                "Обучение команды — запланировать (Александра WCB).\n"
+                "Источник заявки — только в сделке, не дублировать на лиде."
+            ),
             scope="client",
-            summary="Внедрение ASerebro на Bitrix24",
-            purpose="Клиентский портал ASerebro",
+            summary="Внедрение ASerebro: Bitrix24, Tilda, Stworka, Wazzup",
+            purpose="CRM клиента: договоры, сроки, бригадиры, 2 региона",
+            status="active",
+            manager="Лаумец Дмитрий Михайлович",
+            executor="Лаумец Дмитрий Михайлович · vl@worldcashbox.ru",
+            repo_url="clients/aserebro-group",
+            chat_url="max:chat:-77182568065220",
         )
         p_marketing = await ensure_project(
             "Маркетинг",
@@ -886,10 +989,72 @@ async def main() -> None:
         p_sport = await ensure_project(
             "Sport-class",
             "site",
-            "ЦСП «Спорт-класс» — anosportclassvl.ru, Tilda Members.",
+            (
+                "Клиент: АНО ДО «ЦСП «Спорт-класс»», Владивосток.\n"
+                "Сайт и обучающий ЛК на Tilda Members — не Bitrix, не GitHub-репозиторий.\n"
+                "Код страниц — HTML-блоки в кабинете Tilda; копии хабов: clients/sport-class/docs/hubs/.\n"
+                "\n"
+                "Платформа и URL:\n"
+                "— Сайт: https://anosportclassvl.ru\n"
+                "— ЛК ученика: https://anosportclassvl.ru/me\n"
+                "— Tilda Members project 14155773: https://members.tilda.ru/14155773/\n"
+                "— Тариф Tilda Personal до 08.02.2027 (не Business — REST API Members нет)\n"
+                "— DNS: ns1/ns2.tildadns.com · A 176.57.66.60 — хостинг на стороне Tilda, не Beget VPS.\n"
+                "\n"
+                "Люди:\n"
+                "— Наталья Александровна Назаренко — заказчик, владелец аккаунта Tilda sportaero@mail.ru, "
+                "+7 914 672-20-38.\n"
+                "— Светлана Дроздова — методист, постановщик по ЛК (переписка через WhatsApp Карины).\n"
+                "— Карина — WCB, пересылает запросы клиента.\n"
+                "— Антон — раньше вёл проект (единственный исполнитель WCB до 09.2026), "
+                "обещал клиенту «документы в курсах» (25.08.2026 открыто).\n"
+                "— Лаумец Дмитрий — текущий исполнитель WCB с 09.2026.\n"
+                "\n"
+                "Задача (август 2026): навигация ЛК «как книга» — вход → группы → курсы группы → материалы.\n"
+                "Members на /me показывает плоский список курсов+групп; при двух группах всё смешивается.\n"
+                "Штатно «сразу после входа только группы» Members не умеет — согласовали хабы групп.\n"
+                "\n"
+                "Группы Members:\n"
+                "— ОФП, дети 3–5 (id 1550325) → главная /program_ofp (хаб ofp-hub.html)\n"
+                "— Документооборот ЦСП (id 1628677) → главная хаба документооборота (docs-hub.html)\n"
+                "Пять человек (Светлана, Наталья и др.) в обеих группах — отсюда каша на /me.\n"
+                "\n"
+                "Курсы (доступ через вкладку Курсы у группы, не пункт меню хаба):\n"
+                "— Вводный: /members/courses/course455078222412 (лекция Введение: …/vvedenie-690851127903) · группа ОФП\n"
+                "— Методика: /members/courses/course841098498688 · группа ОФП · порядок: Вводный первый, Методика вторая\n"
+                "— Оформление группового чата · группа Документооборот (не /course-2 если это оболочка)\n"
+                "— Планы тренировок — ни к одной группе не привязан, не вешать\n"
+                "\n"
+                "Сделано 24.08.2026:\n"
+                "— Хаб ОФП (/program_ofp) — главная группы ОФП.\n"
+                "— Хаб документооборота — главная группы документооборота.\n"
+                "— Оболочки course-1 / course-2 не класть в страницы группы (course-1 оказывался тестом, не плеером).\n"
+                "\n"
+                "Открыто 25.08.2026:\n"
+                "Клиент хочет «добавить документ» в курс (PDF/методичка). Отдельного типа лекции «файл» нет.\n"
+                "Обход: лекция «Страница проекта» или ссылка в статье / файл на Диске. ДЗ с файлом = сдача учеником.\n"
+                "\n"
+                "Условности и грабли:\n"
+                "— Не деплоить и не пушить клиентское без явной просьбы.\n"
+                "— Курс Members ≠ страница сайта. Оболочки course-1 / course-2 не считать плеером курса.\n"
+                "— Курс живёт по URL /members/courses/course… — не строка в списке страниц проекта.\n"
+                "— Методика (course841098498688) в списке страниц не появлялась — страницу для неё создавать не надо.\n"
+                "— Не держать в группе и курс, и оболочку course-1 — дубль одного адреса.\n"
+                "— На /me курсы сверху могут остаться; ученикам жать группу.\n"
+                "— Хабы: блок T123, отступы = 0 → опубликовать → Группа → Страницы → главная группы.\n"
+                "— Секреты: clients/sport-class/credentials.local.json (пароль Tilda не в git/NOTES).\n"
+                "\n"
+                "Документация: clients/sport-class/README.md · NOTES.md · docs/tilda-members.md · AGENTS.md.\n"
+                "Канон: Dev/wcb/clients/sport-class · projects.json sport-class."
+            ),
             scope="client",
-            summary="Сайт и ЛК Спорт-класс",
-            purpose="Сайт и обучающий кабинет клиента",
+            summary="ЦСП «Спорт-класс» — anosportclassvl.ru, Tilda Members ЛК",
+            purpose="Публичный сайт и обучающий кабинет для учеников ЦСП",
+            status="active",
+            manager="Карина (WCB, WhatsApp с клиентом)",
+            executor="Лаумец Дмитрий Михайлович",
+            repo_url="clients/sport-class",
+            chat_url="whatsapp:+79146722038",
         )
         p_site_chat = await ensure_project(
             "Site Chat",
@@ -1194,15 +1359,169 @@ async def main() -> None:
             type_="bitrix",
             url="https://b24-b52f48.bitrix24.ru/",
             notes=(
-                "Клиентский портал. Сделка WCB #641. "
-                "Интеграторы: vl@worldcashbox.ru, laumetsdima@mail.ru. "
-                "Webhook: clients/aserebro-group/credentials.local.json."
+                "Клиентский портал CRM. Сделка WCB #641.\n"
+                "Воронки: /crm/deal/kanban/category/0/ (ВЛД), /category/1/ (ИРК).\n"
+                "Интеграторы WCB: vl@worldcashbox.ru, laumetsdima@mail.ru.\n"
+                "Admin клиента: Вероника (+7 994 024-39-69) — вход через неё.\n"
+                "REST webhook: clients/aserebro-group/credentials.local.json → scripts/b24_client.py.\n"
+                "Старый демо b24-m7k964 — не использовать.\n"
+                "Лицензия ~01.05.2027."
             ),
+            summary="Портал Bitrix24 ASerebro",
+            purpose="CRM клиента: сделки, договоры, роботы, документы",
             is_ours=False,
             counterparty_id=aserebro_cp.id,
             project_id=p_aserebro.id,
         )
         await ensure_link(resource_id=aserebro_portal.id, role="uses", counterparty_id=bitrix.id)
+        await ensure_access(
+            resource_id=aserebro_portal.id,
+            label="Портал + REST",
+            login="vl@worldcashbox.ru · webhook в credentials.local.json",
+            url="https://b24-b52f48.bitrix24.ru/",
+            instructions=(
+                "UI: vl@ / laumetsdima@ (2FA). Клиентский admin — через Веронику.\n"
+                "REST для скриптов: credentials.local.json (не коммитить).\n"
+                "Playwright: automation/.auth/chrome-profile после --login.\n"
+                "---\n"
+                "clients/aserebro-group/credentials.local.json · scripts/b24_client.py"
+            ),
+        )
+
+        aserebro_deal = await ensure_resource(
+            name="Сделка WCB ASerebro #641",
+            type_="bitrix",
+            url="https://worldcashbox.bitrix24.ru/crm/deal/details/641/",
+            notes=(
+                "Коммерческая сделка внедрения в CRM WCB. "
+                "Лицензия клиента, сроки, ответственный — смотреть поля сделки."
+            ),
+            summary="Сделка внедрения в CRM WCB",
+            purpose="Коммерция и учёт проекта ASerebro",
+            is_ours=True,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
+        await ensure_link(resource_id=aserebro_deal.id, role="uses", counterparty_id=bitrix.id)
+
+        aserebro_repo = await ensure_resource(
+            name="ASerebro код",
+            type_="repo",
+            url="clients/aserebro-group",
+            notes=(
+                "Канон: C:\\Users\\Dmitry\\Dev\\wcb\\clients\\aserebro-group "
+                "(монорепо wcb, отдельного GitHub-репо нет).\n"
+                "Preflight: PREFLIGHT.md · инциденты: NOTES.md · агент: AGENTS.md.\n"
+                "Автоматизация: automation/*.py · REST: scripts/*.py.\n"
+                "Архив июля 2026: wcb/_archive/aserebro-group-snapshot-2026-07/ — устарел."
+            ),
+            summary="Репозиторий внедрения ASerebro",
+            purpose="Скрипты, доки, конфиг роботов, шаблоны",
+            is_ours=True,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
+
+        aserebro_max = await ensure_resource(
+            name="Max чат АСеребро",
+            type_="chat",
+            url="https://max.ru/c/-77182568065220",
+            notes=(
+                "Основной чат с заказчиком. chat_id=-77182568065220.\n"
+                "Контакт в чате: Вероника (from=278237647).\n"
+                "CLI: python ~/.hub/integrations/max-hub/max.py history -77182568065220.\n"
+                "Ответы клиенту (черновики): docs/_reply_aserebro_*.md, docs/_reply_veronika_*.md."
+            ),
+            summary="Max-чат с клиентом ASerebro",
+            purpose="Оперативная связь, вопросы по CRM",
+            is_ours=False,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
+
+        aserebro_tilda_vld = await ensure_resource(
+            name="prim.aserebrogroup.ru",
+            type_="site",
+            url="https://prim.aserebrogroup.ru/",
+            notes=(
+                "Tilda-сайт Владивосток. Заявки → webhook → CRM cat=0.\n"
+                "Webhook (тест): scripts/tilda_webhook_handler.py + ngrok.\n"
+                "Боевая публикация URL на формах — у заказчика (открытый вопрос).\n"
+                "Пока Tilda→Stworka не отключать (docs/06_stworka_reglament.md).\n"
+                "Доступ в Tilda — через заказчика."
+            ),
+            summary="Сайт ASerebro — Владивосток",
+            purpose="Лиды региона ВЛД → CRM",
+            is_ours=False,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
+
+        aserebro_tilda_irk = await ensure_resource(
+            name="aserebrogroup.ru",
+            type_="site",
+            url="https://aserebrogroup.ru/",
+            notes=(
+                "Tilda-сайт Иркутск. Заявки → webhook → CRM cat=1.\n"
+                "site=aserebrogroup.ru в query webhook. Доступ Tilda — через заказчика."
+            ),
+            summary="Сайт ASerebro — Иркутск",
+            purpose="Лиды региона ИРК → CRM",
+            is_ours=False,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
+
+        aserebro_stworka = await ensure_resource(
+            name="Stworka ASerebro",
+            type_="other",
+            url="https://stworka.ru/",
+            notes=(
+                "Обмер, смета, PDF. Связка со сделкой через UF_CRM_STWORKA_LINK + галочки.\n"
+                "У WCB прямого admin-доступа нет — только через заказчика.\n"
+                "Регламент: clients/aserebro-group/docs/06_stworka_reglament.md."
+            ),
+            summary="Stworka — сметы и производство",
+            purpose="Сметный расчёт, экспорт PDF в CRM",
+            is_ours=False,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
+
+        aserebro_wazzup = await ensure_resource(
+            name="Wazzup ASerebro",
+            type_="chat",
+            url="https://b24-b52f48.bitrix24.ru/",
+            notes=(
+                "Интеграция привязана 25.08.2026. Чаты в карточках CRM.\n"
+                "Роли (черновик): docs/12_wazzup_roles.md — уточнить с заказчиком.\n"
+                "ЛК: Wazzup в Битриксе → «Открыть личный кабинет» → роли сотрудников.\n"
+                "WCB партнёрка: app.wazzup24.com (контрагент Wazzup в KB)."
+            ),
+            summary="WhatsApp/Telegram в CRM через Wazzup",
+            purpose="Переписка менеджеров с клиентами",
+            is_ours=False,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
+        await ensure_link(resource_id=aserebro_wazzup.id, role="uses", counterparty_id=wazzup.id)
+
+        aserebro_telephony = await ensure_resource(
+            name="Телефония ASerebro (план)",
+            type_="other",
+            url="https://www.uiscom.ru/",
+            notes=(
+                "Не подключена (09.2026). Клиент просил 2 номера: ВЛД + ИРК (Max 26.08).\n"
+                "Вариант: UIS (виртуальная АТС + интеграция Bitrix24) — заявка у провайдера.\n"
+                "Эталон SIP у WCB: clients/stk-standart/ (Билайн).\n"
+                "REST не создаёт телефонию — только UI/Open Lines."
+            ),
+            summary="Телефония — в плане",
+            purpose="Единые номера регионов в CRM",
+            is_ours=False,
+            counterparty_id=aserebro_cp.id,
+            project_id=p_aserebro.id,
+        )
 
         mail_vl = await ensure_resource(
             name="Почта vl@worldcashbox.ru",
@@ -1300,6 +1619,16 @@ async def main() -> None:
                 "VPS 45.11.92.217 /var/www/texnostroy-vl.ru · PM2 technostroy · порт 3040. "
                 "Домен на Beget, оформлен на ООО «Технострой».",
                 True,
+                False,
+            ),
+            (
+                "anosportclassvl.ru",
+                "https://anosportclassvl.ru",
+                p_sport,
+                "Клиентский сайт и ЛК Tilda Members (project 14155773). "
+                "DNS ns1/ns2.tildadns.com · A 176.57.66.60 — хостинг Tilda, не Beget. "
+                "ЛК: /me · правки в кабинете Tilda, не деплой из git.",
+                False,
                 False,
             ),
             ("gymroom.ru", "https://gymroom.ru", p_gym, "Клиентский; IP 185.215.4.51", False, True),
@@ -1476,6 +1805,118 @@ async def main() -> None:
             project_id=p_techno.id,
         )
 
+        # --- Sport-class stack ---
+        cp_sport = await ensure_cp(
+            "АНО ДО ЦСП «Спорт-класс»",
+            "client",
+            (
+                "Владивосток\n"
+                "Наталья Александровна Назаренко — заказчик\n"
+                "Тел.: +7 914 672-20-38\n"
+                "Tilda: sportaero@mail.ru\n"
+                "Методист: Светлана Дроздова (связь через WhatsApp Карины WCB)"
+            ),
+            (
+                "Заказчик сайта anosportclassvl.ru и обучающего ЛК Tilda Members. "
+                "Раньше проект вёл только Антон (WCB). С 09.2026 — Лаумец Дмитрий. "
+                "Канал с клиентом — WhatsApp через Карину."
+            ),
+            summary="АНО ДО «ЦСП «Спорт-класс»» — спортивное образование, Владивосток",
+            purpose="Заказчик сайта и личного кабинета учеников",
+        )
+        sport_site = site_by_name["anosportclassvl.ru"]
+        sport_site.counterparty_id = cp_sport.id
+        sport_site.summary = "Публичный сайт и ЛК Tilda Members"
+        sport_site.purpose = "Витрина ЦСП и обучающий кабинет учеников"
+        sport_site.stack_order = 10
+        sport_site.is_ours = False
+        await ensure_link(resource_id=sport_site.id, role="client", counterparty_id=cp_sport.id)
+
+        sport_tilda = await ensure_resource(
+            name="Tilda Members 14155773",
+            type_="panel",
+            url=sport_tilda_creds.get("members_url") or "https://members.tilda.ru/14155773/",
+            notes=(
+                "Кабинет Tilda Members — сайт, курсы, группы, хабы. Project ID 14155773.\n"
+                "Тариф Personal до 08.02.2027 (не Business — API Members недоступен).\n"
+                "Редактор сайта: tilda.cc · ЛК: /me на anosportclassvl.ru.\n"
+                "Группы: ОФП (1550325), Документооборот (1628677).\n"
+                "Документация: clients/sport-class/docs/tilda-members.md"
+            ),
+            summary="Панель Tilda Members — сайт и курсы",
+            purpose="Редактирование сайта, групп, курсов и хабов",
+            stack_order=20,
+            is_ours=False,
+            counterparty_id=cp_sport.id,
+            project_id=p_sport.id,
+        )
+        await ensure_link(resource_id=sport_tilda.id, role="client", counterparty_id=cp_sport.id)
+        await ensure_access(
+            resource_id=sport_tilda.id,
+            label="Аккаунт Tilda",
+            login=sport_tilda_creds.get("email") or "sportaero@mail.ru",
+            url="https://tilda.cc/login/",
+            instructions=(
+                "Вход в Tilda (редактор сайта и Members). Аккаунт клиента — sportaero@mail.ru.\n"
+                "Members: https://members.tilda.ru/14155773/\n"
+                "Не путать с нашим Beget — сайт хостится на Tilda (DNS tildadns.com).\n"
+                "---\n"
+                "clients/sport-class/credentials.local.json · "
+                "Office secrets/sport-class/credentials.local.json"
+            ),
+            secret=sport_tilda_creds.get("password"),
+        )
+
+        sport_domain = await ensure_resource(
+            name="Домен anosportclassvl.ru",
+            type_="domain",
+            url="https://anosportclassvl.ru",
+            notes=(
+                "NS: ns1.tildadns.com, ns2.tildadns.com · A 176.57.66.60.\n"
+                "Домен и хостинг на стороне Tilda, не Beget VPS и не наш сервер."
+            ),
+            summary="Прод-домен сайта и ЛК Спорт-класс",
+            purpose="Публичный адрес сайта и личного кабинета",
+            stack_order=30,
+            is_ours=False,
+            counterparty_id=cp_sport.id,
+            project_id=p_sport.id,
+        )
+        await ensure_link(resource_id=sport_domain.id, role="client", counterparty_id=cp_sport.id)
+
+        await ensure_resource(
+            name="WhatsApp клиент (через Карину)",
+            type_="chat",
+            url="whatsapp:+79146722038",
+            notes=(
+                "Основной контакт заказчика: +7 914 672-20-38 (Наталья Назаренко).\n"
+                "Запросы методиста Светланы Дроздовой пересылает Карина (WCB).\n"
+                "Отдельного Max/TG-чата по проекту нет — переписка через WhatsApp."
+            ),
+            summary="Связь с заказчиком и методистом",
+            purpose="Задачи, правки ЛК, согласования хабов",
+            stack_order=40,
+            is_ours=True,
+            counterparty_id=cp_sport.id,
+            project_id=p_sport.id,
+        )
+
+        await ensure_resource(
+            name="Папка clients/sport-class",
+            type_="repo",
+            url="file://clients/sport-class",
+            notes=(
+                "Канон документации и HTML-копий хабов. Не GitHub — код страниц в кабинете Tilda.\n"
+                "README.md · NOTES.md · AGENTS.md · docs/tilda-members.md · docs/hubs/*.html.\n"
+                "Секреты: credentials.local.json (gitignore). Не деплоить без явной просьбы."
+            ),
+            summary="Документация и копии хабов",
+            purpose="Онбординг агента и правки HTML-хабов перед вставкой в Tilda",
+            stack_order=50,
+            is_ours=True,
+            project_id=p_sport.id,
+        )
+
         hub = await ensure_resource(
             name="hub.worldcashbox.ru",
             type_="site",
@@ -1626,6 +2067,7 @@ async def main() -> None:
             f"saby_login={'yes' if saby_creds.get('login') else 'no'}",
             f"wazzup_key={wazzup_meta.get('has_api_key') or 'no'}",
             f"site_admin={'yes' if site_admin_creds.get('password') else 'no'}",
+            f"sport_tilda={'yes' if sport_tilda_creds.get('password') else 'no'}",
         )
 
         # Passport backfill: summary from notes, default stack_order by type
