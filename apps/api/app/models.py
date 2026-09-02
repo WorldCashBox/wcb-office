@@ -130,6 +130,25 @@ class Project(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     resources: Mapped[list["Resource"]] = relationship(back_populates="project")
+    board_links: Mapped[list["ProjectBoardLink"]] = relationship(back_populates="project")
+
+
+class ProjectBoardLink(Base):
+    """Soft M2M: KB project ↔ kanban board project (separate systems, independent names)."""
+
+    __tablename__ = "project_board_links"
+    __table_args__ = (
+        UniqueConstraint("project_id", "board_project_id", name="uq_project_board_link"),
+    )
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), nullable=False, index=True)
+    board_project_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    board_project_title: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    project: Mapped[Project] = relationship(back_populates="board_links")
 
 
 class Resource(Base):

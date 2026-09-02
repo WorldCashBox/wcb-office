@@ -17,6 +17,7 @@ from app.models import (
     Counterparty,
     IntegrationSnapshot,
     Project,
+    ProjectBoardLink,
     Resource,
     ResourceLink,
     User,
@@ -32,6 +33,8 @@ from app.schemas import (
     AccessOut,
     AccessSecretOut,
     AccessUpdateIn,
+    BoardLinksPutIn,
+    BoardProjectLinkOut,
     CounterpartyDetailOut,
     CounterpartyIn,
     CounterpartyOut,
@@ -39,6 +42,8 @@ from app.schemas import (
     GraphNodeOut,
     GraphOut,
     IntegrationSnapshotOut,
+    KbLinksPutIn,
+    KbProjectLinkOut,
     LinkedByRole,
     ProjectDetailOut,
     ProjectIn,
@@ -57,6 +62,7 @@ ROLE_EDGE_LABELS = {
     "account_of": "кабинет",
     "client": "заказчик",
     "belongs_to": "в проекте",
+    "board_project": "Задачи",
 }
 
 router = APIRouter(
@@ -141,6 +147,158 @@ def _project_out(row: Project) -> ProjectOut:
         chat_url=getattr(row, "chat_url", "") or "",
         created_at=row.created_at,
     )
+
+
+def _board_link_out(row: ProjectBoardLink) -> BoardProjectLinkOut:
+    return BoardProjectLinkOut(
+        id=row.board_project_id,
+        title=row.board_project_title or row.board_project_id,
+    )
+
+
+async def _list_board_links(db: AsyncSession, project_id: str) -> list[ProjectBoardLink]:
+    return list(
+        (
+            await db.execute(
+                select(ProjectBoardLink)
+                .where(
+                    ProjectBoardLink.deleted_at.is_(None),
+                    ProjectBoardLink.project_id == project_id,
+                )
+                .order_by(ProjectBoardLink.board_project_title, ProjectBoardLink.board_project_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def _replace_board_links(
+    db: AsyncSession,
+    project_id: str,
+    items: list[tuple[str, str]],
+) -> list[ProjectBoardLink]:
+    """Replace active board links for a KB project. items = [(board_id, title), ...]."""
+    desired: dict[str, str] = {}
+    for board_id, title in items:
+        bid = (board_id or "").strip()
+        if not bid:
+            continue
+        desired[bid] = (title or "").strip() or bid
+
+    existing = list(
+        (
+            await db.execute(
+                select(ProjectBoardLink).where(ProjectBoardLink.project_id == project_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_board = {row.board_project_id: row for row in existing}
+    now = datetime.now(UTC)
+
+    for row in existing:
+        if row.board_project_id not in desired and row.deleted_at is None:
+            row.deleted_at = now
+
+    result: list[ProjectBoardLink] = []
+    for board_id, title in desired.items():
+        row = by_board.get(board_id)
+        if row:
+            row.deleted_at = None
+            row.board_project_title = title
+        else:
+            row = ProjectBoardLink(
+                project_id=project_id,
+                board_project_id=board_id,
+                board_project_title=title,
+            )
+            db.add(row)
+            by_board[board_id] = row
+        result.append(row)
+
+    await db.flush()
+    return sorted(result, key=lambda r: (r.board_project_title or "", r.board_project_id))
+
+
+async def _replace_kb_links_for_board(
+    db: AsyncSession,
+    board_project_id: str,
+    board_project_title: str,
+    kb_project_ids: list[str],
+) -> list[tuple[ProjectBoardLink, Project]]:
+    """Replace KB project links for one board project."""
+    bid = board_project_id.strip()
+    title_in = (board_project_title or "").strip()
+    desired = {pid.strip() for pid in kb_project_ids if pid and pid.strip()}
+
+    if desired:
+        projects = list(
+            (
+                await db.execute(
+                    select(Project).where(Project.id.in_(desired), Project.deleted_at.is_(None))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        found = {p.id for p in projects}
+        missing = desired - found
+        if missing:
+            raise HTTPException(
+                status_code=404,
+                detail=f"KB projects not found: {', '.join(sorted(missing))}",
+            )
+        project_by_id = {p.id: p for p in projects}
+    else:
+        project_by_id = {}
+
+    existing = list(
+        (
+            await db.execute(
+                select(ProjectBoardLink).where(ProjectBoardLink.board_project_id == bid)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_project = {row.project_id: row for row in existing}
+    now = datetime.now(UTC)
+    fallback_title = title_in
+    if not fallback_title:
+        for row in existing:
+            if row.board_project_title:
+                fallback_title = row.board_project_title
+                break
+    if not fallback_title:
+        fallback_title = bid
+
+    for row in existing:
+        if row.project_id not in desired and row.deleted_at is None:
+            row.deleted_at = now
+
+    result: list[tuple[ProjectBoardLink, Project]] = []
+    for project_id in desired:
+        row = by_project.get(project_id)
+        if row:
+            row.deleted_at = None
+            if title_in:
+                row.board_project_title = title_in
+            elif not row.board_project_title:
+                row.board_project_title = fallback_title
+        else:
+            row = ProjectBoardLink(
+                project_id=project_id,
+                board_project_id=bid,
+                board_project_title=fallback_title,
+            )
+            db.add(row)
+        result.append((row, project_by_id[project_id]))
+
+    await db.flush()
+    result.sort(key=lambda pair: pair[1].name)
+    return result
 
 
 def _counterparty_out(row: Counterparty) -> CounterpartyOut:
@@ -494,6 +652,8 @@ async def get_project(
         if link.counterparty and not link.counterparty.deleted_at:
             cp_map[link.counterparty.id] = link.counterparty
 
+    board_links = await _list_board_links(db, item_id)
+
     return ProjectDetailOut(
         **_project_out(row).model_dump(),
         resources=[
@@ -501,6 +661,7 @@ async def get_project(
         ],
         counterparties=[_counterparty_out(c) for c in sorted(cp_map.values(), key=lambda c: c.name)],
         links=[_link_out(l) for l in links],
+        board_links=[_board_link_out(b) for b in board_links],
     )
 
 
@@ -538,7 +699,18 @@ async def delete_project(
     row = await db.get(Project, item_id)
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="Not found")
-    row.deleted_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    row.deleted_at = now
+    links = (
+        await db.execute(
+            select(ProjectBoardLink).where(
+                ProjectBoardLink.project_id == item_id,
+                ProjectBoardLink.deleted_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    for link in links:
+        link.deleted_at = now
     await audit_svc.record(
         db,
         action="delete",
@@ -549,6 +721,103 @@ async def delete_project(
     )
     await db.commit()
     return {"ok": True}
+
+
+@router.get("/projects/{item_id}/board-links", response_model=list[BoardProjectLinkOut])
+async def list_project_board_links(
+    item_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[BoardProjectLinkOut]:
+    row = await db.get(Project, item_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    links = await _list_board_links(db, item_id)
+    return [_board_link_out(l) for l in links]
+
+
+@router.put("/projects/{item_id}/board-links", response_model=list[BoardProjectLinkOut])
+async def put_project_board_links(
+    item_id: str,
+    payload: BoardLinksPutIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> list[BoardProjectLinkOut]:
+    row = await db.get(Project, item_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    links = await _replace_board_links(
+        db,
+        item_id,
+        [(item.id, item.title) for item in payload.items],
+    )
+    await audit_svc.record(
+        db,
+        action="update",
+        actor=user,
+        entity_type="project_board_links",
+        entity_id=item_id,
+        meta={"count": len(links), "board_ids": [l.board_project_id for l in links]},
+    )
+    await db.commit()
+    refreshed = await _list_board_links(db, item_id)
+    return [_board_link_out(l) for l in refreshed]
+
+
+@router.get(
+    "/board-projects/{board_project_id}/kb-links",
+    response_model=list[KbProjectLinkOut],
+)
+async def list_board_project_kb_links(
+    board_project_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[KbProjectLinkOut]:
+    links = (
+        await db.execute(
+            select(ProjectBoardLink)
+            .where(
+                ProjectBoardLink.deleted_at.is_(None),
+                ProjectBoardLink.board_project_id == board_project_id,
+            )
+            .options(selectinload(ProjectBoardLink.project))
+            .order_by(ProjectBoardLink.created_at)
+        )
+    ).scalars().all()
+    out: list[KbProjectLinkOut] = []
+    for link in links:
+        if link.project and not link.project.deleted_at:
+            out.append(KbProjectLinkOut(id=link.project.id, name=link.project.name))
+    out.sort(key=lambda x: x.name)
+    return out
+
+
+@router.put(
+    "/board-projects/{board_project_id}/kb-links",
+    response_model=list[KbProjectLinkOut],
+)
+async def put_board_project_kb_links(
+    board_project_id: str,
+    payload: KbLinksPutIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: AsyncSession = Depends(get_db),
+) -> list[KbProjectLinkOut]:
+    pairs = await _replace_kb_links_for_board(
+        db,
+        board_project_id,
+        payload.board_title,
+        [item.id for item in payload.items],
+    )
+    await audit_svc.record(
+        db,
+        action="update",
+        actor=user,
+        entity_type="board_project_kb_links",
+        entity_id=board_project_id,
+        meta={"count": len(pairs), "kb_ids": [p.id for _, p in pairs]},
+    )
+    await db.commit()
+    return [KbProjectLinkOut(id=p.id, name=p.name) for _, p in pairs]
 
 
 # —— Graph ——
@@ -583,6 +852,13 @@ async def get_graph(
                 selectinload(ResourceLink.counterparty),
                 selectinload(ResourceLink.target_resource),
             )
+        )
+    ).scalars().all()
+    board_links = (
+        await db.execute(
+            select(ProjectBoardLink)
+            .where(ProjectBoardLink.deleted_at.is_(None))
+            .options(selectinload(ProjectBoardLink.project))
         )
     ).scalars().all()
 
@@ -664,6 +940,34 @@ async def get_graph(
                 label=ROLE_EDGE_LABELS.get(link.role, link.role),
             )
         )
+
+    board_nodes: dict[str, GraphNodeOut] = {}
+    live_project_ids = {p.id for p in projects}
+    for blink in board_links:
+        if not blink.project_id or blink.project_id not in live_project_ids:
+            continue
+        if blink.project and blink.project.deleted_at:
+            continue
+        node_id = f"board_project:{blink.board_project_id}"
+        if node_id not in board_nodes:
+            board_nodes[node_id] = GraphNodeOut(
+                id=node_id,
+                kind="board_project",
+                label=blink.board_project_title or blink.board_project_id,
+                type="board",
+                href=f"/tasks?project={blink.board_project_id}",
+                summary="",
+            )
+        edges.append(
+            GraphEdgeOut(
+                id=f"board:{blink.id}",
+                source=f"project:{blink.project_id}",
+                target=node_id,
+                role="board_project",
+                label=ROLE_EDGE_LABELS["board_project"],
+            )
+        )
+    nodes.extend(board_nodes.values())
 
     return GraphOut(nodes=nodes, edges=edges)
 

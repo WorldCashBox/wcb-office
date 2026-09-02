@@ -28,7 +28,9 @@ function nodeById(nodes: GraphNode[], id: string) {
 }
 
 function sizeFor(kind: GraphNode["kind"], isCenter: boolean) {
-  if (kind === "project") return { w: isCenter ? 168 : 148, h: isCenter ? 40 : 34 };
+  if (kind === "project" || kind === "board_project") {
+    return { w: isCenter ? 168 : 148, h: isCenter ? 40 : 34 };
+  }
   if (kind === "counterparty") return { w: isCenter ? 156 : 140, h: isCenter ? 36 : 32 };
   return { w: isCenter ? 156 : 140, h: isCenter ? 34 : 28 };
 }
@@ -84,11 +86,15 @@ export function EgoMap({ graph, centerId, height = 260 }: Props) {
       .filter((n): n is GraphNode => Boolean(n));
 
     const projects = neighbors.filter((n) => n.kind === "project");
+    const boardProjects = neighbors.filter((n) => n.kind === "board_project");
     const resources = neighbors.filter((n) => n.kind === "resource");
     const cps = neighbors.filter((n) => n.kind === "counterparty");
 
     const w = 720;
-    const h = Math.max(height, 200 + Math.max(resources.length, cps.length, projects.length) * 40);
+    const h = Math.max(
+      height,
+      200 + Math.max(resources.length, cps.length, projects.length, boardProjects.length) * 40
+    );
     const cx = w / 2;
     const cy = h / 2;
     const boxes: Box[] = [];
@@ -116,6 +122,22 @@ export function EgoMap({ graph, centerId, height = 260 }: Props) {
         kind: n.kind,
         x: cx - span / 2 + i * step,
         y: cy - 96,
+        w: s.w,
+        h: s.h,
+        label: n.label,
+        href: n.href,
+      });
+    });
+
+    boardProjects.forEach((n, i) => {
+      const s = sizeFor(n.kind, false);
+      const step = s.w + 16;
+      const span = (boardProjects.length - 1) * step;
+      boxes.push({
+        id: n.id,
+        kind: n.kind,
+        x: cx - span / 2 + i * step,
+        y: cy + 96,
         w: s.w,
         h: s.h,
         label: n.label,
@@ -214,11 +236,11 @@ export function EgoMap({ graph, centerId, height = 260 }: Props) {
                 y={-box.h / 2}
                 width={box.w}
                 height={box.h}
-                rx={box.kind === "project" ? 5 : 3}
+                rx={box.kind === "project" || box.kind === "board_project" ? 5 : 3}
                 className="kb-schematic__shape"
               />
             )}
-            {box.kind === "project" ? (
+            {box.kind === "project" || box.kind === "board_project" ? (
               <line
                 x1={-box.w / 2 + 8}
                 x2={-box.w / 2 + 8}
@@ -242,7 +264,13 @@ export function EgoMap({ graph, centerId, height = 260 }: Props) {
             const edge = edgeByNeighbor.get(n.id);
             const role = edge?.label || (edge ? ROLE_LABELS[edge.role] : "") || "";
             const kindLabel =
-              n.kind === "project" ? "проект" : n.kind === "counterparty" ? "площадка" : "ресурс";
+              n.kind === "project"
+                ? "проект"
+                : n.kind === "board_project"
+                  ? "доска"
+                  : n.kind === "counterparty"
+                    ? "площадка"
+                    : "ресурс";
             return (
               <li key={n.id}>
                 <Link href={n.href}>

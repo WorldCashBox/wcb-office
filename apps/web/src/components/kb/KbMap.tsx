@@ -19,7 +19,15 @@ type Props = {
   graph: GraphData;
 };
 
-const ROLE_LEGEND = ["belongs_to", "hosted_at", "dns_at", "registered_at", "uses", "account_of"] as const;
+const ROLE_LEGEND = [
+  "belongs_to",
+  "board_project",
+  "hosted_at",
+  "dns_at",
+  "registered_at",
+  "uses",
+  "account_of",
+] as const;
 
 export function KbMap({ graph }: Props) {
   const router = useRouter();
@@ -244,9 +252,11 @@ export function KbMap({ graph }: Props) {
               <p className="kb-map__panel-kicker">
                 {panel.box.kind === "project"
                   ? "проект"
-                  : panel.box.kind === "counterparty"
-                    ? "площадка"
-                    : "ресурс"}
+                  : panel.box.kind === "board_project"
+                    ? "проект на доске"
+                    : panel.box.kind === "counterparty"
+                      ? "площадка"
+                      : "ресурс"}
                 {panel.box.meta ? `, ${panel.box.meta}` : ""}
               </p>
               <h3 className="kb-map__panel-title">{panel.box.label}</h3>
@@ -341,11 +351,11 @@ function SchematicNode({
           y={-box.h / 2}
           width={box.w}
           height={box.h}
-          rx={box.kind === "project" ? 5 : 3}
+          rx={box.kind === "project" || box.kind === "board_project" ? 5 : 3}
           className="kb-schematic__shape"
         />
       )}
-      {box.kind === "project" ? (
+      {box.kind === "project" || box.kind === "board_project" ? (
         <line
           x1={-box.w / 2 + 8}
           x2={-box.w / 2 + 8}

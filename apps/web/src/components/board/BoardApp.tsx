@@ -12,14 +12,24 @@ import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
 import { ProjectModal } from "./ProjectModal";
 
-export function BoardApp({ deepCardId }: { deepCardId?: string | null }) {
-  const { selectCard, toast, clearToast } = useBoard();
+export function BoardApp({
+  deepCardId,
+  deepProjectId,
+}: {
+  deepCardId?: string | null;
+  deepProjectId?: string | null;
+}) {
+  const { selectCard, selectProject, toast, clearToast } = useBoard();
   const searchParams = useSearchParams();
   const view = parseTasksView(searchParams.get("view"));
 
   useEffect(() => {
     if (deepCardId) selectCard(deepCardId);
   }, [deepCardId, selectCard]);
+
+  useEffect(() => {
+    if (deepProjectId) selectProject(deepProjectId);
+  }, [deepProjectId, selectProject]);
 
   useEffect(() => {
     if (!toast) return;

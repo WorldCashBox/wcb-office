@@ -87,11 +87,22 @@ export type ProjectDetail = Project & {
   resources: Resource[];
   counterparties: Counterparty[];
   links: ResourceLink[];
+  board_links?: BoardProjectLink[];
+};
+
+export type BoardProjectLink = {
+  id: string;
+  title: string;
+};
+
+export type KbProjectLink = {
+  id: string;
+  name: string;
 };
 
 export type GraphNode = {
   id: string;
-  kind: "project" | "resource" | "counterparty" | string;
+  kind: "project" | "resource" | "counterparty" | "board_project" | string;
   label: string;
   type: string;
   href: string;
@@ -120,6 +131,7 @@ export const ROLE_LABELS: Record<string, string> = {
   account_of: "кабинет",
   client: "заказчик",
   belongs_to: "в проекте",
+  board_project: "Задачи",
 };
 
 export const ROLE_REVERSE: Record<string, string> = {
@@ -130,6 +142,7 @@ export const ROLE_REVERSE: Record<string, string> = {
   account_of: "кабинеты",
   client: "заказчик",
   belongs_to: "содержит",
+  board_project: "техкарта",
 };
 
 export const ROLE_VERB: Record<string, string> = {
@@ -140,6 +153,7 @@ export const ROLE_VERB: Record<string, string> = {
   account_of: "кабинет у",
   client: "заказчик",
   belongs_to: "входит в",
+  board_project: "на доске",
 };
 
 export const KIND_LABELS: Record<string, string> = {
@@ -213,7 +227,9 @@ export const RESOURCE_TYPE_OPTIONS = Object.entries(RESOURCE_TYPE_LABELS).map(([
   label,
 }));
 export const CP_TYPE_OPTIONS = Object.entries(CP_TYPE_LABELS).map(([value, label]) => ({ value, label }));
-export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
+export const ROLE_OPTIONS = Object.entries(ROLE_LABELS)
+  .filter(([value]) => !["belongs_to", "board_project"].includes(value))
+  .map(([value, label]) => ({ value, label }));
 
 export function canEditKb(role: string | undefined | null): boolean {
   return role === "admin" || role === "manager";

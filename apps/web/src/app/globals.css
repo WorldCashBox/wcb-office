@@ -1500,6 +1500,68 @@ html[data-theme="dark"] .kb-entity-chip--resource {
   color: var(--ink-secondary);
 }
 
+.kb-link-pick {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.kb-link-pick > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.kb-link-pick__open {
+  flex-shrink: 0;
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+}
+
+.kb-link-pick__open:hover {
+  color: var(--ink);
+}
+
+.board-kb-links {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+.board-kb-links > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.board-kb-links__item {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+
+.board-kb-links__open {
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.board-kb-links__open:hover {
+  color: var(--ink);
+}
+
 .kb-section-head {
   display: flex;
   flex-wrap: wrap;
@@ -3856,6 +3918,11 @@ html[data-theme="dark"] .audit-pill--reveal {
   opacity: 0.55;
 }
 
+.kb-map__role-item--board_project::before {
+  border-top-style: dashed;
+  border-top-color: var(--kb-project);
+}
+
 .kb-map__role-item--hosted_at::before {
   border-top-color: var(--kb-cp);
 }
@@ -4018,6 +4085,13 @@ html[data-theme="dark"] .audit-pill--reveal {
   opacity: 0.7;
 }
 
+.kb-schematic__edge--board_project {
+  stroke: var(--kb-project);
+  stroke-dasharray: 4 3;
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+
 .kb-schematic__edge--hosted_at {
   stroke: var(--kb-cp);
   stroke-width: 1.75;
@@ -4081,6 +4155,12 @@ html[data-theme="dark"] .audit-pill--reveal {
 .kb-schematic__node--project .kb-schematic__shape {
   fill: var(--kb-project-soft);
   stroke: var(--kb-project);
+}
+
+.kb-schematic__node--board_project .kb-schematic__shape {
+  fill: color-mix(in srgb, var(--kb-project-soft) 70%, var(--surface));
+  stroke: var(--kb-project);
+  stroke-dasharray: 4 3;
 }
 
 .kb-schematic__node--resource .kb-schematic__shape {

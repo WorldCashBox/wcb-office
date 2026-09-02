@@ -43,6 +43,7 @@ function normalizeBoard(raw: BoardData): BoardData {
 export default function TasksPageInner() {
   const search = useSearchParams();
   const deepCardId = search.get("card");
+  const deepProjectId = search.get("project");
   const [user, setUser] = useState<User | null>(null);
   const [board, setBoard] = useState<BoardData | null>(null);
   const [error, setError] = useState("");
@@ -136,7 +137,7 @@ export default function TasksPageInner() {
         <p className="error">Задачи не найдены</p>
       ) : (
         <BoardProvider initialBoard={board} sessionUser={sessionUser}>
-          <BoardApp deepCardId={deepCardId} />
+          <BoardApp deepCardId={deepCardId} deepProjectId={deepProjectId} />
         </BoardProvider>
       )}
     </Shell>

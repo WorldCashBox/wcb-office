@@ -8,6 +8,8 @@ import { EgoMap } from "@/components/kb/EgoMap";
 import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
 import { ProjectStack } from "@/components/kb/ProjectStack";
 import { api, User } from "@/lib/api";
+import { kanbanFetch } from "@/lib/kanban/api";
+import { BOARD_ID, type ProjectData } from "@/lib/kanban/types";
 import {
   canEditKb,
   GraphData,
@@ -36,6 +38,9 @@ export default function ProjectDetailPage() {
   const [user, setUser] = useState<User | null>(null);
   const [data, setData] = useState<ProjectDetail | null>(null);
   const [graph, setGraph] = useState<GraphData | null>(null);
+  const [boardProjects, setBoardProjects] = useState<ProjectData[]>([]);
+  const [selectedBoardIds, setSelectedBoardIds] = useState<string[]>([]);
+  const [savingBoardLinks, setSavingBoardLinks] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [editing, setEditing] = useState(false);
@@ -64,6 +69,17 @@ export default function ProjectDetailPage() {
     setUser(u);
     setData(detail);
     setGraph(g);
+    setSelectedBoardIds((detail.board_links || []).map((l) => l.id));
+
+    try {
+      const res = await kanbanFetch(`projects?boardId=${BOARD_ID}`);
+      if (res.ok) {
+        const list = (await res.json()) as ProjectData[];
+        setBoardProjects(Array.isArray(list) ? list : []);
+      }
+    } catch {
+      /* board list is optional on KB page */
+    }
   }, [id]);
 
   useEffect(() => {
@@ -143,6 +159,44 @@ export default function ProjectDetailPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  async function saveBoardLinks(nextIds: string[]) {
+    if (!editable) return;
+    setSavingBoardLinks(true);
+    setError("");
+    try {
+      const byId = new Map(boardProjects.map((p) => [p.id, p]));
+      const fromDetail = new Map((data?.board_links || []).map((l) => [l.id, l.title]));
+      const items = nextIds.map((bid) => ({
+        id: bid,
+        title: byId.get(bid)?.title || fromDetail.get(bid) || bid,
+      }));
+      const saved = await api<{ id: string; title: string }[]>(
+        `/api/v1/knowledge/projects/${id}/board-links`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ items }),
+        }
+      );
+      setSelectedBoardIds(saved.map((l) => l.id));
+      setData((prev) => (prev ? { ...prev, board_links: saved } : prev));
+      const g = await api<GraphData>("/api/v1/knowledge/graph");
+      setGraph(g);
+      flash("Связи с доской сохранены");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingBoardLinks(false);
+    }
+  }
+
+  function toggleBoardLink(boardId: string) {
+    const next = selectedBoardIds.includes(boardId)
+      ? selectedBoardIds.filter((x) => x !== boardId)
+      : [...selectedBoardIds, boardId];
+    setSelectedBoardIds(next);
+    void saveBoardLinks(next);
   }
 
   const livesAt =
@@ -345,6 +399,49 @@ export default function ProjectDetailPage() {
           <section className="kb-block">
             <h2 className="section-title">Стек</h2>
             <ProjectStack project={data} resources={data.resources} plain showHeader={false} />
+          </section>
+
+          <section className="kb-block">
+            <h2 className="section-title">Проекты на доске</h2>
+            {editable && boardProjects.length > 0 ? (
+              <ul className="kb-link-pick" aria-label="Связанные проекты Задач">
+                {boardProjects
+                  .slice()
+                  .sort((a, b) => a.title.localeCompare(b.title, "ru"))
+                  .map((p) => (
+                    <li key={p.id}>
+                      <label className="kb-check">
+                        <input
+                          type="checkbox"
+                          checked={selectedBoardIds.includes(p.id)}
+                          disabled={savingBoardLinks}
+                          onChange={() => toggleBoardLink(p.id)}
+                        />
+                        <span>{p.title}</span>
+                      </label>
+                      <Link className="kb-link-pick__open" href={`/tasks?project=${p.id}`}>
+                        открыть
+                      </Link>
+                    </li>
+                  ))}
+              </ul>
+            ) : (data.board_links || []).length > 0 ? (
+              <ul className="kb-plain-list">
+                {(data.board_links || []).map((l) => (
+                  <li key={l.id}>
+                    <Link href={`/tasks?project=${l.id}`}>{l.title}</Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="empty-hint">
+                {editable
+                  ? boardProjects.length === 0
+                    ? "Нет проектов на доске или Задачи недоступны."
+                    : "Не выбрано."
+                  : "Не связано с проектами на доске."}
+              </p>
+            )}
           </section>
 
           {graph ? (

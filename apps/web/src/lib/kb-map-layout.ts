@@ -242,7 +242,35 @@ function buildDetailLayout(graph: GraphData, focusProjectId: string): LayoutResu
     lanes.push({ projectId: pid, x: laneX, width: LANE_W, label: p.label });
 
     const cx = laneX + LANE_W / 2;
-    const py = PAD + STACK_TOP + PROJ_H / 2;
+
+    const linkedBoard = graph.nodes
+      .filter(
+        (n) =>
+          n.kind === "board_project" &&
+          graph.edges.some(
+            (e) => e.role === "board_project" && e.source === p.id && e.target === n.id
+          )
+      )
+      .slice()
+      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+
+    linkedBoard.forEach((bp, bi) => {
+      const by = PAD + STACK_TOP + bi * (PROJ_H + 10) + PROJ_H / 2;
+      boxes.push({
+        id: bp.id,
+        kind: "board_project",
+        x: cx,
+        y: by,
+        w: PROJ_W,
+        h: PROJ_H,
+        label: bp.label,
+        href: bp.href,
+        meta: "доска",
+      });
+    });
+
+    const boardBlock = linkedBoard.length ? linkedBoard.length * (PROJ_H + 10) + 16 : 0;
+    const py = PAD + STACK_TOP + boardBlock + PROJ_H / 2;
     boxes.push({
       id: p.id,
       kind: "project",
@@ -261,7 +289,8 @@ function buildDetailLayout(graph: GraphData, focusProjectId: string): LayoutResu
       .sort((a, b) => a.label.localeCompare(b.label, "ru"));
 
     byProject.forEach((r, ri) => {
-      const ry = PAD + STACK_TOP + PROJ_H + 28 + ri * (RES_H + RES_GAP) + RES_H / 2;
+      const ry =
+        PAD + STACK_TOP + boardBlock + PROJ_H + 28 + ri * (RES_H + RES_GAP) + RES_H / 2;
       boxes.push({
         id: r.id,
         kind: "resource",
@@ -351,6 +380,21 @@ export function edgeEndpoints(
     } else if (b.kind === "project" && a.kind === "resource") {
       y1 = a.y - a.h / 2;
       y2 = b.y + b.h / 2;
+      x1 = a.x;
+      x2 = b.x;
+    }
+    return { x1, y1, x2, y2 };
+  }
+
+  if (edge.role === "board_project") {
+    if (a.kind === "project" && b.kind === "board_project") {
+      y1 = a.y - a.h / 2;
+      y2 = b.y + b.h / 2;
+      x1 = a.x;
+      x2 = b.x;
+    } else if (b.kind === "project" && a.kind === "board_project") {
+      y1 = a.y + a.h / 2;
+      y2 = b.y - b.h / 2;
       x1 = a.x;
       x2 = b.x;
     }

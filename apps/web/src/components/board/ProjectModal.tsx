@@ -8,9 +8,12 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import Link from "next/link";
 import { useBoard } from "./BoardProvider";
+import { api } from "@/lib/api";
 import { PROJECT_STATUSES, type ProjectStatus } from "@/lib/kanban/types";
 import { getCardProjectIds, isProjectArchived, sortProjectsByOrder } from "@/lib/kanban/utils";
+import type { KbProjectLink, Project } from "@/lib/kb";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -43,6 +46,9 @@ export function ProjectModal() {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [kbProjects, setKbProjects] = useState<Project[]>([]);
+  const [kbLinkIds, setKbLinkIds] = useState<string[]>([]);
+  const [savingKbLinks, setSavingKbLinks] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -73,6 +79,7 @@ export function ProjectModal() {
       setStatus("active");
       setConfirmDelete(false);
       setCreating(false);
+      setKbLinkIds([]);
       return;
     }
     if (project) {
@@ -83,6 +90,33 @@ export function ProjectModal() {
       setConfirmDelete(false);
     }
   }, [project, isNew, isManage]);
+
+  useEffect(() => {
+    if (!project) {
+      setKbLinkIds([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const [catalog, links] = await Promise.all([
+          api<Project[]>("/api/v1/knowledge/projects"),
+          api<KbProjectLink[]>(`/api/v1/knowledge/board-projects/${project.id}/kb-links`),
+        ]);
+        if (cancelled) return;
+        setKbProjects(catalog);
+        setKbLinkIds(links.map((l) => l.id));
+      } catch {
+        if (!cancelled) {
+          setKbProjects([]);
+          setKbLinkIds([]);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [project?.id]);
 
   const linkedTasks = useMemo(() => {
     if (!project) return [];
@@ -174,6 +208,41 @@ export function ProjectModal() {
     await deleteProject(project.id);
     setConfirmDelete(false);
     selectProject("__manage__");
+  }
+
+  async function saveKbLinks(nextIds: string[]) {
+    if (!project) return;
+    setSavingKbLinks(true);
+    try {
+      const saved = await api<KbProjectLink[]>(
+        `/api/v1/knowledge/board-projects/${project.id}/kb-links`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            board_title: project.title,
+            items: nextIds.map((id) => ({ id })),
+          }),
+        }
+      );
+      setKbLinkIds(saved.map((l) => l.id));
+      setSaveState("saved");
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => setSaveState("idle"), 1500);
+    } catch {
+      setSaveState("error");
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => setSaveState("idle"), 1500);
+    } finally {
+      setSavingKbLinks(false);
+    }
+  }
+
+  function toggleKbLink(kbId: string) {
+    const next = kbLinkIds.includes(kbId)
+      ? kbLinkIds.filter((x) => x !== kbId)
+      : [...kbLinkIds, kbId];
+    setKbLinkIds(next);
+    void saveKbLinks(next);
   }
 
   if (!selectedProjectId) return null;
@@ -412,6 +481,35 @@ export function ProjectModal() {
                   placeholder="https://"
                 />
               </label>
+
+              <div>
+                <p className="board-modal__section-title">Проекты в Базе</p>
+                {kbProjects.length === 0 ? (
+                  <p className="muted">Нет проектов в Базе или нет доступа</p>
+                ) : (
+                  <ul className="board-kb-links">
+                    {kbProjects
+                      .slice()
+                      .sort((a, b) => a.name.localeCompare(b.name, "ru"))
+                      .map((p) => (
+                        <li key={p.id}>
+                          <label className="board-kb-links__item">
+                            <input
+                              type="checkbox"
+                              checked={kbLinkIds.includes(p.id)}
+                              disabled={savingKbLinks}
+                              onChange={() => toggleKbLink(p.id)}
+                            />
+                            <span>{p.name}</span>
+                          </label>
+                          <Link href={`/kb/projects/${p.id}`} className="board-kb-links__open">
+                            открыть
+                          </Link>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </div>
 
               <div>
                 <p className="board-modal__section-title">Задачи ({linkedTasks.length})</p>

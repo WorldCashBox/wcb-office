@@ -13,6 +13,12 @@ async def lifespan(app: FastAPI):
     settings.validate_production_security()
     if settings.yandex_oauth_token:
         os.environ.setdefault("YANDEX_OAUTH_TOKEN", settings.yandex_oauth_token)
+    # Ensure new tables (e.g. project_board_links) exist without full seed.
+    from app.database import engine
+    from app.models import Base
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
     yield
 
 

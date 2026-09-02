@@ -192,15 +192,45 @@ class CounterpartyDetailOut(CounterpartyOut):
     unmatched: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class BoardProjectLinkOut(BaseModel):
+    id: str
+    title: str
+
+
+class KbProjectLinkOut(BaseModel):
+    id: str
+    name: str
+
+
+class BoardProjectLinkIn(BaseModel):
+    id: str
+    title: str = ""
+
+
+class KbProjectLinkIn(BaseModel):
+    id: str
+    name: str = ""
+
+
+class BoardLinksPutIn(BaseModel):
+    items: list[BoardProjectLinkIn] = Field(default_factory=list)
+
+
+class KbLinksPutIn(BaseModel):
+    items: list[KbProjectLinkIn] = Field(default_factory=list)
+    board_title: str = ""
+
+
 class ProjectDetailOut(ProjectOut):
     resources: list[ResourceOut] = Field(default_factory=list)
     counterparties: list[CounterpartyOut] = Field(default_factory=list)
     links: list[ResourceLinkOut] = Field(default_factory=list)
+    board_links: list[BoardProjectLinkOut] = Field(default_factory=list)
 
 
 class GraphNodeOut(BaseModel):
     id: str
-    kind: str  # project | resource | counterparty
+    kind: str  # project | resource | counterparty | board_project
     label: str
     type: str = ""
     href: str
