@@ -126,6 +126,9 @@ def load_wazzup_meta() -> dict[str, str]:
     return {
         "profile": profile_name,
         "has_api_key": "yes" if str(profile.get("api_key") or "").strip() else "no",
+        "login": str(profile.get("login") or "").strip(),
+        "password": str(profile.get("password") or "").strip(),
+        "portal": str(profile.get("portal") or "https://app.wazzup24.com").strip(),
         "path": str(path) if path else "",
         "default_chat_type": str(profile.get("default_chat_type") or "whatsapp"),
     }
@@ -716,7 +719,9 @@ async def main() -> None:
         p_wazzup = await ensure_project(
             "Wazzup партнёрка",
             "partner",
-            "Кабинет https://app.wazzup24.com · каналы на +7 994 010-72-72 (WA/TG/MAX).",
+            "Кабинет https://app.wazzup24.com · каналы на +7 994 010-72-72 (WA/TG/MAX). "
+            "Логин кабинета в Access ресурса «Wazzup кабинет». "
+            "TG партнёров: «Wz группа» (chat_id 5350582892).",
             scope="partner",
             summary="Партнёрский кабинет Wazzup и каналы",
             purpose="Управлять мессенджер-каналами и API",
@@ -1205,14 +1210,56 @@ async def main() -> None:
         await ensure_access(
             resource_id=wazzup_panel.id,
             label="API / кабинет",
-            login="профиль wcb (api_key)",
+            login=wazzup_meta.get("login") or "vl@worldcashbox.ru",
+            url=wazzup_meta.get("portal") or "https://app.wazzup24.com",
+            instructions=(
+                "Логин/пароль кабинета партнёра Wazzup (app.wazzup24.com).\n"
+                "API-ключ — отдельный Access ниже; не светить в чатах.\n"
+                "TG-группа партнёров: «Wz группа» (chat_id 5350582892, см. ресурс).\n"
+                "---\n"
+                "~/.secrets/wazzup/credentials.local.json · Office secrets/wazzup/ · CLI wazzup.py"
+            ),
+            secret=wazzup_meta.get("password"),
+        )
+        await ensure_access(
+            resource_id=wazzup_panel.id,
+            label="API key (профиль wcb)",
+            login="api_key · профиль wcb",
             url="https://app.wazzup24.com",
             instructions=(
-                "Кабинет партнёра Wazzup. API-ключ не светить в чатах.\n"
+                "Ключ: кабинет → Интеграция с CRM → API → Подключить.\n"
+                "Не светить в чатах / тикетах.\n"
                 "---\n"
                 "secrets/wazzup/credentials.local.json · CLI wazzup.py channels|webhooks|send"
             ),
         )
+
+        wz_tg = await ensure_resource(
+            name="TG «Wz группа»",
+            type_="other",
+            url="",
+            notes=(
+                "Партнёрский чат Wazzup · Telegram chat_id 5350582892.\n"
+                "Создала Карина Александровна (2026-08-25). "
+                "Сторона Wazzup: «Официальная партнерка Wazzup».\n"
+                "Экономика (из чата 25–26.08.2026):\n"
+                "• комиссия партнёра 35%, после 10 клиентов — до 50%;\n"
+                "• клиент платит WCB → 35% себе, остальное на партнёрский баланс → "
+                "оплата подписки клиента со скидкой партнёра;\n"
+                "• пример счёта-оферты: https://clck.ru/3RkEBc;\n"
+                "• клиент 8035-3660 сейчас платит сам (с него комиссия не идёт) — "
+                "нужно перевести оплату через партнёрку;\n"
+                "• у многих клиентов автоплатёж — отключить перед переводом оплаты через нас.\n"
+                "Экспорт: Life/tmp/wz-group-msgs.jsonl (мало сообщений — группа свежая)."
+            ),
+            summary="Партнёрский Telegram-чат Wazzup",
+            purpose="Вопросы партнёрки, комиссия, перевод клиентов на оплату через нас",
+            stack_order=15,
+            is_ours=True,
+            counterparty_id=wazzup.id,
+            project_id=p_wazzup.id,
+        )
+        await ensure_link(resource_id=wz_tg.id, role="uses", counterparty_id=wazzup.id)
 
         for ch_name, ch_type, ch_url, ch_notes in (
             (
@@ -2066,6 +2113,8 @@ async def main() -> None:
             f"regru_login={'yes' if regru_creds.get('login') else 'no'}",
             f"saby_login={'yes' if saby_creds.get('login') else 'no'}",
             f"wazzup_key={wazzup_meta.get('has_api_key') or 'no'}",
+            f"wazzup_login={'yes' if wazzup_meta.get('login') else 'no'}",
+            f"wazzup_pass={'yes' if wazzup_meta.get('password') else 'no'}",
             f"site_admin={'yes' if site_admin_creds.get('password') else 'no'}",
             f"sport_tilda={'yes' if sport_tilda_creds.get('password') else 'no'}",
         )

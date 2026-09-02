@@ -38,7 +38,7 @@ bash /opt/wcb-office/deploy/server-deploy.sh
 | СБИС | `secrets/saby/credentials.local.json` | Seed Access (логин CRM); example в `secrets/saby/` |
 | Mail.ru (рассылки) | `MAILRU_CREDENTIALS_PATH` / `secrets/mailru/credentials.local.json` | Профиль `personal` (или `MAIL_SMTP_*`); example: `secrets/mailru/credentials.example.json` |
 
-Seed (`scripts/seed.py`) при деплое подтягивает логины/пароли Beget · Reg.ru · СБИС из `secrets/*` в зашифрованный Access.
+Seed (`scripts/seed.py`) при деплое подтягивает логины/пароли Beget · Reg.ru · СБИС · Wazzup (кабинет) из `secrets/*` в зашифрованный Access.
 Также `ensure_schema` добавляет колонки паспорта (`summary` / `purpose` / `stack_order`) и таблицы `mailing_*` без Alembic.
 
 Также: `deploy/setup-domains-on-vps.sh`, `deploy/fix-runtime-sso.sh`.
