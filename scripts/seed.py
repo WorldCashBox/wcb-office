@@ -644,6 +644,21 @@ async def main() -> None:
             summary="Облачная АТС Билайн",
             purpose="SIP/телефония в клиентских Bitrix",
         )
+        uis = await ensure_cp(
+            "UIS",
+            "partner",
+            "uiscom.ru · Victoria (@Murloc_vic) · TG «uis/ \"ВОРЛДКЭШБОКС\" партнерство»",
+            "Виртуальная АТС / телефония + аналитика, интеграция Bitrix24.\n"
+            "Партнёрка WCB в работе (чат с 25.08.2026, Карина).\n"
+            "ИНН WCB отдан: 2543082240.\n"
+            "Сторона WCB в чате: Карина (директор), Александра Иванова (продажи), "
+            "Иван и Дмитрий (программисты).\n"
+            "Файлы пока в TG (KB без вложений): Битрикс24_+_UIS_.pdf, Инфописьмо.docx, "
+            "ul-1152543020629-…pdf (реквизиты UIS).\n"
+            "Публично: https://www.uiscom.ru/partnery/ — до 50% сервисы / 8–15% связь.",
+            summary="Телефония UIS — партнёрка WCB",
+            purpose="Продавать/внедрять UIS клиентам и вести агентский договор",
+        )
         yandex = await ensure_cp(
             "Яндекс",
             "partner",
@@ -908,6 +923,32 @@ async def main() -> None:
             scope="partner",
             summary="Партнёрка AmoCRM",
             purpose="Вести партнёрский статус и интеграции Amo",
+        )
+        p_uis = await ensure_project(
+            "UIS партнёрка",
+            "partner",
+            "TG: «uis/ \"ВОРЛДКЭШБОКС\" партнерство» (chat_id -5584048490).\n"
+            "Контакт UIS: Victoria @Murloc_vic.\n"
+            "\n"
+            "Статус (03.09.2026):\n"
+            "— Материалы: PDF Bitrix24+UIS, сайт, тарифы, справочный центр, канал «UIS говорит».\n"
+            "— Встреча: 07.09.2026 10:00 МСК · https://telemost.yandex.ru/j/6287201730\n"
+            "— Договор: формируют с первого переданного лида.\n"
+            "— Доки ООО: ИНН, ОГРН/лист записи, протокол назначения руководителя, "
+            "инфописьмо; обязателен ОКВЭД 73.11 или 82.99.\n"
+            "— Кабинета партнёра / Access пока нет — после договора.\n"
+            "\n"
+            "Ссылки:\n"
+            "• https://www.uiscom.ru/\n"
+            "• https://www.uiscom.ru/tarify/\n"
+            "• https://www.uiscom.ru/academiya/spravochnyj-centr/\n"
+            "• https://www.uiscom.ru/partnery/\n"
+            "• https://t.me/uiscom_ru",
+            scope="partner",
+            summary="Агентский договор и материалы UIS",
+            purpose="Довести партнёрку до договора и первого лида",
+            status="active",
+            manager="Карина Александровна",
         )
         p_fn = await ensure_project(
             "Сайт с ФН",
@@ -1261,6 +1302,83 @@ async def main() -> None:
             project_id=p_wazzup.id,
         )
         await ensure_link(resource_id=wz_tg.id, role="uses", counterparty_id=wazzup.id)
+
+        uis_site = await ensure_resource(
+            name="UIS сайт",
+            type_="site",
+            url="https://www.uiscom.ru/",
+            notes=(
+                "Публичный сайт UIS. Полезные разделы:\n"
+                "• тарифы https://www.uiscom.ru/tarify/\n"
+                "• справочный центр https://www.uiscom.ru/academiya/spravochnyj-centr/\n"
+                "• партнёрка https://www.uiscom.ru/partnery/\n"
+                "Презентация Bitrix24+UIS: файл в TG-чате партнёрства "
+                "(Битрикс24_+_UIS_.pdf) — в KB вложений пока нет."
+            ),
+            summary="Сайт и публичные материалы UIS",
+            purpose="Тарифы, справка, презентации для продаж",
+            stack_order=10,
+            is_ours=False,
+            counterparty_id=uis.id,
+            project_id=p_uis.id,
+        )
+        await ensure_link(resource_id=uis_site.id, role="account_of", counterparty_id=uis.id)
+
+        uis_partner = await ensure_resource(
+            name="UIS партнёрская программа",
+            type_="panel",
+            url="https://www.uiscom.ru/partnery/",
+            notes=(
+                "Публичные условия: до 50% за сервисы, 8–15% за связь (юрлица); "
+                "у физлиц — фикс за клиента (см. сайт).\n"
+                "Договор с WCB ещё не подписан (03.09.2026): ждут первый лид + пакет доков ООО "
+                "(ИНН, ОГРН, протокол руководителя, инфописьмо; ОКВЭД 73.11 или 82.99).\n"
+                "Инфописьмо.docx и реквизиты UIS (ul-115…pdf) — в TG-чате партнёрства."
+            ),
+            summary="Условия агентской программы UIS",
+            purpose="Помнить экономику и чеклист договора",
+            stack_order=12,
+            is_ours=False,
+            counterparty_id=uis.id,
+            project_id=p_uis.id,
+        )
+        await ensure_link(resource_id=uis_partner.id, role="account_of", counterparty_id=uis.id)
+
+        uis_tg = await ensure_resource(
+            name="TG uis/ВОРЛДКЭШБОКС партнерство",
+            type_="chat",
+            url="",
+            notes=(
+                "Партнёрский чат UIS · Telegram chat_id -5584048490.\n"
+                "Создала Карина 25.08.2026. Сторона UIS: Victoria @Murloc_vic.\n"
+                "Встреча 07.09.2026 10:00 МСК: https://telemost.yandex.ru/j/6287201730\n"
+                "Файлы в чате: Битрикс24_+_UIS_.pdf, Инфописьмо.docx, ul-1152543020629-…pdf."
+            ),
+            summary="Партнёрский Telegram-чат UIS",
+            purpose="Оперативная переписка по договору и лидам",
+            stack_order=15,
+            is_ours=True,
+            counterparty_id=uis.id,
+            project_id=p_uis.id,
+        )
+        await ensure_link(resource_id=uis_tg.id, role="uses", counterparty_id=uis.id)
+
+        uis_channel = await ensure_resource(
+            name="TG «UIS говорит»",
+            type_="chat",
+            url="https://t.me/uiscom_ru",
+            notes=(
+                "Публичный канал UIS: статьи, вебинары, полезные материалы. "
+                "Рекомендовала Victoria 31.08.2026."
+            ),
+            summary="Канал UIS с обучающими материалами",
+            purpose="Следить за обновлениями продукта и обучениями",
+            stack_order=16,
+            is_ours=False,
+            counterparty_id=uis.id,
+            project_id=p_uis.id,
+        )
+        await ensure_link(resource_id=uis_channel.id, role="uses", counterparty_id=uis.id)
 
         for ch_name, ch_type, ch_url, ch_notes in (
             (
