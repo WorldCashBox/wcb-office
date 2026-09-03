@@ -30,11 +30,19 @@ SEED_ADMIN_EMAIL=admin@worldcashbox.ru
 SEED_ADMIN_PASSWORD=$(openssl rand -hex 12)
 TENANT_MODULES_PATH=tenants/wcb/modules.yaml
 CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://kanban.worldcashbox.ru,https://chat.worldcashbox.ru
+FILES_UPLOAD_DIR=/var/lib/wcb-office/uploads
 EOF
   echo "Wrote .env — save OFFICE_JWT_SECRET for hub/kanban:"
   grep OFFICE_JWT_SECRET .env
   echo "Initial admin password (change after first login):"
   grep SEED_ADMIN_PASSWORD .env
+fi
+
+# Durable upload dir for KB file blobs (outside git reset --hard)
+UPLOAD_DIR="${FILES_UPLOAD_DIR:-/var/lib/wcb-office/uploads}"
+mkdir -p "$UPLOAD_DIR"
+if ! grep -q '^FILES_UPLOAD_DIR=' .env 2>/dev/null; then
+  echo "FILES_UPLOAD_DIR=${UPLOAD_DIR}" >> .env
 fi
 
 docker compose up -d postgres

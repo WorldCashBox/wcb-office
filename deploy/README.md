@@ -40,5 +40,12 @@ bash /opt/wcb-office/deploy/server-deploy.sh
 
 Seed (`scripts/seed.py`) при деплое подтягивает логины/пароли Beget · Reg.ru · СБИС · Wazzup (кабинет) из `secrets/*` в зашифрованный Access.
 Также `ensure_schema` добавляет колонки паспорта (`summary` / `purpose` / `stack_order`) и таблицы `mailing_*` без Alembic.
+Новые таблицы `files` / `file_links` создаёт `create_all` на старте API.
+
+## Файлы техкарт (KB)
+
+Blobs лежат вне git tree: `FILES_UPLOAD_DIR` (прод default `/var/lib/wcb-office/uploads`).
+`server-deploy.sh` создаёт каталог и дописывает переменную в `.env`, если её ещё нет.
+Лимит API: 15 МБ; nginx `client_max_body_size 20M`.
 
 Также: `deploy/setup-domains-on-vps.sh`, `deploy/fix-runtime-sso.sh`.

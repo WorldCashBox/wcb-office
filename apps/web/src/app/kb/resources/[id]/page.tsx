@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { AccessCards } from "@/components/AccessCards";
 import { EgoMap } from "@/components/kb/EgoMap";
+import { EntityFiles } from "@/components/kb/EntityFiles";
 import { KbIconButton } from "@/components/kb/KbIconButton";
 import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
 import { RelationList } from "@/components/kb/RelationList";
@@ -603,6 +604,14 @@ export default function ResourceDetailPage() {
               </form>
             ) : null}
           </section>
+
+          <EntityFiles
+            entityType="resource"
+            entityId={id}
+            editable={editable}
+            onError={setError}
+            onStatus={flash}
+          />
 
           <section className="kb-block">
             <div className="kb-section-head">

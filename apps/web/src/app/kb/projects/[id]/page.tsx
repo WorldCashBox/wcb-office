@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { CompactCrossLinks } from "@/components/kb/CompactCrossLinks";
 import { EgoMap } from "@/components/kb/EgoMap";
+import { EntityFiles } from "@/components/kb/EntityFiles";
 import { KbIconButton } from "@/components/kb/KbIconButton";
 import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
 import { StackEditor } from "@/components/kb/StackEditor";
@@ -396,6 +397,14 @@ export default function ProjectDetailPage() {
               onStatus={flash}
             />
           </section>
+
+          <EntityFiles
+            entityType="project"
+            entityId={id}
+            editable={editable}
+            onError={setError}
+            onStatus={flash}
+          />
 
           <section className="kb-block">
             <h2 className="section-title">На доске Задач</h2>

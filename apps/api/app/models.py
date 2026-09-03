@@ -249,6 +249,42 @@ class ResourceTag(Base):
     tag_id: Mapped[str] = mapped_column(ForeignKey("tags.id"), primary_key=True)
 
 
+class StoredFile(Base):
+    """Central blob metadata; polymorphic ownership via FileLink."""
+
+    __tablename__ = "files"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    original_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    stored_name: Mapped[str] = mapped_column(String(300), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(255), default="application/octet-stream")
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    uploaded_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    links: Mapped[list["FileLink"]] = relationship(back_populates="file")
+
+
+class FileLink(Base):
+    """Polymorphic attach: file ↔ KB entity (project / resource / counterparty)."""
+
+    __tablename__ = "file_links"
+    __table_args__ = (
+        UniqueConstraint("file_id", "entity_type", "entity_id", name="uq_file_link_edge"),
+    )
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    file_id: Mapped[str] = mapped_column(ForeignKey("files.id"), nullable=False, index=True)
+    entity_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    entity_id: Mapped[str] = mapped_column(UUID(as_uuid=False), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    file: Mapped[StoredFile] = relationship(back_populates="links")
+
+
 class Notification(Base):
     """In-app inbox row (web channel). Outbound channels recorded in deliveries."""
 

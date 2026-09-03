@@ -389,3 +389,20 @@ class AuditEventOut(BaseModel):
     created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class FileOut(BaseModel):
+    """Attached file DTO (no on-disk stored_name)."""
+
+    id: str
+    link_id: str
+    original_name: str
+    mime_type: str
+    size: int
+    sha256: str = ""
+    entity_type: str
+    entity_id: str
+    uploaded_by: str | None = None
+    created_at: datetime | None = None
+
+    model_config = {"from_attributes": True}

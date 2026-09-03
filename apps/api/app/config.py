@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     mailru_profile: str = "personal"
     mail_send_delay_sec: float = 2.5
 
+    # Central file blobs (KB attachments). Prod: durable path outside git tree.
+    files_upload_dir: str = str(ROOT_DIR / "data" / "uploads")
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in ("production", "prod")

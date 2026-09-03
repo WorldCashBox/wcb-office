@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { AccessCards } from "@/components/AccessCards";
 import { EgoMap } from "@/components/kb/EgoMap";
+import { EntityFiles } from "@/components/kb/EntityFiles";
 import { KbIconButton } from "@/components/kb/KbIconButton";
 import { PassportHead } from "@/components/kb/PassportHead";
 import { api, User } from "@/lib/api";
@@ -395,6 +396,14 @@ export default function CounterpartyDetailPage() {
               </div>
             ) : null}
           </section>
+
+          <EntityFiles
+            entityType="counterparty"
+            entityId={id}
+            editable={editable}
+            onError={setError}
+            onStatus={flash}
+          />
 
           {secretsOk && accesses.length > 0 ? (
             <section className="kb-block">

@@ -2014,6 +2014,54 @@ html[data-theme="dark"] .kb-entity-chip--resource {
   margin: 0;
 }
 
+.kb-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.kb-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.kb-files a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.kb-files__meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.kb-files__confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.kb-file-input {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.kb-file-input input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
 .kb-access__actions {
   display: flex;
   flex-wrap: wrap;
