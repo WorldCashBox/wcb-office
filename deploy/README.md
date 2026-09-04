@@ -42,10 +42,15 @@ Seed (`scripts/seed.py`) при деплое подтягивает логины
 Также `ensure_schema` добавляет колонки паспорта (`summary` / `purpose` / `stack_order`) и таблицы `mailing_*` без Alembic.
 Новые таблицы `files` / `file_links` создаёт `create_all` на старте API.
 
-## Файлы техкарт (KB)
+## Файлы (KB + Kanban)
 
 Blobs лежат вне git tree: `FILES_UPLOAD_DIR` (прод default `/var/lib/wcb-office/uploads`).
 `server-deploy.sh` создаёт каталог и дописывает переменную в `.env`, если её ещё нет.
 Лимит API: 15 МБ; nginx `client_max_body_size 20M`.
+
+Entity types: `project` | `resource` | `counterparty` | `kanban_card` (для карточек задач — только UUID-формат, без FK).
+Module gate: `knowledge` **или** `board`.
+`POST /api/v1/files/{id}/links` — привязать уже загруженный blob к другой сущности без повторной загрузки.
+`GET /api/v1/files/catalog/projects|resources` — короткий список для пикера в Задачах.
 
 Также: `deploy/setup-domains-on-vps.sh`, `deploy/fix-runtime-sso.sh`.

@@ -1,12 +1,14 @@
-"""Central file storage with polymorphic links to KB entities."""
+"""Central file storage with polymorphic links to KB entities and Kanban cards."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -14,18 +16,26 @@ from sqlalchemy.orm import selectinload
 from app.database import get_db
 from app.dependencies import get_current_user, require_modules, require_roles
 from app.models import Counterparty, FileLink, Project, Resource, StoredFile, User
-from app.schemas import FileOut
+from app.schemas import FileLinkCreate, FileOut
 from app.services import audit as audit_svc
 from app.services import files_storage as storage
 
-ALLOWED_ENTITY_TYPES = frozenset({"project", "resource", "counterparty"})
+KB_ENTITY_TYPES = frozenset({"project", "resource", "counterparty"})
+KANBAN_ENTITY_TYPE = "kanban_card"
+ALLOWED_ENTITY_TYPES = KB_ENTITY_TYPES | {KANBAN_ENTITY_TYPE}
 WRITE_ROLES = ("admin", "manager")
-
-router = APIRouter(
-    prefix="/files",
-    tags=["files"],
-    dependencies=[Depends(require_modules("knowledge"))],
+IMAGE_MIME_PREFIX = "image/"
+UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
+MODULE_GATE = Depends(require_modules("knowledge", "board"))
+
+router = APIRouter(prefix="/files", tags=["files"])
+
+
+class KbEntityBrief(BaseModel):
+    id: str
+    name: str
 
 
 def _file_out(link: FileLink, row: StoredFile) -> FileOut:
@@ -43,26 +53,42 @@ def _file_out(link: FileLink, row: StoredFile) -> FileOut:
     )
 
 
+def _disposition(row: StoredFile, *, inline: bool) -> str:
+    kind = "inline" if inline else "attachment"
+    return f"{kind}; filename*=UTF-8''{quote(row.original_name)}"
+
+
+def _should_inline(mime: str) -> bool:
+    return (mime or "").lower().startswith(IMAGE_MIME_PREFIX)
+
+
+def _require_write_for_entity(user: User, entity_type: str) -> None:
+    """KB attaches stay admin|manager; kanban_card allows any board user."""
+    if entity_type == KANBAN_ENTITY_TYPE:
+        modules = user.modules if isinstance(user.modules, list) else []
+        if user.role in WRITE_ROLES or "board" in modules:
+            return
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if user.role not in WRITE_ROLES:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+
 async def _require_entity(db: AsyncSession, entity_type: str, entity_id: str) -> None:
     if entity_type not in ALLOWED_ENTITY_TYPES:
         raise HTTPException(status_code=400, detail="Invalid entity_type")
+    if entity_type == KANBAN_ENTITY_TYPE:
+        if not UUID_RE.match(entity_id or ""):
+            raise HTTPException(status_code=400, detail="Invalid kanban_card id")
+        return
     model = {"project": Project, "resource": Resource, "counterparty": Counterparty}[entity_type]
     row = await db.get(model, entity_id)
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="Entity not found")
 
 
-@router.post("", response_model=FileOut, status_code=201)
-async def upload_file(
-    request: Request,
-    file: UploadFile = File(...),
-    entity_type: str = Form(...),
-    entity_id: str = Form(...),
-    user: User = Depends(require_roles(*WRITE_ROLES)),
-    db: AsyncSession = Depends(get_db),
-) -> FileOut:
-    await _require_entity(db, entity_type, entity_id)
-
+async def _ensure_link_capacity(
+    db: AsyncSession, *, entity_type: str, entity_id: str
+) -> None:
     live_count = await db.scalar(
         select(func.count())
         .select_from(FileLink)
@@ -77,6 +103,65 @@ async def upload_file(
             status_code=400,
             detail=f"Слишком много файлов (макс. {storage.MAX_LINKS_PER_ENTITY})",
         )
+
+
+def _blob_response(row: StoredFile, *, inline: bool) -> Response:
+    try:
+        data = storage.read_bytes(row.stored_name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="File blob missing") from None
+    return Response(
+        content=data,
+        media_type=row.mime_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": _disposition(row, inline=inline),
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.get("/catalog/projects", response_model=list[KbEntityBrief], dependencies=[MODULE_GATE])
+async def catalog_projects(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[KbEntityBrief]:
+    """Slim KB project list for Kanban «attach from tech card» picker."""
+    del user
+    result = await db.execute(
+        select(Project.id, Project.name)
+        .where(Project.deleted_at.is_(None))
+        .order_by(Project.name.asc())
+    )
+    return [KbEntityBrief(id=row.id, name=row.name) for row in result.all()]
+
+
+@router.get("/catalog/resources", response_model=list[KbEntityBrief], dependencies=[MODULE_GATE])
+async def catalog_resources(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[KbEntityBrief]:
+    """Slim KB resource list for Kanban picker."""
+    del user
+    result = await db.execute(
+        select(Resource.id, Resource.name)
+        .where(Resource.deleted_at.is_(None))
+        .order_by(Resource.name.asc())
+    )
+    return [KbEntityBrief(id=row.id, name=row.name) for row in result.all()]
+
+
+@router.post("", response_model=FileOut, status_code=201, dependencies=[MODULE_GATE])
+async def upload_file(
+    request: Request,
+    file: UploadFile = File(...),
+    entity_type: str = Form(...),
+    entity_id: str = Form(...),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FileOut:
+    _require_write_for_entity(user, entity_type)
+    await _require_entity(db, entity_type, entity_id)
+    await _ensure_link_capacity(db, entity_type=entity_type, entity_id=entity_id)
 
     raw = await file.read()
     if not raw:
@@ -124,7 +209,7 @@ async def upload_file(
     return _file_out(link, row)
 
 
-@router.get("", response_model=list[FileOut])
+@router.get("", response_model=list[FileOut], dependencies=[MODULE_GATE])
 async def list_files(
     entity_type: str = Query(...),
     entity_id: str = Query(...),
@@ -153,7 +238,63 @@ async def list_files(
     return out
 
 
-@router.get("/{file_id}/content")
+@router.post("/{file_id}/links", response_model=FileOut, status_code=201, dependencies=[MODULE_GATE])
+async def link_file(
+    file_id: str,
+    body: FileLinkCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FileOut:
+    """Attach an existing blob to another entity without re-uploading."""
+    _require_write_for_entity(user, body.entity_type)
+    row = await db.get(StoredFile, file_id)
+    if not row or row.deleted_at:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    await _require_entity(db, body.entity_type, body.entity_id)
+
+    existing = await db.scalar(
+        select(FileLink).where(
+            FileLink.file_id == file_id,
+            FileLink.entity_type == body.entity_type,
+            FileLink.entity_id == body.entity_id,
+        )
+    )
+    if existing and not existing.deleted_at:
+        return _file_out(existing, row)
+
+    await _ensure_link_capacity(db, entity_type=body.entity_type, entity_id=body.entity_id)
+    if not existing:
+        link = FileLink(
+            file_id=file_id,
+            entity_type=body.entity_type,
+            entity_id=body.entity_id,
+        )
+        db.add(link)
+    else:
+        existing.deleted_at = None
+        link = existing
+
+    await audit_svc.record(
+        db,
+        action="file.link",
+        actor=user,
+        entity_type="file",
+        entity_id=row.id,
+        meta={
+            "link_entity_type": body.entity_type,
+            "link_entity_id": body.entity_id,
+        },
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(row)
+    await db.refresh(link)
+    return _file_out(link, row)
+
+
+@router.get("/{file_id}/content", dependencies=[MODULE_GATE])
 async def download_file(
     file_id: str,
     user: User = Depends(get_current_user),
@@ -163,29 +304,20 @@ async def download_file(
     row = await db.get(StoredFile, file_id)
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="File not found")
-    try:
-        data = storage.read_bytes(row.stored_name)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="File blob missing") from None
-
-    disposition = f"attachment; filename*=UTF-8''{quote(row.original_name)}"
-    return Response(
-        content=data,
-        media_type=row.mime_type or "application/octet-stream",
-        headers={"Content-Disposition": disposition},
-    )
+    return _blob_response(row, inline=_should_inline(row.mime_type))
 
 
-@router.delete("/links/{link_id}", status_code=204, response_class=Response)
+@router.delete("/links/{link_id}", status_code=204, response_class=Response, dependencies=[MODULE_GATE])
 async def unlink_file(
     link_id: str,
     request: Request,
-    user: User = Depends(require_roles(*WRITE_ROLES)),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     link = await db.get(FileLink, link_id)
     if not link or link.deleted_at:
         raise HTTPException(status_code=404, detail="Link not found")
+    _require_write_for_entity(user, link.entity_type)
     link.deleted_at = datetime.now(UTC)
     await audit_svc.record(
         db,
@@ -204,7 +336,7 @@ async def unlink_file(
     return Response(status_code=204)
 
 
-@router.delete("/{file_id}", status_code=204, response_class=Response)
+@router.delete("/{file_id}", status_code=204, response_class=Response, dependencies=[MODULE_GATE])
 async def delete_file(
     file_id: str,
     request: Request,

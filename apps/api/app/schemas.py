@@ -406,3 +406,8 @@ class FileOut(BaseModel):
     created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class FileLinkCreate(BaseModel):
+    entity_type: str
+    entity_id: str
