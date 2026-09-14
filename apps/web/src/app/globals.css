@@ -7186,9 +7186,90 @@ html[data-theme="dark"] .audit-pill--reveal {
   gap: 0.75rem;
 }
 
+.fin__toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-left: auto;
+}
+
 .fin__meta {
   margin: 0;
   font-size: 0.9rem;
+}
+
+.fin-month-link {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.fin-month-link:hover .fin-table__primary,
+.fin-month-link:focus-visible .fin-table__primary {
+  color: var(--brand-700);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.fin-month-link:focus-visible {
+  outline: 2px solid var(--brand-400);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.fin-balances {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fin-table--months tbody tr:hover td {
+  background: color-mix(in srgb, var(--brand-100) 45%, var(--surface));
+}
+
+.fin-month-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.85rem 1rem;
+}
+
+.fin-month-bar__title {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.fin-month-bar__title .fin-section__title {
+  margin: 0;
+}
+
+.fin-month-bar__title .fin-lead {
+  margin: 0;
+}
+
+.fin-archive-note {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+.fin-months-panel .fin-lead {
+  margin-top: -0.25rem;
 }
 
 .fin-summary {
@@ -7386,9 +7467,16 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 }
 
 @media (max-width: 720px) {
-  .fin-months .fin-table th:nth-child(n + 5),
-  .fin-months .fin-table td:nth-child(n + 5) {
+  .fin-table--months th:nth-child(4),
+  .fin-table--months td:nth-child(4),
+  .fin-table--months th:nth-child(5),
+  .fin-table--months td:nth-child(5) {
     display: none;
+  }
+
+  .fin__toolbar-right {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .fin-cursor {

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 
@@ -85,6 +85,8 @@ type MonthRow = {
   error: string;
 };
 
+type ViewMode = "now" | "months";
+
 function formatMoney(value: number | null | undefined, currency = "₽"): string {
   if (value == null || Number.isNaN(Number(value))) return "—";
   const n = Number(value);
@@ -124,6 +126,13 @@ function formatMonthLabel(ym: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+function currentMonthKey(): string {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
 function latestFetched(overview: FinanceOverview | null): string | null {
   if (!overview) return null;
   const stamps = [overview.beget.fetched_at, overview.regru.fetched_at].filter(Boolean) as string[];
@@ -135,16 +144,200 @@ function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function LiveProviders({
+  data,
+  cursorRub,
+  cursorNote,
+  saving,
+  onCursorRub,
+  onCursorNote,
+  onSaveCursor,
+}: {
+  data: FinanceOverview;
+  cursorRub: string;
+  cursorNote: string;
+  saving: boolean;
+  onCursorRub: (v: string) => void;
+  onCursorNote: (v: string) => void;
+  onSaveCursor: (e: FormEvent) => void;
+}) {
+  const beget = data.beget;
+  const regru = data.regru;
+
+  return (
+    <>
+      <section className="fin-section">
+        <header className="fin-section__head">
+          <h2 className="fin-section__title">Beget</h2>
+          {beget.error ? <span className="fin-badge fin-badge--danger">ошибка</span> : null}
+        </header>
+        {beget.error ? <p className="error">{beget.error}</p> : null}
+        <div className="fin-kpis">
+          <div>
+            <span className="fin-kpis__label">Баланс</span>
+            <strong>{formatMoney(beget.balance)}</strong>
+          </div>
+          <div>
+            <span className="fin-kpis__label">Хостинг / мес</span>
+            <strong>{formatMoney(beget.rate_month)}</strong>
+          </div>
+          <div>
+            <span className="fin-kpis__label">VPS / мес</span>
+            <strong>{formatMoney(beget.vps_month)}</strong>
+          </div>
+          <div>
+            <span className="fin-kpis__label">Итого / мес</span>
+            <strong>{formatMoney(beget.monthly_total)}</strong>
+          </div>
+          <div>
+            <span className="fin-kpis__label">Хватит на</span>
+            <strong>{formatRunway(beget.runway_days)}</strong>
+          </div>
+        </div>
+        {beget.plan ? <p className="muted fin-plan">Тариф: {beget.plan}</p> : null}
+        {beget.servers.length > 0 ? (
+          <div className="fin-table-wrap">
+            <table className="fin-table">
+              <thead>
+                <tr>
+                  <th>Сервер</th>
+                  <th>Статус</th>
+                  <th>IP</th>
+                  <th>₽/мес</th>
+                </tr>
+              </thead>
+              <tbody>
+                {beget.servers.map((s) => (
+                  <tr key={s.id || s.name}>
+                    <td>
+                      <div className="fin-table__primary">{s.name}</div>
+                      {s.configuration ? <div className="fin-table__sub">{s.configuration}</div> : null}
+                    </td>
+                    <td>{s.status || "—"}</td>
+                    <td className="fin-table__mono">{s.ip || "—"}</td>
+                    <td className="fin-table__num">{formatMoney(s.price_month)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="muted">Нет данных по VPS. Нажмите «Обновить».</p>
+        )}
+      </section>
+
+      <section className="fin-section">
+        <header className="fin-section__head">
+          <h2 className="fin-section__title">Reg.ru</h2>
+          {regru.error ? <span className="fin-badge fin-badge--danger">ошибка</span> : null}
+        </header>
+        {regru.error ? <p className="error">{regru.error}</p> : null}
+        <div className="fin-kpis">
+          <div>
+            <span className="fin-kpis__label">Баланс</span>
+            <strong>{formatMoney(regru.balance)}</strong>
+          </div>
+          <div>
+            <span className="fin-kpis__label">Неоплачено</span>
+            <strong className={regru.unpaid_total > 0 ? "is-warn" : undefined}>
+              {formatMoney(regru.unpaid_total)}
+            </strong>
+          </div>
+          <div>
+            <span className="fin-kpis__label">Счетов</span>
+            <strong>{regru.unpaid_count}</strong>
+          </div>
+          <div>
+            <span className="fin-kpis__label">Ближайший expiry</span>
+            <strong>
+              {regru.nearest_expiry_domain
+                ? `${regru.nearest_expiry_domain} · ${regru.nearest_expiry_days ?? "—"} дн.`
+                : "—"}
+            </strong>
+          </div>
+        </div>
+        {regru.domains.length > 0 ? (
+          <div className="fin-table-wrap">
+            <table className="fin-table">
+              <thead>
+                <tr>
+                  <th>Домен</th>
+                  <th>Статус</th>
+                  <th>До</th>
+                  <th>Дней</th>
+                </tr>
+              </thead>
+              <tbody>
+                {regru.domains.map((d) => (
+                  <tr key={d.domain} className={d.expiring_soon ? "is-warn-row" : undefined}>
+                    <td className="fin-table__primary">{d.domain}</td>
+                    <td>{d.state || "—"}</td>
+                    <td className="fin-table__mono">{d.expiration_date || "—"}</td>
+                    <td className="fin-table__num">{d.days_left != null ? d.days_left : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="muted">Нет доменов в снимке. Нажмите «Обновить».</p>
+        )}
+      </section>
+
+      <section className="fin-section">
+        <header className="fin-section__head">
+          <h2 className="fin-section__title">Cursor</h2>
+        </header>
+        <p className="muted fin-lead">API Cursor нет — укажите, сколько тратите в месяц вручную.</p>
+        <form className="fin-cursor" onSubmit={onSaveCursor}>
+          <label className="fin-cursor__field">
+            <span>₽ / месяц</span>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              step="0.01"
+              value={cursorRub}
+              onChange={(e) => onCursorRub(e.target.value)}
+              required
+            />
+          </label>
+          <label className="fin-cursor__field fin-cursor__field--grow">
+            <span>Заметка</span>
+            <input
+              className="input"
+              type="text"
+              value={cursorNote}
+              onChange={(e) => onCursorNote(e.target.value)}
+              placeholder="например, Pro × 2"
+            />
+          </label>
+          <button className="btn btn-primary" type="submit" disabled={saving}>
+            {saving ? "Сохраняю…" : "Сохранить"}
+          </button>
+        </form>
+        {data.cursor.updated_at ? (
+          <p className="muted fin-cursor__updated">Сохранено: {formatWhen(data.cursor.updated_at)}</p>
+        ) : null}
+      </section>
+    </>
+  );
+}
+
 export default function FinancePage() {
   const [me, setMe] = useState<User | null>(null);
   const [data, setData] = useState<FinanceOverview | null>(null);
   const [months, setMonths] = useState<MonthRow[]>([]);
+  const [view, setView] = useState<ViewMode>("now");
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [cursorRub, setCursorRub] = useState("");
   const [cursorNote, setCursorNote] = useState("");
+
+  const thisMonth = useMemo(() => currentMonthKey(), []);
 
   const applyOverview = useCallback((overview: FinanceOverview) => {
     setData(overview);
@@ -245,6 +438,14 @@ export default function FinancePage() {
     }
   }
 
+  function switchView(next: ViewMode) {
+    setView(next);
+    if (next === "now") setSelectedMonth(null);
+  }
+
+  const selected = selectedMonth ? months.find((m) => m.month === selectedMonth) : null;
+  const selectedIsLive = selectedMonth === thisMonth;
+
   if (me && me.role !== "admin") {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
@@ -259,22 +460,48 @@ export default function FinancePage() {
   }
 
   const beget = data?.beget;
-  const regru = data?.regru;
   const totals = data?.totals;
 
   return (
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="fin">
         <div className="fin__toolbar">
-          <p className="fin__meta muted">Обновлено: {formatWhen(latestFetched(data))}</p>
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={() => void onRefresh()}
-            disabled={loading || refreshing}
-          >
-            {refreshing ? "Обновляю…" : "Обновить"}
-          </button>
+          <div className="people-segs" role="tablist" aria-label="Режим финансов">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "now"}
+              className={`people-seg${view === "now" ? " is-active" : ""}`}
+              onClick={() => switchView("now")}
+            >
+              Сейчас
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "months"}
+              className={`people-seg${view === "months" ? " is-active" : ""}`}
+              onClick={() => switchView("months")}
+            >
+              По месяцам
+              {months.length ? <span className="people-seg__n">{months.length}</span> : null}
+            </button>
+          </div>
+          <div className="fin__toolbar-right">
+            {view === "now" ? (
+              <p className="fin__meta muted">Обновлено: {formatWhen(latestFetched(data))}</p>
+            ) : null}
+            {view === "now" ? (
+              <button
+                className="btn btn-primary"
+                type="button"
+                onClick={() => void onRefresh()}
+                disabled={loading || refreshing}
+              >
+                {refreshing ? "Обновляю…" : "Обновить"}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {error ? (
@@ -285,7 +512,7 @@ export default function FinancePage() {
 
         {loading ? <p className="muted">Загрузка…</p> : null}
 
-        {!loading && data ? (
+        {!loading && data && view === "now" ? (
           <>
             <section className="fin-summary" aria-label="Сводка">
               <div className="fin-stat">
@@ -311,218 +538,133 @@ export default function FinancePage() {
               </div>
             </section>
 
-            <section className="fin-section">
-              <header className="fin-section__head">
-                <h2 className="fin-section__title">По месяцам</h2>
-              </header>
-              {months.length === 0 ? (
-                <p className="muted">
-                  Пока нет дневных снимков — нажмите «Обновить» или дождитесь ночного сбора.
-                </p>
-              ) : (
-                <div className="fin-table-wrap fin-months">
-                  <table className="fin-table">
-                    <thead>
-                      <tr>
-                        <th>Месяц</th>
-                        <th>Beget ₽/мес</th>
-                        <th>Cursor</th>
-                        <th>Итого</th>
-                        <th>Баланс Beget</th>
-                        <th>Баланс Reg.ru</th>
-                        <th>Неоплачено</th>
-                        <th>Дней</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {months.map((row) => (
-                        <tr key={row.month}>
-                          <td>
-                            <div className="fin-table__primary">{formatMonthLabel(row.month)}</div>
-                            <div className="fin-table__sub">на {row.as_of}</div>
-                          </td>
-                          <td className="fin-table__num">{formatMoney(row.beget_month)}</td>
-                          <td className="fin-table__num">{formatMoney(row.cursor_month)}</td>
-                          <td className="fin-table__num">
-                            <strong>{formatMoney(row.total_month)}</strong>
-                          </td>
-                          <td className="fin-table__num">{formatMoney(row.beget_balance)}</td>
-                          <td className="fin-table__num">{formatMoney(row.regru_balance)}</td>
-                          <td className="fin-table__num">{formatMoney(row.regru_unpaid)}</td>
-                          <td className="fin-table__num">{row.days_sampled}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+            <LiveProviders
+              data={data}
+              cursorRub={cursorRub}
+              cursorNote={cursorNote}
+              saving={saving}
+              onCursorRub={setCursorRub}
+              onCursorNote={setCursorNote}
+              onSaveCursor={(e) => void onSaveCursor(e)}
+            />
+          </>
+        ) : null}
 
-            <section className="fin-section">
-              <header className="fin-section__head">
-                <h2 className="fin-section__title">Beget</h2>
-                {beget?.error ? <span className="fin-badge fin-badge--danger">ошибка</span> : null}
-              </header>
-              {beget?.error ? <p className="error">{beget.error}</p> : null}
-              <div className="fin-kpis">
-                <div>
-                  <span className="fin-kpis__label">Баланс</span>
-                  <strong>{formatMoney(beget?.balance)}</strong>
-                </div>
-                <div>
-                  <span className="fin-kpis__label">Хостинг / мес</span>
-                  <strong>{formatMoney(beget?.rate_month)}</strong>
-                </div>
-                <div>
-                  <span className="fin-kpis__label">VPS / мес</span>
-                  <strong>{formatMoney(beget?.vps_month)}</strong>
-                </div>
-                <div>
-                  <span className="fin-kpis__label">Итого / мес</span>
-                  <strong>{formatMoney(beget?.monthly_total)}</strong>
-                </div>
-                <div>
-                  <span className="fin-kpis__label">Хватит на</span>
-                  <strong>{formatRunway(beget?.runway_days)}</strong>
-                </div>
-              </div>
-              {beget?.plan ? <p className="muted fin-plan">Тариф: {beget.plan}</p> : null}
-              {(beget?.servers?.length || 0) > 0 ? (
-                <div className="fin-table-wrap">
-                  <table className="fin-table">
-                    <thead>
-                      <tr>
-                        <th>Сервер</th>
-                        <th>Статус</th>
-                        <th>IP</th>
-                        <th>₽/мес</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {beget!.servers.map((s) => (
-                        <tr key={s.id || s.name}>
-                          <td>
-                            <div className="fin-table__primary">{s.name}</div>
-                            {s.configuration ? (
-                              <div className="fin-table__sub">{s.configuration}</div>
-                            ) : null}
-                          </td>
-                          <td>{s.status || "—"}</td>
-                          <td className="fin-table__mono">{s.ip || "—"}</td>
-                          <td className="fin-table__num">{formatMoney(s.price_month)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="muted">Нет данных по VPS. Нажмите «Обновить».</p>
-              )}
-            </section>
-
-            <section className="fin-section">
-              <header className="fin-section__head">
-                <h2 className="fin-section__title">Reg.ru</h2>
-                {regru?.error ? <span className="fin-badge fin-badge--danger">ошибка</span> : null}
-              </header>
-              {regru?.error ? <p className="error">{regru.error}</p> : null}
-              <div className="fin-kpis">
-                <div>
-                  <span className="fin-kpis__label">Баланс</span>
-                  <strong>{formatMoney(regru?.balance)}</strong>
-                </div>
-                <div>
-                  <span className="fin-kpis__label">Неоплачено</span>
-                  <strong className={(regru?.unpaid_total || 0) > 0 ? "is-warn" : undefined}>
-                    {formatMoney(regru?.unpaid_total)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="fin-kpis__label">Счетов</span>
-                  <strong>{regru?.unpaid_count ?? 0}</strong>
-                </div>
-                <div>
-                  <span className="fin-kpis__label">Ближайший expiry</span>
-                  <strong>
-                    {regru?.nearest_expiry_domain
-                      ? `${regru.nearest_expiry_domain} · ${regru.nearest_expiry_days ?? "—"} дн.`
-                      : "—"}
-                  </strong>
-                </div>
-              </div>
-              {(regru?.domains?.length || 0) > 0 ? (
-                <div className="fin-table-wrap">
-                  <table className="fin-table">
-                    <thead>
-                      <tr>
-                        <th>Домен</th>
-                        <th>Статус</th>
-                        <th>До</th>
-                        <th>Дней</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {regru!.domains.map((d) => (
-                        <tr
-                          key={d.domain}
-                          className={d.expiring_soon ? "is-warn-row" : undefined}
-                        >
-                          <td className="fin-table__primary">{d.domain}</td>
-                          <td>{d.state || "—"}</td>
-                          <td className="fin-table__mono">{d.expiration_date || "—"}</td>
-                          <td className="fin-table__num">
-                            {d.days_left != null ? d.days_left : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="muted">Нет доменов в снимке. Нажмите «Обновить».</p>
-              )}
-            </section>
-
-            <section className="fin-section">
-              <header className="fin-section__head">
-                <h2 className="fin-section__title">Cursor</h2>
-              </header>
-              <p className="muted fin-lead">
-                API Cursor нет — укажите, сколько тратите в месяц вручную.
+        {!loading && data && view === "months" && !selected ? (
+          <section className="fin-section fin-months-panel">
+            <header className="fin-section__head">
+              <h2 className="fin-section__title">История</h2>
+            </header>
+            <p className="muted fin-lead">Одна строка — месяц. Откройте месяц, чтобы посмотреть детали.</p>
+            {months.length === 0 ? (
+              <p className="muted">
+                Пока нет данных — переключитесь на «Сейчас» и нажмите «Обновить», либо дождитесь ночного
+                сбора.
               </p>
-              <form className="fin-cursor" onSubmit={(e) => void onSaveCursor(e)}>
-                <label className="fin-cursor__field">
-                  <span>₽ / месяц</span>
-                  <input
-                    className="input"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={cursorRub}
-                    onChange={(e) => setCursorRub(e.target.value)}
-                    required
-                  />
-                </label>
-                <label className="fin-cursor__field fin-cursor__field--grow">
-                  <span>Заметка</span>
-                  <input
-                    className="input"
-                    type="text"
-                    value={cursorNote}
-                    onChange={(e) => setCursorNote(e.target.value)}
-                    placeholder="например, Pro × 2"
-                  />
-                </label>
-                <button className="btn btn-primary" type="submit" disabled={saving}>
-                  {saving ? "Сохраняю…" : "Сохранить"}
-                </button>
-              </form>
-              {data.cursor.updated_at ? (
-                <p className="muted fin-cursor__updated">
-                  Сохранено: {formatWhen(data.cursor.updated_at)}
+            ) : (
+              <div className="fin-table-wrap fin-months">
+                <table className="fin-table fin-table--months">
+                  <thead>
+                    <tr>
+                      <th>Месяц</th>
+                      <th>Итого</th>
+                      <th>Beget</th>
+                      <th>Cursor</th>
+                      <th>Балансы</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {months.map((row) => (
+                      <tr key={row.month}>
+                        <td>
+                          <button
+                            type="button"
+                            className="fin-month-link"
+                            onClick={() => setSelectedMonth(row.month)}
+                          >
+                            <span className="fin-table__primary">{formatMonthLabel(row.month)}</span>
+                            <span className="fin-table__sub">
+                              на {row.as_of}
+                              {row.month === thisMonth ? " · сейчас" : ""}
+                              {row.days_sampled > 1 ? ` · ${row.days_sampled} дн.` : ""}
+                            </span>
+                          </button>
+                        </td>
+                        <td className="fin-table__num">
+                          <strong>{formatMoney(row.total_month)}</strong>
+                        </td>
+                        <td className="fin-table__num">{formatMoney(row.beget_month)}</td>
+                        <td className="fin-table__num">{formatMoney(row.cursor_month)}</td>
+                        <td>
+                          <div className="fin-balances">
+                            <span>Beget {formatMoney(row.beget_balance)}</span>
+                            <span>Reg.ru {formatMoney(row.regru_balance)}</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        ) : null}
+
+        {!loading && data && view === "months" && selected ? (
+          <>
+            <div className="fin-month-bar">
+              <button type="button" className="btn" onClick={() => setSelectedMonth(null)}>
+                ← К списку
+              </button>
+              <div className="fin-month-bar__title">
+                <h2 className="fin-section__title">{formatMonthLabel(selected.month)}</h2>
+                <p className="muted fin-lead">
+                  Снимок на {selected.as_of}
+                  {selectedIsLive ? " · живые данные ниже" : " · только агрегаты за месяц"}
                 </p>
-              ) : null}
+              </div>
+            </div>
+
+            <section className="fin-summary" aria-label="Сводка месяца">
+              <div className="fin-stat">
+                <span className="fin-stat__label">Итого</span>
+                <strong className="fin-stat__value">{formatMoney(selected.total_month)}</strong>
+                <span className="fin-stat__hint">Beget + Cursor</span>
+              </div>
+              <div className="fin-stat">
+                <span className="fin-stat__label">Beget / мес</span>
+                <strong className="fin-stat__value">{formatMoney(selected.beget_month)}</strong>
+                <span className="fin-stat__hint">баланс {formatMoney(selected.beget_balance)}</span>
+              </div>
+              <div className="fin-stat">
+                <span className="fin-stat__label">Cursor / мес</span>
+                <strong className="fin-stat__value">{formatMoney(selected.cursor_month)}</strong>
+                <span className="fin-stat__hint">
+                  Reg.ru {formatMoney(selected.regru_balance)}
+                  {selected.regru_unpaid > 0
+                    ? ` · неоплачено ${formatMoney(selected.regru_unpaid)}`
+                    : ""}
+                </span>
+              </div>
             </section>
+
+            {!selectedIsLive ? (
+              <p className="muted fin-archive-note">
+                За прошлые месяцы нет разбивки по серверам и доменам — только итоги из дневного лога (
+                {selected.days_sampled}{" "}
+                {selected.days_sampled === 1 ? "день" : selected.days_sampled < 5 ? "дня" : "дней"}).
+              </p>
+            ) : (
+              <LiveProviders
+                data={data}
+                cursorRub={cursorRub}
+                cursorNote={cursorNote}
+                saving={saving}
+                onCursorRub={setCursorRub}
+                onCursorNote={setCursorNote}
+                onSaveCursor={(e) => void onSaveCursor(e)}
+              />
+            )}
           </>
         ) : null}
       </div>
