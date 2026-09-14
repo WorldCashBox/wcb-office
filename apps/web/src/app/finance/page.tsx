@@ -55,10 +55,27 @@ type RegruBlock = {
   partial_errors: string[];
 };
 
-type CursorBlock = {
-  month_rub: number;
+type CursorPayment = {
+  id: string;
+  paid_at: string;
+  amount_rub: number;
+  period_from: string | null;
+  period_to: string | null;
+  period_days: number | null;
   note: string;
   updated_at: string | null;
+};
+
+type CursorBlock = {
+  plan_month_rub: number;
+  note: string;
+  updated_at: string | null;
+  fact_month: number;
+  cursor_month: number;
+  covered_until: string | null;
+  days_left: number | null;
+  last_payment: CursorPayment | null;
+  payments: CursorPayment[];
 };
 
 type FinanceOverview = {
@@ -69,6 +86,8 @@ type FinanceOverview = {
     monthly_known: number;
     beget_month: number;
     cursor_month: number;
+    cursor_plan?: number;
+    cursor_fact_month?: number;
     beget_balance: number | null;
     regru_balance: number | null;
     regru_unpaid_total: number;
@@ -86,6 +105,12 @@ type MonthRow = {
   regru_unpaid: number;
   days_sampled: number;
   error: string;
+};
+
+type CursorMutationResponse = {
+  cursor: CursorBlock;
+  totals: FinanceOverview["totals"];
+  months?: MonthRow[];
 };
 
 type ViewMode = "now" | "months";
@@ -109,6 +134,17 @@ function formatWhen(iso: string | null | undefined): string {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+  });
+}
+
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
   });
 }
 
@@ -136,6 +172,14 @@ function currentMonthKey(): string {
   return `${y}-${m}`;
 }
 
+function todayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function latestFetched(overview: FinanceOverview | null): string | null {
   if (!overview) return null;
   const stamps = [overview.beget.fetched_at, overview.regru.fetched_at].filter(Boolean) as string[];
@@ -143,27 +187,12 @@ function latestFetched(overview: FinanceOverview | null): string | null {
   return stamps.sort().at(-1) ?? null;
 }
 
-function roundMoney(n: number): number {
-  return Math.round(n * 100) / 100;
+function emptyToNull(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
 }
 
-function LiveProviders({
-  data,
-  cursorRub,
-  cursorNote,
-  saving,
-  onCursorRub,
-  onCursorNote,
-  onSaveCursor,
-}: {
-  data: FinanceOverview;
-  cursorRub: string;
-  cursorNote: string;
-  saving: boolean;
-  onCursorRub: (v: string) => void;
-  onCursorNote: (v: string) => void;
-  onSaveCursor: (e: FormEvent) => void;
-}) {
+function LiveProviders({ data }: { data: FinanceOverview }) {
   const beget = data.beget;
   const regru = data.regru;
 
@@ -314,44 +343,261 @@ function LiveProviders({
           <p className="muted">Нет доменов в снимке. Нажмите «Обновить».</p>
         )}
       </section>
-
-      <section className="fin-section">
-        <header className="fin-section__head">
-          <h2 className="fin-section__title">Cursor</h2>
-        </header>
-        <p className="muted fin-lead">API Cursor нет — укажите, сколько тратите в месяц вручную.</p>
-        <form className="fin-cursor" onSubmit={onSaveCursor}>
-          <label className="fin-cursor__field">
-            <span>₽ / месяц</span>
-            <input
-              className="input"
-              type="number"
-              min={0}
-              step="0.01"
-              value={cursorRub}
-              onChange={(e) => onCursorRub(e.target.value)}
-              required
-            />
-          </label>
-          <label className="fin-cursor__field fin-cursor__field--grow">
-            <span>Заметка</span>
-            <input
-              className="input"
-              type="text"
-              value={cursorNote}
-              onChange={(e) => onCursorNote(e.target.value)}
-              placeholder="например, Pro × 2"
-            />
-          </label>
-          <button className="btn btn-primary" type="submit" disabled={saving}>
-            {saving ? "Сохраняю…" : "Сохранить"}
-          </button>
-        </form>
-        {data.cursor.updated_at ? (
-          <p className="muted fin-cursor__updated">Сохранено: {formatWhen(data.cursor.updated_at)}</p>
-        ) : null}
-      </section>
     </>
+  );
+}
+
+function CursorSection({
+  cursor,
+  busy,
+  onError,
+  onSavePlan,
+  onAddPayment,
+  onDeletePayment,
+}: {
+  cursor: CursorBlock;
+  busy: boolean;
+  onError: (message: string) => void;
+  onSavePlan: (plan_month_rub: number, note: string) => Promise<void>;
+  onAddPayment: (payload: {
+    paid_at: string;
+    amount_rub: number;
+    period_from: string | null;
+    period_to: string | null;
+    note: string;
+  }) => Promise<void>;
+  onDeletePayment: (id: string) => Promise<void>;
+}) {
+  const [planRub, setPlanRub] = useState(String(cursor.plan_month_rub ?? 0));
+  const [planNote, setPlanNote] = useState(cursor.note || "");
+  const [paidAt, setPaidAt] = useState(todayIsoDate());
+  const [amountRub, setAmountRub] = useState("");
+  const [periodFrom, setPeriodFrom] = useState("");
+  const [periodTo, setPeriodTo] = useState("");
+  const [payNote, setPayNote] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPlanRub(String(cursor.plan_month_rub ?? 0));
+    setPlanNote(cursor.note || "");
+  }, [cursor.plan_month_rub, cursor.note, cursor.updated_at]);
+
+  async function handleSavePlan(e: FormEvent) {
+    e.preventDefault();
+    const plan_month_rub = Number(String(planRub).replace(",", "."));
+    if (Number.isNaN(plan_month_rub) || plan_month_rub < 0) {
+      onError("Укажите корректный план Cursor");
+      return;
+    }
+    await onSavePlan(plan_month_rub, planNote);
+  }
+
+  async function handleAddPayment(e: FormEvent) {
+    e.preventDefault();
+    const amount_rub = Number(String(amountRub).replace(",", "."));
+    if (!paidAt) {
+      onError("Укажите дату оплаты");
+      return;
+    }
+    if (Number.isNaN(amount_rub) || amount_rub < 0) {
+      onError("Укажите корректную сумму оплаты");
+      return;
+    }
+    await onAddPayment({
+      paid_at: paidAt,
+      amount_rub,
+      period_from: emptyToNull(periodFrom),
+      period_to: emptyToNull(periodTo),
+      note: payNote,
+    });
+    setAmountRub("");
+    setPeriodFrom("");
+    setPeriodTo("");
+    setPayNote("");
+    setPaidAt(todayIsoDate());
+  }
+
+  async function handleDelete(id: string) {
+    setDeletingId(id);
+    try {
+      await onDeletePayment(id);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const coveredHint =
+    cursor.covered_until == null
+      ? "—"
+      : `${formatDate(cursor.covered_until)}${
+          cursor.days_left != null ? ` · ${cursor.days_left} дн.` : ""
+        }`;
+
+  return (
+    <section className="fin-section">
+      <header className="fin-section__head">
+        <h2 className="fin-section__title">Cursor</h2>
+      </header>
+      <p className="muted fin-lead">
+        План — ориентир. Факт — сумма оплат за текущий месяц. В итог идёт факт, если он есть, иначе план.
+      </p>
+      <div className="fin-kpis">
+        <div>
+          <span className="fin-kpis__label">План / мес</span>
+          <strong>{formatMoney(cursor.plan_month_rub)}</strong>
+        </div>
+        <div>
+          <span className="fin-kpis__label">Факт этого месяца</span>
+          <strong>{formatMoney(cursor.fact_month)}</strong>
+        </div>
+        <div>
+          <span className="fin-kpis__label">Покрыто до</span>
+          <strong>{coveredHint}</strong>
+        </div>
+      </div>
+
+      <form
+        className="fin-cursor"
+        onSubmit={(e) => {
+          void handleSavePlan(e).catch(() => undefined);
+        }}
+      >
+        <label className="fin-cursor__field">
+          <span>План ₽ / мес</span>
+          <input
+            className="input"
+            type="number"
+            min={0}
+            step="0.01"
+            value={planRub}
+            onChange={(e) => setPlanRub(e.target.value)}
+            required
+          />
+        </label>
+        <label className="fin-cursor__field fin-cursor__field--grow">
+          <span>Заметка</span>
+          <input
+            className="input"
+            type="text"
+            value={planNote}
+            onChange={(e) => setPlanNote(e.target.value)}
+            placeholder="например, Pro × 2"
+          />
+        </label>
+        <button className="btn btn-primary" type="submit" disabled={busy}>
+          {busy ? "Сохраняю…" : "Сохранить план"}
+        </button>
+      </form>
+      {cursor.updated_at ? (
+        <p className="muted fin-cursor__updated">План сохранён: {formatWhen(cursor.updated_at)}</p>
+      ) : null}
+
+      <form
+        className="fin-cursor-pay"
+        onSubmit={(e) => {
+          void handleAddPayment(e).catch(() => undefined);
+        }}
+      >
+        <label className="fin-cursor__field">
+          <span>Дата оплаты</span>
+          <input
+            className="input"
+            type="date"
+            value={paidAt}
+            onChange={(e) => setPaidAt(e.target.value)}
+            required
+          />
+        </label>
+        <label className="fin-cursor__field">
+          <span>Сумма ₽</span>
+          <input
+            className="input"
+            type="number"
+            min={0}
+            step="0.01"
+            value={amountRub}
+            onChange={(e) => setAmountRub(e.target.value)}
+            required
+          />
+        </label>
+        <label className="fin-cursor__field">
+          <span>Период с</span>
+          <input
+            className="input"
+            type="date"
+            value={periodFrom}
+            onChange={(e) => setPeriodFrom(e.target.value)}
+          />
+        </label>
+        <label className="fin-cursor__field">
+          <span>Период по</span>
+          <input
+            className="input"
+            type="date"
+            value={periodTo}
+            onChange={(e) => setPeriodTo(e.target.value)}
+          />
+        </label>
+        <label className="fin-cursor__field fin-cursor__field--grow">
+          <span>Заметка</span>
+          <input
+            className="input"
+            type="text"
+            value={payNote}
+            onChange={(e) => setPayNote(e.target.value)}
+            placeholder="опционально"
+          />
+        </label>
+        <button className="btn btn-primary" type="submit" disabled={busy}>
+          {busy ? "Добавляю…" : "Добавить оплату"}
+        </button>
+      </form>
+
+      {cursor.payments.length > 0 ? (
+        <div className="fin-table-wrap">
+          <table className="fin-table">
+            <thead>
+              <tr>
+                <th>Оплата</th>
+                <th>Сумма</th>
+                <th>Период</th>
+                <th>Заметка</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {cursor.payments.map((p) => (
+                <tr key={p.id}>
+                  <td className="fin-table__mono">{formatDate(p.paid_at)}</td>
+                  <td className="fin-table__num">{formatMoney(p.amount_rub)}</td>
+                  <td>
+                    {p.period_from || p.period_to
+                      ? `${formatDate(p.period_from)} — ${formatDate(p.period_to)}`
+                      : "—"}
+                    {p.period_days != null ? (
+                      <div className="fin-table__sub">{p.period_days} дн.</div>
+                    ) : null}
+                  </td>
+                  <td>{p.note || "—"}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy || deletingId === p.id}
+                      onClick={() => void handleDelete(p.id)}
+                    >
+                      {deletingId === p.id ? "…" : "Удалить"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted">Оплат пока нет — добавьте первую выше.</p>
+      )}
+    </section>
   );
 }
 
@@ -365,15 +611,20 @@ export default function FinancePage() {
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [cursorRub, setCursorRub] = useState("");
-  const [cursorNote, setCursorNote] = useState("");
 
   const thisMonth = useMemo(() => currentMonthKey(), []);
 
-  const applyOverview = useCallback((overview: FinanceOverview) => {
-    setData(overview);
-    setCursorRub(String(overview.cursor.month_rub ?? 0));
-    setCursorNote(overview.cursor.note || "");
+  const applyCursorResponse = useCallback((res: CursorMutationResponse) => {
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            cursor: res.cursor,
+            totals: { ...prev.totals, ...res.totals },
+          }
+        : prev,
+    );
+    if (res.months) setMonths(res.months);
   }, []);
 
   const load = useCallback(async () => {
@@ -391,14 +642,14 @@ export default function FinancePage() {
         api<FinanceOverview>("/api/v1/finance/overview"),
         api<{ months: MonthRow[] }>("/api/v1/finance/months"),
       ]);
-      applyOverview(overview);
+      setData(overview);
       setMonths(monthsRes.months || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка загрузки");
     } finally {
       setLoading(false);
     }
-  }, [applyOverview]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -414,7 +665,7 @@ export default function FinancePage() {
         months?: MonthRow[];
         providers: Record<string, { ok: boolean; error: string }>;
       }>("/api/v1/finance/refresh", { method: "POST" });
-      applyOverview(res.overview);
+      setData(res.overview);
       if (res.months) setMonths(res.months);
       else {
         const monthsRes = await api<{ months: MonthRow[] }>("/api/v1/finance/months");
@@ -433,37 +684,64 @@ export default function FinancePage() {
     }
   }
 
-  async function onSaveCursor(e: FormEvent) {
-    e.preventDefault();
+  async function onSavePlan(plan_month_rub: number, note: string) {
     setSaving(true);
     setError("");
     try {
-      const month_rub = Number(String(cursorRub).replace(",", "."));
-      if (Number.isNaN(month_rub) || month_rub < 0) {
-        throw new Error("Укажите корректную сумму Cursor");
-      }
-      const res = await api<{ cursor: CursorBlock }>("/api/v1/finance/cursor", {
+      const res = await api<CursorMutationResponse>("/api/v1/finance/cursor/plan", {
         method: "PUT",
-        body: JSON.stringify({ month_rub, note: cursorNote }),
+        body: JSON.stringify({ plan_month_rub, note }),
       });
-      const cursor = res.cursor;
-      setData((prev) =>
-        prev
-          ? {
-              ...prev,
-              cursor,
-              totals: {
-                ...prev.totals,
-                cursor_month: cursor.month_rub,
-                monthly_known: roundMoney((prev.totals.beget_month || 0) + cursor.month_rub),
-              },
-            }
-          : prev,
-      );
-      const monthsRes = await api<{ months: MonthRow[] }>("/api/v1/finance/months");
-      setMonths(monthsRes.months || []);
+      applyCursorResponse(res);
+      if (!res.months) {
+        const monthsRes = await api<{ months: MonthRow[] }>("/api/v1/finance/months");
+        setMonths(monthsRes.months || []);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось сохранить");
+      const msg = err instanceof Error ? err.message : "Не удалось сохранить план";
+      setError(msg);
+      throw err;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onAddPayment(payload: {
+    paid_at: string;
+    amount_rub: number;
+    period_from: string | null;
+    period_to: string | null;
+    note: string;
+  }) {
+    setSaving(true);
+    setError("");
+    try {
+      const res = await api<CursorMutationResponse>("/api/v1/finance/cursor/payments", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      applyCursorResponse(res);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Не удалось добавить оплату";
+      setError(msg);
+      throw err;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function onDeletePayment(id: string) {
+    setSaving(true);
+    setError("");
+    try {
+      const res = await api<CursorMutationResponse>(`/api/v1/finance/cursor/payments/${id}`, {
+        method: "DELETE",
+      });
+      applyCursorResponse(res);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Не удалось удалить оплату";
+      setError(msg);
+      throw err;
     } finally {
       setSaving(false);
     }
@@ -549,7 +827,7 @@ export default function FinancePage() {
               <div className="fin-stat">
                 <span className="fin-stat__label">Месячный расход</span>
                 <strong className="fin-stat__value">{formatMoney(totals?.monthly_known)}</strong>
-                <span className="fin-stat__hint">Beget + Cursor</span>
+                <span className="fin-stat__hint">Beget + Cursor (факт или план)</span>
               </div>
               <div className="fin-stat">
                 <span className="fin-stat__label">Баланс Beget</span>
@@ -569,14 +847,14 @@ export default function FinancePage() {
               </div>
             </section>
 
-            <LiveProviders
-              data={data}
-              cursorRub={cursorRub}
-              cursorNote={cursorNote}
-              saving={saving}
-              onCursorRub={setCursorRub}
-              onCursorNote={setCursorNote}
-              onSaveCursor={(e) => void onSaveCursor(e)}
+            <LiveProviders data={data} />
+            <CursorSection
+              cursor={data.cursor}
+              busy={saving}
+              onError={setError}
+              onSavePlan={onSavePlan}
+              onAddPayment={onAddPayment}
+              onDeletePayment={onDeletePayment}
             />
           </>
         ) : null}
@@ -660,7 +938,7 @@ export default function FinancePage() {
               <div className="fin-stat">
                 <span className="fin-stat__label">Итого</span>
                 <strong className="fin-stat__value">{formatMoney(selected.total_month)}</strong>
-                <span className="fin-stat__hint">Beget + Cursor</span>
+                <span className="fin-stat__hint">Beget + Cursor (факт или план)</span>
               </div>
               <div className="fin-stat">
                 <span className="fin-stat__label">Beget / мес</span>
@@ -686,15 +964,17 @@ export default function FinancePage() {
                 {selected.days_sampled === 1 ? "день" : selected.days_sampled < 5 ? "дня" : "дней"}).
               </p>
             ) : (
-              <LiveProviders
-                data={data}
-                cursorRub={cursorRub}
-                cursorNote={cursorNote}
-                saving={saving}
-                onCursorRub={setCursorRub}
-                onCursorNote={setCursorNote}
-                onSaveCursor={(e) => void onSaveCursor(e)}
-              />
+              <>
+                <LiveProviders data={data} />
+                <CursorSection
+                  cursor={data.cursor}
+                  busy={saving}
+                  onError={setError}
+                  onSavePlan={onSavePlan}
+                  onAddPayment={onAddPayment}
+                  onDeletePayment={onDeletePayment}
+                />
+              </>
             )}
           </>
         ) : null}

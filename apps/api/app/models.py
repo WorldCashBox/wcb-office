@@ -258,6 +258,25 @@ class FinanceDayLog(Base):
     )
 
 
+class FinanceCursorPayment(Base):
+    """Manual Cursor payment journal (fact). Plan lives in OrgSetting finance.cursor_plan."""
+
+    __tablename__ = "finance_cursor_payments"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", index=True)
+    paid_at: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    amount_rub: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    period_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    period_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    created_by: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+
+
 class Tag(Base):
     __tablename__ = "tags"
 

@@ -1,7 +1,8 @@
-"""Finance dashboard API — Beget / Reg.ru / Cursor spend + monthly day logs."""
+"""Finance dashboard API — Beget / Reg.ru / Cursor plan+payments + monthly day logs."""
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -18,9 +19,34 @@ from app.services import finance as finance_svc
 router = APIRouter(prefix="/finance", tags=["finance"])
 
 
-class CursorSpendIn(BaseModel):
-    month_rub: float = Field(..., ge=0)
+class CursorPlanIn(BaseModel):
+    plan_month_rub: float | None = Field(default=None, ge=0)
+    month_rub: float | None = Field(default=None, ge=0)  # legacy alias
     note: str = ""
+
+    def resolved_plan(self) -> float:
+        if self.plan_month_rub is not None:
+            return float(self.plan_month_rub)
+        if self.month_rub is not None:
+            return float(self.month_rub)
+        return 0.0
+
+
+class CursorPaymentIn(BaseModel):
+    paid_at: date
+    amount_rub: float = Field(..., ge=0)
+    period_from: date | None = None
+    period_to: date | None = None
+    note: str = ""
+
+
+class CursorPaymentUpdateIn(BaseModel):
+    paid_at: date | None = None
+    amount_rub: float | None = Field(default=None, ge=0)
+    period_from: date | None = None
+    period_to: date | None = None
+    note: str | None = None
+    clear_period: bool = False
 
 
 @router.get("/overview")
@@ -116,16 +142,16 @@ async def finance_refresh(
     return {"ok": ok, "providers": results, "overview": overview, "months": months, "day": day}
 
 
-@router.put("/cursor")
-async def finance_cursor(
-    body: CursorSpendIn,
+@router.put("/cursor/plan")
+async def finance_cursor_plan(
+    body: CursorPlanIn,
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     org_id = user.org_id or "wcb"
-    cursor = await finance_svc.put_cursor_spend(
+    plan = await finance_svc.put_cursor_plan(
         db,
-        month_rub=body.month_rub,
+        plan_month_rub=body.resolved_plan(),
         note=body.note,
         org_id=org_id,
         actor_id=user.id,
@@ -136,8 +162,136 @@ async def finance_cursor(
         action="update",
         actor=user,
         entity_type="org_setting",
-        entity_id=finance_svc.CURSOR_KEY,
-        meta={"month_rub": cursor["month_rub"], "day": day.get("day")},
+        entity_id=finance_svc.CURSOR_PLAN_KEY,
+        meta={"plan_month_rub": plan["plan_month_rub"], "day": day.get("day")},
     )
     await db.commit()
-    return {"cursor": cursor, "day": day}
+    overview = await finance_svc.build_overview(db, org_id=org_id)
+    return {"plan": plan, "cursor": overview["cursor"], "totals": overview["totals"], "day": day}
+
+
+@router.post("/cursor/payments")
+async def finance_cursor_payment_create(
+    body: CursorPaymentIn,
+    user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    org_id = user.org_id or "wcb"
+    try:
+        payment = await finance_svc.create_cursor_payment(
+            db,
+            org_id=org_id,
+            paid_at=body.paid_at,
+            amount_rub=body.amount_rub,
+            period_from=body.period_from,
+            period_to=body.period_to,
+            note=body.note,
+            actor_id=user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    day = await finance_svc.record_day_log(db, org_id=org_id, source="refresh", refresh=False)
+    await audit_svc.record(
+        db,
+        action="create",
+        actor=user,
+        entity_type="finance_cursor_payment",
+        entity_id=payment["id"],
+        meta={"amount_rub": payment["amount_rub"], "paid_at": payment["paid_at"]},
+    )
+    await db.commit()
+    overview = await finance_svc.build_overview(db, org_id=org_id)
+    months = await finance_svc.list_months(db, org_id=org_id, limit=24)
+    return {
+        "payment": payment,
+        "cursor": overview["cursor"],
+        "totals": overview["totals"],
+        "months": months,
+        "day": day,
+    }
+
+
+@router.put("/cursor/payments/{payment_id}")
+async def finance_cursor_payment_update(
+    payment_id: str,
+    body: CursorPaymentUpdateIn,
+    user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    org_id = user.org_id or "wcb"
+    try:
+        payment = await finance_svc.update_cursor_payment(
+            db,
+            payment_id,
+            org_id=org_id,
+            paid_at=body.paid_at,
+            amount_rub=body.amount_rub,
+            period_from=body.period_from,
+            period_to=body.period_to,
+            note=body.note,
+            clear_period=body.clear_period,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Payment not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    day = await finance_svc.record_day_log(db, org_id=org_id, source="refresh", refresh=False)
+    await audit_svc.record(
+        db,
+        action="update",
+        actor=user,
+        entity_type="finance_cursor_payment",
+        entity_id=payment_id,
+        meta={"amount_rub": payment["amount_rub"]},
+    )
+    await db.commit()
+    overview = await finance_svc.build_overview(db, org_id=org_id)
+    months = await finance_svc.list_months(db, org_id=org_id, limit=24)
+    return {
+        "payment": payment,
+        "cursor": overview["cursor"],
+        "totals": overview["totals"],
+        "months": months,
+        "day": day,
+    }
+
+
+@router.delete("/cursor/payments/{payment_id}")
+async def finance_cursor_payment_delete(
+    payment_id: str,
+    user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    org_id = user.org_id or "wcb"
+    ok = await finance_svc.delete_cursor_payment(db, payment_id, org_id=org_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    day = await finance_svc.record_day_log(db, org_id=org_id, source="refresh", refresh=False)
+    await audit_svc.record(
+        db,
+        action="delete",
+        actor=user,
+        entity_type="finance_cursor_payment",
+        entity_id=payment_id,
+        meta={},
+    )
+    await db.commit()
+    overview = await finance_svc.build_overview(db, org_id=org_id)
+    months = await finance_svc.list_months(db, org_id=org_id, limit=24)
+    return {
+        "ok": True,
+        "cursor": overview["cursor"],
+        "totals": overview["totals"],
+        "months": months,
+        "day": day,
+    }
+
+
+@router.put("/cursor")
+async def finance_cursor_legacy(
+    body: CursorPlanIn,
+    user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Back-compat: body with plan_month_rub (or old clients should migrate)."""
+    return await finance_cursor_plan(body, user, db)

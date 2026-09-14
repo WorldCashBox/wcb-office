@@ -7437,11 +7437,16 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
   white-space: nowrap;
 }
 
-.fin-cursor {
+.fin-cursor,
+.fin-cursor-pay {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   align-items: end;
+}
+
+.fin-cursor-pay {
+  margin-top: 1rem;
 }
 
 .fin-cursor__field {
@@ -7482,11 +7487,13 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
     justify-content: space-between;
   }
 
-  .fin-cursor {
+  .fin-cursor,
+  .fin-cursor-pay {
     align-items: stretch;
   }
 
-  .fin-cursor .btn-primary {
+  .fin-cursor .btn-primary,
+  .fin-cursor-pay .btn-primary {
     width: 100%;
   }
 }

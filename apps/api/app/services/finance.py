@@ -10,13 +10,42 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import FinanceDayLog, IntegrationSnapshot, OrgSetting
+from app.models import FinanceCursorPayment, FinanceDayLog, IntegrationSnapshot, OrgSetting
 from app.services import beget as beget_svc
 from app.services import integration_alerts
 from app.services import regru as regru_svc
 
-CURSOR_KEY = "finance.cursor_spend"
+CURSOR_KEY = "finance.cursor_spend"  # legacy single month_rub
+CURSOR_PLAN_KEY = "finance.cursor_plan"
 FINANCE_PROVIDERS = ("beget", "regru")
+
+
+def _parse_date(value: Any) -> date | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    text = str(value).strip()[:10]
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _payment_to_dict(row: FinanceCursorPayment) -> dict[str, Any]:
+    days = None
+    if row.period_from and row.period_to:
+        days = (row.period_to - row.period_from).days + 1
+    return {
+        "id": row.id,
+        "paid_at": row.paid_at.isoformat(),
+        "amount_rub": row.amount_rub,
+        "period_from": row.period_from.isoformat() if row.period_from else None,
+        "period_to": row.period_to.isoformat() if row.period_to else None,
+        "period_days": days,
+        "note": row.note or "",
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
 
 
 def _num(value: Any) -> float | None:
@@ -196,17 +225,230 @@ def summarize_regru(payload: dict[str, Any] | None, *, fetched_at: datetime | No
     }
 
 
-async def get_cursor_spend(db: AsyncSession, org_id: str = "wcb") -> dict[str, Any]:
-    row = (
+async def get_cursor_plan(db: AsyncSession, org_id: str = "wcb") -> dict[str, Any]:
+    """Optional monthly plan orientir. Migrates legacy finance.cursor_spend if present."""
+    plan_row = (
+        await db.execute(select(OrgSetting).where(OrgSetting.org_id == org_id, OrgSetting.key == CURSOR_PLAN_KEY))
+    ).scalar_one_or_none()
+    if plan_row and isinstance(plan_row.value, dict):
+        value = plan_row.value
+        return {
+            "plan_month_rub": _num(value.get("plan_month_rub")) or 0.0,
+            "note": str(value.get("note") or ""),
+            "updated_at": plan_row.updated_at.isoformat() if plan_row.updated_at else None,
+        }
+
+    legacy = (
         await db.execute(select(OrgSetting).where(OrgSetting.org_id == org_id, OrgSetting.key == CURSOR_KEY))
     ).scalar_one_or_none()
-    if not row or not isinstance(row.value, dict):
-        return {"month_rub": 0.0, "note": "", "updated_at": None}
-    value = row.value
+    if legacy and isinstance(legacy.value, dict):
+        return {
+            "plan_month_rub": _num(legacy.value.get("month_rub")) or 0.0,
+            "note": str(legacy.value.get("note") or ""),
+            "updated_at": legacy.updated_at.isoformat() if legacy.updated_at else None,
+        }
+    return {"plan_month_rub": 0.0, "note": "", "updated_at": None}
+
+
+async def put_cursor_plan(
+    db: AsyncSession,
+    *,
+    plan_month_rub: float,
+    note: str = "",
+    org_id: str = "wcb",
+    actor_id: str | None = None,
+) -> dict[str, Any]:
+    clean = {
+        "plan_month_rub": max(0.0, round(float(plan_month_rub), 2)),
+        "note": str(note or "").strip()[:500],
+    }
+    row = (
+        await db.execute(select(OrgSetting).where(OrgSetting.org_id == org_id, OrgSetting.key == CURSOR_PLAN_KEY))
+    ).scalar_one_or_none()
+    if not row:
+        row = OrgSetting(id=str(uuid4()), org_id=org_id, key=CURSOR_PLAN_KEY, value=clean)
+        db.add(row)
+    else:
+        row.value = clean
+    row.updated_by = actor_id
+    row.updated_at = datetime.now(UTC)
+    await db.flush()
     return {
-        "month_rub": _num(value.get("month_rub")) or 0.0,
-        "note": str(value.get("note") or ""),
+        "plan_month_rub": clean["plan_month_rub"],
+        "note": clean["note"],
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+async def list_cursor_payments(db: AsyncSession, org_id: str = "wcb", *, limit: int = 100) -> list[FinanceCursorPayment]:
+    return list(
+        (
+            await db.execute(
+                select(FinanceCursorPayment)
+                .where(FinanceCursorPayment.org_id == org_id)
+                .order_by(FinanceCursorPayment.paid_at.desc(), FinanceCursorPayment.created_at.desc())
+                .limit(max(1, min(limit, 500)))
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def cursor_fact_for_month(db: AsyncSession, org_id: str, month_key: str) -> float:
+    """Sum payment amounts whose paid_at falls in YYYY-MM."""
+    try:
+        year_s, month_s = month_key.split("-", 1)
+        year, month = int(year_s), int(month_s)
+        start = date(year, month, 1)
+        if month == 12:
+            end = date(year + 1, 1, 1)
+        else:
+            end = date(year, month + 1, 1)
+    except (ValueError, TypeError):
+        return 0.0
+    rows = (
+        await db.execute(
+            select(FinanceCursorPayment).where(
+                FinanceCursorPayment.org_id == org_id,
+                FinanceCursorPayment.paid_at >= start,
+                FinanceCursorPayment.paid_at < end,
+            )
+        )
+    ).scalars().all()
+    return round(sum(float(r.amount_rub or 0) for r in rows), 2)
+
+
+async def build_cursor_block(db: AsyncSession, org_id: str = "wcb") -> dict[str, Any]:
+    plan = await get_cursor_plan(db, org_id)
+    payments = await list_cursor_payments(db, org_id, limit=100)
+    payment_dicts = [_payment_to_dict(p) for p in payments]
+    today = datetime.now(UTC).date()
+    month_key = today.strftime("%Y-%m")
+    fact_month = await cursor_fact_for_month(db, org_id, month_key)
+
+    covered_until: date | None = None
+    for p in payments:
+        if p.period_to and (covered_until is None or p.period_to > covered_until):
+            covered_until = p.period_to
+
+    last = payment_dicts[0] if payment_dicts else None
+    plan_rub = float(plan.get("plan_month_rub") or 0)
+    # Prefer fact for current month when present; else plan orientir.
+    cursor_for_totals = fact_month if fact_month > 0 else plan_rub
+
+    days_left = None
+    if covered_until:
+        days_left = (covered_until - today).days
+
+    return {
+        "plan_month_rub": plan_rub,
+        "note": plan.get("note") or "",
+        "updated_at": plan.get("updated_at"),
+        "fact_month": fact_month,
+        "cursor_month": cursor_for_totals,
+        "covered_until": covered_until.isoformat() if covered_until else None,
+        "days_left": days_left,
+        "last_payment": last,
+        "payments": payment_dicts,
+    }
+
+
+async def create_cursor_payment(
+    db: AsyncSession,
+    *,
+    org_id: str = "wcb",
+    paid_at: date,
+    amount_rub: float,
+    period_from: date | None = None,
+    period_to: date | None = None,
+    note: str = "",
+    actor_id: str | None = None,
+) -> dict[str, Any]:
+    if period_from and period_to and period_to < period_from:
+        raise ValueError("period_to earlier than period_from")
+    row = FinanceCursorPayment(
+        id=str(uuid4()),
+        org_id=org_id,
+        paid_at=paid_at,
+        amount_rub=max(0.0, round(float(amount_rub), 2)),
+        period_from=period_from,
+        period_to=period_to,
+        note=str(note or "").strip()[:500],
+        created_by=actor_id,
+    )
+    db.add(row)
+    await db.flush()
+    return _payment_to_dict(row)
+
+
+async def update_cursor_payment(
+    db: AsyncSession,
+    payment_id: str,
+    *,
+    org_id: str = "wcb",
+    paid_at: date | None = None,
+    amount_rub: float | None = None,
+    period_from: date | None = None,
+    period_to: date | None = None,
+    note: str | None = None,
+    clear_period: bool = False,
+) -> dict[str, Any]:
+    row = (
+        await db.execute(
+            select(FinanceCursorPayment).where(
+                FinanceCursorPayment.id == payment_id,
+                FinanceCursorPayment.org_id == org_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        raise KeyError(payment_id)
+    if paid_at is not None:
+        row.paid_at = paid_at
+    if amount_rub is not None:
+        row.amount_rub = max(0.0, round(float(amount_rub), 2))
+    if clear_period:
+        row.period_from = None
+        row.period_to = None
+    else:
+        if period_from is not None:
+            row.period_from = period_from
+        if period_to is not None:
+            row.period_to = period_to
+    if note is not None:
+        row.note = str(note).strip()[:500]
+    if row.period_from and row.period_to and row.period_to < row.period_from:
+        raise ValueError("period_to earlier than period_from")
+    row.updated_at = datetime.now(UTC)
+    await db.flush()
+    return _payment_to_dict(row)
+
+
+async def delete_cursor_payment(db: AsyncSession, payment_id: str, *, org_id: str = "wcb") -> bool:
+    row = (
+        await db.execute(
+            select(FinanceCursorPayment).where(
+                FinanceCursorPayment.id == payment_id,
+                FinanceCursorPayment.org_id == org_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row:
+        return False
+    await db.delete(row)
+    await db.flush()
+    return True
+
+
+# Back-compat aliases used by older router code paths
+async def get_cursor_spend(db: AsyncSession, org_id: str = "wcb") -> dict[str, Any]:
+    block = await build_cursor_block(db, org_id)
+    return {
+        "month_rub": block["cursor_month"],
+        "plan_month_rub": block["plan_month_rub"],
+        "note": block["note"],
+        "updated_at": block["updated_at"],
     }
 
 
@@ -218,32 +460,25 @@ async def put_cursor_spend(
     org_id: str = "wcb",
     actor_id: str | None = None,
 ) -> dict[str, Any]:
-    clean = {
-        "month_rub": max(0.0, round(float(month_rub), 2)),
-        "note": str(note or "").strip()[:500],
-    }
-    row = (
-        await db.execute(select(OrgSetting).where(OrgSetting.org_id == org_id, OrgSetting.key == CURSOR_KEY))
-    ).scalar_one_or_none()
-    if not row:
-        row = OrgSetting(id=str(uuid4()), org_id=org_id, key=CURSOR_KEY, value=clean)
-        db.add(row)
-    else:
-        row.value = clean
-    row.updated_by = actor_id
-    row.updated_at = datetime.now(UTC)
-    await db.flush()
+    plan = await put_cursor_plan(
+        db,
+        plan_month_rub=month_rub,
+        note=note,
+        org_id=org_id,
+        actor_id=actor_id,
+    )
     return {
-        "month_rub": clean["month_rub"],
-        "note": clean["note"],
-        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        "month_rub": plan["plan_month_rub"],
+        "plan_month_rub": plan["plan_month_rub"],
+        "note": plan["note"],
+        "updated_at": plan["updated_at"],
     }
 
 
 async def build_overview(db: AsyncSession, org_id: str = "wcb") -> dict[str, Any]:
     beget_row = await get_snapshot(db, "beget")
     regru_row = await get_snapshot(db, "regru")
-    cursor = await get_cursor_spend(db, org_id)
+    cursor = await build_cursor_block(db, org_id)
 
     beget = summarize_beget(
         beget_row.payload if beget_row else None,
@@ -257,7 +492,7 @@ async def build_overview(db: AsyncSession, org_id: str = "wcb") -> dict[str, Any
     )
 
     beget_monthly = float(beget.get("monthly_total") or 0)
-    cursor_monthly = float(cursor.get("month_rub") or 0)
+    cursor_monthly = float(cursor.get("cursor_month") or 0)
     monthly_known = round(beget_monthly + cursor_monthly, 2)
 
     return {
@@ -268,6 +503,8 @@ async def build_overview(db: AsyncSession, org_id: str = "wcb") -> dict[str, Any
             "monthly_known": monthly_known,
             "beget_month": beget_monthly,
             "cursor_month": cursor_monthly,
+            "cursor_plan": float(cursor.get("plan_month_rub") or 0),
+            "cursor_fact_month": float(cursor.get("fact_month") or 0),
             "beget_balance": beget.get("balance"),
             "regru_balance": regru.get("balance"),
             "regru_unpaid_total": regru.get("unpaid_total") or 0,
@@ -380,29 +617,36 @@ async def list_months(db: AsyncSession, org_id: str = "wcb", *, limit: int = 24)
         .scalars()
         .all()
     )
-    if not rows:
-        return []
 
     by_month: dict[str, list[FinanceDayLog]] = defaultdict(list)
     for row in rows:
         by_month[row.day.strftime("%Y-%m")].append(row)
 
+    pay_by_month: dict[str, float] = defaultdict(float)
+    for p in await list_cursor_payments(db, org_id, limit=500):
+        pay_by_month[p.paid_at.strftime("%Y-%m")] += float(p.amount_rub or 0)
+
+    keys = sorted(set(by_month.keys()) | set(pay_by_month.keys()), reverse=True)[
+        : max(1, min(limit, 120))
+    ]
     months: list[dict[str, Any]] = []
-    for key in sorted(by_month.keys(), reverse=True)[: max(1, min(limit, 120))]:
-        days = by_month[key]
-        last = days[-1]
+    for key in keys:
+        days = by_month.get(key) or []
+        last = days[-1] if days else None
+        beget_m = float(last.beget_month or 0) if last else 0.0
+        cursor_m = round(float(pay_by_month.get(key, 0)), 2)
         months.append(
             {
                 "month": key,
-                "as_of": last.day.isoformat(),
-                "beget_month": last.beget_month,
-                "cursor_month": last.cursor_month,
-                "total_month": last.total_month,
-                "beget_balance": last.beget_balance,
-                "regru_balance": last.regru_balance,
-                "regru_unpaid": last.regru_unpaid,
+                "as_of": last.day.isoformat() if last else f"{key}-01",
+                "beget_month": beget_m,
+                "cursor_month": cursor_m,
+                "total_month": round(beget_m + cursor_m, 2),
+                "beget_balance": last.beget_balance if last else None,
+                "regru_balance": last.regru_balance if last else None,
+                "regru_unpaid": float(last.regru_unpaid or 0) if last else 0.0,
                 "days_sampled": len(days),
-                "error": last.error or "",
+                "error": (last.error or "") if last else "",
             }
         )
     return months
