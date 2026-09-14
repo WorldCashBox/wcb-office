@@ -72,6 +72,19 @@ type FinanceOverview = {
   };
 };
 
+type MonthRow = {
+  month: string;
+  as_of: string;
+  beget_month: number;
+  cursor_month: number;
+  total_month: number;
+  beget_balance: number | null;
+  regru_balance: number | null;
+  regru_unpaid: number;
+  days_sampled: number;
+  error: string;
+};
+
 function formatMoney(value: number | null | undefined, currency = "₽"): string {
   if (value == null || Number.isNaN(Number(value))) return "—";
   const n = Number(value);
@@ -103,6 +116,14 @@ function formatRunway(days: number | null | undefined): string {
   return `~${(months / 12).toFixed(1)} г.`;
 }
 
+function formatMonthLabel(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  if (!y || !m) return ym;
+  const d = new Date(Date.UTC(y, m - 1, 1));
+  const label = d.toLocaleDateString("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 function latestFetched(overview: FinanceOverview | null): string | null {
   if (!overview) return null;
   const stamps = [overview.beget.fetched_at, overview.regru.fetched_at].filter(Boolean) as string[];
@@ -110,14 +131,18 @@ function latestFetched(overview: FinanceOverview | null): string | null {
   return stamps.sort().at(-1) ?? null;
 }
 
+function roundMoney(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
 export default function FinancePage() {
   const [me, setMe] = useState<User | null>(null);
   const [data, setData] = useState<FinanceOverview | null>(null);
+  const [months, setMonths] = useState<MonthRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [cursorRub, setCursorRub] = useState("");
   const [cursorNote, setCursorNote] = useState("");
 
@@ -135,10 +160,15 @@ export default function FinancePage() {
       setMe(user);
       if (user.role !== "admin") {
         setData(null);
+        setMonths([]);
         return;
       }
-      const overview = await api<FinanceOverview>("/api/v1/finance/overview");
+      const [overview, monthsRes] = await Promise.all([
+        api<FinanceOverview>("/api/v1/finance/overview"),
+        api<{ months: MonthRow[] }>("/api/v1/finance/months"),
+      ]);
       applyOverview(overview);
+      setMonths(monthsRes.months || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка загрузки");
     } finally {
@@ -153,20 +183,24 @@ export default function FinancePage() {
   async function onRefresh() {
     setRefreshing(true);
     setError("");
-    setNotice("");
     try {
-      const res = await api<{ ok: boolean; overview: FinanceOverview; providers: Record<string, { ok: boolean; error: string }> }>(
-        "/api/v1/finance/refresh",
-        { method: "POST" },
-      );
+      const res = await api<{
+        ok: boolean;
+        overview: FinanceOverview;
+        months?: MonthRow[];
+        providers: Record<string, { ok: boolean; error: string }>;
+      }>("/api/v1/finance/refresh", { method: "POST" });
       applyOverview(res.overview);
+      if (res.months) setMonths(res.months);
+      else {
+        const monthsRes = await api<{ months: MonthRow[] }>("/api/v1/finance/months");
+        setMonths(monthsRes.months || []);
+      }
       if (!res.ok) {
         const bits = Object.entries(res.providers || {})
           .filter(([, v]) => !v.ok)
           .map(([k, v]) => `${k}: ${v.error || "ошибка"}`);
         setError(bits.join(" · ") || "Часть провайдеров не обновилась");
-      } else {
-        setNotice("Данные Beget и Reg.ru обновлены");
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось обновить");
@@ -179,16 +213,16 @@ export default function FinancePage() {
     e.preventDefault();
     setSaving(true);
     setError("");
-    setNotice("");
     try {
       const month_rub = Number(String(cursorRub).replace(",", "."));
       if (Number.isNaN(month_rub) || month_rub < 0) {
         throw new Error("Укажите корректную сумму Cursor");
       }
-      const cursor = await api<CursorBlock>("/api/v1/finance/cursor", {
+      const res = await api<{ cursor: CursorBlock }>("/api/v1/finance/cursor", {
         method: "PUT",
         body: JSON.stringify({ month_rub, note: cursorNote }),
       });
+      const cursor = res.cursor;
       setData((prev) =>
         prev
           ? {
@@ -202,7 +236,8 @@ export default function FinancePage() {
             }
           : prev,
       );
-      setNotice("Траты Cursor сохранены");
+      const monthsRes = await api<{ months: MonthRow[] }>("/api/v1/finance/months");
+      setMonths(monthsRes.months || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось сохранить");
     } finally {
@@ -231,9 +266,7 @@ export default function FinancePage() {
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="fin">
         <div className="fin__toolbar">
-          <p className="fin__meta muted">
-            Обновлено: {formatWhen(latestFetched(data))}
-          </p>
+          <p className="fin__meta muted">Обновлено: {formatWhen(latestFetched(data))}</p>
           <button
             className="btn btn-primary"
             type="button"
@@ -247,11 +280,6 @@ export default function FinancePage() {
         {error ? (
           <p className="error" role="alert">
             {error}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className="fin__notice" role="status">
-            {notice}
           </p>
         ) : null}
 
@@ -268,9 +296,7 @@ export default function FinancePage() {
               <div className="fin-stat">
                 <span className="fin-stat__label">Баланс Beget</span>
                 <strong className="fin-stat__value">{formatMoney(totals?.beget_balance)}</strong>
-                <span className="fin-stat__hint">
-                  хватит {formatRunway(beget?.runway_days)}
-                </span>
+                <span className="fin-stat__hint">хватит {formatRunway(beget?.runway_days)}</span>
               </div>
               <div className="fin-stat">
                 <span className="fin-stat__label">Баланс Reg.ru</span>
@@ -283,6 +309,53 @@ export default function FinancePage() {
                     : "счетов нет"}
                 </span>
               </div>
+            </section>
+
+            <section className="fin-section">
+              <header className="fin-section__head">
+                <h2 className="fin-section__title">По месяцам</h2>
+              </header>
+              {months.length === 0 ? (
+                <p className="muted">
+                  Пока нет дневных снимков — нажмите «Обновить» или дождитесь ночного сбора.
+                </p>
+              ) : (
+                <div className="fin-table-wrap fin-months">
+                  <table className="fin-table">
+                    <thead>
+                      <tr>
+                        <th>Месяц</th>
+                        <th>Beget ₽/мес</th>
+                        <th>Cursor</th>
+                        <th>Итого</th>
+                        <th>Баланс Beget</th>
+                        <th>Баланс Reg.ru</th>
+                        <th>Неоплачено</th>
+                        <th>Дней</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {months.map((row) => (
+                        <tr key={row.month}>
+                          <td>
+                            <div className="fin-table__primary">{formatMonthLabel(row.month)}</div>
+                            <div className="fin-table__sub">на {row.as_of}</div>
+                          </td>
+                          <td className="fin-table__num">{formatMoney(row.beget_month)}</td>
+                          <td className="fin-table__num">{formatMoney(row.cursor_month)}</td>
+                          <td className="fin-table__num">
+                            <strong>{formatMoney(row.total_month)}</strong>
+                          </td>
+                          <td className="fin-table__num">{formatMoney(row.beget_balance)}</td>
+                          <td className="fin-table__num">{formatMoney(row.regru_balance)}</td>
+                          <td className="fin-table__num">{formatMoney(row.regru_unpaid)}</td>
+                          <td className="fin-table__num">{row.days_sampled}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
 
             <section className="fin-section">
@@ -455,8 +528,4 @@ export default function FinancePage() {
       </div>
     </Shell>
   );
-}
-
-function roundMoney(n: number): number {
-  return Math.round(n * 100) / 100;
 }

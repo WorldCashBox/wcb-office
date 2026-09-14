@@ -1,8 +1,8 @@
 import enum
-from datetime import datetime
+from datetime import date, datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -228,6 +228,29 @@ class IntegrationSnapshot(Base):
     provider: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class FinanceDayLog(Base):
+    """Daily finance snapshot for monthly aggregation (Beget / Reg.ru / Cursor)."""
+
+    __tablename__ = "finance_day_logs"
+    __table_args__ = (UniqueConstraint("org_id", "day", name="uq_finance_day_logs_org_day"),)
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", index=True)
+    day: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    beget_balance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    beget_month: Mapped[float] = mapped_column(Float, default=0.0)
+    regru_balance: Mapped[float | None] = mapped_column(Float, nullable=True)
+    regru_unpaid: Mapped[float] = mapped_column(Float, default=0.0)
+    cursor_month: Mapped[float] = mapped_column(Float, default=0.0)
+    total_month: Mapped[float] = mapped_column(Float, default=0.0)
+    source: Mapped[str] = mapped_column(String(50), default="refresh")
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

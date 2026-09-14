@@ -1,0 +1,25 @@
+name: Finance day log
+
+on:
+  schedule:
+    # 03:15 UTC ≈ morning Yekaterinburg (UTC+5)
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  day-log:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record finance day log
+        env:
+          FINANCE_CRON_SECRET: ${{ secrets.FINANCE_CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FINANCE_CRON_SECRET:-}" ]; then
+            echo "FINANCE_CRON_SECRET is not set in repo secrets" >&2
+            exit 1
+          fi
+          curl -fsS -X POST \
+            "https://office.worldcashbox.ru/api/v1/finance/cron/day-log" \
+            -H "X-Cron-Secret: ${FINANCE_CRON_SECRET}" \
+            -H "Accept: application/json"

@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # Central file blobs (KB attachments). Prod: durable path outside git tree.
     files_upload_dir: str = str(ROOT_DIR / "data" / "uploads")
 
+    # Daily finance day-log cron (GHA → POST /finance/cron/day-log)
+    finance_cron_secret: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in ("production", "prod")

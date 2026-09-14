@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from collections import defaultdict
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import IntegrationSnapshot, OrgSetting
+from app.models import FinanceDayLog, IntegrationSnapshot, OrgSetting
 from app.services import beget as beget_svc
 from app.services import integration_alerts
 from app.services import regru as regru_svc
@@ -260,3 +261,114 @@ async def refresh_providers(db: AsyncSession) -> dict[str, Any]:
                 "error": str(exc)[:500],
             }
     return results
+
+
+def _day_log_to_dict(row: FinanceDayLog) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "day": row.day.isoformat(),
+        "beget_balance": row.beget_balance,
+        "beget_month": row.beget_month,
+        "regru_balance": row.regru_balance,
+        "regru_unpaid": row.regru_unpaid,
+        "cursor_month": row.cursor_month,
+        "total_month": row.total_month,
+        "source": row.source,
+        "error": row.error or "",
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+async def record_day_log(
+    db: AsyncSession,
+    org_id: str = "wcb",
+    *,
+    source: str = "refresh",
+    refresh: bool = False,
+    day: date | None = None,
+) -> dict[str, Any]:
+    """Upsert today's finance numbers from live snapshots (+ optional provider refresh)."""
+    provider_results: dict[str, Any] | None = None
+    if refresh:
+        provider_results = await refresh_providers(db)
+
+    overview = await build_overview(db, org_id)
+    totals = overview.get("totals") or {}
+    beget = overview.get("beget") or {}
+    regru = overview.get("regru") or {}
+
+    errors: list[str] = []
+    if beget.get("error"):
+        errors.append(f"beget: {beget['error']}")
+    if regru.get("error"):
+        errors.append(f"regru: {regru['error']}")
+    if provider_results:
+        for name, meta in provider_results.items():
+            if isinstance(meta, dict) and not meta.get("ok") and meta.get("error"):
+                errors.append(f"{name}: {meta['error']}")
+
+    target_day = day or datetime.now(UTC).date()
+    row = (
+        await db.execute(
+            select(FinanceDayLog).where(FinanceDayLog.org_id == org_id, FinanceDayLog.day == target_day)
+        )
+    ).scalar_one_or_none()
+    if not row:
+        row = FinanceDayLog(id=str(uuid4()), org_id=org_id, day=target_day)
+        db.add(row)
+
+    row.beget_balance = _num(totals.get("beget_balance"))
+    row.beget_month = float(totals.get("beget_month") or 0)
+    row.regru_balance = _num(totals.get("regru_balance"))
+    row.regru_unpaid = float(totals.get("regru_unpaid_total") or 0)
+    row.cursor_month = float(totals.get("cursor_month") or 0)
+    row.total_month = float(totals.get("monthly_known") or 0)
+    row.source = source
+    row.error = " · ".join(errors)[:1000]
+    row.updated_at = datetime.now(UTC)
+    await db.flush()
+
+    out = _day_log_to_dict(row)
+    if provider_results is not None:
+        out["providers"] = provider_results
+    return out
+
+
+async def list_months(db: AsyncSession, org_id: str = "wcb", *, limit: int = 24) -> list[dict[str, Any]]:
+    rows = list(
+        (
+            await db.execute(
+                select(FinanceDayLog)
+                .where(FinanceDayLog.org_id == org_id)
+                .order_by(FinanceDayLog.day.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not rows:
+        return []
+
+    by_month: dict[str, list[FinanceDayLog]] = defaultdict(list)
+    for row in rows:
+        by_month[row.day.strftime("%Y-%m")].append(row)
+
+    months: list[dict[str, Any]] = []
+    for key in sorted(by_month.keys(), reverse=True)[: max(1, min(limit, 120))]:
+        days = by_month[key]
+        last = days[-1]
+        months.append(
+            {
+                "month": key,
+                "as_of": last.day.isoformat(),
+                "beget_month": last.beget_month,
+                "cursor_month": last.cursor_month,
+                "total_month": last.total_month,
+                "beget_balance": last.beget_balance,
+                "regru_balance": last.regru_balance,
+                "regru_unpaid": last.regru_unpaid,
+                "days_sampled": len(days),
+                "error": last.error or "",
+            }
+        )
+    return months

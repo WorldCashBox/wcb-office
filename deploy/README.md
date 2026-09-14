@@ -41,6 +41,17 @@ bash /opt/wcb-office/deploy/server-deploy.sh
 Seed (`scripts/seed.py`) при деплое подтягивает логины/пароли Beget · Reg.ru · СБИС · Wazzup (кабинет) из `secrets/*` в зашифрованный Access.
 Также `ensure_schema` добавляет колонки паспорта (`summary` / `purpose` / `stack_order`) и таблицы `mailing_*` без Alembic.
 Новые таблицы `files` / `file_links` создаёт `create_all` на старте API.
+Таблица `finance_day_logs` — тоже через `create_all` (дневные снимки для вкладки Финансы).
+
+## Финансы · дневной лог
+
+Ночной сбор: GitHub Actions `finance-day-log.yml` → `POST /api/v1/finance/cron/day-log`.
+
+1. Сгенерировать секрет и прописать **одинаково**:
+   - на VPS в `/opt/wcb-office/.env`: `FINANCE_CRON_SECRET=…`
+   - в GitHub secrets репо `wcb-office`: `FINANCE_CRON_SECRET`
+2. Перезапустить API: `pm2 restart wcb-office-api --update-env`
+3. Без секрета cron вернёт 503; ручной «Обновить» на `/finance` всё равно пишет день.
 
 ## Файлы (KB + Kanban)
 

@@ -7191,15 +7191,6 @@ html[data-theme="dark"] .audit-pill--reveal {
   font-size: 0.9rem;
 }
 
-.fin__notice {
-  margin: 0;
-  padding: 0.7rem 0.9rem;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--ok) 12%, var(--surface));
-  color: var(--ink);
-  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
-}
-
 .fin-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
@@ -7390,7 +7381,16 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
   font-size: 0.85rem;
 }
 
+.fin-months {
+  margin-top: 0.15rem;
+}
+
 @media (max-width: 720px) {
+  .fin-months .fin-table th:nth-child(n + 5),
+  .fin-months .fin-table td:nth-child(n + 5) {
+    display: none;
+  }
+
   .fin-cursor {
     align-items: stretch;
   }
