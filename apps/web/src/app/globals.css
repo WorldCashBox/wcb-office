@@ -7170,3 +7170,232 @@ html[data-theme="dark"] .audit-pill--reveal {
     justify-content: space-between;
   }
 }
+
+/* Finance */
+.fin {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 56rem;
+}
+
+.fin__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fin__meta {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.fin__notice {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ok) 12%, var(--surface));
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+}
+
+.fin-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+  gap: 0.75rem;
+}
+
+.fin-stat {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.fin-stat__label {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.fin-stat__value {
+  font-size: 1.35rem;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.fin-stat__hint {
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+}
+
+.fin-stat__hint.is-warn,
+.fin-kpis strong.is-warn {
+  color: var(--danger);
+}
+
+.fin-section {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem 1.1rem 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.fin-section__head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.fin-section__title {
+  margin: 0;
+  font-size: 1.1rem;
+  letter-spacing: -0.02em;
+}
+
+.fin-badge {
+  display: inline-block;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fin-badge--danger {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+}
+
+.fin-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.fin-kpis__label {
+  display: block;
+  margin-bottom: 0.15rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.fin-kpis strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.fin-plan,
+.fin-lead {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.fin-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.fin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.fin-table th,
+.fin-table td {
+  padding: 0.6rem 0.7rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.fin-table th {
+  font-weight: 600;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  background: var(--surface-muted);
+}
+
+.fin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.fin-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--brand-100) 35%, var(--surface));
+}
+
+.fin-table tbody tr.is-warn-row td {
+  background: color-mix(in srgb, #fef3c7 50%, var(--surface));
+}
+
+html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
+  background: color-mix(in srgb, #78350f 26%, var(--surface));
+}
+
+.fin-table__primary {
+  font-weight: 600;
+}
+
+.fin-table__sub {
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.fin-table__mono,
+.fin-table__num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fin-cursor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.fin-cursor__field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 8rem;
+}
+
+.fin-cursor__field span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.fin-cursor__field--grow {
+  flex: 1 1 14rem;
+}
+
+.fin-cursor__updated {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 720px) {
+  .fin-cursor {
+    align-items: stretch;
+  }
+
+  .fin-cursor .btn-primary {
+    width: 100%;
+  }
+}

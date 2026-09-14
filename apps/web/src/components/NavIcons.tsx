@@ -171,6 +171,17 @@ export function IconAudit(props: IconProps = {}) {
   );
 }
 
+export function IconFinance(props: IconProps = {}) {
+  return (
+    <svg {...stroke(props)}>
+      <rect x="4" y="5.5" width="16" height="13" rx="2" stroke="currentColor" strokeWidth={sw} />
+      <path d="M4 10h16" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+      <circle cx="8" cy="14.5" r="1.15" fill="currentColor" stroke="none" />
+      <path d="M12 13.5h5.5" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** External module: opens another product / tab. */
 export function IconExternal(props: IconProps = {}) {
   return (

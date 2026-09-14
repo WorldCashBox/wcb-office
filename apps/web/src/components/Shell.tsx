@@ -14,6 +14,7 @@ import {
   IconChat,
   IconContent,
   IconExternal,
+  IconFinance,
   IconKnowledge,
   IconLeads,
   IconMailings,
@@ -140,6 +141,15 @@ const NAV: NavItem[] = [
     label: "Чат",
     icon: IconChat,
     external: true,
+  },
+  {
+    id: "finance",
+    href: "/finance",
+    label: "Финансы",
+    icon: IconFinance,
+    external: false,
+    adminOnly: true,
+    match: (p) => p.startsWith("/finance"),
   },
   {
     id: "users",
