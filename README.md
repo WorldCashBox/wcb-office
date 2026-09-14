@@ -50,6 +50,8 @@ npm run dev
 - [docs/auth-contract.md](docs/auth-contract.md) — JWT claims, cookies, проверка в Hub/Kanban
 - [docs/sku-modules.md](docs/sku-modules.md) — sellable vs internal_only
 - [docs/dogfood-tenant.md](docs/dogfood-tenant.md) — связь с modular CRM PRD
+- [docs/adr/0001-sites-cms-product-boundaries.md](docs/adr/0001-sites-cms-product-boundaries.md) — границы Sites CMS, Content Hub, Site Chat и Office
+- [docs/sites-cms-source-of-truth.md](docs/sites-cms-source-of-truth.md) — владельцы данных, направления синхронизации и правила конфликтов
 
 ## Модули
 
