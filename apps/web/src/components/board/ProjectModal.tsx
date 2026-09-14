@@ -13,7 +13,12 @@ import { useBoard } from "./BoardProvider";
 import { CompactCrossLinks } from "@/components/kb/CompactCrossLinks";
 import { api } from "@/lib/api";
 import { PROJECT_STATUSES, type ProjectStatus } from "@/lib/kanban/types";
-import { getCardProjectIds, isProjectArchived, sortProjectsByOrder } from "@/lib/kanban/utils";
+import {
+  getCardProjectIds,
+  isProjectArchived,
+  normalizeProjectUrl,
+  sortProjectsByOrder,
+} from "@/lib/kanban/utils";
 import type { KbProjectLink, Project } from "@/lib/kb";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -47,6 +52,7 @@ export function ProjectModal() {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [kbProjects, setKbProjects] = useState<Project[]>([]);
   const [kbLinkIds, setKbLinkIds] = useState<string[]>([]);
   const [savingKbLinks, setSavingKbLinks] = useState(false);
@@ -80,6 +86,7 @@ export function ProjectModal() {
       setStatus("active");
       setConfirmDelete(false);
       setCreating(false);
+      setCreateError(null);
       setKbLinkIds([]);
       return;
     }
@@ -186,15 +193,26 @@ export function ProjectModal() {
   async function handleCreate() {
     const trimmed = title.trim();
     if (!trimmed || creating) return;
+    const normalizedUrl = normalizeProjectUrl(url);
+    if (normalizedUrl) {
+      try {
+        new URL(normalizedUrl);
+      } catch {
+        setCreateError("Проверьте ссылку: нужен адрес вида https://example.com");
+        return;
+      }
+    }
+    setCreateError(null);
     setCreating(true);
     const id = await addProject({
       title: trimmed,
       description: description.trim() || null,
-      url: url.trim() || null,
+      url: normalizedUrl,
       status: "active",
     });
     setCreating(false);
     if (id) selectProject(id);
+    else setCreateError("Не удалось создать проект");
   }
 
   async function handleArchiveToggle() {
@@ -390,10 +408,14 @@ export function ProjectModal() {
                 <input
                   className="input"
                   value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://"
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (createError) setCreateError(null);
+                  }}
+                  placeholder="https://example.com"
                 />
               </label>
+              {createError ? <p className="muted" style={{ color: "#fca5a5" }}>{createError}</p> : null}
               <button
                 type="button"
                 className="btn btn-primary"
@@ -468,10 +490,13 @@ export function ProjectModal() {
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   onBlur={() => {
-                    const next = url.trim() || null;
-                    if (next !== (project.url ?? null)) void savePatch({ url: next });
+                    const next = normalizeProjectUrl(url);
+                    if (next !== (project.url ?? null)) {
+                      setUrl(next ?? "");
+                      void savePatch({ url: next });
+                    }
                   }}
-                  placeholder="https://"
+                  placeholder="https://example.com"
                 />
               </label>
 

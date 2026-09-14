@@ -28,6 +28,7 @@ import {
   dueState,
   getCardProjectIds,
   normalizePriority,
+  normalizeProjectUrl,
   sortCardsByPriority,
 } from "@/lib/kanban/utils";
 
@@ -683,10 +684,22 @@ export function BoardProvider({
         body: JSON.stringify({
           boardId: boardRef.current.id,
           ...data,
+          url: normalizeProjectUrl(data.url),
         }),
       });
       if (!res.ok) {
-        apiError("Не удалось создать проект");
+        let message = "Не удалось создать проект";
+        try {
+          const body = (await res.json()) as {
+            error?: { fieldErrors?: { url?: string[] } };
+          };
+          if (body.error?.fieldErrors?.url?.length) {
+            message = "Проверьте ссылку: нужен адрес вида https://example.com";
+          }
+        } catch {
+          /* keep default */
+        }
+        apiError(message);
         return null;
       }
       const created = (await res.json()) as ProjectData;
@@ -709,18 +722,31 @@ export function BoardProvider({
       patch: Partial<Pick<ProjectData, "title" | "description" | "url" | "status" | "color">>,
     ) => {
       const snapshot = boardRef.current;
+      const body =
+        "url" in patch ? { ...patch, url: normalizeProjectUrl(patch.url) } : patch;
       replaceBoard((b) => ({
         ...b,
-        projects: b.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+        projects: b.projects.map((p) => (p.id === id ? { ...p, ...body } : p)),
       }));
       const res = await kanbanFetch(`projects/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
+        body: JSON.stringify(body),
       });
       if (!res.ok) {
         restoreBoard(snapshot);
-        apiError();
+        let message = "Не удалось сохранить изменения";
+        try {
+          const errBody = (await res.json()) as {
+            error?: { fieldErrors?: { url?: string[] } };
+          };
+          if (errBody.error?.fieldErrors?.url?.length) {
+            message = "Проверьте ссылку: нужен адрес вида https://example.com";
+          }
+        } catch {
+          /* keep default */
+        }
+        apiError(message);
         return false;
       }
       return true;
