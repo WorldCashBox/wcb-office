@@ -143,12 +143,16 @@ def _normalize_cloud_service(row: dict[str, Any]) -> dict[str, Any]:
         or row.get("configuration_id")
         or ""
     )
+    price = _safe_float(row.get("price_month"))
+    if price is None:
+        price = _safe_float(cfg.get("price_month"))
     return {
         "id": str(row.get("id") or ""),
         "name": str(name),
         "status": str(row.get("status") or row.get("state") or ""),
         "config": str(config_label),
         "type": str(row.get("type") or row.get("service_type") or cfg.get("group") or "cloud"),
+        "price_month": price,
         "raw": row,
     }
 

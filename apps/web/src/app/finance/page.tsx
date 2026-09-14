@@ -20,10 +20,13 @@ type BegetBlock = {
   balance: number | null;
   plan: string;
   rate_month: number | null;
+  hosting_month: number | null;
   vps_month: number;
+  cloud_month: number;
   monthly_total: number;
   runway_days: number | null;
   servers: BegetServer[];
+  cloud_services?: { id: string; name: string; status: string; type: string; price_month: number | null }[];
   count: number;
   partial_errors: string[];
 };
@@ -178,16 +181,20 @@ function LiveProviders({
             <strong>{formatMoney(beget.balance)}</strong>
           </div>
           <div>
-            <span className="fin-kpis__label">Хостинг / мес</span>
-            <strong>{formatMoney(beget.rate_month)}</strong>
+            <span className="fin-kpis__label">Итого / мес</span>
+            <strong>{formatMoney(beget.monthly_total)}</strong>
           </div>
           <div>
             <span className="fin-kpis__label">VPS / мес</span>
             <strong>{formatMoney(beget.vps_month)}</strong>
           </div>
           <div>
-            <span className="fin-kpis__label">Итого / мес</span>
-            <strong>{formatMoney(beget.monthly_total)}</strong>
+            <span className="fin-kpis__label">Cloud DB / мес</span>
+            <strong>{formatMoney(beget.cloud_month)}</strong>
+          </div>
+          <div>
+            <span className="fin-kpis__label">Хостинг + IP / мес</span>
+            <strong>{formatMoney(beget.hosting_month)}</strong>
           </div>
           <div>
             <span className="fin-kpis__label">Хватит на</span>
@@ -195,6 +202,30 @@ function LiveProviders({
           </div>
         </div>
         {beget.plan ? <p className="muted fin-plan">Тариф: {beget.plan}</p> : null}
+        {(beget.cloud_services?.length || 0) > 0 ? (
+          <div className="fin-table-wrap">
+            <table className="fin-table">
+              <thead>
+                <tr>
+                  <th>Облако</th>
+                  <th>Тип</th>
+                  <th>Статус</th>
+                  <th>₽/мес</th>
+                </tr>
+              </thead>
+              <tbody>
+                {beget.cloud_services!.map((c) => (
+                  <tr key={c.id || c.name}>
+                    <td className="fin-table__primary">{c.name}</td>
+                    <td>{c.type || "—"}</td>
+                    <td>{c.status || "—"}</td>
+                    <td className="fin-table__num">{formatMoney(c.price_month)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
         {beget.servers.length > 0 ? (
           <div className="fin-table-wrap">
             <table className="fin-table">

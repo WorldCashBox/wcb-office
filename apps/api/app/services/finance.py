@@ -73,9 +73,12 @@ def summarize_beget(payload: dict[str, Any] | None, *, fetched_at: datetime | No
     data = payload or {}
     account = data.get("account") if isinstance(data.get("account"), dict) else {}
     items_raw = data.get("items") if isinstance(data.get("items"), list) else []
+    cloud_raw = data.get("cloud_services") if isinstance(data.get("cloud_services"), list) else []
 
     balance = _num(account.get("balance"))
-    rate_month = _num(account.get("rate_month")) or 0.0
+    # Beget classic user_rate_month is the FULL account burn (hosting+VPS+IP+cloud), not hosting alone.
+    account_rate = _num(account.get("rate_month"))
+
     servers: list[dict[str, Any]] = []
     vps_sum = 0.0
     for row in items_raw:
@@ -95,7 +98,35 @@ def summarize_beget(payload: dict[str, Any] | None, *, fetched_at: datetime | No
             }
         )
 
-    monthly = rate_month + vps_sum
+    cloud_services: list[dict[str, Any]] = []
+    cloud_sum = 0.0
+    for row in cloud_raw:
+        if not isinstance(row, dict):
+            continue
+        price = _num(row.get("price_month"))
+        if price is None and isinstance(row.get("raw"), dict):
+            price = _num(row["raw"].get("price_month"))
+        if price is not None:
+            cloud_sum += price
+        cloud_services.append(
+            {
+                "id": str(row.get("id") or ""),
+                "name": str(row.get("name") or "—"),
+                "status": str(row.get("status") or ""),
+                "type": str(row.get("type") or ""),
+                "price_month": price,
+            }
+        )
+
+    parts_sum = round(vps_sum + cloud_sum, 2)
+    if account_rate is not None and account_rate > 0:
+        monthly = round(account_rate, 2)
+        # Remainder ≈ shared hosting + dedicated IPs (not priced separately in VPS list).
+        other_month = round(max(0.0, monthly - parts_sum), 2)
+    else:
+        other_month = None
+        monthly = parts_sum
+
     runway_days: float | None = None
     if balance is not None and monthly > 0:
         runway_days = round((balance / monthly) * 30, 1)
@@ -106,11 +137,14 @@ def summarize_beget(payload: dict[str, Any] | None, *, fetched_at: datetime | No
         "error": error or "",
         "balance": balance,
         "plan": str(account.get("plan") or ""),
-        "rate_month": rate_month if rate_month else _num(account.get("rate_month")),
+        "rate_month": account_rate,
+        "hosting_month": other_month,
         "vps_month": round(vps_sum, 2),
-        "monthly_total": round(monthly, 2),
+        "cloud_month": round(cloud_sum, 2),
+        "monthly_total": monthly,
         "runway_days": runway_days,
         "servers": servers,
+        "cloud_services": cloud_services,
         "count": len(servers),
         "partial_errors": data.get("partial_errors") or [],
     }
