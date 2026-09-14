@@ -26,6 +26,9 @@
   --prio-5-bg: color-mix(in srgb, var(--danger) 12%, var(--surface));
   --due-soon: #9a3412;
   --due-soon-bg: color-mix(in srgb, #c2410c 12%, var(--surface));
+
+  /* Onest + tabular-nums reads sparse — keep figures dense office-wide */
+  --tracking-nums: -0.05em;
 }
 
 html[data-theme="dark"] {
@@ -1070,7 +1073,7 @@ html[data-theme="dark"] .dash-row__action {
 .kb-seg__n {
   margin-left: 0.2rem;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.05em;
+  letter-spacing: var(--tracking-nums);
   color: var(--muted);
   font-weight: 600;
 }
@@ -2300,7 +2303,7 @@ html[data-theme="dark"] .kb-plain-list a:hover {
   color: var(--ink);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.05em;
+  letter-spacing: var(--tracking-nums);
 }
 
 .kb-live__warn,
@@ -2476,11 +2479,11 @@ a.card-btn {
 .an-num {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
-  letter-spacing: -0.03em;
+  letter-spacing: var(--tracking-nums);
 }
 
 .an-summary .an-num {
-  letter-spacing: -0.035em;
+  letter-spacing: var(--tracking-nums);
 }
 
 .an {
@@ -7297,7 +7300,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .fin-stat__value {
   font-size: 1.35rem;
-  letter-spacing: -0.03em;
+  letter-spacing: var(--tracking-nums);
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }
@@ -7364,7 +7367,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .fin-kpis strong {
   font-size: 1rem;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-nums);
 }
 
 .fin-plan,
@@ -7486,4 +7489,33 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
   .fin-cursor .btn-primary {
     width: 100%;
   }
+}
+
+/* Dense figures office-wide (cascade last — beats weaker local tracking) */
+.an-num,
+.kb-seg__n,
+.kb-live__num,
+.kb-stack-fold__count,
+.kb-map__zoom,
+.people-seg__n,
+.people-notice__code,
+.people-row__phone,
+.audit-table__when,
+.audit-table__ip,
+.audit-table__id,
+.mailings-sender__from span,
+.board-plan__count,
+.board-digest__row-time,
+.board-cal__daynum,
+.board-cal__more,
+.board-toolbar__stats,
+.board-toolbar__count,
+.board-card__prio,
+.board-due,
+.fin-stat__value,
+.fin-kpis strong,
+.fin-table__num,
+.fin-table__mono,
+.fin-balances {
+  letter-spacing: var(--tracking-nums);
 }
