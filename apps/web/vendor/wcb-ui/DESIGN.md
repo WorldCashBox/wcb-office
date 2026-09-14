@@ -13,6 +13,7 @@ Quiet internal tools. Lime brand on a warm green-black dark theme. One family (O
 - **Onest** is the platform override of the anti-slop Google-font reject list. It is already the Office house face; keep it for cohesion across modules.
 - Mono only for data: secrets, codes, timestamps, tables.
 - Display tracking stays around `-0.03em`. Body leading is `1.5`.
+- **Figures default to proportional** (`font-variant-numeric: proportional-nums`). Do **not** use `tabular-nums` for money, KPIs, or count badges — with Onest, equal-width digits make `1` look full-width (e.g. sparse `13` in segment counters). Mild `--tracking-nums` (~`-0.02em`) is enough for density. Use tabular only if a real column of amounts must align by place value, and document why.
 
 ## Color
 

@@ -27,8 +27,8 @@
   --due-soon: #9a3412;
   --due-soon-bg: color-mix(in srgb, #c2410c 12%, var(--surface));
 
-  /* Onest + tabular-nums reads sparse — keep figures dense office-wide */
-  --tracking-nums: -0.05em;
+  /* Mild figure tracking for Onest (default is proportional-nums) */
+  --tracking-nums: -0.02em;
 }
 
 html[data-theme="dark"] {
@@ -2293,7 +2293,7 @@ html[data-theme="dark"] .kb-plain-list a:hover {
   border-bottom: 1px solid var(--border);
   font-size: 0.9rem;
   color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
 }
 
 .kb-live__sep {
@@ -2303,7 +2303,7 @@ html[data-theme="dark"] .kb-plain-list a:hover {
 .kb-live__num {
   color: var(--ink);
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   letter-spacing: var(--tracking-nums);
 }
 
@@ -2478,8 +2478,8 @@ a.card-btn {
 
 /* —— Analytics (ops console) —— */
 .an-num {
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
+  font-variant-numeric: proportional-nums lining-nums;
+  font-feature-settings: "pnum" 1, "tnum" 0;
   letter-spacing: var(--tracking-nums);
 }
 
@@ -2892,7 +2892,7 @@ html[data-theme="dark"] .an-ext:hover {
   fill: var(--muted);
   font-size: 11px;
   font-family: var(--font);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   letter-spacing: -0.03em;
 }
 
@@ -3155,7 +3155,7 @@ html[data-theme="dark"] .people-notice--password {
 .people-notice__code {
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
   font-size: 0.92rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   padding: 0.4rem 0.65rem;
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -3391,7 +3391,7 @@ html[data-theme="dark"] .people-card.is-editing {
 .people-row__phone {
   margin: 0 0 0.5rem;
   font-size: 0.88rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3564,7 +3564,7 @@ html[data-theme="dark"] .audit-table tbody tr.is-sensitive td {
 .audit-table__when {
   white-space: nowrap;
   color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
 }
 
 .audit-table__actor {
@@ -3601,7 +3601,7 @@ html[data-theme="dark"] .audit-table tbody tr.is-sensitive td {
 }
 
 .audit-table__ip {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -4231,7 +4231,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .kb-stack-fold__count {
   font-size: 0.82rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   color: var(--muted);
   font-weight: 600;
   min-width: 1.25rem;
@@ -4515,7 +4515,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .kb-map__zoom {
   display: inline-flex;
   gap: 0.25rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
 }
 
 .kb-map__zoom .btn {
@@ -4685,7 +4685,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   font-size: 9px;
   font-weight: 600;
   letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   pointer-events: none;
 }
 
@@ -5019,7 +5019,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .mailings-sender__from span {
   color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   word-break: break-all;
 }
 
@@ -5181,7 +5181,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   background: var(--brand-700);
   color: var(--btn-primary-fg);
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   font-size: 0.95rem;
 }
 
@@ -5256,7 +5256,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   margin-top: 0.15rem;
   font-size: 0.85rem;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
 }
 
 .mailings-drop {
@@ -5329,7 +5329,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .mailings-preview__email {
   color: var(--ink-secondary);
   word-break: break-all;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
 }
 
 .mailings-preview__st {
@@ -5554,7 +5554,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .board-plan__count {
   font-size: 0.85rem;
   margin-left: 0.25rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
 }
 
 .board-plan__empty-all {
@@ -5827,7 +5827,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   flex: 0 0 3.25rem;
   width: 3.25rem;
   font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   white-space: nowrap;
   text-align: right;
 }
@@ -5939,7 +5939,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .board-cal__daynum {
   font-size: 0.82rem;
   font-weight: 650;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   line-height: 1.2;
 }
 
@@ -5951,7 +5951,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   border-radius: 999px;
   font-size: 0.68rem;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   line-height: 1.15rem;
   text-align: center;
   color: var(--btn-primary-fg);
@@ -6139,7 +6139,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .board-toolbar__stats,
 .board-toolbar__count {
   font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   white-space: nowrap;
 }
 
@@ -6525,7 +6525,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   flex-shrink: 0;
   font-size: 0.7rem;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   border-radius: var(--radius-sm);
   padding: 0.1rem 0.35rem;
 }
@@ -6572,7 +6572,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .board-due {
   font-size: 0.72rem;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   border-radius: var(--radius-sm);
   padding: 0.1rem 0.35rem;
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -7236,7 +7236,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   gap: 0.15rem;
   font-size: 0.82rem;
   color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   white-space: nowrap;
 }
 
@@ -7304,7 +7304,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .fin-stat__value {
   font-size: 1.35rem;
   letter-spacing: var(--tracking-nums);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   line-height: 1.15;
 }
 
@@ -7369,7 +7369,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .fin-kpis strong {
   font-size: 1rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   letter-spacing: var(--tracking-nums);
 }
 
@@ -7436,7 +7436,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 
 .fin-table__mono,
 .fin-table__num {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums lining-nums;
   white-space: nowrap;
 }
 
@@ -7501,20 +7501,25 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
   }
 }
 
-/* Dense figures office-wide (cascade last — beats weaker local tracking) */
+/* Figures: proportional by default; mild tracking for Onest density */
 .an-num,
+.kb-seg__n,
 .kb-live__num,
 .kb-stack-fold__count,
 .kb-map__zoom,
+.people-seg__n,
 .people-notice__code,
 .people-row__phone,
 .audit-table__when,
 .audit-table__ip,
 .audit-table__id,
 .mailings-sender__from span,
+.board-plan__count,
 .board-digest__row-time,
 .board-cal__daynum,
+.board-cal__more,
 .board-toolbar__stats,
+.board-toolbar__count,
 .board-card__prio,
 .board-due,
 .fin-stat__value,
@@ -7522,16 +7527,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 .fin-table__num,
 .fin-table__mono,
 .fin-balances {
-  letter-spacing: var(--tracking-nums);
-}
-
-/* Count badges: proportional digits — tabular makes "1" look full-width */
-.people-seg__n,
-.kb-seg__n,
-.board-plan__count,
-.board-cal__more,
-.board-toolbar__count {
   font-variant-numeric: proportional-nums lining-nums;
   font-feature-settings: "pnum" 1, "tnum" 0;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking-nums);
 }
