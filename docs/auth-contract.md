@@ -63,7 +63,7 @@ fail-closed.
 |-----|------|---------|
 | Карина, Дмитрий, Иван | admin | все |
 | Валерия | manager | knowledge, content, site |
-| Алина, Александра | manager | knowledge |
+| Алина, Александра, Геля | manager | knowledge |
 
 Управление: Office UI `/users` (только admin) + API `/api/v1/users`.
 
