@@ -35,6 +35,12 @@ modules:
     base_url: https://worldcashbox.ru/admin
     menu_path: /
     description: Админка worldcashbox.ru — каталог и контент сайта
+  - id: sites
+    name: Sites CMS
+    sku: sellable
+    base_url: https://sites.worldcashbox.ru
+    menu_path: /
+    description: WCB Sites CMS — platform site registry и контент сайтов
   - id: chat
     name: Чат
     sku: sellable

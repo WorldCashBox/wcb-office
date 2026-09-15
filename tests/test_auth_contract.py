@@ -11,10 +11,11 @@ sys.path.insert(0, str(ROOT / "apps" / "api"))
 from app.config import settings  # noqa: E402
 from app.routers.users import _validate_modules  # noqa: E402
 from app.security import ALGORITHM, create_access_token, decode_token  # noqa: E402
+from app.services.modules import modules_for_user  # noqa: E402
 
 
 class SiteChatAuthContractTests(unittest.TestCase):
-    def test_access_token_has_chat_audience_and_explicit_module(self) -> None:
+    def test_access_token_has_required_audiences_and_explicit_module(self) -> None:
         user = SimpleNamespace(
             id="user-test",
             email="operator@example.test",
@@ -26,16 +27,54 @@ class SiteChatAuthContractTests(unittest.TestCase):
 
         payload = decode_token(create_access_token(user), expected_type="access")
 
-        self.assertEqual(
-            payload["aud"],
-            ["office", "hub", "kanban", "site", "chat"],
-        )
+        aud = payload["aud"]
+        self.assertIn("chat", aud)
+        self.assertIn("site", aud)
+        self.assertIn("sites", aud)
+        self.assertIn("office", aud)
         self.assertEqual(payload["modules"], ["chat"])
+        self.assertNotIn("sites", payload["modules"])
         self.assertEqual(payload["org_id"], "org-test")
+
+    def test_sites_module_appears_in_token_only_when_assigned(self) -> None:
+        with_sites = SimpleNamespace(
+            id="u1",
+            email="a@example.test",
+            name="A",
+            role="admin",
+            org_id="wcb",
+            modules=["sites"],
+        )
+        without = SimpleNamespace(
+            id="u2",
+            email="b@example.test",
+            name="B",
+            role="manager",
+            org_id="wcb",
+            modules=["site"],
+        )
+        self.assertEqual(
+            decode_token(create_access_token(with_sites), expected_type="access")["modules"],
+            ["sites"],
+        )
+        self.assertEqual(
+            decode_token(create_access_token(without), expected_type="access")["modules"],
+            ["site"],
+        )
+        self.assertIn("sites", decode_token(create_access_token(with_sites), expected_type="access")["aud"])
 
     def test_chat_module_can_be_assigned_but_is_not_implicit(self) -> None:
         self.assertEqual(_validate_modules(["chat"]), ["chat"])
         self.assertNotIn("chat", _validate_modules([]))
+
+    def test_legacy_site_module_remains_valid(self) -> None:
+        self.assertEqual(_validate_modules(["site"]), ["site"])
+        self.assertEqual(_validate_modules(["sites"]), ["sites"])
+        self.assertEqual(_validate_modules(["site", "sites"]), ["site", "sites"])
+
+    def test_modules_for_user_empty_is_fail_closed(self) -> None:
+        self.assertEqual(modules_for_user([]), [])
+        self.assertEqual(modules_for_user(None), [])
 
     def test_unknown_audience_is_rejected(self) -> None:
         token = jwt.encode(

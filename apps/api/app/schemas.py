@@ -411,3 +411,31 @@ class FileOut(BaseModel):
 class FileLinkCreate(BaseModel):
     entity_type: str
     entity_id: str
+
+
+class PlatformSiteCreate(BaseModel):
+    site_key: str = Field(min_length=1, max_length=63)
+    name: str = Field(min_length=1, max_length=255)
+    origins: dict[str, str]
+    active: bool = True
+
+
+class PlatformSitePatch(BaseModel):
+    base_registry_version: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    origins: dict[str, str] | None = None
+    active: bool | None = None
+
+
+class PlatformSiteOut(BaseModel):
+    id: str
+    org_id: str
+    site_key: str
+    name: str
+    origins: dict[str, str]
+    active: bool
+    registry_version: int
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    model_config = {"from_attributes": True}

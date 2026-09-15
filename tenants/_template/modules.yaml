@@ -12,4 +12,10 @@ modules:
     base_url: https://board.example.com
     menu_path: /
     description: Задачи команды
+  - id: sites
+    name: Sites CMS
+    sku: sellable
+    base_url: https://sites.example.com
+    menu_path: /
+    description: WCB Sites CMS — platform site registry и контент сайтов
   # CRM core modules добавляются позже (contacts, deals)

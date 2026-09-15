@@ -20,9 +20,9 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
   "name": "Имя",
   "role": "admin|manager|viewer",
   "org_id": "wcb",
-  "modules": ["knowledge", "board", "content", "analytics", "site", "chat"],
+  "modules": ["knowledge", "board", "content", "analytics", "site", "sites", "chat"],
   "iss": "https://office.worldcashbox.ru",
-  "aud": ["office", "hub", "kanban", "site", "chat"],
+  "aud": ["office", "hub", "kanban", "site", "sites", "chat"],
   "type": "access",
   "exp": 0,
   "iat": 0,
@@ -30,7 +30,7 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 }
 ```
 
-Подпись: HS256, секрет `OFFICE_JWT_SECRET` (один и тот же в Office, Hub, Kanban, site admin).
+Подпись: HS256, секрет `OFFICE_JWT_SECRET` (один и тот же в Office, Hub, Kanban, site admin, Sites CMS).
 
 ### Modules gate
 
@@ -43,11 +43,12 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 | Content Hub | `content` |
 | Kanban | `board` |
 | worldcashbox.ru/admin | `site` |
+| WCB Sites CMS | `sites` |
 | Site Chat | `chat` |
 
-Пустой `modules` в старых токенах — переходный период (не режем).
-Новые модули, включая Site Chat, не применяют это исключение и проверяют свой id
-fail-closed.
+`site` и `sites` — разные module ids: legacy-админка vs новый Sites CMS.
+Пустой список `modules` (в т.ч. в Office menu/`modules_for_user`) означает **нет модулей**, а не «все модули».
+Проверка `aud` — по membership нужного audience, не по равенству полному списку issuer.
 
 ### Role vs secrets
 
@@ -83,7 +84,7 @@ fail-closed.
 
 1. Прочитать cookie `wcb_access` **или** `Authorization: Bearer`.
 2. `jwt.verify` с `OFFICE_JWT_SECRET`, algorithm HS256.
-3. Проверить `type === "access"`, `aud` содержит своё приложение (`hub` / `kanban` / `office` / `site` / `chat`).
+3. Проверить `type === "access"`, `aud` содержит своё приложение (`hub` / `kanban` / `office` / `site` / `sites` / `chat`).
 4. Проверить `modules` содержит нужный module id.
 5. Смапить `sub` или `email` на локального пользователя; при отсутствии — создать stub или отказать.
 6. Нет валидной сессии → redirect на `{OFFICE_URL}/login?next={return_url}` (абсолютный URL на `*.worldcashbox.ru` допустим).

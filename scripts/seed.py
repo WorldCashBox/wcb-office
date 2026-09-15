@@ -29,6 +29,7 @@ from app.models import (  # noqa: F401
     MailingSendLog,
     OrgSetting,
     PartnerLeadEvent,
+    PlatformSite,
     Project,
     ProjectBoardLink,
     Resource,
@@ -340,6 +341,15 @@ async def main() -> None:
             if changed:
                 u.modules = mods
                 print(f"Updated modules for {u.email}: {mods}")
+
+        from app.services.platform_sites import ensure_worldcashbox_seed
+
+        seeded_site = await ensure_worldcashbox_seed(db)
+        await db.commit()
+        print(
+            f"Platform site seed: {seeded_site.site_key} "
+            f"(org={seeded_site.org_id}, version={seeded_site.registry_version})"
+        )
 
         async def ensure_cp(
             name: str,

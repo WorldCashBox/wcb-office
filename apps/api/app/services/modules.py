@@ -27,8 +27,8 @@ def load_modules() -> list[ModuleOut]:
 
 
 def modules_for_user(allowed: list[str] | None) -> list[ModuleOut]:
-    all_mods = load_modules()
+    """Return modules granted to the user. Empty/None grant means no modules."""
     if not allowed:
-        return all_mods
+        return []
     allowed_set = set(allowed)
-    return [m for m in all_mods if m.id in allowed_set]
+    return [m for m in load_modules() if m.id in allowed_set]

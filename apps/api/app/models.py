@@ -406,6 +406,27 @@ class PartnerLeadEvent(Base):
     )
 
 
+class PlatformSite(Base):
+    """Tenant-scoped platform site identity for WCB Sites CMS (module `sites`)."""
+
+    __tablename__ = "platform_sites"
+    __table_args__ = (
+        UniqueConstraint("org_id", "site_key", name="uq_platform_sites_org_site_key"),
+    )
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    site_key: Mapped[str] = mapped_column(String(63), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    origins: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    registry_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class AuditEvent(Base):
     """Append-only action log (who / what / when). Do not update or delete rows."""
 
