@@ -44,7 +44,7 @@
 | CMS Revision | Sites CMS | Preview и release builder | CMS internal | Revision неизменяема после создания; изменение создаёт следующую revision |
 | CMS Release и publish audit | Sites CMS | Site adapter status, Office notifications | CMS → Site → acknowledgement | `release_id` идемпотентен; checksum mismatch означает failure; rollback повторно применяет предыдущий release |
 | Фактически применённая версия сайта | Site runtime сообщает, CMS хранит observed state | CMS reconciliation UI | Site → CMS acknowledgement/health | Несовпадение desired и observed помечается drift; success без acknowledgement запрещён |
-| CMS media asset для страниц/каталога | Sites CMS | Site renderer через immutable URL или release reference | CMS → object storage/CDN → Site | Asset нельзя физически удалить, пока на него ссылается release; замена создаёт новый asset/version |
+| CMS media asset для страниц/каталога | Sites CMS | Site renderer через immutable URL или release reference | CMS → provider-neutral storage adapter (Beget S3 managed v1; customer S3/MinIO/local profiles) → Site | Asset нельзя физически удалить, пока на него ссылается release; замена создаёт новый asset/version |
 | Исходный media asset редакционной статьи | Content Hub | CMS release snapshot и Site renderer | Hub → publish connector | CMS не становится редактором оригинала; опубликованная ссылка/копия должна быть immutable для release |
 | Chat site provisioning и widget configuration | Site Chat | CMS connection tile, Site runtime loader | Chat → Site integration | CMS не меняет конфигурацию Chat напрямую без его API; недоступность Chat не блокирует публикацию сайта |
 | Диалоги, visitor identity, сообщения, attachments | Site Chat | CRM/webhook projections по отдельному контракту | Chat internal → adapters | CMS не хранит и не удаляет chat history; retention и recovery принадлежат Chat |
@@ -62,7 +62,7 @@
 | Остаток, наличие и время обновления остатка | СБИС | read-only; ручной override только отдельным будущим решением |
 | Название для витрины | CMS | импорт может предложить изменение, но не применяет его скрыто после первоначального mapping |
 | Описание и характеристики для витрины | CMS | ручная редактура с revisions |
-| Категория и подкатегория | Open decision до реализации connector | требуется отдельное правило owner/rule-derived |
+| Категория и подкатегория | CMS | СБИС/правило создаёт proposal для mapping; применение требует подтверждения; последующий импорт не меняет подтверждённое значение |
 | Изображения для витрины | CMS | импортируемое изображение создаёт asset/proposal; опубликованная версия контролируется CMS |
 | SEO title, description, slug | CMS | versioned, с уникальностью slug в рамках site и content type |
 | Видимость и merchandising order | CMS | не перезаписывается импортом |
@@ -98,12 +98,11 @@
 - несовместимая schema version блокирует публикацию до миграции;
 - out-of-band drift обнаруживается и виден оператору.
 
-## Нерешённые пункты до технического дизайна
+## Оставшиеся технические решения
 
 1. Где физически реализовать platform site registry: внутри Office API или отдельным малым control-plane service.
-2. Кто владеет категорией товара после импорта СБИС: CMS, ERP или детерминированное правило.
-3. Формат schema manifest и правила backward compatibility.
-4. Push или pull transport для release delivery.
-5. Object storage и политика immutable media URL.
-6. Состав первой редактируемой page schema для `worldcashbox.ru`.
-7. Нужен ли отдельный approval role или достаточно scoped permission `publish`.
+2. Детальный формат registry API и provisioning reconciliation.
+3. Формализация backward compatibility JSON Schema manifest.
+4. Credentials/rotation contract для Beget S3 и customer-owned storage.
+5. Retention сроки revisions, releases и orphaned media.
+6. Нужен ли отдельный approval role или достаточно scoped permission `publish`.

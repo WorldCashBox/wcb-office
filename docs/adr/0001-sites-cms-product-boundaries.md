@@ -1,6 +1,6 @@
 # ADR-0001: Границы WCB Sites CMS и соседних модулей
 
-- Статус: Proposed
+- Статус: Accepted
 - Дата: 2026-09-15
 - Область: WCB Platform, Office, Sites CMS, Content Hub, Site Chat
 - Связанная матрица: [Sites CMS source-of-truth matrix](../sites-cms-source-of-truth.md)
@@ -127,6 +127,8 @@ Renderer и layout остаются в репозитории сайта. CMS у
 - ERP владеет ценами, остатками и внешними идентификаторами импортируемого товара;
 - сайт владеет renderer'ом, шаблонами и executable code, но не правит опубликованный контент вне согласованного контракта.
 
+Категория и подкатегория товара относятся к CMS-owned presentation. СБИС или детерминированное правило может создать proposal для первичного mapping, но не может скрыто заменить уже подтверждённое значение.
+
 Полная детализация и правила конфликтов находятся в source-of-truth matrix.
 
 ### 6. Публикация происходит через immutable release
@@ -182,10 +184,12 @@ CMS принимает только валидный Office access token с:
 2. Office SSO с module id `sites` и fail-closed проверками;
 3. entries, revisions, draft/approve/publish и audit;
 4. preview и rollback через release contract;
-5. `site_settings` или один ограниченный `page_content`;
+5. `site_settings` и редактируемый контент всех существующих публичных страниц через фиксированные versioned page-family manifests;
 6. promotions и media;
-7. полевая политика СБИС для каталога;
+7. полевая политика СБИС для каталога, где category является CMS-owned, а импорт создаёт proposal;
 8. миграция категорий и товарной презентации после проверки политики импорта.
+
+Поставка может идти последовательными migration batches, но продуктовый scope первой версии не ограничивается главной страницей. CMS не создаёт и не удаляет секции, не меняет их порядок, routes или layout.
 
 Не входят в первую вертикаль:
 
@@ -242,11 +246,11 @@ CMS принимает только валидный Office access token с:
 
 Этот ADR намеренно не выбирает:
 
-- конкретную СУБД и object storage;
 - формат schema manifest (JSON Schema, Zod-derived или иной);
 - pull или push transport внутри release adapter;
 - модель тарификации;
-- точный набор полей первой page schema;
 - поставщика CDN/media transformations.
+
+PostgreSQL выбран в technical design. Managed storage v1 — Beget S3 за provider-neutral S3 interface; self-hosted deployment сможет использовать customer-owned S3/MinIO или local filesystem adapter. Точный field manifest `worldcashbox@1` ведётся отдельным версионированным контрактом.
 
 Эти решения принимаются в техническом дизайне после утверждения границ и первой вертикали.

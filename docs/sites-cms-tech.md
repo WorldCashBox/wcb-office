@@ -1,6 +1,6 @@
 # Technical Design: WCB Sites CMS
 
-> Status: DRAFT v0.1
+> Status: DRAFT v0.2
 >
 > Date: 2026-09-15
 >
@@ -17,7 +17,7 @@
 - PostgreSQL: canonical state;
 - Redis: queue coordination/cache, не источник истины;
 - worker: publish, reconciliation, import и media jobs;
-- S3-compatible object storage через provider-neutral adapter;
+- managed Beget S3 для первой production-инсталляции через provider-neutral adapter;
 - отдельный site adapter package/contract.
 
 ```mermaid
@@ -105,6 +105,8 @@ OutboxEvent(id, org_id, topic, aggregate_id, payload, status, attempts, availabl
 ```
 
 `ui_schema` выбирает только allowlisted widgets; произвольный JavaScript запрещён. Manifest подписывается/версионируется вместе с adapter contract. API повторно валидирует payload независимо от UI.
+
+Первый renderer contract — `worldcashbox@1`. Он использует небольшие page-family schemas и route-specific manifests вместо одного универсального page type. Route, section keys/order и renderer component locked. Полная карта: [worldcashbox manifest v0](sites-cms-worldcashbox-manifest-v0.md).
 
 ## 6. API outline
 
@@ -228,6 +230,9 @@ Redis ускоряет wake-up, но потеря Redis не теряет outbox
 - Storage key включает tenant/site/asset/version, но не пользовательский filename.
 - Публичный URL immutable; замена создаёт новую version.
 - Metadata soft-deleted; object purge выполняется отдельным retention job только без references.
+- Default managed provider v1 — Beget S3. Код зависит только от внутреннего object-storage interface и S3-compatible semantics, а не от Beget-specific SDK.
+- Deployment profile выбирает ровно один adapter: managed Beget S3, customer-owned S3/MinIO или local filesystem для single-server/dev. Local adapter не является shared multi-instance production storage.
+- Credentials принадлежат tenant/deployment profile, разрешаются server-side через `secret_ref` и не записываются в content payload.
 
 ## 12. ERP sync
 
@@ -235,7 +240,7 @@ Connector нормализует вход в staging rows, затем класс
 
 Sync не создаёт release автоматически в первой версии. Оператор просматривает изменения и публикует обычным workflow. Scheduler можно добавить после доказанной стабильности.
 
-Категоризация до отдельного решения работает как proposal: правило предлагает category, человек подтверждает CMS-owned значение.
+Категоризация работает как proposal: правило/СБИС предлагает category, человек подтверждает CMS-owned значение. После подтверждения импорт не меняет category/subcategory; новое несовпадение создаёт новый proposal/conflict.
 
 ## 13. Hub and Chat integration
 
@@ -295,14 +300,14 @@ Sync не создаёт release автоматически в первой ве
 
 ## 18. Implementation slices
 
-1. Repo scaffold, CI, migrations, SSO/tenant isolation.
+1. Repo scaffold, migrations, fail-closed SSO/tenant isolation and `site_settings@1` revision flow.
 2. Minimal Office site registry contract and `worldcashbox` provisioning.
-3. ContentType/Entry/Revision API and basic UI.
-4. Preview snapshot and target receiver.
-5. Release/outbox/reconciliation/rollback.
-6. Promotions and media migration.
-7. First page/settings schema and production canary.
-8. ERP ownership policy, category decision and catalog projection.
+3. Preview snapshot and target receiver.
+4. Release/outbox/reconciliation/rollback.
+5. Beget S3 media adapter and promotions/media migration.
+6. `site_settings` + `home@1` production canary.
+7. Remaining page-family migration batches from the route inventory.
+8. ERP projection, CMS-owned category proposal flow and catalog migration.
 9. Catalog parity/cutover and legacy redirect.
 10. Hub/Chat status connectors and operational hardening.
 
@@ -310,8 +315,7 @@ Sync не создаёт release автоматически в первой ве
 
 ## 19. Open technical decisions
 
-- Конкретный S3-compatible provider и CDN.
 - Office API tables/endpoints для site registry.
-- Точный renderer manifest первого сайта.
 - Retention сроки archived drafts, failed attempts и orphaned media.
 - Нужен ли Redis в самом первом dev slice или достаточно DB polling до worker hardening.
+- Beget bucket topology, credential rotation и CDN/custom-domain runbook.

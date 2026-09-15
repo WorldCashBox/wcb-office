@@ -1,6 +1,6 @@
 # Product Requirements Document: WCB Sites CMS
 
-> Status: DRAFT v0.1
+> Status: DRAFT v0.2 — product decisions confirmed
 >
 > Date: 2026-09-15
 >
@@ -44,6 +44,7 @@
 - Подключение Digital, Evobox, fn-kassa и Technostroy в первом rollout.
 - Self-service onboarding, billing, white-label и публичный marketplace adapters.
 - Ручное управление ERP-owned ценой и остатком.
+- Создание, удаление или перестановка секций существующих страниц.
 
 ## 5. Пользователи и права
 
@@ -64,14 +65,15 @@
 - tenant WCB и site `worldcashbox`;
 - Office SSO и entitlement `sites`;
 - site switcher, даже при одном доступном сайте;
-- content types `site_settings`, первый ограниченный `page_content`, `page_seo`, `promotion`, `media_asset`;
+- content types `site_settings`, page-family content для всех существующих public routes, `page_seo`, `promotion`, `media_asset`;
 - entries, immutable revisions, optimistic conflict handling;
 - preview на реальном renderer сайта;
 - approve, publish, release history, reconciliation и rollback;
 - audit log;
 - подготовка field ownership и sync run для СБИС;
-- импорт существующих promotions/media и выбранного page content;
+- импорт существующих promotions/media и всех page fields последовательными migration batches;
 - migration facade для legacy `/admin`.
+- managed media storage на Beget S3 через provider-neutral interface; customer-owned S3/MinIO и local adapter остаются deployment options.
 
 ### Следом, до отключения legacy catalog admin
 
@@ -134,6 +136,8 @@
 - API и UI используют одинаковые required fields, limits и enum.
 - Breaking schema change создаёт новую version и требует migration.
 - Unsupported schema блокирует preview/publish, но не чтение истории.
+- Route, renderer, section keys и порядок sections фиксированы manifest и не редактируются в CMS.
+- Repeaters управляют только записями внутри заранее предусмотренного slot; они не превращаются в layout builder.
 
 ### FR-3. Entries и revisions
 
@@ -175,12 +179,14 @@
 - Asset получает immutable id/version, alt text и usage references.
 - Нельзя удалить asset, используемый draft или release.
 - SVG и video не входят в v1.
+- Managed WCB deployment использует Beget S3; выбор provider не должен менять content/media contract.
 
 ### FR-9. Catalog/ERP ownership
 
 - Для каждого catalog field указан `cms`, `erp` или `rule` owner.
 - ERP-owned поля read-only и показывают source/freshness.
 - Import не перезаписывает CMS-owned поля.
+- Категория и подкатегория CMS-owned; ERP/rule может создать proposal, применение которого требует подтверждения.
 - Частичный run возвращает детальный результат и не маскируется как полный успех.
 
 ### FR-10. Integrations
@@ -230,14 +236,15 @@
 
 ## 11. Migration and rollout
 
-1. Read-only inventory и backup legacy JSON/media.
-2. Импорт promotions/media/page fields в CMS, reconciliation.
-3. Shadow publish в preview environment.
-4. Production canary для одного content type.
-5. Promotions/page content cutover; legacy section read-only.
-6. Catalog import policy и parity testing.
-7. Catalog cutover; legacy `/admin` redirect.
-8. Наблюдение и rollback window; удаление legacy write paths отдельной задачей.
+1. Зафиксировать route/content inventory и versioned renderer manifest.
+2. Backup legacy JSON/media с checksum manifest.
+3. Импорт `site_settings`, затем page families отдельными batches с reconciliation.
+4. Для каждого batch: shadow preview на реальном renderer, desktop/mobile и SEO parity.
+5. Production canary и cutover соответствующего content type; legacy section read-only.
+6. Promotions/media migration.
+7. Catalog policy и parity: ERP projection, CMS-owned category proposal flow.
+8. Catalog cutover; legacy `/admin` redirect.
+9. Наблюдение и rollback window; удаление legacy write paths отдельной задачей.
 
 ## 12. Out of scope roadmap
 
@@ -259,3 +266,4 @@
 - Backup/restore и rollback drills задокументированы.
 - Legacy данные сверены; пользовательские изменения не потеряны.
 - Runbook, alerts, ownership и support path готовы до production cutover.
+- Все 38 текущих public routes сопоставлены manifest и после своих migration batches читают CMS-owned content из release snapshot.

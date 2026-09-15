@@ -54,6 +54,10 @@ npm run dev
 - [docs/sites-cms-source-of-truth.md](docs/sites-cms-source-of-truth.md) — владельцы данных, направления синхронизации и правила конфликтов
 - [docs/sites-cms-prd.md](docs/sites-cms-prd.md) — продуктовые требования WCB Sites
 - [docs/sites-cms-tech.md](docs/sites-cms-tech.md) — технический дизайн WCB Sites
+- [docs/sites-cms-reference-sites-analysis.md](docs/sites-cms-reference-sites-analysis.md) — что берём из Digital, Evobox и Technostroy, а что исправляем
+- [docs/sites-cms-worldcashbox-content-inventory.md](docs/sites-cms-worldcashbox-content-inventory.md) — инвентарь 38 публичных routes и migration batches
+- [docs/sites-cms-worldcashbox-manifest-v0.md](docs/sites-cms-worldcashbox-manifest-v0.md) — границы редактируемого контента `worldcashbox@1`
+- [docs/sites-cms-slice-01-implementation-brief.md](docs/sites-cms-slice-01-implementation-brief.md) — bounded brief первой реализации
 
 ## Модули
 

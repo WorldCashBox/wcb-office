@@ -22,6 +22,17 @@
 | СБИС | импорт цены, остатка, ID и части карточки | обязательно field-level ownership |
 | Site pages | React/TypeScript и SEO-конфиги в репозитории | CMS редактирует только поля из manifest, renderer остаётся кодом |
 
+## Сравнение действующих сайтов
+
+| Сайт | Подтверждённый полезный паттерн | Ограничение |
+|---|---|---|
+| Digital | typed page data + общий page-family renderer | широкий optional type и route-specific branches нельзя делать универсальным CMS contract |
+| Evobox | отдельные products/solutions/offers/services и stable slugs | импортные и ручные поля пока смешаны в одном JSON |
+| Technostroy | единый `getContent()` boundary и предметные admin editors | whole-object JSON PUT, lost-update risk, нет revisions/releases |
+| worldcashbox | общий renderer типовых catalog categories и централизованный SEO map | 38 public routes, большая часть маркетингового content hardcoded в JSX |
+
+Подробности: [reference-sites analysis](sites-cms-reference-sites-analysis.md) и [worldcashbox inventory](sites-cms-worldcashbox-content-inventory.md).
+
 ## Constraints
 
 - Отдельный runtime и репозиторий; общий только auth, tenant identity, site identity и UI package.
@@ -119,10 +130,11 @@ Next.js web + FastAPI API + PostgreSQL + worker/Redis + S3-compatible media. CMS
 - ERP: price, stock, warehouse, external IDs.
 - Site repo: renderer, routes, layouts and executable code.
 
-## Вопросы, намеренно оставленные до implementation kickoff
+## Подтверждённые решения после продуктового обсуждения
 
-1. Категория товара: CMS-owned или rule-derived из СБИС?
-2. Какие конкретно блоки главной страницы `worldcashbox.ru` становятся первым `page_content`?
-3. Какой S3-compatible provider используется в production?
+1. Категория товара CMS-owned. СБИС/rule предлагает mapping, человек подтверждает; последующий импорт не перезаписывает.
+2. Первый продуктовый scope охватывает редактируемый content всех существующих страниц `worldcashbox.ru`; порядок поставки — batches по page family.
+3. CMS не позволяет создавать, удалять и переставлять sections, менять routes или layout. Все slots фиксированы versioned manifest.
+4. Managed storage v1 — Beget S3 через provider-neutral interface. Customer-owned S3/MinIO и local filesystem предусмотрены для self-hosted/dev.
 
-Значения по умолчанию для планирования: category = rule-derived proposal with manual CMS confirmation; первая page schema = contacts + hero copy + global SEO; storage = provider-neutral S3 interface.
+Открыты только детали реализации: registry API, retention, credentials rotation и точные field maps/limits каждого migration batch.
