@@ -100,9 +100,10 @@
 
 ## Оставшиеся технические решения
 
-1. Где физически реализовать platform site registry: внутри Office API или отдельным малым control-plane service.
-2. Детальный формат registry API и provisioning reconciliation.
-3. Формализация backward compatibility JSON Schema manifest.
-4. Credentials/rotation contract для Beget S3 и customer-owned storage.
-5. Retention сроки revisions, releases и orphaned media.
-6. Нужен ли отдельный approval role или достаточно scoped permission `publish`.
+Расположение registry решено: v1 реализуется внутри Office API; отдельный control-plane service не создаётся. Контракт Office зафиксирован в [Slice 02A brief](sites-cms-slice-02a-office-registry-brief.md).
+
+1. Детальный provisioning/reconciliation consumer contract для Slice 02B.
+2. Формализация backward compatibility JSON Schema manifest.
+3. Credentials/rotation contract для Beget S3 и customer-owned storage.
+4. Retention сроки revisions, releases и orphaned media.
+5. Нужен ли отдельный approval role или достаточно scoped permission `publish`.

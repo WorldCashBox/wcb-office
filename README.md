@@ -58,6 +58,7 @@ npm run dev
 - [docs/sites-cms-worldcashbox-content-inventory.md](docs/sites-cms-worldcashbox-content-inventory.md) — инвентарь 38 публичных routes и migration batches
 - [docs/sites-cms-worldcashbox-manifest-v0.md](docs/sites-cms-worldcashbox-manifest-v0.md) — границы редактируемого контента `worldcashbox@1`
 - [docs/sites-cms-slice-01-implementation-brief.md](docs/sites-cms-slice-01-implementation-brief.md) — bounded brief первой реализации
+- [docs/sites-cms-slice-02a-office-registry-brief.md](docs/sites-cms-slice-02a-office-registry-brief.md) — Office site registry и auth contract для `sites`
 
 ## Модули
 

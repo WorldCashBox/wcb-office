@@ -301,7 +301,7 @@ Sync не создаёт release автоматически в первой ве
 ## 18. Implementation slices
 
 1. Repo scaffold, migrations, fail-closed SSO/tenant isolation and `site_settings@1` revision flow.
-2. Minimal Office site registry contract and `worldcashbox` provisioning.
+2. Minimal Office site registry contract and `worldcashbox` provisioning: сначала Office-owned Slice 02A, затем Sites consumer Slice 02B.
 3. Preview snapshot and target receiver.
 4. Release/outbox/reconciliation/rollback.
 5. Beget S3 media adapter and promotions/media migration.
@@ -315,7 +315,7 @@ Sync не создаёт release автоматически в первой ве
 
 ## 19. Open technical decisions
 
-- Office API tables/endpoints для site registry.
+- Provisioning/reconciliation transport для Sites consumer в Slice 02B. Registry location и Office API boundary приняты в `sites-cms-slice-02a-office-registry-brief.md`.
 - Retention сроки archived drafts, failed attempts и orphaned media.
 - Нужен ли Redis в самом первом dev slice или достаточно DB polling до worker hardening.
 - Beget bucket topology, credential rotation и CDN/custom-domain runbook.
