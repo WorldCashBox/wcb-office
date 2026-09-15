@@ -52,6 +52,8 @@ npm run dev
 - [docs/dogfood-tenant.md](docs/dogfood-tenant.md) — связь с modular CRM PRD
 - [docs/adr/0001-sites-cms-product-boundaries.md](docs/adr/0001-sites-cms-product-boundaries.md) — границы Sites CMS, Content Hub, Site Chat и Office
 - [docs/sites-cms-source-of-truth.md](docs/sites-cms-source-of-truth.md) — владельцы данных, направления синхронизации и правила конфликтов
+- [docs/sites-cms-prd.md](docs/sites-cms-prd.md) — продуктовые требования WCB Sites
+- [docs/sites-cms-tech.md](docs/sites-cms-tech.md) — технический дизайн WCB Sites
 
 ## Модули
 
