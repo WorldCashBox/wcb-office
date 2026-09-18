@@ -1,8 +1,8 @@
 "use client";
 
-import type { Assignee, CardData, ProjectData } from "@/lib/kanban/types";
-import { PRIORITIES } from "@/lib/kanban/types";
-import { cn, dueState, formatDueDate, getCardProjectIds, initials } from "@/lib/kanban/utils";
+import type { Assignee, CardData, ProjectData } from "@/lib/tasks/types";
+import { PRIORITIES } from "@/lib/tasks/types";
+import { cn, dueState, formatDueDate, getCardProjectIds, initials } from "@/lib/tasks/utils";
 
 type Props = {
   row: CardData & { columnTitle: string };

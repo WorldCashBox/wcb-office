@@ -3,11 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const DEFAULT_KANBAN =
-  process.env.KANBAN_API_URL || "https://kanban.worldcashbox.ru";
+const DEFAULT_TASKS =
+  process.env.TASKS_API_URL ||
+  process.env.KANBAN_API_URL ||
+  "https://tasks.worldcashbox.ru";
 
 function upstreamBase() {
-  return DEFAULT_KANBAN.replace(/\/$/, "");
+  return DEFAULT_TASKS.replace(/\/$/, "");
 }
 
 /** undici fetch forbids setting Cookie — lift wcb_access into Authorization. */
@@ -51,7 +53,7 @@ async function proxy(req: NextRequest, pathParts: string[]) {
   try {
     upstream = await fetch(target, init);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Kanban unreachable";
+    const message = err instanceof Error ? err.message : "Tasks API unreachable";
     return NextResponse.json({ error: message }, { status: 502 });
   }
 

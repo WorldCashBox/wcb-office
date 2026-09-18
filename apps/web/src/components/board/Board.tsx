@@ -22,8 +22,8 @@ import { useBoard } from "./BoardProvider";
 import { SortableColumn } from "./SortableColumn";
 import { Card } from "./Card";
 import { AddColumn } from "./AddColumn";
-import type { CardData, BoardData } from "@/lib/kanban/types";
-import { sortCardsByPriority } from "@/lib/kanban/utils";
+import type { CardData, BoardData } from "@/lib/tasks/types";
+import { sortCardsByPriority } from "@/lib/tasks/utils";
 
 export function Board() {
   const { board, moveCard, moveColumn } = useBoard();

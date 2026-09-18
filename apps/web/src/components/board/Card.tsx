@@ -3,15 +3,15 @@
 import { useEffect, useRef } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { CardData } from "@/lib/kanban/types";
-import { PRIORITIES } from "@/lib/kanban/types";
+import type { CardData } from "@/lib/tasks/types";
+import { PRIORITIES } from "@/lib/tasks/types";
 import {
   cn,
   formatDueDate,
   dueState,
   getCardProjectIds,
   initials,
-} from "@/lib/kanban/utils";
+} from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 
 export function Card({ card, overlay = false }: { card: CardData; overlay?: boolean }) {

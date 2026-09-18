@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { CommentData } from "@/lib/kanban/types";
-import { kanbanFetch } from "@/lib/kanban/api";
-import { formatRelativeTime, initials } from "@/lib/kanban/utils";
+import type { CommentData } from "@/lib/tasks/types";
+import { tasksFetch } from "@/lib/tasks/api";
+import { formatRelativeTime, initials } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 
 const commentsCache = new Map<string, CommentData[]>();
@@ -30,7 +30,7 @@ export function CardComments({
       setLoading(true);
     }
     try {
-      const res = await kanbanFetch(`cards/${cardId}/comments`);
+      const res = await tasksFetch(`cards/${cardId}/comments`);
       if (res.ok) {
         const data = (await res.json()) as CommentData[];
         commentsCache.set(cardId, data);
@@ -50,7 +50,7 @@ export function CardComments({
     if (!trimmed || sending) return;
     setSending(true);
     try {
-      const res = await kanbanFetch(`cards/${cardId}/comments`, {
+      const res = await tasksFetch(`cards/${cardId}/comments`, {
         method: "POST",
         body: JSON.stringify({ body: trimmed }),
       });

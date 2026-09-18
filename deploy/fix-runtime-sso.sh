@@ -12,10 +12,10 @@ echo
 curl -sS https://office.worldcashbox.ru/api/v1/health || true
 echo
 curl -sS -o /dev/null -w "office_ui:%{http_code}\n" https://office.worldcashbox.ru/ || true
-curl -sS -o /dev/null -w "kanban:%{http_code}\n" https://kanban.worldcashbox.ru/ || true
+curl -sS -o /dev/null -w "tasks:%{http_code}\n" https://tasks.worldcashbox.ru/ || true
 
 JWT=$(grep '^OFFICE_JWT_SECRET=' /opt/wcb-office/.env | cut -d= -f2-)
-echo "Injecting OFFICE_JWT_SECRET into hub/kanban"
+echo "Injecting OFFICE_JWT_SECRET into hub/tasks"
 
 HUB_ENV=/opt/wcb-content-hub/.env
 if [[ -f "$HUB_ENV" ]]; then
@@ -32,19 +32,23 @@ if [[ -f "$HUB_ENV" ]]; then
   fi
 fi
 
-KANBAN_ENV=/var/www/kanban/.env
-if [[ -f "$KANBAN_ENV" ]]; then
-  if grep -q '^OFFICE_JWT_SECRET=' "$KANBAN_ENV"; then
-    sed -i "s|^OFFICE_JWT_SECRET=.*|OFFICE_JWT_SECRET=${JWT}|" "$KANBAN_ENV"
+TASKS_ENV=/var/www/tasks/.env
+# Fallback during cutover
+if [[ ! -f "$TASKS_ENV" && -f /var/www/kanban/.env ]]; then
+  TASKS_ENV=/var/www/kanban/.env
+fi
+if [[ -f "$TASKS_ENV" ]]; then
+  if grep -q '^OFFICE_JWT_SECRET=' "$TASKS_ENV"; then
+    sed -i "s|^OFFICE_JWT_SECRET=.*|OFFICE_JWT_SECRET=${JWT}|" "$TASKS_ENV"
   else
-    echo "OFFICE_JWT_SECRET=${JWT}" >> "$KANBAN_ENV"
+    echo "OFFICE_JWT_SECRET=${JWT}" >> "$TASKS_ENV"
   fi
-  if ! grep -q '^OFFICE_URL=' "$KANBAN_ENV"; then
-    echo "OFFICE_URL=https://office.worldcashbox.ru" >> "$KANBAN_ENV"
+  if ! grep -q '^OFFICE_URL=' "$TASKS_ENV"; then
+    echo "OFFICE_URL=https://office.worldcashbox.ru" >> "$TASKS_ENV"
   fi
 fi
 
-pm2 restart kanban || true
+pm2 restart tasks || pm2 restart kanban || true
 cd /opt/wcb-content-hub
 docker compose restart api || true
 pm2 save

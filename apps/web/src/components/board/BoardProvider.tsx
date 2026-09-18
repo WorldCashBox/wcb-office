@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { kanbanFetch } from "@/lib/kanban/api";
+import { tasksFetch } from "@/lib/tasks/api";
 import type {
   Assignee,
   Attachment,
@@ -20,7 +20,7 @@ import type {
   ProjectData,
   SessionUser,
   Subtask,
-} from "@/lib/kanban/types";
+} from "@/lib/tasks/types";
 import {
   boardUserIdForSession,
   cardHasNoProjects,
@@ -30,7 +30,7 @@ import {
   normalizePriority,
   normalizeProjectUrl,
   sortCardsByPriority,
-} from "@/lib/kanban/utils";
+} from "@/lib/tasks/utils";
 
 type ReorderPayload = { id: string; columnId: string; order: number }[];
 
@@ -240,7 +240,7 @@ export function BoardProvider({
         }),
       }));
       if (payload.length === 0) return;
-      const res = await kanbanFetch("cards/reorder", {
+      const res = await tasksFetch("cards/reorder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cards: payload }),
@@ -252,7 +252,7 @@ export function BoardProvider({
 
   // ---------- Column ops ----------
   const addColumn = useCallback(async (title: string) => {
-    const res = await kanbanFetch("columns", {
+    const res = await tasksFetch("columns", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ boardId: boardRef.current.id, title }),
@@ -274,7 +274,7 @@ export function BoardProvider({
       ...b,
       columns: b.columns.map((c) => (c.id === id ? { ...c, title } : c)),
     }));
-    const res = await kanbanFetch(`columns/${id}`, {
+    const res = await tasksFetch(`columns/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title }),
@@ -287,7 +287,7 @@ export function BoardProvider({
 
   const deleteColumn = useCallback(async (id: string) => {
     const snapshot = boardRef.current;
-    const res = await kanbanFetch(`columns/${id}`, { method: "DELETE" });
+    const res = await tasksFetch(`columns/${id}`, { method: "DELETE" });
     if (!res.ok) {
       apiError("Не удалось удалить колонку");
       return;
@@ -325,7 +325,7 @@ export function BoardProvider({
         payload = reordered.map((c) => ({ id: c.id, order: c.order }));
         return { ...b, columns: reordered };
       });
-      const res = await kanbanFetch("columns/reorder", {
+      const res = await tasksFetch("columns/reorder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ columns: payload }),
@@ -341,7 +341,7 @@ export function BoardProvider({
   // ---------- Card ops ----------
   const addCard = useCallback(async (columnId: string, title: string, projectIds?: string[] | null) => {
     const ids = projectIds?.length ? projectIds : [];
-    const res = await kanbanFetch("cards", {
+    const res = await tasksFetch("cards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ columnId, title, projectIds: ids }),
@@ -397,7 +397,7 @@ export function BoardProvider({
           })),
         }),
       );
-      const res = await kanbanFetch(`cards/${id}`, {
+      const res = await tasksFetch(`cards/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
@@ -425,7 +425,7 @@ export function BoardProvider({
       columns: b.columns.map((c) => ({ ...c, cards: c.cards.filter((card) => card.id !== id) })),
     }));
     setSelectedCardId((cur) => (cur === id ? null : cur));
-    const res = await kanbanFetch(`cards/${id}`, { method: "DELETE" });
+    const res = await tasksFetch(`cards/${id}`, { method: "DELETE" });
     if (!res.ok) {
       restoreBoard(snapshot);
       apiError("Не удалось удалить задачу");
@@ -470,7 +470,7 @@ export function BoardProvider({
         return result;
       });
       if (payload.length) {
-        const res = await kanbanFetch("cards/reorder", {
+        const res = await tasksFetch("cards/reorder", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ cards: payload }),
@@ -490,7 +490,7 @@ export function BoardProvider({
   // ---------- Assignees ----------
   const addAssignee = useCallback(
     async (cardId: string, userId: string): Promise<boolean> => {
-      const res = await kanbanFetch(`cards/${cardId}/assignees`, {
+      const res = await tasksFetch(`cards/${cardId}/assignees`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ userId }),
@@ -538,7 +538,7 @@ export function BoardProvider({
           ),
         })),
       }));
-      const res = await kanbanFetch(`cards/${cardId}/assignees?userId=${userId}`, {
+      const res = await tasksFetch(`cards/${cardId}/assignees?userId=${userId}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -551,7 +551,7 @@ export function BoardProvider({
 
   // ---------- Subtasks ----------
   const addSubtask = useCallback(async (cardId: string, title: string) => {
-    const res = await kanbanFetch("subtasks", {
+    const res = await tasksFetch("subtasks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ cardId, title }),
@@ -585,7 +585,7 @@ export function BoardProvider({
           })),
         })),
       }));
-      const res = await kanbanFetch(`subtasks/${id}`, {
+      const res = await tasksFetch(`subtasks/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
@@ -610,7 +610,7 @@ export function BoardProvider({
         })),
       })),
     }));
-    const res = await kanbanFetch(`subtasks/${id}`, { method: "DELETE" });
+    const res = await tasksFetch(`subtasks/${id}`, { method: "DELETE" });
     if (!res.ok) {
       restoreBoard(snapshot);
       apiError();
@@ -621,7 +621,7 @@ export function BoardProvider({
     async (cardId: string, file: File): Promise<boolean> => {
       const form = new FormData();
       form.append("file", file);
-      const res = await kanbanFetch(`cards/${cardId}/attachments`, {
+      const res = await tasksFetch(`cards/${cardId}/attachments`, {
         method: "POST",
         body: form,
       });
@@ -659,7 +659,7 @@ export function BoardProvider({
           })),
         })),
       }));
-      const res = await kanbanFetch(`attachments/${attachmentId}`, { method: "DELETE" });
+      const res = await tasksFetch(`attachments/${attachmentId}`, { method: "DELETE" });
       if (!res.ok) {
         restoreBoard(snapshot);
         apiError("Не удалось удалить файл");
@@ -678,7 +678,7 @@ export function BoardProvider({
       url?: string | null;
       status?: ProjectData["status"];
     }) => {
-      const res = await kanbanFetch("projects", {
+      const res = await tasksFetch("projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -728,7 +728,7 @@ export function BoardProvider({
         ...b,
         projects: b.projects.map((p) => (p.id === id ? { ...p, ...body } : p)),
       }));
-      const res = await kanbanFetch(`projects/${id}`, {
+      const res = await tasksFetch(`projects/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -778,7 +778,7 @@ export function BoardProvider({
       setFiltersState((prev) =>
         prev.projectId === id ? { ...prev, projectId: null } : prev,
       );
-      const res = await kanbanFetch(`projects/${id}`, { method: "DELETE" });
+      const res = await tasksFetch(`projects/${id}`, { method: "DELETE" });
       if (!res.ok) {
         restoreBoard(snapshot);
         apiError("Не удалось удалить проект");

@@ -10,8 +10,8 @@ import {
   PRIORITY_DEFAULT,
   PRIORITY_LEVELS,
   type Priority,
-} from "@/lib/kanban/types";
-import { getCardProjectIds, initials, isProjectArchived, visibleProjects } from "@/lib/kanban/utils";
+} from "@/lib/tasks/types";
+import { getCardProjectIds, initials, isProjectArchived, visibleProjects } from "@/lib/tasks/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 type CardTab = "details" | "discussion";
@@ -459,7 +459,7 @@ export function CardModal() {
                   {card.attachments.map((a) => (
                     <li key={a.id}>
                       <a
-                        href={`/api/kanban/attachments/${a.id}`}
+                        href={`/api/tasks/attachments/${a.id}`}
                         target="_blank"
                         rel="noreferrer"
                       >

@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 
-_INSECURE_JWT = "change-me-office-jwt-shared-with-hub-kanban"
+_INSECURE_JWT = "change-me-office-jwt-shared-with-hub-tasks"
 _INSECURE_SECRETS = frozenset({"", "change-me", "change-me-dev", _INSECURE_JWT})
 
 
@@ -17,7 +17,7 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     secret_key: str = "change-me"
-    office_jwt_secret: str = "change-me-office-jwt-shared-with-hub-kanban"
+    office_jwt_secret: str = "change-me-office-jwt-shared-with-hub-tasks"
     encryption_key: str = ""
 
     database_url: str = "postgresql+asyncpg://office:office@localhost:5433/wcb_office"
@@ -70,7 +70,7 @@ class Settings(BaseSettings):
 
     @property
     def audiences(self) -> list[str]:
-        return ["office", "hub", "kanban", "site", "sites", "chat"]
+        return ["office", "hub", "tasks", "site", "sites", "chat"]
 
     @property
     def cors_origin_list(self) -> list[str]:

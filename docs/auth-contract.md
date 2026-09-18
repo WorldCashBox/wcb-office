@@ -22,7 +22,7 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
   "org_id": "wcb",
   "modules": ["knowledge", "board", "content", "analytics", "site", "sites", "chat"],
   "iss": "https://office.worldcashbox.ru",
-  "aud": ["office", "hub", "kanban", "site", "sites", "chat"],
+  "aud": ["office", "hub", "tasks", "site", "sites", "chat"],
   "type": "access",
   "exp": 0,
   "iat": 0,
@@ -30,7 +30,7 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 }
 ```
 
-Подпись: HS256, секрет `OFFICE_JWT_SECRET` (один и тот же в Office, Hub, Kanban, site admin, Sites CMS).
+Подпись: HS256, секрет `OFFICE_JWT_SECRET` (один и тот же в Office, Hub, Tasks, site admin, Sites CMS).
 
 ### Modules gate
 
@@ -41,7 +41,7 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 | Office База | `knowledge` |
 | Office Аналитика | `analytics` |
 | Content Hub | `content` |
-| Kanban | `board` |
+| Tasks (Задачи) | `board` |
 | worldcashbox.ru/admin | `site` |
 | WCB Sites CMS | `sites` |
 | Site Chat | `chat` |
@@ -84,11 +84,11 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 
 1. Прочитать cookie `wcb_access` **или** `Authorization: Bearer`.
 2. `jwt.verify` с `OFFICE_JWT_SECRET`, algorithm HS256.
-3. Проверить `type === "access"`, `aud` содержит своё приложение (`hub` / `kanban` / `office` / `site` / `sites` / `chat`).
+3. Проверить `type === "access"`, `aud` содержит своё приложение (`hub` / `tasks` / `office` / `site` / `sites` / `chat`).
 4. Проверить `modules` содержит нужный module id.
 5. Смапить `sub` или `email` на локального пользователя; при отсутствии — создать stub или отказать.
 6. Нет валидной сессии → redirect на `{OFFICE_URL}/login?next={return_url}` (абсолютный URL на `*.worldcashbox.ru` допустим).
 
-Локальные пароли Hub/Kanban/site admin — отключены (`ALLOW_LOCAL_LOGIN` / `ALLOW_LEGACY_ADMIN_LOGIN` только с явным `=1` для экстренного доступа). Аккаунты в БД сохраняются; вход — через Office.
+Локальные пароли Hub/Tasks/site admin — отключены (`ALLOW_LOCAL_LOGIN` / `ALLOW_LEGACY_ADMIN_LOGIN` только с явным `=1` для экстренного доступа). Аккаунты в БД сохраняются; вход — через Office.
 
 Seed команды: `python scripts/seed_team.py` → пароли в `secrets/team-passwords.local.json` (не в git).

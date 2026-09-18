@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { parseTasksView } from "@/lib/kanban/utils";
+import { parseTasksView } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 import { Board } from "./Board";
 import { BoardToolbar } from "./BoardToolbar";

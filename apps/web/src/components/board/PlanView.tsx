@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Assignee, CardData } from "@/lib/kanban/types";
+import type { Assignee, CardData } from "@/lib/tasks/types";
 import {
   PLAN_STAGE_LABEL,
   PLAN_STAGE_ORDER,
@@ -12,7 +12,7 @@ import {
   sortCardsByPriority,
   type PlanHorizon,
   type PlanStage,
-} from "@/lib/kanban/utils";
+} from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 import { PlanTaskRow } from "./PlanTaskRow";
 

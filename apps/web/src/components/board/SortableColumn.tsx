@@ -2,9 +2,9 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { ColumnData } from "@/lib/kanban/types";
+import type { ColumnData } from "@/lib/tasks/types";
 import { Column } from "./Column";
-import { cn } from "@/lib/kanban/utils";
+import { cn } from "@/lib/tasks/utils";
 
 export function SortableColumn({ column }: { column: ColumnData }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({

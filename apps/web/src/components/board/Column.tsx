@@ -3,10 +3,10 @@
 import { useState, useRef, useEffect } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import type { ColumnData } from "@/lib/kanban/types";
+import type { ColumnData } from "@/lib/tasks/types";
 import { useBoard } from "./BoardProvider";
 import { Card } from "./Card";
-import { cn } from "@/lib/kanban/utils";
+import { cn } from "@/lib/tasks/utils";
 
 type ColumnProps = {
   column: ColumnData;

@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
-import { kanbanFetch } from "@/lib/kanban/api";
-import { BOARD_ID, type BoardData, type Assignee } from "@/lib/kanban/types";
-import { normalizePriority, sessionFromOfficeUser } from "@/lib/kanban/utils";
+import { tasksFetch } from "@/lib/tasks/api";
+import { BOARD_ID, type BoardData, type Assignee } from "@/lib/tasks/types";
+import { normalizePriority, sessionFromOfficeUser } from "@/lib/tasks/utils";
 import { BoardProvider } from "@/components/board/BoardProvider";
 import { BoardApp } from "@/components/board/BoardApp";
 import { TasksViewTabs } from "@/components/board/TasksViewTabs";
@@ -65,7 +65,7 @@ export default function TasksPageInner() {
         const directory = await api<DirectoryUser[]>("/api/v1/users/directory");
         let syncedUsers: Assignee[] | undefined;
         try {
-          const syncRes = await kanbanFetch("users/sync", {
+          const syncRes = await tasksFetch("users/sync", {
             method: "POST",
             body: JSON.stringify({
               users: directory.map((u) => ({
@@ -79,13 +79,13 @@ export default function TasksPageInner() {
             const syncJson = (await syncRes.json()) as { users?: Assignee[] };
             syncedUsers = syncJson.users;
           } else {
-            console.warn(`Kanban users/sync failed (${syncRes.status})`);
+            console.warn(`Tasks users/sync failed (${syncRes.status})`);
           }
         } catch (syncErr) {
-          console.warn("Kanban users/sync error", syncErr);
+          console.warn("Tasks users/sync error", syncErr);
         }
 
-        const boardRes = await kanbanFetch(`boards/${BOARD_ID}`);
+        const boardRes = await tasksFetch(`boards/${BOARD_ID}`);
         if (!boardRes.ok) {
           const text = await boardRes.text();
           const short =

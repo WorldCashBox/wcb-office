@@ -13,8 +13,8 @@ WCB Office — **тенант №0** модульной CRM-платформы �
 2. Content Hub остаётся sellable SKU.
 3. Knowledge остаётся `internal_only`.
 
-Не склеивать кодовые базы Hub/Kanban в монолит — только общий auth и меню.
+Не склеивать кодовые базы Hub/Tasks в монолит — только общий auth и меню.
 
 **Задачи (board):** UI — in-shell модуль Office `https://office.worldcashbox.ru/tasks` (виды: План / Доска / Итог).
-Данные и HTTP API остаются в сервисе Kanban (`kanban.worldcashbox.ru/api/*`, CLI).
-HTML на kanban-хосте редиректит на Office `/tasks`. Старый `/board` редиректит на `/tasks`.
+Данные и HTTP API остаются в сервисе Tasks (`tasks.worldcashbox.ru/api/*`, CLI).
+HTML на tasks-хосте редиректит на Office `/tasks`. Старый `/board` редиректит на `/tasks`.

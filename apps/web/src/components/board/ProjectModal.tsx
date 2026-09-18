@@ -12,13 +12,13 @@ import Link from "next/link";
 import { useBoard } from "./BoardProvider";
 import { CompactCrossLinks } from "@/components/kb/CompactCrossLinks";
 import { api } from "@/lib/api";
-import { PROJECT_STATUSES, type ProjectStatus } from "@/lib/kanban/types";
+import { PROJECT_STATUSES, type ProjectStatus } from "@/lib/tasks/types";
 import {
   getCardProjectIds,
   isProjectArchived,
   normalizeProjectUrl,
   sortProjectsByOrder,
-} from "@/lib/kanban/utils";
+} from "@/lib/tasks/utils";
 import type { KbProjectLink, Project } from "@/lib/kb";
 
 type SaveState = "idle" | "saving" | "saved" | "error";

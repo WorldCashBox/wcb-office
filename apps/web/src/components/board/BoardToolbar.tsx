@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { Select } from "@/components/Select";
-import { PRIORITIES, PRIORITY_LEVELS, type Priority } from "@/lib/kanban/types";
-import { projectFilterOptions } from "@/lib/kanban/utils";
+import { PRIORITIES, PRIORITY_LEVELS, type Priority } from "@/lib/tasks/types";
+import { projectFilterOptions } from "@/lib/tasks/utils";
 
 export function BoardToolbar() {
   const {

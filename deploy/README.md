@@ -59,7 +59,7 @@ Blobs лежат вне git tree: `FILES_UPLOAD_DIR` (прод default `/var/lib
 `server-deploy.sh` создаёт каталог и дописывает переменную в `.env`, если её ещё нет.
 Лимит API: 15 МБ; nginx `client_max_body_size 20M`.
 
-Entity types: `project` | `resource` | `counterparty` | `kanban_card` (для карточек задач — только UUID-формат, без FK).
+Entity types: `project` | `resource` | `counterparty` | `task_card` (для карточек задач — только UUID-формат, без FK; legacy `kanban_card` принимается на чтение).
 Module gate: `knowledge` **или** `board`.
 `POST /api/v1/files/{id}/links` — привязать уже загруженный blob к другой сущности без повторной загрузки.
 `GET /api/v1/files/catalog/projects|resources` — короткий список для пикера в Задачах.

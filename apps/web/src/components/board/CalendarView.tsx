@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { CardData, ProjectData } from "@/lib/kanban/types";
-import { PRIORITIES } from "@/lib/kanban/types";
+import type { CardData, ProjectData } from "@/lib/tasks/types";
+import { PRIORITIES } from "@/lib/tasks/types";
 import {
   addMonths,
   cn,
@@ -14,7 +14,7 @@ import {
   sortCardsByPriority,
   startOfMonth,
   toIsoDate,
-} from "@/lib/kanban/utils";
+} from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 
 type CalRow = CardData & { columnTitle: string };

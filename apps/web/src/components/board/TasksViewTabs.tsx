@@ -2,8 +2,8 @@
 
 import { useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { TasksView } from "@/lib/kanban/types";
-import { cn, parseTasksView } from "@/lib/kanban/utils";
+import type { TasksView } from "@/lib/tasks/types";
+import { cn, parseTasksView } from "@/lib/tasks/utils";
 
 const VIEWS: { id: TasksView; label: string }[] = [
   { id: "plan", label: "План" },

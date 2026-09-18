@@ -11,8 +11,8 @@ import { KbIconButton } from "@/components/kb/KbIconButton";
 import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
 import { StackEditor } from "@/components/kb/StackEditor";
 import { api, User } from "@/lib/api";
-import { kanbanFetch } from "@/lib/kanban/api";
-import { BOARD_ID, type ProjectData } from "@/lib/kanban/types";
+import { tasksFetch } from "@/lib/tasks/api";
+import { BOARD_ID, type ProjectData } from "@/lib/tasks/types";
 import {
   canEditKb,
   GraphData,
@@ -72,7 +72,7 @@ export default function ProjectDetailPage() {
     setGraph(g);
 
     try {
-      const res = await kanbanFetch(`projects?boardId=${BOARD_ID}`);
+      const res = await tasksFetch(`projects?boardId=${BOARD_ID}`);
       if (res.ok) {
         const list = (await res.json()) as ProjectData[];
         setBoardProjects(Array.isArray(list) ? list : []);

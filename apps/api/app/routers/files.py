@@ -1,4 +1,4 @@
-"""Central file storage with polymorphic links to KB entities and Kanban cards."""
+"""Central file storage with polymorphic links to KB entities and task cards."""
 
 from __future__ import annotations
 
@@ -21,8 +21,11 @@ from app.services import audit as audit_svc
 from app.services import files_storage as storage
 
 KB_ENTITY_TYPES = frozenset({"project", "resource", "counterparty"})
-KANBAN_ENTITY_TYPE = "kanban_card"
-ALLOWED_ENTITY_TYPES = KB_ENTITY_TYPES | {KANBAN_ENTITY_TYPE}
+TASK_ENTITY_TYPE = "task_card"
+# Dual-accept during kanban→tasks cutover; drop after DB UPDATE.
+LEGACY_TASK_ENTITY_TYPE = "kanban_card"
+TASK_ENTITY_TYPES = frozenset({TASK_ENTITY_TYPE, LEGACY_TASK_ENTITY_TYPE})
+ALLOWED_ENTITY_TYPES = KB_ENTITY_TYPES | TASK_ENTITY_TYPES
 WRITE_ROLES = ("admin", "manager")
 IMAGE_MIME_PREFIX = "image/"
 UUID_RE = re.compile(
@@ -62,9 +65,20 @@ def _should_inline(mime: str) -> bool:
     return (mime or "").lower().startswith(IMAGE_MIME_PREFIX)
 
 
+def _is_task_entity(entity_type: str) -> bool:
+    return entity_type in TASK_ENTITY_TYPES
+
+
+def _normalize_write_entity_type(entity_type: str) -> str:
+    """Accept legacy kanban_card; persist as task_card."""
+    if entity_type in TASK_ENTITY_TYPES:
+        return TASK_ENTITY_TYPE
+    return entity_type
+
+
 def _require_write_for_entity(user: User, entity_type: str) -> None:
-    """KB attaches stay admin|manager; kanban_card allows any board user."""
-    if entity_type == KANBAN_ENTITY_TYPE:
+    """KB attaches stay admin|manager; task_card allows any board user."""
+    if _is_task_entity(entity_type):
         modules = user.modules if isinstance(user.modules, list) else []
         if user.role in WRITE_ROLES or "board" in modules:
             return
@@ -76,9 +90,9 @@ def _require_write_for_entity(user: User, entity_type: str) -> None:
 async def _require_entity(db: AsyncSession, entity_type: str, entity_id: str) -> None:
     if entity_type not in ALLOWED_ENTITY_TYPES:
         raise HTTPException(status_code=400, detail="Invalid entity_type")
-    if entity_type == KANBAN_ENTITY_TYPE:
+    if _is_task_entity(entity_type):
         if not UUID_RE.match(entity_id or ""):
-            raise HTTPException(status_code=400, detail="Invalid kanban_card id")
+            raise HTTPException(status_code=400, detail="Invalid task_card id")
         return
     model = {"project": Project, "resource": Resource, "counterparty": Counterparty}[entity_type]
     row = await db.get(model, entity_id)
@@ -159,6 +173,7 @@ async def upload_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> FileOut:
+    entity_type = _normalize_write_entity_type(entity_type)
     _require_write_for_entity(user, entity_type)
     await _require_entity(db, entity_type, entity_id)
     await _ensure_link_capacity(db, entity_type=entity_type, entity_id=entity_id)
@@ -218,11 +233,12 @@ async def list_files(
 ) -> list[FileOut]:
     del user  # auth via module gate
     await _require_entity(db, entity_type, entity_id)
+    types = list(TASK_ENTITY_TYPES) if _is_task_entity(entity_type) else [entity_type]
     result = await db.execute(
         select(FileLink)
         .options(selectinload(FileLink.file))
         .where(
-            FileLink.entity_type == entity_type,
+            FileLink.entity_type.in_(types),
             FileLink.entity_id == entity_id,
             FileLink.deleted_at.is_(None),
         )
@@ -247,28 +263,29 @@ async def link_file(
     db: AsyncSession = Depends(get_db),
 ) -> FileOut:
     """Attach an existing blob to another entity without re-uploading."""
-    _require_write_for_entity(user, body.entity_type)
+    entity_type = _normalize_write_entity_type(body.entity_type)
+    _require_write_for_entity(user, entity_type)
     row = await db.get(StoredFile, file_id)
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="File not found")
 
-    await _require_entity(db, body.entity_type, body.entity_id)
+    await _require_entity(db, entity_type, body.entity_id)
 
     existing = await db.scalar(
         select(FileLink).where(
             FileLink.file_id == file_id,
-            FileLink.entity_type == body.entity_type,
+            FileLink.entity_type == entity_type,
             FileLink.entity_id == body.entity_id,
         )
     )
     if existing and not existing.deleted_at:
         return _file_out(existing, row)
 
-    await _ensure_link_capacity(db, entity_type=body.entity_type, entity_id=body.entity_id)
+    await _ensure_link_capacity(db, entity_type=entity_type, entity_id=body.entity_id)
     if not existing:
         link = FileLink(
             file_id=file_id,
-            entity_type=body.entity_type,
+            entity_type=entity_type,
             entity_id=body.entity_id,
         )
         db.add(link)
@@ -283,7 +300,7 @@ async def link_file(
         entity_type="file",
         entity_id=row.id,
         meta={
-            "link_entity_type": body.entity_type,
+            "link_entity_type": entity_type,
             "link_entity_id": body.entity_id,
         },
         request=request,

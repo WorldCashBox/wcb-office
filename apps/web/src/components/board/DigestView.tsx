@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { kanbanFetch } from "@/lib/kanban/api";
-import type { ActivityItem } from "@/lib/kanban/types";
-import { BOARD_ID } from "@/lib/kanban/types";
+import { tasksFetch } from "@/lib/tasks/api";
+import type { ActivityItem } from "@/lib/tasks/types";
+import { BOARD_ID } from "@/lib/tasks/types";
 import {
   addLocalDays,
   dayBoundsUnix,
@@ -11,7 +11,7 @@ import {
   isDigestWorthyAction,
   startOfLocalDay,
   toIsoDate,
-} from "@/lib/kanban/utils";
+} from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 
 function isDoneMove(item: ActivityItem): boolean {
@@ -80,7 +80,7 @@ export function DigestView() {
       limit: "200",
     });
     try {
-      const res = await kanbanFetch(`activity?${params}`);
+      const res = await tasksFetch(`activity?${params}`);
       if (!res.ok) {
         const text = await res.text();
         throw new Error(text || `Активность недоступна (${res.status})`);
