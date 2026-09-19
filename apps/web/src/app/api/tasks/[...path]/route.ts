@@ -4,9 +4,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const DEFAULT_TASKS =
-  process.env.TASKS_API_URL ||
-  process.env.KANBAN_API_URL ||
-  "https://tasks.worldcashbox.ru";
+  process.env.TASKS_API_URL || "https://tasks.worldcashbox.ru";
 
 function upstreamBase() {
   return DEFAULT_TASKS.replace(/\/$/, "");
