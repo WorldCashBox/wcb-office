@@ -11,6 +11,3 @@ export async function tasksFetch(path: string, init: RequestInit = {}): Promise<
     credentials: "include",
   });
 }
-
-/** @deprecated use tasksFetch */
-export const tasksFetch = tasksFetch;
