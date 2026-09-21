@@ -13,6 +13,7 @@ import {
   planStage,
   sortCardsByPriority,
   sortMeetingsByTime,
+  toIsoDate,
   type PlanHorizon,
   type PlanStage,
 } from "@/lib/tasks/utils";
@@ -39,12 +40,8 @@ type PlanColumn = {
 };
 
 export function PlanView() {
-  const { board, matchesFilters, selectCard, selectedCardId, addMeeting } = useBoard();
+  const { board, matchesFilters, selectCard, selectedCardId, openCreate } = useBoard();
   const [horizon, setHorizon] = useState<PlanHorizon>("today");
-  const [meetingTitle, setMeetingTitle] = useState("");
-  const [meetingStart, setMeetingStart] = useState("10:00");
-  const [meetingDuration, setMeetingDuration] = useState("60");
-  const [addingMeeting, setAddingMeeting] = useState(false);
 
   const projectById = useMemo(
     () => new Map(board.projects.map((p) => [p.id, p])),
@@ -111,29 +108,6 @@ export function PlanView() {
     return sortCardsByPriority(all);
   }, [board.columns, horizon, matchesFilters]);
 
-  async function createMeetingQuick() {
-    const title = meetingTitle.trim();
-    if (!title || addingMeeting) return;
-    const duration = Number(meetingDuration) || 60;
-    setAddingMeeting(true);
-    try {
-      const dueDate = new Date().toISOString().slice(0, 10);
-      // для горизонта «неделя» — сегодня всё равно ок как дефолт быстрого создания
-      const id = await addMeeting({
-        title,
-        dueDate,
-        startTime: meetingStart,
-        durationMin: duration,
-      });
-      setMeetingTitle("");
-      selectCard(id);
-    } catch {
-      /* toast already */
-    } finally {
-      setAddingMeeting(false);
-    }
-  }
-
   return (
     <div className="board-plan">
       <div className="board-plan__horizon" role="group" aria-label="Горизонт плана">
@@ -161,7 +135,7 @@ export function PlanView() {
             : horizon === "today"
               ? `${total} на сегодня`
               : `${total} на неделю`}
-          {meetingRows.length > 0 ? ` · ${meetingRows.length} встреч` : ""}
+          {meetingRows.length > 0 ? `, ${meetingRows.length} встреч` : ""}
         </span>
       </div>
 
@@ -171,6 +145,22 @@ export function PlanView() {
             Встречи
             <span className="muted"> {meetingRows.length}</span>
           </h2>
+          <button
+            type="button"
+            className="board-toolbar__icon-btn"
+            aria-label="Новая встреча"
+            title="Новая встреча"
+            onClick={() =>
+              openCreate({
+                kind: "meeting",
+                dueDate: horizon === "today" ? toIsoDate(new Date()) : null,
+              })
+            }
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+            </svg>
+          </button>
         </div>
         {meetingRows.length === 0 ? (
           <p className="empty-hint">Нет запланированных встреч на этот срок</p>
@@ -213,48 +203,6 @@ export function PlanView() {
             ))}
           </ul>
         )}
-        {horizon === "today" ? (
-          <div className="board-plan__meeting-add">
-            <input
-              className="input"
-              value={meetingTitle}
-              onChange={(e) => setMeetingTitle(e.target.value)}
-              placeholder="Новая встреча…"
-              aria-label="Название встречи"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void createMeetingQuick();
-                }
-              }}
-            />
-            <input
-              className="input board-plan__meeting-time-input"
-              type="time"
-              value={meetingStart}
-              onChange={(e) => setMeetingStart(e.target.value)}
-              aria-label="Начало"
-            />
-            <input
-              className="input board-plan__meeting-duration-input"
-              type="number"
-              min={15}
-              step={15}
-              value={meetingDuration}
-              onChange={(e) => setMeetingDuration(e.target.value)}
-              aria-label="Длительность, мин"
-              title="Длительность, мин"
-            />
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={addingMeeting || !meetingTitle.trim()}
-              onClick={() => void createMeetingQuick()}
-            >
-              + Встреча
-            </button>
-          </div>
-        ) : null}
       </section>
 
       <div className="board-plan__main">

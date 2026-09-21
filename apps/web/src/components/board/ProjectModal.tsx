@@ -367,7 +367,7 @@ export function ProjectModal() {
                           />
                           {p.title}
                           {isProjectArchived(p.status) ? (
-                            <span className="muted"> · архив</span>
+                            <span className="muted"> (архив)</span>
                           ) : null}
                         </span>
                         <span className="muted">{p.taskCount}</span>

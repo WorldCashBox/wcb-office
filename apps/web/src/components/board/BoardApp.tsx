@@ -8,6 +8,7 @@ import { Board } from "./Board";
 import { BoardToolbar } from "./BoardToolbar";
 import { CalendarView } from "./CalendarView";
 import { CardModal } from "./CardModal";
+import { CreateCardModal } from "./CreateCardModal";
 import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
 import { ProjectModal } from "./ProjectModal";
@@ -54,6 +55,7 @@ export function BoardApp({
       </div>
 
       <CardModal />
+      <CreateCardModal />
       <ProjectModal />
       {toast ? (
         <div className={`board-toast is-${toast.tone}`} role="status">

@@ -15,6 +15,7 @@ import type {
   Attachment,
   BoardData,
   CardData,
+  CardKind,
   ColumnData,
   Filters,
   ProjectData,
@@ -37,6 +38,12 @@ import {
 
 type ReorderPayload = { id: string; columnId: string; order: number }[];
 
+export type CreateIntent = {
+  kind: CardKind;
+  /** Предзаполненная дата (календарь / план). */
+  dueDate?: string | null;
+};
+
 type CardPatch = Partial<
   Pick<
     CardData,
@@ -53,6 +60,21 @@ type CardPatch = Partial<
     | "columnId"
   >
 > & { durationMin?: number };
+
+export type CreateCardInput = {
+  kind: CardKind;
+  title: string;
+  description?: string | null;
+  dueDate?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  durationMin?: number | null;
+  priority?: CardData["priority"];
+  projectIds?: string[];
+  assigneeIds?: string[];
+  subtaskTitles?: string[];
+  columnId?: string;
+};
 
 type BoardContextValue = {
   board: BoardData;
@@ -71,6 +93,9 @@ type BoardContextValue = {
   selectCard: (id: string | null) => void;
   selectedProjectId: string | null;
   selectProject: (id: string | null) => void;
+  createIntent: CreateIntent | null;
+  openCreate: (intent: CreateIntent) => void;
+  closeCreate: () => void;
   toast: { message: string; tone: "error" | "success" } | null;
   clearToast: () => void;
 
@@ -93,7 +118,10 @@ type BoardContextValue = {
     endTime?: string | null;
     durationMin?: number | null;
     projectIds?: string[] | null;
+    description?: string | null;
+    priority?: CardData["priority"];
   }) => Promise<string>;
+  createCard: (input: CreateCardInput) => Promise<string>;
   updateCard: (id: string, patch: CardPatch) => Promise<boolean>;
   deleteCard: (id: string) => Promise<void>;
   moveCard: (cardId: string, toColumnId: string, toIndex: number) => Promise<void>;
@@ -163,12 +191,37 @@ export function BoardProvider({
   const [filters, setFiltersState] = useState<Filters>(EMPTY_FILTERS);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [createIntent, setCreateIntent] = useState<CreateIntent | null>(null);
   const [toast, setToast] = useState<{ message: string; tone: "error" | "success" } | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
 
   // Ссылка на актуальный борд для debounce-сейвов
   const boardRef = useRef(board);
   boardRef.current = board;
+
+  const selectCard = useCallback((id: string | null) => {
+    setSelectedCardId(id);
+    if (id) {
+      setCreateIntent(null);
+      setSelectedProjectId(null);
+    }
+  }, []);
+
+  const selectProject = useCallback((id: string | null) => {
+    setSelectedProjectId(id);
+    if (id) {
+      setSelectedCardId(null);
+      setCreateIntent(null);
+    }
+  }, []);
+
+  const openCreate = useCallback((intent: CreateIntent) => {
+    setCreateIntent(intent);
+    setSelectedCardId(null);
+    setSelectedProjectId(null);
+  }, []);
+
+  const closeCreate = useCallback(() => setCreateIntent(null), []);
 
   const replaceBoard = useCallback((updater: (b: BoardData) => BoardData) => {
     setBoard((prev) => updater(prev));
@@ -447,6 +500,8 @@ export function BoardProvider({
         startTime: input.startTime,
         projectIds: ids,
       };
+      if (input.description !== undefined) body.description = input.description;
+      if (input.priority !== undefined) body.priority = input.priority;
       if (input.endTime) body.endTime = input.endTime;
       else body.durationMin = input.durationMin ?? 60;
 
@@ -785,6 +840,57 @@ export function BoardProvider({
     }));
   }, [replaceBoard, apiError]);
 
+  const createCard = useCallback(
+    async (input: CreateCardInput) => {
+      const projectIds = input.projectIds?.length ? input.projectIds : [];
+      let id: string;
+
+      if (input.kind === "meeting") {
+        if (!input.dueDate || !input.startTime) {
+          throw new Error("У встречи нужны дата и время начала");
+        }
+        id = await addMeeting({
+          title: input.title,
+          dueDate: input.dueDate,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          durationMin: input.durationMin,
+          projectIds,
+          description: input.description,
+          priority: input.priority,
+        });
+      } else {
+        const backlog =
+          input.columnId ||
+          boardRef.current.columns.find((c) => {
+            const t = c.title.trim().toLowerCase();
+            return t === "новое" || t === "backlog";
+          })?.id ||
+          boardRef.current.columns.find((c) => !isMeetingsColumnTitle(c.title))?.id;
+        if (!backlog) throw new Error("Нет колонки для задачи");
+
+        id = await addCard(backlog, input.title, projectIds);
+        const patch: CardPatch = {};
+        if (input.description !== undefined) patch.description = input.description;
+        if (input.dueDate !== undefined) patch.dueDate = input.dueDate;
+        if (input.priority !== undefined) patch.priority = input.priority;
+        if (Object.keys(patch).length) {
+          await updateCard(id, patch);
+        }
+      }
+
+      for (const userId of input.assigneeIds ?? []) {
+        await addAssignee(id, userId);
+      }
+      for (const title of input.subtaskTitles ?? []) {
+        const t = title.trim();
+        if (t) await addSubtask(id, t);
+      }
+      return id;
+    },
+    [addMeeting, addCard, updateCard, addAssignee, addSubtask],
+  );
+
   const updateSubtask = useCallback(
     async (id: string, patch: Partial<Pick<Subtask, "title" | "done">>) => {
       const snapshot = boardRef.current;
@@ -880,9 +986,6 @@ export function BoardProvider({
     },
     [replaceBoard, restoreBoard, apiError],
   );
-
-  const selectCard = useCallback((id: string | null) => setSelectedCardId(id), []);
-  const selectProject = useCallback((id: string | null) => setSelectedProjectId(id), []);
 
   const addProject = useCallback(
     async (data: {
@@ -1014,6 +1117,9 @@ export function BoardProvider({
       selectCard,
       selectedProjectId,
       selectProject,
+      createIntent,
+      openCreate,
+      closeCreate,
       toast,
       clearToast,
       setFilters,
@@ -1024,6 +1130,7 @@ export function BoardProvider({
       moveColumn,
       addCard,
       addMeeting,
+      createCard,
       updateCard,
       deleteCard,
       moveCard,
@@ -1051,6 +1158,9 @@ export function BoardProvider({
       selectCard,
       selectedProjectId,
       selectProject,
+      createIntent,
+      openCreate,
+      closeCreate,
       toast,
       clearToast,
       setFilters,
@@ -1061,6 +1171,7 @@ export function BoardProvider({
       moveColumn,
       addCard,
       addMeeting,
+      createCard,
       updateCard,
       deleteCard,
       moveCard,

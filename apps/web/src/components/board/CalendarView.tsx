@@ -101,15 +101,11 @@ function TaskRow({
 }
 
 export function CalendarView() {
-  const { board, matchesFilters, selectCard, selectedCardId, addMeeting } = useBoard();
+  const { board, matchesFilters, selectCard, selectedCardId, openCreate } = useBoard();
   const todayIso = toIsoDate(new Date());
   const [cursorMonth, setCursorMonth] = useState(() => startOfMonth(new Date()));
   const [selectedIso, setSelectedIso] = useState(todayIso);
   const [showUndated, setShowUndated] = useState(false);
-  const [meetingTitle, setMeetingTitle] = useState("");
-  const [meetingStart, setMeetingStart] = useState("10:00");
-  const [meetingDuration, setMeetingDuration] = useState("60");
-  const [addingMeeting, setAddingMeeting] = useState(false);
 
   const monthIsoPrefix = `${cursorMonth.getFullYear()}-${String(cursorMonth.getMonth() + 1).padStart(2, "0")}`;
 
@@ -122,9 +118,6 @@ export function CalendarView() {
       if (columnKind(col.title) === "done" && !isMeetingsColumnTitle(col.title)) continue;
       for (const card of col.cards) {
         if (!matchesFilters(card)) continue;
-        if (card.kind === "meeting" && card.meetingStatus === "cancelled") {
-          // всё равно показываем в календаре (приглушённо)
-        }
         const row: CalRow = { ...card, columnTitle: col.title };
         if (card.dueDate) dated.push(row);
         else if (card.kind !== "meeting") noDue.push(row);
@@ -179,26 +172,6 @@ export function CalendarView() {
     });
   }
 
-  async function createMeetingForDay() {
-    const title = meetingTitle.trim();
-    if (!title || addingMeeting) return;
-    setAddingMeeting(true);
-    try {
-      const id = await addMeeting({
-        title,
-        dueDate: selectedIso,
-        startTime: meetingStart,
-        durationMin: Number(meetingDuration) || 60,
-      });
-      setMeetingTitle("");
-      selectCard(id);
-    } catch {
-      /* toast */
-    } finally {
-      setAddingMeeting(false);
-    }
-  }
-
   return (
     <div className="board-cal">
       <div className="board-cal__nav" role="group" aria-label="Месяц календаря">
@@ -226,7 +199,7 @@ export function CalendarView() {
           {monthDatedCount === 0
             ? "Нет задач и встреч со сроком в этом месяце"
             : `${monthDatedCount} со сроком`}
-          {undated.length > 0 ? ` · ${undated.length} без срока` : ""}
+          {undated.length > 0 ? `, ${undated.length} без срока` : ""}
         </span>
       </div>
 
@@ -318,16 +291,55 @@ export function CalendarView() {
       </div>
 
       <section className="board-cal__day-panel" aria-labelledby="cal-day-heading">
-        <h2 id="cal-day-heading" className="board-digest__heading">
-          {selectedIso === todayIso
-            ? "Сегодня"
-            : new Date(selectedIso + "T00:00:00").toLocaleDateString("ru-RU", {
-                weekday: "short",
-                day: "numeric",
-                month: "short",
-              })}
-          <span className="muted"> {selectedRows.length}</span>
-        </h2>
+        <div className="board-cal__day-head">
+          <h2 id="cal-day-heading" className="board-digest__heading">
+            {selectedIso === todayIso
+              ? "Сегодня"
+              : new Date(selectedIso + "T00:00:00").toLocaleDateString("ru-RU", {
+                  weekday: "short",
+                  day: "numeric",
+                  month: "short",
+                })}
+            <span className="muted"> {selectedRows.length}</span>
+          </h2>
+          <div className="board-cal__day-actions">
+            <button
+              type="button"
+              className="board-toolbar__icon-btn"
+              aria-label="Новая задача на этот день"
+              title="Новая задача"
+              onClick={() => openCreate({ kind: "task", dueDate: selectedIso })}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path
+                  d="M9 11l3 3L22 4"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="board-toolbar__icon-btn"
+              aria-label="Новая встреча на этот день"
+              title="Новая встреча"
+              onClick={() => openCreate({ kind: "meeting", dueDate: selectedIso })}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
         {selectedRows.length === 0 ? (
           <p className="empty-hint">Нет задач и встреч на этот день</p>
         ) : (
@@ -344,46 +356,6 @@ export function CalendarView() {
             ))}
           </ul>
         )}
-        <div className="board-plan__meeting-add">
-          <input
-            className="input"
-            value={meetingTitle}
-            onChange={(e) => setMeetingTitle(e.target.value)}
-            placeholder="Новая встреча…"
-            aria-label="Название встречи"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void createMeetingForDay();
-              }
-            }}
-          />
-          <input
-            className="input board-plan__meeting-time-input"
-            type="time"
-            value={meetingStart}
-            onChange={(e) => setMeetingStart(e.target.value)}
-            aria-label="Начало"
-          />
-          <input
-            className="input board-plan__meeting-duration-input"
-            type="number"
-            min={15}
-            step={15}
-            value={meetingDuration}
-            onChange={(e) => setMeetingDuration(e.target.value)}
-            aria-label="Длительность, мин"
-            title="Длительность, мин"
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={addingMeeting || !meetingTitle.trim()}
-            onClick={() => void createMeetingForDay()}
-          >
-            + Встреча
-          </button>
-        </div>
       </section>
 
       {undated.length > 0 ? (

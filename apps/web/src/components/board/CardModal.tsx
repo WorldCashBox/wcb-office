@@ -540,61 +540,59 @@ export function CardModal() {
                 </div>
               ) : null}
 
-              {!isMeeting ? (
-                <div className="board-field">
-                  <span>Подзадачи</span>
-                  <ul className="board-subtasks">
-                    {card.subtasks.map((s) => (
-                      <li key={s.id}>
-                        <label className="board-check">
-                          <input
-                            type="checkbox"
-                            checked={s.done}
-                            onChange={(e) => void updateSubtask(s.id, { done: e.target.checked })}
-                          />
-                          <span className={s.done ? "is-done" : undefined}>{s.title}</span>
-                        </label>
-                        <button
-                          type="button"
-                          className="board-icon-btn"
-                          aria-label="Удалить подзадачу"
-                          onClick={() => void deleteSubtask(s.id)}
-                        >
-                          ×
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="board-inline-actions">
-                    <input
-                      className="input"
-                      value={subtaskInput}
-                      onChange={(e) => setSubtaskInput(e.target.value)}
-                      placeholder="Новая подзадача…"
-                      aria-label="Новая подзадача"
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          const t = subtaskInput.trim();
-                          if (!t) return;
-                          void addSubtask(card.id, t).then(() => setSubtaskInput(""));
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => {
+              <div className="board-field">
+                <span>Подзадачи</span>
+                <ul className="board-subtasks">
+                  {card.subtasks.map((s) => (
+                    <li key={s.id}>
+                      <label className="board-check">
+                        <input
+                          type="checkbox"
+                          checked={s.done}
+                          onChange={(e) => void updateSubtask(s.id, { done: e.target.checked })}
+                        />
+                        <span className={s.done ? "is-done" : undefined}>{s.title}</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="board-icon-btn"
+                        aria-label="Удалить подзадачу"
+                        onClick={() => void deleteSubtask(s.id)}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="board-inline-actions">
+                  <input
+                    className="input"
+                    value={subtaskInput}
+                    onChange={(e) => setSubtaskInput(e.target.value)}
+                    placeholder="Новая подзадача…"
+                    aria-label="Новая подзадача"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
                         const t = subtaskInput.trim();
                         if (!t) return;
                         void addSubtask(card.id, t).then(() => setSubtaskInput(""));
-                      }}
-                    >
-                      Добавить
-                    </button>
-                  </div>
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      const t = subtaskInput.trim();
+                      if (!t) return;
+                      void addSubtask(card.id, t).then(() => setSubtaskInput(""));
+                    }}
+                  >
+                    Добавить
+                  </button>
                 </div>
-              ) : null}
+              </div>
 
               <div className="board-field">
                 <span>Файлы</span>
