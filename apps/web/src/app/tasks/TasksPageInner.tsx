@@ -6,7 +6,7 @@ import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
 import { BOARD_ID, type BoardData, type Assignee } from "@/lib/tasks/types";
-import { normalizePriority, sessionFromOfficeUser } from "@/lib/tasks/utils";
+import { normalizeCardKind, normalizeMeetingStatus, normalizePriority, sessionFromOfficeUser } from "@/lib/tasks/utils";
 import { BoardProvider } from "@/components/board/BoardProvider";
 import { BoardApp } from "@/components/board/BoardApp";
 import { TasksViewTabs } from "@/components/board/TasksViewTabs";
@@ -24,18 +24,25 @@ function normalizeBoard(raw: BoardData): BoardData {
     ...raw,
     columns: raw.columns.map((col) => ({
       ...col,
-      cards: col.cards.map((card) => ({
-        ...card,
-        priority: normalizePriority(card.priority),
-        projectIds: card.projectIds?.length
-          ? card.projectIds
-          : card.projectId
-            ? [card.projectId]
-            : [],
-        assignees: card.assignees ?? [],
-        subtasks: card.subtasks ?? [],
-        attachments: card.attachments ?? [],
-      })),
+      cards: col.cards.map((card) => {
+        const kind = normalizeCardKind(card.kind);
+        return {
+          ...card,
+          priority: normalizePriority(card.priority),
+          kind,
+          startTime: card.startTime ?? null,
+          endTime: card.endTime ?? null,
+          meetingStatus: normalizeMeetingStatus(kind, card.meetingStatus),
+          projectIds: card.projectIds?.length
+            ? card.projectIds
+            : card.projectId
+              ? [card.projectId]
+              : [],
+          assignees: card.assignees ?? [],
+          subtasks: card.subtasks ?? [],
+          attachments: card.attachments ?? [],
+        };
+      }),
     })),
   };
 }

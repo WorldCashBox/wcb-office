@@ -6,10 +6,13 @@ import {
   PLAN_STAGE_LABEL,
   PLAN_STAGE_ORDER,
   cn,
+  formatMeetingRange,
   initials,
   isBackgroundTask,
+  isMeetingInPlan,
   planStage,
   sortCardsByPriority,
+  sortMeetingsByTime,
   type PlanHorizon,
   type PlanStage,
 } from "@/lib/tasks/utils";
@@ -25,6 +28,10 @@ type BackgroundRow = CardData & {
   columnTitle: string;
 };
 
+type MeetingRow = CardData & {
+  columnTitle: string;
+};
+
 type PlanColumn = {
   user: Assignee | null;
   rows: PlanRow[];
@@ -32,8 +39,12 @@ type PlanColumn = {
 };
 
 export function PlanView() {
-  const { board, matchesFilters, selectCard, selectedCardId } = useBoard();
+  const { board, matchesFilters, selectCard, selectedCardId, addMeeting } = useBoard();
   const [horizon, setHorizon] = useState<PlanHorizon>("today");
+  const [meetingTitle, setMeetingTitle] = useState("");
+  const [meetingStart, setMeetingStart] = useState("10:00");
+  const [meetingDuration, setMeetingDuration] = useState("60");
+  const [addingMeeting, setAddingMeeting] = useState(false);
 
   const projectById = useMemo(
     () => new Map(board.projects.map((p) => [p.id, p])),
@@ -46,7 +57,7 @@ export function PlanView() {
     for (const col of board.columns) {
       for (const card of col.cards) {
         if (!matchesFilters(card)) continue;
-        const stage = planStage(col.title, card.dueDate, horizon);
+        const stage = planStage(col.title, card.dueDate, horizon, undefined, card.kind);
         if (!stage) continue;
         all.push({ ...card, columnTitle: col.title, stage });
       }
@@ -76,17 +87,52 @@ export function PlanView() {
     return { columns: next, total: sorted.length };
   }, [board.columns, board.users, horizon, matchesFilters]);
 
+  const meetingRows = useMemo(() => {
+    const all: MeetingRow[] = [];
+    for (const col of board.columns) {
+      for (const card of col.cards) {
+        if (!matchesFilters(card)) continue;
+        if (!isMeetingInPlan(card, horizon)) continue;
+        all.push({ ...card, columnTitle: col.title });
+      }
+    }
+    return sortMeetingsByTime(all);
+  }, [board.columns, horizon, matchesFilters]);
+
   const backgroundRows = useMemo(() => {
     const all: BackgroundRow[] = [];
     for (const col of board.columns) {
       for (const card of col.cards) {
         if (!matchesFilters(card)) continue;
-        if (!isBackgroundTask(col.title, card.dueDate, horizon)) continue;
+        if (!isBackgroundTask(col.title, card.dueDate, horizon, undefined, card.kind)) continue;
         all.push({ ...card, columnTitle: col.title });
       }
     }
     return sortCardsByPriority(all);
   }, [board.columns, horizon, matchesFilters]);
+
+  async function createMeetingQuick() {
+    const title = meetingTitle.trim();
+    if (!title || addingMeeting) return;
+    const duration = Number(meetingDuration) || 60;
+    setAddingMeeting(true);
+    try {
+      const dueDate = new Date().toISOString().slice(0, 10);
+      // для горизонта «неделя» — сегодня всё равно ок как дефолт быстрого создания
+      const id = await addMeeting({
+        title,
+        dueDate,
+        startTime: meetingStart,
+        durationMin: duration,
+      });
+      setMeetingTitle("");
+      selectCard(id);
+    } catch {
+      /* toast already */
+    } finally {
+      setAddingMeeting(false);
+    }
+  }
 
   return (
     <div className="board-plan">
@@ -115,8 +161,101 @@ export function PlanView() {
             : horizon === "today"
               ? `${total} на сегодня`
               : `${total} на неделю`}
+          {meetingRows.length > 0 ? ` · ${meetingRows.length} встреч` : ""}
         </span>
       </div>
+
+      <section className="board-plan__meetings" aria-labelledby="plan-meetings-heading">
+        <div className="board-plan__meetings-head">
+          <h2 id="plan-meetings-heading" className="board-digest__heading">
+            Встречи
+            <span className="muted"> {meetingRows.length}</span>
+          </h2>
+        </div>
+        {meetingRows.length === 0 ? (
+          <p className="empty-hint">Нет запланированных встреч на этот срок</p>
+        ) : (
+          <ul className="board-plan__list">
+            {meetingRows.map((row) => (
+              <li key={`mtg-${row.id}`}>
+                <button
+                  type="button"
+                  className={cn(
+                    "board-plan__row board-plan__row--meeting",
+                    selectedCardId === row.id && "is-selected",
+                  )}
+                  onClick={() => selectCard(row.id)}
+                >
+                  <span className="board-plan__row-title">
+                    <span className="board-plan__meeting-time">
+                      {formatMeetingRange(row.startTime, row.endTime) ?? "—"}
+                    </span>{" "}
+                    {row.title}
+                  </span>
+                  <span className="board-plan__row-meta">
+                    {row.assignees[0] ? (
+                      <span className="board-plan__row-assignee" title={row.assignees[0].name}>
+                        <span
+                          className="board-avatar board-avatar--sm"
+                          style={{ background: row.assignees[0].avatarColor }}
+                          aria-hidden
+                        >
+                          {initials(row.assignees[0].name)}
+                        </span>
+                        <span>{row.assignees[0].name}</span>
+                      </span>
+                    ) : (
+                      <span className="board-muted">Без участника</span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {horizon === "today" ? (
+          <div className="board-plan__meeting-add">
+            <input
+              className="input"
+              value={meetingTitle}
+              onChange={(e) => setMeetingTitle(e.target.value)}
+              placeholder="Новая встреча…"
+              aria-label="Название встречи"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void createMeetingQuick();
+                }
+              }}
+            />
+            <input
+              className="input board-plan__meeting-time-input"
+              type="time"
+              value={meetingStart}
+              onChange={(e) => setMeetingStart(e.target.value)}
+              aria-label="Начало"
+            />
+            <input
+              className="input board-plan__meeting-duration-input"
+              type="number"
+              min={15}
+              step={15}
+              value={meetingDuration}
+              onChange={(e) => setMeetingDuration(e.target.value)}
+              aria-label="Длительность, мин"
+              title="Длительность, мин"
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={addingMeeting || !meetingTitle.trim()}
+              onClick={() => void createMeetingQuick()}
+            >
+              + Встреча
+            </button>
+          </div>
+        ) : null}
+      </section>
 
       <div className="board-plan__main">
         {columns.length === 0 ? (

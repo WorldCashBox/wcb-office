@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -26,7 +26,7 @@ import type { CardData, BoardData } from "@/lib/tasks/types";
 import { sortCardsByPriority } from "@/lib/tasks/utils";
 
 export function Board() {
-  const { board, moveCard, moveColumn } = useBoard();
+  const { board, boardColumns, moveCard, moveColumn } = useBoard();
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -78,10 +78,7 @@ export function Board() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const columnsOrdered = useMemo(
-    () => [...board.columns].sort((a, b) => a.order - b.order),
-    [board.columns],
-  );
+  const columnsOrdered = boardColumns;
 
   function onDragStart(e: DragStartEvent) {
     const data = e.active.data.current;

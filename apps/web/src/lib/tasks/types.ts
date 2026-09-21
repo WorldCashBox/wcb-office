@@ -36,6 +36,9 @@ export type ProjectData = {
   taskCount: number;
 };
 
+export type CardKind = "task" | "meeting";
+export type MeetingStatus = "scheduled" | "done" | "cancelled";
+
 export type CardData = {
   id: string;
   columnId: string;
@@ -45,6 +48,10 @@ export type CardData = {
   description: string | null;
   priority: Priority;
   dueDate: string | null;
+  kind: CardKind;
+  startTime: string | null;
+  endTime: string | null;
+  meetingStatus: MeetingStatus | null;
   order: number;
   assignees: Assignee[];
   subtasks: Subtask[];
@@ -107,6 +114,14 @@ export type SessionUser = {
 };
 
 export const BOARD_ID = "board-main";
+export const MEETINGS_COLUMN_TITLE = "Встречи";
+export const DEFAULT_MEETING_DURATION_MIN = 60;
+
+export const MEETING_STATUS_LABEL: Record<MeetingStatus, string> = {
+  scheduled: "Запланирована",
+  done: "Состоялась",
+  cancelled: "Отменена",
+};
 
 export const PRIORITY_MIN = 1;
 export const PRIORITY_MAX = 5;

@@ -9,9 +9,12 @@ import {
   columnKind,
   dueState,
   formatDueDate,
+  formatMeetingRange,
   getCardProjectIds,
+  isMeetingsColumnTitle,
   monthGridDays,
   sortCardsByPriority,
+  sortMeetingsByTime,
   startOfMonth,
   toIsoDate,
 } from "@/lib/tasks/utils";
@@ -43,14 +46,27 @@ function TaskRow({
   const due = dueState(row.dueDate);
   const dueLabel = formatDueDate(row.dueDate);
   const prio = PRIORITIES[row.priority];
+  const isMeeting = row.kind === "meeting";
+  const timeLabel = isMeeting ? formatMeetingRange(row.startTime, row.endTime) : null;
 
   return (
     <button
       type="button"
-      className={cn("board-plan__row", selected && "is-selected")}
+      className={cn(
+        "board-plan__row",
+        isMeeting && "board-plan__row--meeting",
+        row.meetingStatus === "cancelled" && "is-cancelled",
+        row.meetingStatus === "done" && "is-done-meeting",
+        selected && "is-selected",
+      )}
       onClick={onSelect}
     >
-      <span className="board-plan__row-title">{row.title}</span>
+      <span className="board-plan__row-title">
+        {timeLabel ? <span className="board-plan__meeting-time">{timeLabel}</span> : null}
+        {timeLabel ? " " : null}
+        {row.title}
+        {row.meetingStatus === "done" ? " ✓" : null}
+      </span>
       <span className="board-plan__row-meta">
         {projects.map((p) => (
           <span
@@ -64,11 +80,13 @@ function TaskRow({
             {p!.title}
           </span>
         ))}
-        <span className="board-muted">{row.columnTitle}</span>
-        {dueLabel ? (
+        {!isMeeting ? <span className="board-muted">{row.columnTitle}</span> : (
+          <span className="board-muted">Встреча</span>
+        )}
+        {!isMeeting && dueLabel ? (
           <span className={cn("board-due", due && `is-${due}`)}>{dueLabel}</span>
         ) : null}
-        {row.priority >= 4 ? (
+        {!isMeeting && row.priority >= 4 ? (
           <span
             className="board-card__prio"
             style={{ color: prio.color, background: prio.bg }}
@@ -83,11 +101,15 @@ function TaskRow({
 }
 
 export function CalendarView() {
-  const { board, matchesFilters, selectCard, selectedCardId } = useBoard();
+  const { board, matchesFilters, selectCard, selectedCardId, addMeeting } = useBoard();
   const todayIso = toIsoDate(new Date());
   const [cursorMonth, setCursorMonth] = useState(() => startOfMonth(new Date()));
   const [selectedIso, setSelectedIso] = useState(todayIso);
   const [showUndated, setShowUndated] = useState(false);
+  const [meetingTitle, setMeetingTitle] = useState("");
+  const [meetingStart, setMeetingStart] = useState("10:00");
+  const [meetingDuration, setMeetingDuration] = useState("60");
+  const [addingMeeting, setAddingMeeting] = useState(false);
 
   const monthIsoPrefix = `${cursorMonth.getFullYear()}-${String(cursorMonth.getMonth() + 1).padStart(2, "0")}`;
 
@@ -97,21 +119,29 @@ export function CalendarView() {
     const noDue: CalRow[] = [];
 
     for (const col of board.columns) {
-      if (columnKind(col.title) === "done") continue;
+      if (columnKind(col.title) === "done" && !isMeetingsColumnTitle(col.title)) continue;
       for (const card of col.cards) {
         if (!matchesFilters(card)) continue;
+        if (card.kind === "meeting" && card.meetingStatus === "cancelled") {
+          // всё равно показываем в календаре (приглушённо)
+        }
         const row: CalRow = { ...card, columnTitle: col.title };
         if (card.dueDate) dated.push(row);
-        else noDue.push(row);
+        else if (card.kind !== "meeting") noDue.push(row);
       }
     }
 
     const map = new Map<string, CalRow[]>();
-    for (const row of sortCardsByPriority(dated)) {
+    for (const row of dated) {
       const key = row.dueDate!;
       const list = map.get(key);
       if (list) list.push(row);
       else map.set(key, [row]);
+    }
+    for (const [key, list] of map) {
+      const meetings = sortMeetingsByTime(list.filter((r) => r.kind === "meeting"));
+      const tasks = sortCardsByPriority(list.filter((r) => r.kind !== "meeting"));
+      map.set(key, [...meetings, ...tasks]);
     }
 
     return {
@@ -149,6 +179,26 @@ export function CalendarView() {
     });
   }
 
+  async function createMeetingForDay() {
+    const title = meetingTitle.trim();
+    if (!title || addingMeeting) return;
+    setAddingMeeting(true);
+    try {
+      const id = await addMeeting({
+        title,
+        dueDate: selectedIso,
+        startTime: meetingStart,
+        durationMin: Number(meetingDuration) || 60,
+      });
+      setMeetingTitle("");
+      selectCard(id);
+    } catch {
+      /* toast */
+    } finally {
+      setAddingMeeting(false);
+    }
+  }
+
   return (
     <div className="board-cal">
       <div className="board-cal__nav" role="group" aria-label="Месяц календаря">
@@ -174,7 +224,7 @@ export function CalendarView() {
         </button>
         <span className="muted board-plan__count">
           {monthDatedCount === 0
-            ? "Нет задач со сроком в этом месяце"
+            ? "Нет задач и встреч со сроком в этом месяце"
             : `${monthDatedCount} со сроком`}
           {undated.length > 0 ? ` · ${undated.length} без срока` : ""}
         </span>
@@ -182,7 +232,7 @@ export function CalendarView() {
 
       {monthDatedCount === 0 ? (
         <p className="empty-hint board-cal__hint">
-          В сетке только задачи с датой срока. Остальные — в блоке «Без срока» ниже.
+          В сетке задачи и встречи с датой. Остальные — в блоке «Без срока» ниже.
         </p>
       ) : null}
 
@@ -237,15 +287,22 @@ export function CalendarView() {
                     type="button"
                     className={cn(
                       "board-cal__chip",
+                      row.kind === "meeting" && "is-meeting",
+                      row.meetingStatus === "cancelled" && "is-cancelled",
                       selectedCardId === row.id && "is-selected",
                     )}
-                    title={row.title}
+                    title={
+                      row.kind === "meeting"
+                        ? `${formatMeetingRange(row.startTime, row.endTime) ?? ""} ${row.title}`.trim()
+                        : row.title
+                    }
                     onClick={(e) => {
                       e.stopPropagation();
                       setSelectedIso(iso);
                       selectCard(row.id);
                     }}
                   >
+                    {row.kind === "meeting" && row.startTime ? `${row.startTime} ` : ""}
                     {row.title}
                   </button>
                 ))}
@@ -272,7 +329,7 @@ export function CalendarView() {
           <span className="muted"> {selectedRows.length}</span>
         </h2>
         {selectedRows.length === 0 ? (
-          <p className="empty-hint">Нет задач на этот день</p>
+          <p className="empty-hint">Нет задач и встреч на этот день</p>
         ) : (
           <ul className="board-plan__list">
             {selectedRows.map((row) => (
@@ -287,6 +344,46 @@ export function CalendarView() {
             ))}
           </ul>
         )}
+        <div className="board-plan__meeting-add">
+          <input
+            className="input"
+            value={meetingTitle}
+            onChange={(e) => setMeetingTitle(e.target.value)}
+            placeholder="Новая встреча…"
+            aria-label="Название встречи"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void createMeetingForDay();
+              }
+            }}
+          />
+          <input
+            className="input board-plan__meeting-time-input"
+            type="time"
+            value={meetingStart}
+            onChange={(e) => setMeetingStart(e.target.value)}
+            aria-label="Начало"
+          />
+          <input
+            className="input board-plan__meeting-duration-input"
+            type="number"
+            min={15}
+            step={15}
+            value={meetingDuration}
+            onChange={(e) => setMeetingDuration(e.target.value)}
+            aria-label="Длительность, мин"
+            title="Длительность, мин"
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={addingMeeting || !meetingTitle.trim()}
+            onClick={() => void createMeetingForDay()}
+          >
+            + Встреча
+          </button>
+        </div>
       </section>
 
       {undated.length > 0 ? (

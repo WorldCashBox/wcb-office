@@ -5,13 +5,24 @@ import { useBoard } from "./BoardProvider";
 import { CardComments } from "./CardComments";
 import { Select } from "@/components/Select";
 import {
+  DEFAULT_MEETING_DURATION_MIN,
   MAX_ASSIGNEES,
+  MEETING_STATUS_LABEL,
   PRIORITIES,
   PRIORITY_DEFAULT,
   PRIORITY_LEVELS,
+  type CardKind,
+  type MeetingStatus,
   type Priority,
 } from "@/lib/tasks/types";
-import { getCardProjectIds, initials, isProjectArchived, visibleProjects } from "@/lib/tasks/utils";
+import {
+  durationMinutes,
+  endFromStartAndDuration,
+  getCardProjectIds,
+  initials,
+  isProjectArchived,
+  visibleProjects,
+} from "@/lib/tasks/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 type CardTab = "details" | "discussion";
@@ -48,6 +59,11 @@ export function CardModal() {
   const [desc, setDesc] = useState("");
   const [priority, setPriority] = useState<Priority>(PRIORITY_DEFAULT);
   const [dueDate, setDueDate] = useState("");
+  const [kind, setKind] = useState<CardKind>("task");
+  const [startTime, setStartTime] = useState("10:00");
+  const [endTime, setEndTime] = useState("11:00");
+  const [durationMin, setDurationMin] = useState(String(DEFAULT_MEETING_DURATION_MIN));
+  const [meetingStatus, setMeetingStatus] = useState<MeetingStatus>("scheduled");
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [subtaskInput, setSubtaskInput] = useState("");
   const [assigneeError, setAssigneeError] = useState("");
@@ -74,6 +90,16 @@ export function CardModal() {
     setDesc(found.card.description ?? "");
     setPriority(found.card.priority);
     setDueDate(found.card.dueDate ?? "");
+    setKind(found.card.kind ?? "task");
+    const start = found.card.startTime ?? "10:00";
+    const end =
+      found.card.endTime ??
+      endFromStartAndDuration(start, DEFAULT_MEETING_DURATION_MIN) ??
+      "11:00";
+    setStartTime(start);
+    setEndTime(end);
+    setDurationMin(String(durationMinutes(start, end) ?? DEFAULT_MEETING_DURATION_MIN));
+    setMeetingStatus(found.card.meetingStatus ?? "scheduled");
     setProjectIds(getCardProjectIds(found.card));
     setSubtaskInput("");
     setAssigneeError("");
@@ -135,13 +161,7 @@ export function CardModal() {
   }, []);
 
   async function persist(
-    patch: Partial<{
-      title: string;
-      description: string | null;
-      priority: Priority;
-      dueDate: string | null;
-      projectIds: string[];
-    }>,
+    patch: Parameters<typeof updateCard>[1],
   ) {
     if (!found) return;
     setSaveState("saving");
@@ -155,8 +175,42 @@ export function CardModal() {
     setTab((prev) => (prev === "details" ? "discussion" : "details"));
   }
 
+  function applyStart(nextStart: string) {
+    setStartTime(nextStart);
+    const dur = Number(durationMin) || DEFAULT_MEETING_DURATION_MIN;
+    const nextEnd = endFromStartAndDuration(nextStart, dur);
+    if (nextEnd) setEndTime(nextEnd);
+    void persist({
+      startTime: nextStart,
+      endTime: nextEnd ?? endTime,
+      durationMin: dur,
+    });
+  }
+
+  function applyEnd(nextEnd: string) {
+    setEndTime(nextEnd);
+    const dur = durationMinutes(startTime, nextEnd);
+    if (dur != null) setDurationMin(String(dur));
+    void persist({
+      startTime,
+      endTime: nextEnd,
+      ...(dur != null ? { durationMin: dur } : {}),
+    });
+  }
+
+  function applyDuration(raw: string) {
+    setDurationMin(raw);
+    const dur = Number(raw);
+    if (!dur || dur <= 0) return;
+    const nextEnd = endFromStartAndDuration(startTime, dur);
+    if (!nextEnd) return;
+    setEndTime(nextEnd);
+    void persist({ startTime, endTime: nextEnd, durationMin: dur });
+  }
+
   if (!found) return null;
   const { card, column } = found;
+  const isMeeting = kind === "meeting";
   const availableAssignees = board.users.filter(
     (u) => !card.assignees.some((a) => a.id === u.id),
   );
@@ -174,7 +228,9 @@ export function CardModal() {
       >
         <header className="board-modal__head">
           <div className="board-modal__head-main">
-            <p className="board-modal__column">{column.title}</p>
+            <p className="board-modal__column">
+              {isMeeting ? "Встреча" : column.title}
+            </p>
             <input
               id="board-card-title"
               className="board-modal__title"
@@ -185,7 +241,7 @@ export function CardModal() {
                 if (t && t !== card.title) void persist({ title: t });
                 else setTitle(card.title);
               }}
-              aria-label="Название задачи"
+              aria-label={isMeeting ? "Название встречи" : "Название задачи"}
             />
           </div>
           <div className="board-modal__head-actions">
@@ -221,7 +277,6 @@ export function CardModal() {
             id="board-tab-details"
             aria-selected={tab === "details"}
             aria-controls="board-panel-details"
-            tabIndex={tab === "details" ? 0 : -1}
             className={tab === "details" ? "is-active" : undefined}
             onClick={() => setTab("details")}
           >
@@ -233,7 +288,6 @@ export function CardModal() {
             id="board-tab-discussion"
             aria-selected={tab === "discussion"}
             aria-controls="board-panel-discussion"
-            tabIndex={tab === "discussion" ? 0 : -1}
             className={tab === "discussion" ? "is-active" : undefined}
             onClick={() => setTab("discussion")}
           >
@@ -259,23 +313,72 @@ export function CardModal() {
             >
               <div className="board-meta-strip">
                 <label className="board-field">
-                  <span>Приоритет</span>
+                  <span>Тип</span>
                   <Select
-                    aria-label="Приоритет"
-                    value={String(priority)}
+                    aria-label="Тип карточки"
+                    value={kind}
                     onChange={(v) => {
-                      const p = Number(v) as Priority;
-                      setPriority(p);
-                      void persist({ priority: p });
+                      const next = v as CardKind;
+                      setKind(next);
+                      if (next === "meeting") {
+                        const due = dueDate || new Date().toISOString().slice(0, 10);
+                        if (!dueDate) setDueDate(due);
+                        void persist({
+                          kind: "meeting",
+                          dueDate: due,
+                          startTime,
+                          endTime,
+                          meetingStatus,
+                        });
+                      } else {
+                        void persist({ kind: "task" });
+                      }
                     }}
-                    options={PRIORITY_LEVELS.map((p) => ({
-                      value: String(p),
-                      label: PRIORITIES[p].label,
-                    }))}
+                    options={[
+                      { value: "task", label: "Задача" },
+                      { value: "meeting", label: "Встреча" },
+                    ]}
                   />
                 </label>
+                {isMeeting ? (
+                  <label className="board-field">
+                    <span>Статус</span>
+                    <Select
+                      aria-label="Статус встречи"
+                      value={meetingStatus}
+                      onChange={(v) => {
+                        const s = v as MeetingStatus;
+                        setMeetingStatus(s);
+                        void persist({ meetingStatus: s });
+                      }}
+                      options={(Object.keys(MEETING_STATUS_LABEL) as MeetingStatus[]).map(
+                        (s) => ({
+                          value: s,
+                          label: MEETING_STATUS_LABEL[s],
+                        }),
+                      )}
+                    />
+                  </label>
+                ) : (
+                  <label className="board-field">
+                    <span>Приоритет</span>
+                    <Select
+                      aria-label="Приоритет"
+                      value={String(priority)}
+                      onChange={(v) => {
+                        const p = Number(v) as Priority;
+                        setPriority(p);
+                        void persist({ priority: p });
+                      }}
+                      options={PRIORITY_LEVELS.map((p) => ({
+                        value: String(p),
+                        label: PRIORITIES[p].label,
+                      }))}
+                    />
+                  </label>
+                )}
                 <label className="board-field">
-                  <span>Срок</span>
+                  <span>{isMeeting ? "Дата" : "Срок"}</span>
                   <input
                     type="date"
                     className="input"
@@ -287,6 +390,40 @@ export function CardModal() {
                   />
                 </label>
               </div>
+
+              {isMeeting ? (
+                <div className="board-meta-strip board-meta-strip--times">
+                  <label className="board-field">
+                    <span>Начало</span>
+                    <input
+                      type="time"
+                      className="input"
+                      value={startTime}
+                      onChange={(e) => applyStart(e.target.value)}
+                    />
+                  </label>
+                  <label className="board-field">
+                    <span>Конец</span>
+                    <input
+                      type="time"
+                      className="input"
+                      value={endTime}
+                      onChange={(e) => applyEnd(e.target.value)}
+                    />
+                  </label>
+                  <label className="board-field">
+                    <span>Длительность, мин</span>
+                    <input
+                      type="number"
+                      className="input"
+                      min={15}
+                      step={15}
+                      value={durationMin}
+                      onChange={(e) => applyDuration(e.target.value)}
+                    />
+                  </label>
+                </div>
+              ) : null}
 
               <label className="board-field">
                 <span>Описание</span>
@@ -301,12 +438,16 @@ export function CardModal() {
                       void persist({ description: next });
                     }
                   }}
-                  placeholder="Зачем задача и что мешает…"
+                  placeholder={
+                    isMeeting
+                      ? "Тема, ссылка на созвон, заметки…"
+                      : "Зачем задача и что мешает…"
+                  }
                 />
               </label>
 
               <div className="board-field">
-                <span>Ответственные</span>
+                <span>{isMeeting ? "Участники" : "Ответственные"}</span>
                 <div className="board-assignees">
                   {card.assignees.map((a) => (
                     <button
@@ -326,7 +467,7 @@ export function CardModal() {
                   {canAddAssignee ? (
                     <Select
                       className="board-assignee-select"
-                      aria-label="Добавить ответственного"
+                      aria-label={isMeeting ? "Добавить участника" : "Добавить ответственного"}
                       value=""
                       placeholder="Добавить…"
                       clearAfterSelect
@@ -399,59 +540,61 @@ export function CardModal() {
                 </div>
               ) : null}
 
-              <div className="board-field">
-                <span>Подзадачи</span>
-                <ul className="board-subtasks">
-                  {card.subtasks.map((s) => (
-                    <li key={s.id}>
-                      <label className="board-check">
-                        <input
-                          type="checkbox"
-                          checked={s.done}
-                          onChange={(e) => void updateSubtask(s.id, { done: e.target.checked })}
-                        />
-                        <span className={s.done ? "is-done" : undefined}>{s.title}</span>
-                      </label>
-                      <button
-                        type="button"
-                        className="board-icon-btn"
-                        aria-label="Удалить подзадачу"
-                        onClick={() => void deleteSubtask(s.id)}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <div className="board-inline-actions">
-                  <input
-                    className="input"
-                    value={subtaskInput}
-                    onChange={(e) => setSubtaskInput(e.target.value)}
-                    placeholder="Новая подзадача…"
-                    aria-label="Новая подзадача"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
+              {!isMeeting ? (
+                <div className="board-field">
+                  <span>Подзадачи</span>
+                  <ul className="board-subtasks">
+                    {card.subtasks.map((s) => (
+                      <li key={s.id}>
+                        <label className="board-check">
+                          <input
+                            type="checkbox"
+                            checked={s.done}
+                            onChange={(e) => void updateSubtask(s.id, { done: e.target.checked })}
+                          />
+                          <span className={s.done ? "is-done" : undefined}>{s.title}</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="board-icon-btn"
+                          aria-label="Удалить подзадачу"
+                          onClick={() => void deleteSubtask(s.id)}
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="board-inline-actions">
+                    <input
+                      className="input"
+                      value={subtaskInput}
+                      onChange={(e) => setSubtaskInput(e.target.value)}
+                      placeholder="Новая подзадача…"
+                      aria-label="Новая подзадача"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const t = subtaskInput.trim();
+                          if (!t) return;
+                          void addSubtask(card.id, t).then(() => setSubtaskInput(""));
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
                         const t = subtaskInput.trim();
                         if (!t) return;
                         void addSubtask(card.id, t).then(() => setSubtaskInput(""));
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      const t = subtaskInput.trim();
-                      if (!t) return;
-                      void addSubtask(card.id, t).then(() => setSubtaskInput(""));
-                    }}
-                  >
-                    Добавить
-                  </button>
+                      }}
+                    >
+                      Добавить
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : null}
 
               <div className="board-field">
                 <span>Файлы</span>
@@ -502,15 +645,15 @@ export function CardModal() {
                 close();
               }}
             >
-              Удалить задачу?
+              {isMeeting ? "Удалить встречу?" : "Удалить задачу?"}
             </button>
           ) : (
             <button
               type="button"
               className="board-icon-btn is-danger board-modal__delete"
               onClick={() => setConfirmDelete(true)}
-              aria-label="Удалить задачу"
-              title="Удалить задачу"
+              aria-label={isMeeting ? "Удалить встречу" : "Удалить задачу"}
+              title={isMeeting ? "Удалить встречу" : "Удалить задачу"}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path

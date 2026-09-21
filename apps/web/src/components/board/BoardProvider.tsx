@@ -27,12 +27,32 @@ import {
   cardMatchesProjectFilter,
   dueState,
   getCardProjectIds,
+  isMeetingsColumnTitle,
+  normalizeCardKind,
+  normalizeMeetingStatus,
   normalizePriority,
   normalizeProjectUrl,
   sortCardsByPriority,
 } from "@/lib/tasks/utils";
 
 type ReorderPayload = { id: string; columnId: string; order: number }[];
+
+type CardPatch = Partial<
+  Pick<
+    CardData,
+    | "title"
+    | "description"
+    | "priority"
+    | "dueDate"
+    | "projectId"
+    | "projectIds"
+    | "kind"
+    | "startTime"
+    | "endTime"
+    | "meetingStatus"
+    | "columnId"
+  >
+> & { durationMin?: number };
 
 type BoardContextValue = {
   board: BoardData;
@@ -45,6 +65,8 @@ type BoardContextValue = {
   matchesFilters: (card: CardData) => boolean;
   /** Видимые карточки с учётом фильтров (для рендера). */
   visibleCardsByColumn: (columnId: string) => CardData[];
+  /** Колонки доски без «Встречи». */
+  boardColumns: ColumnData[];
   selectedCardId: string | null;
   selectCard: (id: string | null) => void;
   selectedProjectId: string | null;
@@ -64,10 +86,15 @@ type BoardContextValue = {
 
   // Card ops
   addCard: (columnId: string, title: string, projectIds?: string[] | null) => Promise<string>;
-  updateCard: (
-    id: string,
-    patch: Partial<Pick<CardData, "title" | "description" | "priority" | "dueDate" | "projectId" | "projectIds">>,
-  ) => Promise<boolean>;
+  addMeeting: (input: {
+    title: string;
+    dueDate: string;
+    startTime: string;
+    endTime?: string | null;
+    durationMin?: number | null;
+    projectIds?: string[] | null;
+  }) => Promise<string>;
+  updateCard: (id: string, patch: CardPatch) => Promise<boolean>;
   deleteCard: (id: string) => Promise<void>;
   moveCard: (cardId: string, toColumnId: string, toIndex: number) => Promise<void>;
 
@@ -178,7 +205,10 @@ export function BoardProvider({
         if (!cardHasNoProjects(card)) return false;
       } else if (filters.projectId && !cardMatchesProjectFilter(card, filters.projectId)) return false;
       if (filters.priority && card.priority !== filters.priority) return false;
-      if (filters.overdueOnly && dueState(card.dueDate) !== "overdue") return false;
+      if (filters.overdueOnly) {
+        if (card.kind === "meeting") return false;
+        if (dueState(card.dueDate) !== "overdue") return false;
+      }
       return true;
     },
     [filters],
@@ -205,17 +235,31 @@ export function BoardProvider({
     let total = 0;
     let visible = 0;
     for (const col of board.columns) {
-      total += col.cards.length;
-      visible += col.cards.filter(matchesFilters).length;
+      if (isMeetingsColumnTitle(col.title)) continue;
+      for (const card of col.cards) {
+        if (card.kind === "meeting") continue;
+        total += 1;
+        if (matchesFilters(card)) visible += 1;
+      }
     }
     return { total, visible };
   }, [board.columns, matchesFilters]);
+
+  const boardColumns = useMemo(
+    () =>
+      board.columns
+        .filter((c) => !isMeetingsColumnTitle(c.title))
+        .sort((a, b) => a.order - b.order),
+    [board.columns],
+  );
 
   const visibleCardsByColumn = useCallback(
     (columnId: string) => {
       const col = board.columns.find((c) => c.id === columnId);
       if (!col) return [];
-      return sortCardsByPriority(col.cards.filter(matchesFilters));
+      return sortCardsByPriority(
+        col.cards.filter((card) => card.kind !== "meeting" && matchesFilters(card)),
+      );
     },
     [board, matchesFilters],
   );
@@ -344,19 +388,31 @@ export function BoardProvider({
     const res = await tasksFetch("cards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ columnId, title, projectIds: ids }),
+      body: JSON.stringify({ columnId, title, projectIds: ids, kind: "task" }),
     });
     if (!res.ok) {
       apiError("Не удалось создать задачу");
       throw new Error("Не удалось создать задачу");
     }
-    const created = (await res.json()) as { id: string; priority: unknown; projectId?: string | null; projectIds?: string[] } & CardData;
+    const created = (await res.json()) as {
+      id: string;
+      priority: unknown;
+      projectId?: string | null;
+      projectIds?: string[];
+      kind?: unknown;
+      meetingStatus?: unknown;
+    } & CardData;
     const resolvedIds = created.projectIds?.length ? created.projectIds : ids;
+    const kind = normalizeCardKind(created.kind);
     const newCard: CardData = {
       ...created,
       projectIds: resolvedIds,
       projectId: resolvedIds[0] ?? created.projectId ?? null,
       priority: normalizePriority(created.priority),
+      kind,
+      startTime: created.startTime ?? null,
+      endTime: created.endTime ?? null,
+      meetingStatus: normalizeMeetingStatus(kind, created.meetingStatus),
       assignees: [],
       subtasks: [],
       attachments: [],
@@ -374,29 +430,134 @@ export function BoardProvider({
     return newCard.id;
   }, [replaceBoard, apiError, apiSuccess, resortColumn]);
 
-  const updateCard = useCallback(
-    async (
-      id: string,
-      patch: Partial<Pick<CardData, "title" | "description" | "priority" | "dueDate" | "projectId" | "projectIds">>,
-    ) => {
-      const snapshot = boardRef.current;
-      replaceBoard((b) =>
-        recountProjects({
+  const addMeeting = useCallback(
+    async (input: {
+      title: string;
+      dueDate: string;
+      startTime: string;
+      endTime?: string | null;
+      durationMin?: number | null;
+      projectIds?: string[] | null;
+    }) => {
+      const ids = input.projectIds?.length ? input.projectIds : [];
+      const body: Record<string, unknown> = {
+        title: input.title,
+        kind: "meeting",
+        dueDate: input.dueDate,
+        startTime: input.startTime,
+        projectIds: ids,
+      };
+      if (input.endTime) body.endTime = input.endTime;
+      else body.durationMin = input.durationMin ?? 60;
+
+      const res = await tasksFetch("cards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        apiError("Не удалось создать встречу");
+        throw new Error("Не удалось создать встречу");
+      }
+      const created = (await res.json()) as CardData & {
+        priority: unknown;
+        projectIds?: string[];
+        kind?: unknown;
+        meetingStatus?: unknown;
+      };
+      const resolvedIds = created.projectIds?.length ? created.projectIds : ids;
+      const kind = normalizeCardKind(created.kind ?? "meeting");
+      const newCard: CardData = {
+        ...created,
+        projectIds: resolvedIds,
+        projectId: resolvedIds[0] ?? created.projectId ?? null,
+        priority: normalizePriority(created.priority),
+        kind,
+        startTime: created.startTime ?? input.startTime,
+        endTime: created.endTime ?? input.endTime ?? null,
+        meetingStatus: normalizeMeetingStatus(kind, created.meetingStatus),
+        assignees: [],
+        subtasks: [],
+        attachments: [],
+      };
+
+      replaceBoard((b) => {
+        let columns = b.columns;
+        const hasCol = columns.some((c) => c.id === newCard.columnId);
+        if (!hasCol) {
+          columns = [
+            ...columns,
+            {
+              id: newCard.columnId,
+              boardId: b.id,
+              title: "Встречи",
+              order: 100,
+              color: "#0ea5e9",
+              cards: [],
+            },
+          ];
+        }
+        return recountProjects({
           ...b,
-          columns: b.columns.map((c) => ({
-            ...c,
-            cards: c.cards.map((card) => {
-              if (card.id !== id) return card;
-              const next = { ...card, ...patch };
-              if (patch.projectIds !== undefined) {
-                next.projectIds = patch.projectIds;
-                next.projectId = patch.projectIds[0] ?? null;
+          columns: columns.map((c) =>
+            c.id === newCard.columnId ? { ...c, cards: [...c.cards, newCard] } : c,
+          ),
+        });
+      });
+      apiSuccess("Встреча создана");
+      return newCard.id;
+    },
+    [replaceBoard, apiError, apiSuccess],
+  );
+
+  const updateCard = useCallback(
+    async (id: string, patch: CardPatch) => {
+      const snapshot = boardRef.current;
+      replaceBoard((b) => {
+        let columns = b.columns.map((c) => ({
+          ...c,
+          cards: c.cards.map((card) => {
+            if (card.id !== id) return card;
+            const next = { ...card, ...patch };
+            if (patch.projectIds !== undefined) {
+              next.projectIds = patch.projectIds;
+              next.projectId = patch.projectIds[0] ?? null;
+            }
+            if (patch.kind !== undefined) {
+              next.kind = patch.kind;
+              next.meetingStatus =
+                patch.kind === "meeting"
+                  ? (patch.meetingStatus ?? card.meetingStatus ?? "scheduled")
+                  : null;
+              if (patch.kind === "task") {
+                next.startTime = null;
+                next.endTime = null;
+                next.meetingStatus = null;
               }
-              return next;
-            }),
-          })),
-        }),
-      );
+            }
+            return next;
+          }),
+        }));
+
+        // Если сервер перенесёт карточку в другую колонку — после ответа синхронизируем;
+        // оптимистично оставляем на месте, кроме явного columnId в patch.
+        if (patch.columnId) {
+          let moved: CardData | undefined;
+          columns = columns.map((c) => {
+            const found = c.cards.find((card) => card.id === id);
+            if (!found) return c;
+            moved = { ...found, columnId: patch.columnId! };
+            return { ...c, cards: c.cards.filter((card) => card.id !== id) };
+          });
+          if (moved) {
+            columns = columns.map((c) =>
+              c.id === patch.columnId ? { ...c, cards: [...c.cards, moved!] } : c,
+            );
+          }
+        }
+
+        return recountProjects({ ...b, columns });
+      });
       const res = await tasksFetch(`cards/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -406,6 +567,58 @@ export function BoardProvider({
         restoreBoard(snapshot);
         apiError();
         return false;
+      }
+      const updated = (await res.json()) as CardData & {
+        columnId?: string;
+        kind?: unknown;
+        meetingStatus?: unknown;
+        priority?: unknown;
+      };
+      // Синхронизация колонки после смены kind
+      if (updated.columnId) {
+        replaceBoard((b) => {
+          let moved: CardData | undefined;
+          let columns = b.columns.map((c) => {
+            const found = c.cards.find((card) => card.id === id);
+            if (!found) return c;
+            const kind = normalizeCardKind(updated.kind ?? found.kind);
+            moved = {
+              ...found,
+              ...updated,
+              columnId: updated.columnId!,
+              kind,
+              meetingStatus: normalizeMeetingStatus(kind, updated.meetingStatus ?? found.meetingStatus),
+              priority: normalizePriority(updated.priority ?? found.priority),
+              projectIds: found.projectIds,
+              projectId: found.projectId,
+              assignees: found.assignees,
+              subtasks: found.subtasks,
+              attachments: found.attachments,
+            };
+            return { ...c, cards: c.cards.filter((card) => card.id !== id) };
+          });
+          if (!moved) return b;
+          const hasCol = columns.some((c) => c.id === updated.columnId);
+          if (!hasCol) {
+            columns = [
+              ...columns,
+              {
+                id: updated.columnId!,
+                boardId: b.id,
+                title: "Встречи",
+                order: 100,
+                color: "#0ea5e9",
+                cards: [],
+              },
+            ];
+          }
+          return recountProjects({
+            ...b,
+            columns: columns.map((c) =>
+              c.id === updated.columnId ? { ...c, cards: [...c.cards, moved!] } : c,
+            ),
+          });
+        });
       }
       if (patch.priority !== undefined) {
         const colId = boardRef.current.columns.find((c) =>
@@ -796,6 +1009,7 @@ export function BoardProvider({
       myBoardUserId,
       matchesFilters,
       visibleCardsByColumn,
+      boardColumns,
       selectedCardId,
       selectCard,
       selectedProjectId,
@@ -809,6 +1023,7 @@ export function BoardProvider({
       deleteColumn,
       moveColumn,
       addCard,
+      addMeeting,
       updateCard,
       deleteCard,
       moveCard,
@@ -831,6 +1046,7 @@ export function BoardProvider({
       myBoardUserId,
       matchesFilters,
       visibleCardsByColumn,
+      boardColumns,
       selectedCardId,
       selectCard,
       selectedProjectId,
@@ -844,6 +1060,7 @@ export function BoardProvider({
       deleteColumn,
       moveColumn,
       addCard,
+      addMeeting,
       updateCard,
       deleteCard,
       moveCard,

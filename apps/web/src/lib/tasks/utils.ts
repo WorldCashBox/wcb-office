@@ -1,7 +1,15 @@
-import type { CardData, Priority, ProjectData, ProjectStatus, TasksView } from "./types";
-import { PRIORITY_DEFAULT, PRIORITY_MAX, PRIORITY_MIN } from "./types";
+import type {
+  CardData,
+  CardKind,
+  MeetingStatus,
+  Priority,
+  ProjectData,
+  ProjectStatus,
+  TasksView,
+} from "./types";
+import { DEFAULT_MEETING_DURATION_MIN, MEETINGS_COLUMN_TITLE, PRIORITY_DEFAULT, PRIORITY_MAX, PRIORITY_MIN } from "./types";
 
-export { PRIORITY_MIN, PRIORITY_MAX };
+export { PRIORITY_MIN, PRIORITY_MAX, DEFAULT_MEETING_DURATION_MIN, MEETINGS_COLUMN_TITLE };
 
 export function cn(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(" ");
@@ -246,13 +254,16 @@ export function isActiveColumnKind(kind: ColumnKind): boolean {
 export type PlanHorizon = "today" | "week";
 export type PlanStage = "doing" | "review" | "due";
 
-/** В план — только незакрытые задачи со сроком в выбранном горизонте. */
+/** В план — только незакрытые задачи (не встречи) со сроком в выбранном горизонте. */
 export function isInPlan(
   columnTitle: string,
   dueDate: string | null,
   horizon: PlanHorizon,
   ref: Date = new Date(),
+  kind: CardKind = "task",
 ): boolean {
+  if (kind === "meeting") return false;
+  if (isMeetingsColumnTitle(columnTitle)) return false;
   if (columnKind(columnTitle) === "done") return false;
   return dueInHorizon(dueDate, horizon, ref);
 }
@@ -266,11 +277,12 @@ export function planStage(
   dueDate: string | null,
   horizon: PlanHorizon,
   ref: Date = new Date(),
+  kind: CardKind = "task",
 ): PlanStage | null {
-  if (!isInPlan(columnTitle, dueDate, horizon, ref)) return null;
-  const kind = columnKind(columnTitle);
-  if (kind === "doing") return "doing";
-  if (kind === "review") return "review";
+  if (!isInPlan(columnTitle, dueDate, horizon, ref, kind)) return null;
+  const col = columnKind(columnTitle);
+  if (col === "doing") return "doing";
+  if (col === "review") return "review";
   return "due";
 }
 
@@ -293,13 +305,89 @@ export function isBackgroundTask(
   dueDate: string | null,
   horizon: PlanHorizon,
   ref: Date = new Date(),
+  kind: CardKind = "task",
 ): boolean {
-  if (isInPlan(columnTitle, dueDate, horizon, ref)) return false;
+  if (kind === "meeting" || isMeetingsColumnTitle(columnTitle)) return false;
+  if (isInPlan(columnTitle, dueDate, horizon, ref, kind)) return false;
 
-  const kind = columnKind(columnTitle);
-  if (kind === "waiting") return true;
-  if (kind === "doing" || kind === "review") return !!dueDate;
+  const col = columnKind(columnTitle);
+  if (col === "waiting") return true;
+  if (col === "doing" || col === "review") return !!dueDate;
   return false;
+}
+
+export function isMeetingsColumnTitle(title: string): boolean {
+  return title.trim().toLowerCase() === MEETINGS_COLUMN_TITLE.toLowerCase();
+}
+
+export function normalizeCardKind(raw: unknown): CardKind {
+  return raw === "meeting" ? "meeting" : "task";
+}
+
+export function normalizeMeetingStatus(
+  kind: CardKind,
+  raw: unknown,
+): MeetingStatus | null {
+  if (kind !== "meeting") return null;
+  if (raw === "done" || raw === "cancelled" || raw === "scheduled") return raw;
+  return "scheduled";
+}
+
+const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function parseHhMm(raw: string): number | null {
+  const m = TIME_RE.exec(raw.trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export function formatHhMm(totalMinutes: number): string {
+  const h = Math.floor(totalMinutes / 60) % 24;
+  const min = totalMinutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+export function endFromStartAndDuration(startTime: string, durationMin: number): string | null {
+  const start = parseHhMm(startTime);
+  if (start === null || durationMin <= 0) return null;
+  const end = start + durationMin;
+  if (end > 24 * 60 - 1) return null;
+  return formatHhMm(end);
+}
+
+export function durationMinutes(startTime: string, endTime: string): number | null {
+  const a = parseHhMm(startTime);
+  const b = parseHhMm(endTime);
+  if (a === null || b === null || b <= a) return null;
+  return b - a;
+}
+
+export function formatMeetingRange(startTime: string | null, endTime: string | null): string | null {
+  if (!startTime) return null;
+  if (!endTime) return startTime;
+  return `${startTime}–${endTime}`;
+}
+
+/** Встречи в плане/календаре дня: scheduled в горизонте. */
+export function isMeetingInPlan(
+  card: Pick<CardData, "kind" | "dueDate" | "meetingStatus">,
+  horizon: PlanHorizon,
+  ref: Date = new Date(),
+): boolean {
+  if (card.kind !== "meeting") return false;
+  if (card.meetingStatus && card.meetingStatus !== "scheduled") return false;
+  return dueInHorizon(card.dueDate, horizon, ref);
+}
+
+export function sortMeetingsByTime<T extends { startTime: string | null; title: string }>(
+  rows: T[],
+): T[] {
+  return [...rows].sort((a, b) => {
+    const ta = a.startTime ?? "99:99";
+    const tb = b.startTime ?? "99:99";
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return a.title.localeCompare(b.title, "ru");
+  });
 }
 
 export function parseTasksView(raw: string | null): TasksView {

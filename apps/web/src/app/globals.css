@@ -5995,6 +5995,74 @@ html[data-theme="dark"] .audit-pill--reveal {
   outline: 1px solid color-mix(in srgb, var(--btn-primary-bg) 50%, transparent);
 }
 
+.board-cal__chip.is-meeting {
+  background: color-mix(in srgb, #0ea5e9 14%, transparent);
+  color: color-mix(in srgb, #0369a1 70%, var(--ink));
+}
+
+.board-cal__chip.is-cancelled {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+.board-plan__row--meeting .board-plan__meeting-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: color-mix(in srgb, #0369a1 75%, var(--ink));
+}
+
+.board-plan__row.is-cancelled .board-plan__row-title {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+.board-plan__row.is-done-meeting .board-plan__row-title {
+  opacity: 0.75;
+}
+
+.board-plan__meetings {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid color-mix(in srgb, #0ea5e9 22%, var(--border, #e5e7eb));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, #0ea5e9 6%, transparent);
+}
+
+.board-plan__meetings-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.board-plan__meeting-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.65rem;
+}
+
+.board-plan__meeting-add .input {
+  flex: 1 1 10rem;
+  min-width: 8rem;
+}
+
+.board-plan__meeting-time-input {
+  flex: 0 0 auto;
+  width: 7.5rem;
+}
+
+.board-plan__meeting-duration-input {
+  flex: 0 0 auto;
+  width: 5.5rem;
+}
+
+.board-meta-strip--times {
+  margin-top: 0.5rem;
+}
+
 .board-cal__more {
   font-size: 0.7rem;
   font-weight: 650;
