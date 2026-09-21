@@ -491,6 +491,8 @@ export function BoardProvider({
       endTime?: string | null;
       durationMin?: number | null;
       projectIds?: string[] | null;
+      description?: string | null;
+      priority?: CardData["priority"];
     }) => {
       const ids = input.projectIds?.length ? input.projectIds : [];
       const body: Record<string, unknown> = {
