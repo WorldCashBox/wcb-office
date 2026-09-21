@@ -56,6 +56,8 @@ type CardPatch = Partial<
     | "kind"
     | "startTime"
     | "endTime"
+    | "startsAt"
+    | "endsAt"
     | "meetingStatus"
     | "columnId"
   >
@@ -68,6 +70,8 @@ export type CreateCardInput = {
   dueDate?: string | null;
   startTime?: string | null;
   endTime?: string | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
   durationMin?: number | null;
   priority?: CardData["priority"];
   projectIds?: string[];
@@ -116,6 +120,8 @@ type BoardContextValue = {
     dueDate: string;
     startTime: string;
     endTime?: string | null;
+    startsAt?: string | null;
+    endsAt?: string | null;
     durationMin?: number | null;
     projectIds?: string[] | null;
     description?: string | null;
@@ -465,6 +471,8 @@ export function BoardProvider({
       kind,
       startTime: created.startTime ?? null,
       endTime: created.endTime ?? null,
+      startsAt: created.startsAt ?? null,
+      endsAt: created.endsAt ?? null,
       meetingStatus: normalizeMeetingStatus(kind, created.meetingStatus),
       assignees: [],
       subtasks: [],
@@ -489,6 +497,8 @@ export function BoardProvider({
       dueDate: string;
       startTime: string;
       endTime?: string | null;
+      startsAt?: string | null;
+      endsAt?: string | null;
       durationMin?: number | null;
       projectIds?: string[] | null;
       description?: string | null;
@@ -504,8 +514,10 @@ export function BoardProvider({
       };
       if (input.description !== undefined) body.description = input.description;
       if (input.priority !== undefined) body.priority = input.priority;
+      if (input.startsAt) body.startsAt = input.startsAt;
+      if (input.endsAt) body.endsAt = input.endsAt;
       if (input.endTime) body.endTime = input.endTime;
-      else body.durationMin = input.durationMin ?? 60;
+      else if (!input.endsAt) body.durationMin = input.durationMin ?? 60;
 
       const res = await tasksFetch("cards", {
         method: "POST",
@@ -532,6 +544,8 @@ export function BoardProvider({
         kind,
         startTime: created.startTime ?? input.startTime,
         endTime: created.endTime ?? input.endTime ?? null,
+        startsAt: created.startsAt ?? input.startsAt ?? null,
+        endsAt: created.endsAt ?? input.endsAt ?? null,
         meetingStatus: normalizeMeetingStatus(kind, created.meetingStatus),
         assignees: [],
         subtasks: [],
@@ -589,6 +603,8 @@ export function BoardProvider({
               if (patch.kind === "task") {
                 next.startTime = null;
                 next.endTime = null;
+                next.startsAt = null;
+                next.endsAt = null;
                 next.meetingStatus = null;
               }
             }
@@ -856,6 +872,8 @@ export function BoardProvider({
           dueDate: input.dueDate,
           startTime: input.startTime,
           endTime: input.endTime,
+          startsAt: input.startsAt,
+          endsAt: input.endsAt,
           durationMin: input.durationMin,
           projectIds,
           description: input.description,

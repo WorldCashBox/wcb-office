@@ -6,7 +6,7 @@ import {
   PLAN_STAGE_LABEL,
   PLAN_STAGE_ORDER,
   cn,
-  formatMeetingRange,
+  formatMeetingRangeForCard,
   initials,
   isBackgroundTask,
   isMeetingInPlan,
@@ -178,7 +178,7 @@ export function PlanView() {
                 >
                   <span className="board-plan__row-title">
                     <span className="board-plan__meeting-time">
-                      {formatMeetingRange(row.startTime, row.endTime) ?? "—"}
+                      {formatMeetingRangeForCard(row) ?? "—"}
                     </span>{" "}
                     {row.title}
                   </span>

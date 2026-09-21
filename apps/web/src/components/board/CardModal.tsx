@@ -6,7 +6,6 @@ import { CardComments } from "./CardComments";
 import { Select } from "@/components/Select";
 import {
   DEFAULT_MEETING_DURATION_MIN,
-  MAX_ASSIGNEES,
   MEETING_STATUS_LABEL,
   PRIORITIES,
   PRIORITY_DEFAULT,
@@ -21,6 +20,8 @@ import {
   getCardProjectIds,
   initials,
   isProjectArchived,
+  localPartsToUtcIso,
+  utcIsoToLocalParts,
   visibleProjects,
 } from "@/lib/tasks/utils";
 
@@ -91,14 +92,22 @@ export function CardModal() {
     setPriority(found.card.priority);
     setDueDate(found.card.dueDate ?? "");
     setKind(found.card.kind ?? "task");
-    const start = found.card.startTime ?? "10:00";
+    const fromUtc = found.card.startsAt ? utcIsoToLocalParts(found.card.startsAt) : null;
+    const endUtc = found.card.endsAt ? utcIsoToLocalParts(found.card.endsAt) : null;
+    const start = fromUtc?.time ?? found.card.startTime ?? "10:00";
     const end =
+      endUtc?.time ??
       found.card.endTime ??
       endFromStartAndDuration(start, DEFAULT_MEETING_DURATION_MIN) ??
       "11:00";
+    if (fromUtc?.date) setDueDate(fromUtc.date);
     setStartTime(start);
     setEndTime(end);
-    setDurationMin(String(durationMinutes(start, end) ?? DEFAULT_MEETING_DURATION_MIN));
+    const dur =
+      found.card.startsAt && found.card.endsAt
+        ? Math.round((Date.parse(found.card.endsAt) - Date.parse(found.card.startsAt)) / 60_000)
+        : durationMinutes(start, end);
+    setDurationMin(String(dur && dur > 0 ? dur : DEFAULT_MEETING_DURATION_MIN));
     setMeetingStatus(found.card.meetingStatus ?? "scheduled");
     setProjectIds(getCardProjectIds(found.card));
     setSubtaskInput("");
@@ -175,27 +184,31 @@ export function CardModal() {
     setTab((prev) => (prev === "details" ? "discussion" : "details"));
   }
 
+  function meetingPatch(nextDue: string, nextStart: string, nextEnd: string) {
+    return {
+      dueDate: nextDue || null,
+      startTime: nextStart,
+      endTime: nextEnd,
+      startsAt: localPartsToUtcIso(nextDue, nextStart),
+      endsAt: localPartsToUtcIso(nextDue, nextEnd),
+    };
+  }
+
   function applyStart(nextStart: string) {
     setStartTime(nextStart);
     const dur = Number(durationMin) || DEFAULT_MEETING_DURATION_MIN;
-    const nextEnd = endFromStartAndDuration(nextStart, dur);
-    if (nextEnd) setEndTime(nextEnd);
-    void persist({
-      startTime: nextStart,
-      endTime: nextEnd ?? endTime,
-      durationMin: dur,
-    });
+    const nextEnd = endFromStartAndDuration(nextStart, dur) ?? endTime;
+    setEndTime(nextEnd);
+    const due = dueDate || new Date().toISOString().slice(0, 10);
+    void persist(meetingPatch(due, nextStart, nextEnd));
   }
 
   function applyEnd(nextEnd: string) {
     setEndTime(nextEnd);
     const dur = durationMinutes(startTime, nextEnd);
     if (dur != null) setDurationMin(String(dur));
-    void persist({
-      startTime,
-      endTime: nextEnd,
-      ...(dur != null ? { durationMin: dur } : {}),
-    });
+    const due = dueDate || new Date().toISOString().slice(0, 10);
+    void persist(meetingPatch(due, startTime, nextEnd));
   }
 
   function applyDuration(raw: string) {
@@ -205,7 +218,8 @@ export function CardModal() {
     const nextEnd = endFromStartAndDuration(startTime, dur);
     if (!nextEnd) return;
     setEndTime(nextEnd);
-    void persist({ startTime, endTime: nextEnd, durationMin: dur });
+    const due = dueDate || new Date().toISOString().slice(0, 10);
+    void persist(meetingPatch(due, startTime, nextEnd));
   }
 
   if (!found) return null;
@@ -214,7 +228,7 @@ export function CardModal() {
   const availableAssignees = board.users.filter(
     (u) => !card.assignees.some((a) => a.id === u.id),
   );
-  const canAddAssignee = card.assignees.length < MAX_ASSIGNEES && availableAssignees.length > 0;
+  const canAddAssignee = availableAssignees.length > 0;
 
   return (
     <div className="board-modal-backdrop" onClick={close} role="presentation">
@@ -325,10 +339,8 @@ export function CardModal() {
                         if (!dueDate) setDueDate(due);
                         void persist({
                           kind: "meeting",
-                          dueDate: due,
-                          startTime,
-                          endTime,
                           meetingStatus,
+                          ...meetingPatch(due, startTime, endTime),
                         });
                       } else {
                         void persist({ kind: "task" });
@@ -384,8 +396,13 @@ export function CardModal() {
                     className="input"
                     value={dueDate}
                     onChange={(e) => {
-                      setDueDate(e.target.value);
-                      void persist({ dueDate: e.target.value || null });
+                      const next = e.target.value;
+                      setDueDate(next);
+                      if (isMeeting && next) {
+                        void persist(meetingPatch(next, startTime, endTime));
+                      } else {
+                        void persist({ dueDate: next || null });
+                      }
                     }}
                   />
                 </label>
@@ -474,7 +491,7 @@ export function CardModal() {
                       onChange={async (id) => {
                         if (!id) return;
                         const ok = await addAssignee(card.id, id);
-                        setAssigneeError(ok ? "" : `Максимум ${MAX_ASSIGNEES} ответственных`);
+                        setAssigneeError(ok ? "" : "Не удалось добавить");
                       }}
                       options={availableAssignees.map((u) => ({
                         value: u.id,

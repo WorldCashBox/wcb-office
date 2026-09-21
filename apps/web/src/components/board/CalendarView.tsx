@@ -9,9 +9,10 @@ import {
   columnKind,
   dueState,
   formatDueDate,
-  formatMeetingRange,
+  formatMeetingRangeForCard,
   getCardProjectIds,
   isMeetingsColumnTitle,
+  meetingLocalDate,
   monthGridDays,
   sortCardsByPriority,
   sortMeetingsByTime,
@@ -47,7 +48,7 @@ function TaskRow({
   const dueLabel = formatDueDate(row.dueDate);
   const prio = PRIORITIES[row.priority];
   const isMeeting = row.kind === "meeting";
-  const timeLabel = isMeeting ? formatMeetingRange(row.startTime, row.endTime) : null;
+  const timeLabel = isMeeting ? formatMeetingRangeForCard(row) : null;
 
   return (
     <button
@@ -119,7 +120,8 @@ export function CalendarView() {
       for (const card of col.cards) {
         if (!matchesFilters(card)) continue;
         const row: CalRow = { ...card, columnTitle: col.title };
-        if (card.dueDate) dated.push(row);
+        const dateKey = card.kind === "meeting" ? meetingLocalDate(card) : card.dueDate;
+        if (dateKey) dated.push({ ...row, dueDate: dateKey });
         else if (card.kind !== "meeting") noDue.push(row);
       }
     }
@@ -266,7 +268,7 @@ export function CalendarView() {
                     )}
                     title={
                       row.kind === "meeting"
-                        ? `${formatMeetingRange(row.startTime, row.endTime) ?? ""} ${row.title}`.trim()
+                        ? `${formatMeetingRangeForCard(row) ?? ""} ${row.title}`.trim()
                         : row.title
                     }
                     onClick={(e) => {
@@ -275,7 +277,9 @@ export function CalendarView() {
                       selectCard(row.id);
                     }}
                   >
-                    {row.kind === "meeting" && row.startTime ? `${row.startTime} ` : ""}
+                    {row.kind === "meeting"
+                      ? `${formatMeetingRangeForCard(row)?.split("–")[0] ?? ""} `
+                      : ""}
                     {row.title}
                   </button>
                 ))}

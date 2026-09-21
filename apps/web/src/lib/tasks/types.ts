@@ -51,6 +51,8 @@ export type CardData = {
   kind: CardKind;
   startTime: string | null;
   endTime: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
   meetingStatus: MeetingStatus | null;
   order: number;
   assignees: Assignee[];
@@ -127,7 +129,6 @@ export const PRIORITY_MIN = 1;
 export const PRIORITY_MAX = 5;
 export const PRIORITY_DEFAULT: Priority = 3;
 export const PRIORITY_LEVELS: Priority[] = [5, 4, 3, 2, 1];
-export const MAX_ASSIGNEES = 2;
 
 export const PRIORITIES: Record<
   Priority,

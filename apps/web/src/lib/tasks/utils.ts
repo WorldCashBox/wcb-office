@@ -368,23 +368,75 @@ export function formatMeetingRange(startTime: string | null, endTime: string | n
   return `${startTime}–${endTime}`;
 }
 
-/** Встречи в плане/календаре дня: scheduled в горизонте. */
+/** Локальные дата+время браузера → ISO UTC. */
+export function localPartsToUtcIso(date: string, time: string): string | null {
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  const tm = TIME_RE.exec(time.trim());
+  if (!dm || !tm) return null;
+  const dt = new Date(
+    Number(dm[1]),
+    Number(dm[2]) - 1,
+    Number(dm[3]),
+    Number(tm[1]),
+    Number(tm[2]),
+    0,
+    0,
+  );
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.toISOString();
+}
+
+export function utcIsoToLocalParts(iso: string): { date: string; time: string } | null {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  return {
+    date: toIsoDate(dt),
+    time: formatHhMm(dt.getHours() * 60 + dt.getMinutes()),
+  };
+}
+
+/** Локальная дата встречи для календаря/плана (пояс зрителя). */
+export function meetingLocalDate(
+  card: Pick<CardData, "startsAt" | "dueDate">,
+): string | null {
+  if (card.startsAt) {
+    const dt = new Date(card.startsAt);
+    if (!Number.isNaN(dt.getTime())) return toIsoDate(dt);
+  }
+  return card.dueDate;
+}
+
+export function formatMeetingRangeForCard(
+  card: Pick<CardData, "startsAt" | "endsAt" | "startTime" | "endTime">,
+): string | null {
+  if (card.startsAt) {
+    const s = utcIsoToLocalParts(card.startsAt);
+    const e = card.endsAt ? utcIsoToLocalParts(card.endsAt) : null;
+    if (!s) return null;
+    if (!e) return s.time;
+    if (s.date === e.date) return `${s.time}–${e.time}`;
+    return `${s.time}–${e.time}`;
+  }
+  return formatMeetingRange(card.startTime, card.endTime);
+}
+
+/** Встречи в плане/календаре дня: scheduled в горизонте (локальная дата зрителя). */
 export function isMeetingInPlan(
-  card: Pick<CardData, "kind" | "dueDate" | "meetingStatus">,
+  card: Pick<CardData, "kind" | "dueDate" | "meetingStatus" | "startsAt">,
   horizon: PlanHorizon,
   ref: Date = new Date(),
 ): boolean {
   if (card.kind !== "meeting") return false;
   if (card.meetingStatus && card.meetingStatus !== "scheduled") return false;
-  return dueInHorizon(card.dueDate, horizon, ref);
+  return dueInHorizon(meetingLocalDate(card), horizon, ref);
 }
 
-export function sortMeetingsByTime<T extends { startTime: string | null; title: string }>(
-  rows: T[],
-): T[] {
+export function sortMeetingsByTime<
+  T extends { startsAt: string | null; startTime: string | null; title: string },
+>(rows: T[]): T[] {
   return [...rows].sort((a, b) => {
-    const ta = a.startTime ?? "99:99";
-    const tb = b.startTime ?? "99:99";
+    const ta = a.startsAt ?? (a.startTime ? `9999-99-99T${a.startTime}:00Z` : "9999");
+    const tb = b.startsAt ?? (b.startTime ? `9999-99-99T${b.startTime}:00Z` : "9999");
     if (ta !== tb) return ta < tb ? -1 : 1;
     return a.title.localeCompare(b.title, "ru");
   });

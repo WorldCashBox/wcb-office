@@ -32,6 +32,8 @@ function normalizeBoard(raw: BoardData): BoardData {
           kind,
           startTime: card.startTime ?? null,
           endTime: card.endTime ?? null,
+          startsAt: card.startsAt ?? null,
+          endsAt: card.endsAt ?? null,
           meetingStatus: normalizeMeetingStatus(kind, card.meetingStatus),
           projectIds: card.projectIds?.length
             ? card.projectIds

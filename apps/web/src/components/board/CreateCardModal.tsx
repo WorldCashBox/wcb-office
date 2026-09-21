@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Select } from "@/components/Select";
 import {
   DEFAULT_MEETING_DURATION_MIN,
-  MAX_ASSIGNEES,
   PRIORITIES,
   PRIORITY_DEFAULT,
   PRIORITY_LEVELS,
@@ -14,6 +13,7 @@ import {
   durationMinutes,
   endFromStartAndDuration,
   initials,
+  localPartsToUtcIso,
   toIsoDate,
   visibleProjects,
 } from "@/lib/tasks/utils";
@@ -171,6 +171,8 @@ export function CreateCardModal() {
         dueDate: dueDate || null,
         startTime: isMeeting ? startTime : null,
         endTime: isMeeting ? endTime : null,
+        startsAt: isMeeting && dueDate ? localPartsToUtcIso(dueDate, startTime) : null,
+        endsAt: isMeeting && dueDate ? localPartsToUtcIso(dueDate, endTime) : null,
         durationMin: isMeeting ? Number(durationMin) || DEFAULT_MEETING_DURATION_MIN : null,
         priority,
         projectIds,
@@ -328,7 +330,7 @@ export function CreateCardModal() {
                   </button>
                 );
               })}
-              {assigneeIds.length < MAX_ASSIGNEES && availableAssignees.length > 0 ? (
+              {availableAssignees.length > 0 ? (
                 <Select
                   className="board-assignee-select"
                   aria-label={isMeeting ? "Добавить участника" : "Добавить ответственного"}
