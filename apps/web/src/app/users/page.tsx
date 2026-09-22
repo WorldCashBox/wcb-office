@@ -11,7 +11,7 @@ const MODULE_OPTIONS = [
   { id: "mailings", label: "Рассылки" },
   { id: "board", label: "Задачи" },
   { id: "content", label: "Контент" },
-  { id: "site", label: "Сайт" },
+  { id: "sites", label: "Sites" },
   { id: "chat", label: "Чаты с сайта" },
 ] as const;
 
