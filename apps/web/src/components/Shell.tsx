@@ -14,7 +14,6 @@ import {
   IconBoard,
   IconChat,
   IconContent,
-  IconDeals,
   IconFinance,
   IconKnowledge,
   IconLeads,
@@ -101,15 +100,6 @@ const NAV: NavItem[] = [
     icon: IconBoard,
     external: false,
     match: (p) => p.startsWith("/tasks") || p.startsWith("/board"),
-  },
-  {
-    id: "deals",
-    moduleId: "deals",
-    href: "/deals",
-    label: "Сделки",
-    icon: IconDeals,
-    external: false,
-    match: (p) => p.startsWith("/deals"),
   },
   {
     id: "site",
