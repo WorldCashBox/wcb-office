@@ -73,6 +73,18 @@ class ServerSessionsIntegrationTests(unittest.IsolatedAsyncioTestCase):
         os.environ["SECRET_KEY"] = "test-secret-key-for-sessions"
 
         config_mod.settings = config_mod.Settings()
+        # Routers/helpers bind `from app.config import settings` at import time —
+        # rebind so flag mutations take effect for ASGI requests.
+        from app import jwks as jwks_mod
+        from app import security as security_mod
+        from app import sessions as sessions_mod
+        from app.routers import auth as auth_mod
+
+        auth_mod.settings = config_mod.settings
+        sessions_mod.settings = config_mod.settings
+        security_mod.settings = config_mod.settings
+        jwks_mod.settings = config_mod.settings
+
         await db_mod.engine.dispose()
 
         bootstrap = create_async_engine(self.db_url, echo=False, poolclass=NullPool)
@@ -284,6 +296,9 @@ class ServerSessionsIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await self._reset_db(auth_server_sessions=True)
         os.environ.pop("OFFICE_JWT_PRIVATE_KEY", None)
         config_mod.settings = config_mod.Settings()
+        from app import jwks as jwks_mod
+
+        jwks_mod.settings = config_mod.settings
 
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
