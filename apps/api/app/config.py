@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     # Slice 3: compare membership-derived TenantContext vs User.* (log only)
     auth_dual_read: bool = False
 
+    # Slice 4: opaque refresh + server sessions table (access JWT stays HS256)
+    auth_server_sessions: bool = False
+    # PEM PKCS8 private key for future RS256; JWKS publishes the public half. Not used to sign yet.
+    office_jwt_private_key: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in ("production", "prod")

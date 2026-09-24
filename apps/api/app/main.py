@@ -72,3 +72,10 @@ app.include_router(platform_sites.router, prefix="/api/v1")
 @app.get("/api/v1/health")
 async def health() -> dict:
     return {"ok": True, "service": "office"}
+
+
+@app.get("/api/v1/.well-known/jwks.json")
+async def jwks() -> dict:
+    from app.jwks import jwks_document
+
+    return jwks_document()

@@ -5,9 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.fio import apply_fio
 from app.models import User
 from app.rate_limit import allow as rate_allow
-from app.fio import apply_fio
 from app.schemas import LoginRequest, MeUpdateIn, PublicConfig, TokenResponse, UserOut
 from app.security import (
     access_cookie_name,
@@ -20,6 +20,13 @@ from app.security import (
     verify_password,
 )
 from app.services import audit as audit_svc
+from app.sessions import (
+    assert_cookie_csrf,
+    find_active_session_by_refresh,
+    issue_session,
+    revoke_by_refresh,
+    rotate_session,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -43,6 +50,13 @@ def _set_auth_cookies(response: Response, access: str, refresh: str) -> None:
     )
 
 
+def _device_meta(request: Request) -> dict:
+    return {
+        "ua": (request.headers.get("user-agent") or "")[:500],
+        "ip": audit_svc.client_ip(request) or "",
+    }
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(
     payload: LoginRequest,
@@ -50,6 +64,7 @@ async def login(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    assert_cookie_csrf(request)
     ip = audit_svc.client_ip(request) or "unknown"
     if not rate_allow(f"login:{ip}", limit=_LOGIN_LIMIT, window_sec=_LOGIN_WINDOW_SEC):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts")
@@ -67,8 +82,14 @@ async def login(
         )
         await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-    access = create_access_token(user)
-    refresh = create_refresh_token(user)
+
+    if settings.auth_server_sessions:
+        session, refresh = await issue_session(db, user, device_meta=_device_meta(request))
+        access = create_access_token(user, sid=session.id)
+    else:
+        access = create_access_token(user)
+        refresh = create_refresh_token(user)
+
     _set_auth_cookies(response, access, refresh)
     await audit_svc.record(
         db,
@@ -89,9 +110,26 @@ async def refresh(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    assert_cookie_csrf(request)
     token = request.cookies.get(refresh_cookie_name())
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
+
+    if settings.auth_server_sessions:
+        session = await find_active_session_by_refresh(db, token)
+        if session is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh")
+        user = await db.get(User, session.user_id)
+        if user is None or user.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        new_session, new_refresh = await rotate_session(
+            db, session, device_meta=_device_meta(request)
+        )
+        access = create_access_token(user, sid=new_session.id)
+        _set_auth_cookies(response, access, new_refresh)
+        await db.commit()
+        return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+
     try:
         payload = decode_token(token, expected_type="refresh")
     except ValueError:
@@ -112,6 +150,7 @@ async def logout(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    assert_cookie_csrf(request)
     actor: User | None = None
     token = request.cookies.get(access_cookie_name())
     if token:
@@ -123,6 +162,10 @@ async def logout(
             actor = result.scalar_one_or_none()
         except ValueError:
             actor = None
+
+    if settings.auth_server_sessions:
+        await revoke_by_refresh(db, request.cookies.get(refresh_cookie_name()))
+
     await audit_svc.record(
         db,
         action="logout",
@@ -206,13 +249,18 @@ async def update_me(
         },
         request=request,
     )
-    await db.commit()
-    await db.refresh(user)
 
     # Keep JWT claims (name) in sync for Hub / Kanban SSO cookies
-    access = create_access_token(user)
-    refresh = create_refresh_token(user)
+    if settings.auth_server_sessions:
+        await revoke_by_refresh(db, request.cookies.get(refresh_cookie_name()))
+        session, refresh = await issue_session(db, user, device_meta=_device_meta(request))
+        access = create_access_token(user, sid=session.id)
+    else:
+        access = create_access_token(user)
+        refresh = create_refresh_token(user)
     _set_auth_cookies(response, access, refresh)
+    await db.commit()
+    await db.refresh(user)
 
     return UserOut.model_validate(user)
 

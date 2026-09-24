@@ -56,9 +56,12 @@ def _base_claims(user: Any, token_type: str, minutes: int | None = None, days: i
     }
 
 
-def create_access_token(user: Any) -> str:
+def create_access_token(user: Any, *, sid: str | None = None) -> str:
+    claims = _base_claims(user, "access", minutes=settings.access_token_expire_minutes)
+    if sid:
+        claims["sid"] = sid
     return jwt.encode(
-        _base_claims(user, "access", minutes=settings.access_token_expire_minutes),
+        claims,
         settings.office_jwt_secret,
         algorithm=ALGORITHM,
     )
