@@ -117,9 +117,6 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
         cls.db_url = start_disposable_postgres()
         assert_disposable_database_url(cls.db_url)
         os.environ["DATABASE_URL"] = cls.db_url
-        from app import config as config_mod
-
-        config_mod.settings = config_mod.Settings()
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -138,9 +135,11 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
             timeout=120,
         )
 
-    async def _reset_schema(self) -> None:
+    async def asyncSetUp(self) -> None:
+        """Fresh schema + engine bound to this test's event loop."""
         from sqlalchemy import text
-        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from sqlalchemy.pool import NullPool
 
         from app import config as config_mod
         from app import database as db_mod
@@ -148,29 +147,32 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
         config_mod.settings = config_mod.Settings()
         await db_mod.engine.dispose()
 
-        engine = create_async_engine(self.db_url, echo=False)
+        bootstrap = create_async_engine(self.db_url, echo=False, poolclass=NullPool)
         try:
-            async with engine.begin() as conn:
+            async with bootstrap.begin() as conn:
                 await conn.execute(text("DROP SCHEMA public CASCADE"))
                 await conn.execute(text("CREATE SCHEMA public"))
                 await conn.execute(text("GRANT ALL ON SCHEMA public TO office"))
                 await conn.execute(text("GRANT ALL ON SCHEMA public TO public"))
         finally:
-            await engine.dispose()
+            await bootstrap.dispose()
 
         up = self._alembic("upgrade", "head")
         self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
 
-        # Recreate app SessionLocal against a fresh pool (old connections die after DROP SCHEMA).
-        from sqlalchemy.ext.asyncio import AsyncSession
-
-        db_mod.engine = create_async_engine(self.db_url, echo=False)
+        db_mod.engine = create_async_engine(self.db_url, echo=False, poolclass=NullPool)
         db_mod.SessionLocal = async_sessionmaker(
             db_mod.engine, class_=AsyncSession, expire_on_commit=False
         )
 
+    async def asyncTearDown(self) -> None:
+        from app import database as db_mod
+
+        await db_mod.engine.dispose()
+
     async def test_backfill_user_has_no_mismatch(self) -> None:
-        await self._reset_schema()
+        from sqlalchemy import select
+
         from app.database import SessionLocal
         from app.models import User
         from app.security import hash_password
@@ -193,15 +195,12 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(await run_backfill(), 0)
         async with SessionLocal() as db:
-            from sqlalchemy import select
-
             user = (
                 await db.execute(select(User).where(User.email == "admin@example.com"))
             ).scalar_one()
             self.assertEqual(await dual_read_mismatches(db, user), [])
 
     async def test_module_outside_entitlement_is_mismatch(self) -> None:
-        await self._reset_schema()
         from sqlalchemy import select
 
         from app.database import SessionLocal
@@ -227,7 +226,6 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await run_backfill(), 0)
 
         async with SessionLocal() as db:
-            # Strip knowledge entitlement so manager would lose it vs legacy modules.
             ents = list(
                 (
                     await db.execute(
@@ -250,11 +248,10 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(MISMATCH_MODULE_LOSS, codes)
 
     async def test_missing_membership_is_mismatch(self) -> None:
-        await self._reset_schema()
-        from sqlalchemy import select
+        from sqlalchemy import select, text
 
         from app.database import SessionLocal
-        from app.models import OrganizationMembership, User
+        from app.models import User
         from app.security import hash_password
         from app.tenant import MISMATCH_MISSING_MEMBERSHIP, dual_read_mismatches
         from scripts.backfill_control_plane import run_backfill
@@ -275,10 +272,8 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(await run_backfill(), 0)
         async with SessionLocal() as db:
-            for m in (
-                await db.execute(select(OrganizationMembership))
-            ).scalars().all():
-                await db.delete(m)
+            await db.execute(text("DELETE FROM membership_module_grants"))
+            await db.execute(text("DELETE FROM organization_memberships"))
             await db.commit()
             user = (
                 await db.execute(select(User).where(User.email == "solo@example.com"))
@@ -291,7 +286,6 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
         from app.tenant import maybe_log_dual_read
 
         config_mod.settings = config_mod.Settings(auth_dual_read=False)
-        # No DB needed — flag off returns immediately.
         await maybe_log_dual_read(None, SimpleNamespace(id="x"))  # type: ignore[arg-type]
 
 
