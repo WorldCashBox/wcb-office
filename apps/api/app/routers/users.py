@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_roles
+from app.dependencies import get_current_user, require_org_slug, require_roles
 from app.models import User, UserRole
 from app.fio import apply_fio, format_fio
 from app.schemas import UserOut
@@ -84,12 +84,17 @@ def _validate_modules(modules: list[str]) -> list[str]:
 
 @router.get("/directory", response_model=list[DirectoryUserOut])
 async def list_directory(
-    _: User = Depends(get_current_user),
+    current: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[DirectoryUserOut]:
     """Каталог сотрудников для доски и других модулей (без админ-полей)."""
+    org_id = require_org_slug(current)
     rows = (
-        await db.execute(select(User).where(User.deleted_at.is_(None)).order_by(User.name))
+        await db.execute(
+            select(User)
+            .where(User.deleted_at.is_(None), User.org_id == org_id)
+            .order_by(User.name)
+        )
     ).scalars().all()
     out: list[DirectoryUserOut] = []
     for u in rows:
@@ -113,11 +118,16 @@ async def list_directory(
 
 @router.get("", response_model=list[UserOut])
 async def list_users(
-    _: User = Depends(require_roles("admin")),
+    current: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> list[UserOut]:
+    org_id = require_org_slug(current)
     rows = (
-        await db.execute(select(User).where(User.deleted_at.is_(None)).order_by(User.name))
+        await db.execute(
+            select(User)
+            .where(User.deleted_at.is_(None), User.org_id == org_id)
+            .order_by(User.name)
+        )
     ).scalars().all()
     return [UserOut.model_validate(u) for u in rows]
 
@@ -128,6 +138,7 @@ async def create_user(
     current: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> UserCreateOut:
+    org_id = require_org_slug(current)
     email = payload.email.lower().strip()
     existing = (
         await db.execute(select(User).where(User.email == email, User.deleted_at.is_(None)))
@@ -157,7 +168,7 @@ async def create_user(
         role=_validate_role(payload.role),
         modules=_validate_modules(payload.modules),
         password_hash=hash_password(password),
-        org_id="wcb",
+        org_id=org_id,
     )
     db.add(user)
     await db.flush()
@@ -180,6 +191,18 @@ async def create_user(
     return UserCreateOut(**base, temporary_password=temp_password)
 
 
+async def _user_in_org(db: AsyncSession, user_id: str, org_id: str) -> User | None:
+    return (
+        await db.execute(
+            select(User).where(
+                User.id == user_id,
+                User.deleted_at.is_(None),
+                User.org_id == org_id,
+            )
+        )
+    ).scalar_one_or_none()
+
+
 @router.patch("/{user_id}", response_model=UserOut)
 async def update_user(
     user_id: str,
@@ -187,9 +210,8 @@ async def update_user(
     current: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> UserOut:
-    user = (
-        await db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
-    ).scalar_one_or_none()
+    org_id = require_org_slug(current)
+    user = await _user_in_org(db, user_id, org_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -243,9 +265,8 @@ async def reset_password(
     current: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> UserCreateOut:
-    user = (
-        await db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
-    ).scalar_one_or_none()
+    org_id = require_org_slug(current)
+    user = await _user_in_org(db, user_id, org_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     temp = token_urlsafe(12)
@@ -272,9 +293,8 @@ async def delete_user(
 ) -> dict:
     if user_id == current.id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
-    user = (
-        await db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
-    ).scalar_one_or_none()
+    org_id = require_org_slug(current)
+    user = await _user_in_org(db, user_id, org_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     user.deleted_at = datetime.now(UTC)

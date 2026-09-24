@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.dependencies import require_roles
+from app.dependencies import require_roles, assert_wcb_org
 from app.models import User
 from app.services import audit as audit_svc
 from app.services import finance as finance_svc
@@ -54,7 +54,7 @@ async def finance_overview(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    return await finance_svc.build_overview(db, org_id=user.org_id or "wcb")
+    return await finance_svc.build_overview(db, org_id=assert_wcb_org(user))
 
 
 @router.get("/months")
@@ -63,7 +63,7 @@ async def finance_months(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    months = await finance_svc.list_months(db, org_id=user.org_id or "wcb", limit=limit)
+    months = await finance_svc.list_months(db, org_id=assert_wcb_org(user), limit=limit)
     return {"months": months}
 
 
@@ -74,7 +74,7 @@ async def finance_day_log(
 ) -> dict[str, Any]:
     day = await finance_svc.record_day_log(
         db,
-        org_id=user.org_id or "wcb",
+        org_id=assert_wcb_org(user),
         source="manual",
         refresh=True,
     )
@@ -124,7 +124,7 @@ async def finance_refresh(
     ok = all(bool(r.get("ok")) for r in results.values())
     day = await finance_svc.record_day_log(
         db,
-        org_id=user.org_id or "wcb",
+        org_id=assert_wcb_org(user),
         source="refresh",
         refresh=False,
     )
@@ -137,8 +137,8 @@ async def finance_refresh(
         meta={"ok": ok, "providers": results, "day": day.get("day")},
     )
     await db.commit()
-    overview = await finance_svc.build_overview(db, org_id=user.org_id or "wcb")
-    months = await finance_svc.list_months(db, org_id=user.org_id or "wcb", limit=24)
+    overview = await finance_svc.build_overview(db, org_id=assert_wcb_org(user))
+    months = await finance_svc.list_months(db, org_id=assert_wcb_org(user), limit=24)
     return {"ok": ok, "providers": results, "overview": overview, "months": months, "day": day}
 
 
@@ -148,7 +148,7 @@ async def finance_cursor_plan(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    org_id = user.org_id or "wcb"
+    org_id = assert_wcb_org(user)
     plan = await finance_svc.put_cursor_plan(
         db,
         plan_month_rub=body.resolved_plan(),
@@ -176,7 +176,7 @@ async def finance_cursor_payment_create(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    org_id = user.org_id or "wcb"
+    org_id = assert_wcb_org(user)
     try:
         payment = await finance_svc.create_cursor_payment(
             db,
@@ -218,7 +218,7 @@ async def finance_cursor_payment_update(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    org_id = user.org_id or "wcb"
+    org_id = assert_wcb_org(user)
     try:
         payment = await finance_svc.update_cursor_payment(
             db,
@@ -262,7 +262,7 @@ async def finance_cursor_payment_delete(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    org_id = user.org_id or "wcb"
+    org_id = assert_wcb_org(user)
     ok = await finance_svc.delete_cursor_payment(db, payment_id, org_id=org_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Payment not found")

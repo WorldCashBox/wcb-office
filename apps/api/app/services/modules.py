@@ -26,9 +26,19 @@ def load_modules() -> list[ModuleOut]:
     return out
 
 
-def modules_for_user(allowed: list[str] | None) -> list[ModuleOut]:
-    """Return modules granted to the user. Empty/None grant means no modules."""
+def modules_for_user(
+    allowed: list[str] | None,
+    *,
+    org_id: str | None = None,
+) -> list[ModuleOut]:
+    """Return modules granted to the user. Empty/None grant means no modules.
+
+    Non-wcb orgs never see sku=internal_only entries.
+    """
     if not allowed:
         return []
     allowed_set = set(allowed)
-    return [m for m in load_modules() if m.id in allowed_set]
+    mods = [m for m in load_modules() if m.id in allowed_set]
+    if (org_id or "").strip() != "wcb":
+        mods = [m for m in mods if m.sku != "internal_only"]
+    return mods

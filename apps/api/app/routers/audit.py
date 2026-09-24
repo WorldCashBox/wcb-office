@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import require_roles
+from app.dependencies import require_org_slug, require_roles
 from app.models import AuditEvent, User
 from app.schemas import AuditEventOut
 
@@ -17,10 +17,16 @@ async def list_audit_events(
     entity_id: str | None = None,
     actor_id: str | None = None,
     limit: int = Query(50, ge=1, le=200),
-    _: User = Depends(require_roles("admin")),
+    current: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> list[AuditEventOut]:
-    stmt = select(AuditEvent).order_by(AuditEvent.created_at.desc()).limit(limit)
+    org_id = require_org_slug(current)
+    stmt = (
+        select(AuditEvent)
+        .where(AuditEvent.org_id == org_id)
+        .order_by(AuditEvent.created_at.desc())
+        .limit(limit)
+    )
     if action:
         stmt = stmt.where(AuditEvent.action == action)
     if entity_type:

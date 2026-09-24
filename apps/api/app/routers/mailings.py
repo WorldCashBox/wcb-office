@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_modules, require_roles
+from app.dependencies import get_current_user, require_modules, require_org_slug, require_roles
 from app.models import MailingCampaign, MailingList, MailingRecipient, MailingSendLog, User
 from app.services import audit as audit_svc
 from app.services.mailings import (
@@ -227,7 +227,7 @@ async def get_sender(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> SenderStatusOut:
-    data = await sender_status(db, user.org_id or "wcb")
+    data = await sender_status(db, require_org_slug(user))
     return SenderStatusOut(**data)
 
 
@@ -236,7 +236,7 @@ async def get_sender_config(
     user: User = Depends(require_roles(*WRITE_ROLES)),
     db: AsyncSession = Depends(get_db),
 ) -> MailAccountOut:
-    raw = await mail_accounts.get_raw_account(db, user.org_id or "wcb")
+    raw = await mail_accounts.get_raw_account(db, require_org_slug(user))
     return MailAccountOut(**mail_accounts.account_to_public(raw))
 
 
@@ -250,7 +250,7 @@ async def put_sender_config(
         public = await mail_accounts.put_account(
             db,
             payload.model_dump(exclude_unset=True),
-            org_id=user.org_id or "wcb",
+            org_id=require_org_slug(user),
             actor_id=user.id,
         )
     except ValueError as exc:
@@ -274,7 +274,7 @@ async def test_sender_config(
     user: User = Depends(require_roles(*WRITE_ROLES)),
     db: AsyncSession = Depends(get_db),
 ) -> MailAccountTestOut:
-    current = await mail_accounts.get_raw_account(db, user.org_id or "wcb")
+    current = await mail_accounts.get_raw_account(db, require_org_slug(user))
     try:
         result = await mail_accounts.test_account_payload(
             payload.model_dump(exclude_unset=True),
@@ -305,7 +305,7 @@ async def delete_sender_config(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    await mail_accounts.clear_account(db, org_id=user.org_id or "wcb", actor_id=user.id)
+    await mail_accounts.clear_account(db, org_id=require_org_slug(user), actor_id=user.id)
     await audit_svc.record(
         db,
         org_id=user.org_id,

@@ -62,9 +62,15 @@ async def record(
 ) -> AuditEvent:
     """Add an audit row to the current session (caller commits)."""
     resolved_actor = actor_id or (actor.id if actor else None)
-    resolved_org = org_id or (actor.org_id if actor else "wcb")
+    # Prefer explicit org_id; else actor.org_id. Never invent "wcb".
+    if org_id is not None and str(org_id).strip():
+        resolved_org = str(org_id).strip()
+    elif actor is not None and (actor.org_id or "").strip():
+        resolved_org = (actor.org_id or "").strip()
+    else:
+        resolved_org = ""
     event = AuditEvent(
-        org_id=resolved_org or "wcb",
+        org_id=resolved_org,
         actor_id=resolved_actor,
         action=action,
         entity_type=entity_type,

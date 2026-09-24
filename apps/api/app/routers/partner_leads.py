@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_roles
+from app.dependencies import assert_wcb_org, get_current_user, require_roles
 from app.models import User
 from app.services import audit as audit_svc
 from app.services import notifications as notif_svc
@@ -114,7 +114,7 @@ async def get_settings(
     user: User = Depends(require_roles("admin", "manager")),
     db: AsyncSession = Depends(get_db),
 ) -> PartnerLeadsSettingsOut:
-    data = await pl_svc.get_settings(db, user.org_id or "wcb")
+    data = await pl_svc.get_settings(db, assert_wcb_org(user))
     return PartnerLeadsSettingsOut(**data)
 
 
@@ -125,7 +125,7 @@ async def put_settings(
     db: AsyncSession = Depends(get_db),
 ) -> PartnerLeadsSettingsOut:
     patch = payload.model_dump(exclude_none=True)
-    data = await pl_svc.put_settings(db, patch, org_id=user.org_id or "wcb", actor_id=user.id)
+    data = await pl_svc.put_settings(db, patch, org_id=assert_wcb_org(user), actor_id=user.id)
     await audit_svc.record(
         db,
         action="update",
@@ -143,7 +143,7 @@ async def get_status(
     user: User = Depends(require_roles("admin", "manager")),
     db: AsyncSession = Depends(get_db),
 ) -> PartnerLeadsStatusOut:
-    data = await pl_svc.get_status(db, user.org_id or "wcb")
+    data = await pl_svc.get_status(db, assert_wcb_org(user))
     return PartnerLeadsStatusOut(**{k: data.get(k) for k in PartnerLeadsStatusOut.model_fields})
 
 
@@ -154,7 +154,7 @@ async def put_status(
     db: AsyncSession = Depends(get_db),
 ) -> PartnerLeadsStatusOut:
     data = await pl_svc.put_status(
-        db, payload.model_dump(exclude_none=True), org_id=user.org_id or "wcb"
+        db, payload.model_dump(exclude_none=True), org_id=assert_wcb_org(user)
     )
     await db.commit()
     return PartnerLeadsStatusOut(**{k: data.get(k) for k in PartnerLeadsStatusOut.model_fields})
@@ -166,7 +166,7 @@ async def list_events(
     user: User = Depends(require_roles("admin", "manager")),
     db: AsyncSession = Depends(get_db),
 ) -> list[PartnerLeadEventOut]:
-    rows = await pl_svc.list_events(db, org_id=user.org_id or "wcb", limit=limit)
+    rows = await pl_svc.list_events(db, org_id=assert_wcb_org(user), limit=limit)
     return [PartnerLeadEventOut(**pl_svc.event_to_out(r)) for r in rows]
 
 
@@ -175,11 +175,11 @@ async def clear_events(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    deleted = await pl_svc.clear_events(db, org_id=user.org_id or "wcb")
+    deleted = await pl_svc.clear_events(db, org_id=assert_wcb_org(user))
     await pl_svc.put_status(
         db,
         {"claims_today": 0, "message": "история очищена", "last_claim_at": None},
-        org_id=user.org_id or "wcb",
+        org_id=assert_wcb_org(user),
     )
     await audit_svc.record(
         db,
@@ -198,7 +198,7 @@ async def create_event(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> PartnerLeadEventOut:
-    org_id = user.org_id or "wcb"
+    org_id = assert_wcb_org(user)
     if payload.status not in ("matched", "claimed", "dry_run", "skipped", "error", "session_lost"):
         raise HTTPException(status_code=400, detail="invalid status")
     row = await pl_svc.add_event(
@@ -262,7 +262,7 @@ async def notify_users(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    org_id = user.org_id or "wcb"
+    org_id = assert_wcb_org(user)
     settings = await pl_svc.get_settings(db, org_id)
     emails = payload.emails or settings["notify_user_emails"]
     targets = await pl_svc.resolve_users_by_emails(db, emails, org_id)

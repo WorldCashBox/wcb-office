@@ -10,6 +10,30 @@ from app.tenant import maybe_log_dual_read
 
 security = HTTPBearer(auto_error=False)
 
+WCB_ORG_SLUG = "wcb"
+
+
+def require_org_slug(user: User) -> str:
+    """Return non-empty org slug from the user; never fall back to wcb."""
+    slug = (user.org_id or "").strip()
+    if not slug:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Organization required",
+        )
+    return slug
+
+
+def assert_wcb_org(user: User) -> str:
+    """WCB-only routes: reject any other org."""
+    slug = require_org_slug(user)
+    if slug != WCB_ORG_SLUG:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="WCB organization only",
+        )
+    return slug
+
 
 async def get_current_user(
     request: Request,

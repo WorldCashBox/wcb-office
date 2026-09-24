@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_roles
+from app.dependencies import get_current_user, require_org_slug, require_roles
 from app.models import User
 from app.schemas import (
     NotificationCreateIn,
@@ -76,7 +76,7 @@ async def create_notification(
         source=payload.source or "system",
         tags=payload.tags,
         channels=payload.channels,
-        org_id=user.org_id or "wcb",
+        org_id=require_org_slug(user),
         entity_namespace=payload.entity_namespace,
         entity_type=payload.entity_type,
         entity_id=payload.entity_id,
