@@ -56,6 +56,9 @@ python scripts/migrations.py upgrade
 echo "==> Seed demo (data only)"
 python scripts/seed_demo.py
 
+echo "==> Control-plane backfill (demo)"
+python scripts/backfill_control_plane.py
+
 pm2 delete wcb-office-demo-api 2>/dev/null || true
 # Bind 0.0.0.0 so billing-nginx (docker) can reach via 172.19.0.1
 PYTHONPATH=apps/api pm2 start "$APP/.venv/bin/uvicorn" --name wcb-office-demo-api --cwd "$APP" --interpreter none \

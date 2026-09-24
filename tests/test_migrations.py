@@ -270,6 +270,152 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
         check2 = self._run_migrations_cli("check")
         self.assertEqual(check2.returncode, 0, check2.stdout + check2.stderr)
 
+    async def test_control_plane_backfill_idempotent(self) -> None:
+        """Two users → backfill twice → one owner, grants, entitlements, no orphans."""
+        await self._truncate_all()
+        assert_disposable_database_url(self.db_url)
+        up = self._alembic("upgrade", "head")
+        self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
+
+        from app.database import SessionLocal
+        from app.models import (
+            Capability,
+            MembershipModuleGrant,
+            Organization,
+            OrganizationEntitlement,
+            OrganizationMembership,
+            OrganizationSubscription,
+            User,
+        )
+        from app.security import hash_password
+        from scripts.backfill_control_plane import run_backfill
+        from sqlalchemy import func, select
+
+        async with SessionLocal() as db:
+            admin = User(
+                email="admin@example.com",
+                password_hash=hash_password("test-password-12"),
+                name="Admin User",
+                first_name="Admin",
+                last_name="User",
+                role="admin",
+                org_id="wcb",
+                modules=["knowledge", "board", "content"],
+            )
+            manager = User(
+                email="manager@example.com",
+                password_hash=hash_password("test-password-12"),
+                name="Manager User",
+                first_name="Manager",
+                last_name="User",
+                role="manager",
+                org_id="wcb",
+                modules=["board"],
+            )
+            db.add_all([admin, manager])
+            await db.commit()
+            admin_id = admin.id
+            manager_id = manager.id
+
+        first = await run_backfill()
+        self.assertEqual(first, 0)
+        second = await run_backfill()
+        self.assertEqual(second, 0)
+
+        async with SessionLocal() as db:
+            org = (
+                await db.execute(select(Organization).where(Organization.slug == "wcb"))
+            ).scalar_one()
+            self.assertEqual(org.name, "WorldCashBox")
+
+            memberships = list(
+                (
+                    await db.execute(
+                        select(OrganizationMembership).where(
+                            OrganizationMembership.organization_id == org.id,
+                            OrganizationMembership.status == "active",
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            self.assertEqual(len(memberships), 2)
+            owners = [m for m in memberships if m.role == "owner"]
+            self.assertEqual(len(owners), 1)
+            self.assertEqual(owners[0].user_id, admin_id)
+            manager_m = next(m for m in memberships if m.user_id == manager_id)
+            self.assertEqual(manager_m.role, "manager")
+
+            admin_grants = {
+                g.module_key
+                for g in (
+                    await db.execute(
+                        select(MembershipModuleGrant).where(
+                            MembershipModuleGrant.membership_id == owners[0].id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            }
+            self.assertEqual(admin_grants, {"knowledge", "board", "content"})
+            manager_grants = {
+                g.module_key
+                for g in (
+                    await db.execute(
+                        select(MembershipModuleGrant).where(
+                            MembershipModuleGrant.membership_id == manager_m.id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            }
+            self.assertEqual(manager_grants, {"board"})
+
+            internal = await db.get(Capability, "internal_only")
+            self.assertIsNotNone(internal)
+            self.assertEqual(internal.kind, "feature")
+
+            ents = list(
+                (
+                    await db.execute(
+                        select(OrganizationEntitlement).where(
+                            OrganizationEntitlement.organization_id == org.id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            ent_keys = {e.capability_key for e in ents}
+            self.assertIn("internal_only", ent_keys)
+            self.assertIn("knowledge", ent_keys)
+            self.assertIn("board", ent_keys)
+
+            subs = (
+                await db.execute(
+                    select(func.count())
+                    .select_from(OrganizationSubscription)
+                    .where(
+                        OrganizationSubscription.organization_id == org.id,
+                        OrganizationSubscription.status == "active",
+                    )
+                )
+            ).scalar_one()
+            self.assertEqual(subs, 1)
+
+            # Idempotent: still exactly one org for wcb
+            org_count = (
+                await db.execute(
+                    select(func.count())
+                    .select_from(Organization)
+                    .where(Organization.slug == "wcb")
+                )
+            ).scalar_one()
+            self.assertEqual(org_count, 1)
+
 
 class MigrationCliSafetyUnitTests(unittest.TestCase):
     def test_describe_omits_credentials(self) -> None:

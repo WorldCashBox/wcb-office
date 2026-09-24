@@ -58,6 +58,9 @@ python scripts/migrations.py upgrade
 echo "==> Seed (data only)"
 python scripts/seed.py
 
+echo "==> Control-plane backfill"
+python scripts/backfill_control_plane.py
+
 # Restart API only after successful migration+seed so a failed migration keeps the old process.
 pm2 delete wcb-office-api 2>/dev/null || true
 pm2 start /opt/wcb-office/.venv/bin/uvicorn --name wcb-office-api --cwd /opt/wcb-office --interpreter none -- \

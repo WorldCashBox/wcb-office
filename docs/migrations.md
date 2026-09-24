@@ -25,6 +25,7 @@ DSN берётся из `DATABASE_URL` / `.env`. CLI печатает тольк
 2. `alembic upgrade head` или `python scripts/migrations.py upgrade`
    (сейчас head = `0002_control_plane`: baseline + control-plane tables)
 3. `python scripts/seed.py` (только данные)
+4. `python scripts/backfill_control_plane.py` (org/membership/entitlements из legacy User.*)
 
 ## Existing unversioned DB (prod / demo bootstrap)
 
@@ -51,7 +52,8 @@ DSN берётся из `DATABASE_URL` / `.env`. CLI печатает тольк
 
 1. `python scripts/migrations.py upgrade`
 2. data-only seed
-3. pm2 restart API
+3. `python scripts/backfill_control_plane.py`
+4. pm2 restart API
 
 Если migration упала — старый pm2-процесс не перезапускается (upgrade идёт до `pm2 delete`).
 
