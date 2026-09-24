@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     # Sales demo instance (office.demo.worldcashbox.ru): banner + trimmed tenant
     demo_mode: bool = False
 
+    # Slice 3: compare membership-derived TenantContext vs User.* (log only)
+    auth_dual_read: bool = False
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in ("production", "prod")

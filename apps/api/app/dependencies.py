@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import User
 from app.security import access_cookie_name, decode_token
+from app.tenant import maybe_log_dual_read
 
 security = HTTPBearer(auto_error=False)
 
@@ -31,6 +32,7 @@ async def get_current_user(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    await maybe_log_dual_read(db, user)
     return user
 
 
