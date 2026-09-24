@@ -140,7 +140,13 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def _reset_schema(self) -> None:
         from sqlalchemy import text
-        from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+        from app import config as config_mod
+        from app import database as db_mod
+
+        config_mod.settings = config_mod.Settings()
+        await db_mod.engine.dispose()
 
         engine = create_async_engine(self.db_url, echo=False)
         try:
@@ -151,8 +157,17 @@ class DualReadIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 await conn.execute(text("GRANT ALL ON SCHEMA public TO public"))
         finally:
             await engine.dispose()
+
         up = self._alembic("upgrade", "head")
         self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
+
+        # Recreate app SessionLocal against a fresh pool (old connections die after DROP SCHEMA).
+        from sqlalchemy.ext.asyncio import AsyncSession
+
+        db_mod.engine = create_async_engine(self.db_url, echo=False)
+        db_mod.SessionLocal = async_sessionmaker(
+            db_mod.engine, class_=AsyncSession, expire_on_commit=False
+        )
 
     async def test_backfill_user_has_no_mismatch(self) -> None:
         await self._reset_schema()
