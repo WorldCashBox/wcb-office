@@ -184,6 +184,92 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
         up2 = self._alembic("upgrade", "head")
         self.assertEqual(up2.returncode, 0, up2.stdout + up2.stderr)
 
+    async def test_control_plane_revision_on_top_of_baseline(self) -> None:
+        """0002 applies over 0001; downgrade to 0001 drops only control-plane tables."""
+        await self._truncate_all()
+        assert_disposable_database_url(self.db_url)
+
+        to_baseline = self._alembic("upgrade", "0001_current_schema")
+        self.assertEqual(to_baseline.returncode, 0, to_baseline.stdout + to_baseline.stderr)
+
+        from sqlalchemy import inspect, text
+        from sqlalchemy.ext.asyncio import create_async_engine
+
+        engine = create_async_engine(self.db_url, echo=False)
+        try:
+            async with engine.connect() as conn:
+
+                def _tables(sync_conn):
+                    return set(inspect(sync_conn).get_table_names())
+
+                tables_at_0001 = await conn.run_sync(_tables)
+        finally:
+            await engine.dispose()
+
+        self.assertNotIn("organizations", tables_at_0001)
+        self.assertIn("users", tables_at_0001)
+
+        to_head = self._alembic("upgrade", "head")
+        self.assertEqual(to_head.returncode, 0, to_head.stdout + to_head.stderr)
+
+        engine = create_async_engine(self.db_url, echo=False)
+        try:
+            async with engine.connect() as conn:
+                version = (
+                    await conn.execute(text("SELECT version_num FROM alembic_version"))
+                ).scalar_one()
+                tables_at_head = await conn.run_sync(
+                    lambda c: set(inspect(c).get_table_names())
+                )
+        finally:
+            await engine.dispose()
+
+        self.assertEqual(version, "0002_control_plane")
+        for name in (
+            "organizations",
+            "organization_memberships",
+            "membership_module_grants",
+            "external_identities",
+            "capabilities",
+            "offerings",
+            "offering_items",
+            "organization_subscriptions",
+            "organization_entitlements",
+            "sessions",
+            "signup_requests",
+            "password_reset_tokens",
+            "organization_invitations",
+        ):
+            self.assertIn(name, tables_at_head)
+
+        check = self._run_migrations_cli("check")
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+
+        down_one = self._alembic("downgrade", "0001_current_schema")
+        self.assertEqual(down_one.returncode, 0, down_one.stdout + down_one.stderr)
+
+        engine = create_async_engine(self.db_url, echo=False)
+        try:
+            async with engine.connect() as conn:
+                version = (
+                    await conn.execute(text("SELECT version_num FROM alembic_version"))
+                ).scalar_one()
+                tables_after = await conn.run_sync(
+                    lambda c: set(inspect(c).get_table_names())
+                )
+        finally:
+            await engine.dispose()
+
+        self.assertEqual(version, "0001_current_schema")
+        self.assertNotIn("organizations", tables_after)
+        self.assertIn("users", tables_after)
+
+        # Round-trip back to head stays clean
+        up_again = self._alembic("upgrade", "head")
+        self.assertEqual(up_again.returncode, 0, up_again.stdout + up_again.stderr)
+        check2 = self._run_migrations_cli("check")
+        self.assertEqual(check2.returncode, 0, check2.stdout + check2.stderr)
+
 
 class MigrationCliSafetyUnitTests(unittest.TestCase):
     def test_describe_omits_credentials(self) -> None:

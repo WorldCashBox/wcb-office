@@ -23,6 +23,7 @@ DSN берётся из `DATABASE_URL` / `.env`. CLI печатает тольк
 
 1. `docker compose up -d postgres` (или свой Postgres)
 2. `alembic upgrade head` или `python scripts/migrations.py upgrade`
+   (сейчас head = `0002_control_plane`: baseline + control-plane tables)
 3. `python scripts/seed.py` (только данные)
 
 ## Existing unversioned DB (prod / demo bootstrap)

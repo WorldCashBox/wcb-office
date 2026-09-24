@@ -283,11 +283,21 @@ async def cmd_stamp(args: argparse.Namespace) -> int:
         print("Try: python scripts/migrations.py bootstrap-schema")
         return 1
 
-    revision = args.revision or BASELINE_REVISION
-    heads = current_heads()
-    if revision not in heads and revision != BASELINE_REVISION:
-        print(f"FAIL: unknown revision {revision!r}; heads={heads}")
-        return 1
+    revision = args.revision
+    if not revision:
+        heads = current_heads()
+        if len(heads) != 1:
+            print(f"FAIL: need --revision when heads != 1; heads={heads}")
+            return 1
+        revision = heads[0]
+    else:
+        heads = current_heads()
+        if revision not in heads and revision != BASELINE_REVISION:
+            # Allow stamping any known revision id from script directory
+            script = ScriptDirectory.from_config(alembic_config())
+            if script.get_revision(revision) is None:
+                print(f"FAIL: unknown revision {revision!r}; heads={heads}")
+                return 1
 
     _run_alembic("stamp", revision)
     print(f"OK: stamped {revision} (alembic_version only; no DDL applied)")
@@ -329,7 +339,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_stamp = sub.add_parser("stamp", help="One-time stamp of matching unversioned DB")
     p_stamp.add_argument("--confirm", action="store_true", help="Required to apply stamp")
-    p_stamp.add_argument("--revision", default=BASELINE_REVISION)
+    p_stamp.add_argument(
+        "--revision",
+        default=None,
+        help="Revision to stamp (default: current head)",
+    )
     p_stamp.set_defaults(func=lambda a: asyncio.run(cmd_stamp(a)))
 
     p_upgrade = sub.add_parser(

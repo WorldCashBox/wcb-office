@@ -32,7 +32,7 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 set PYTHONPATH=apps\api
-# Schema via Alembic (не create_all)
+# Schema via Alembic (не create_all); head includes 0002 control-plane tables
 alembic upgrade head
 python scripts\seed.py
 uvicorn app.main:app --reload --port 8010 --app-dir apps\api
