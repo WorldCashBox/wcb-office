@@ -1,0 +1,41 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Migration unit tests (no DB)
+        run: |
+          python -m unittest tests.test_disposable_db_guard tests.test_migrations.MigrationCliSafetyUnitTests -v
+
+      - name: Migration integration tests (disposable Postgres :5435)
+        env:
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+        run: |
+          python -m unittest tests.test_migrations.MigrationFoundationTests -v
+
+      - name: Auth / Sites unit tests
+        run: |
+          python -m unittest tests.test_auth_contract tests.test_fio tests.test_platform_sites_unit -v

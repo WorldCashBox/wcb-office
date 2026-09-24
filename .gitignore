@@ -13,5 +13,6 @@ secrets/
 apps/web/next-env.d.ts
 _deploy.tgz
 output/
+_backups/
 
 apps/web/tsconfig.tsbuildinfo

@@ -32,6 +32,8 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 set PYTHONPATH=apps\api
+# Schema via Alembic (не create_all)
+alembic upgrade head
 python scripts\seed.py
 uvicorn app.main:app --reload --port 8010 --app-dir apps\api
 
@@ -41,16 +43,20 @@ npm install
 npm run dev
 ```
 
+Существующая непустая БД без `alembic_version`: сначала backup, затем `python scripts/migrations.py check` и `stamp --confirm`. Подробности: [docs/migrations.md](docs/migrations.md).
+
 - UI: http://localhost:3010  
 - API: http://localhost:8010/docs  
 - Login: `admin@worldcashbox.ru` / `changeme`
 
 ## Контракты
 
+- [docs/migrations.md](docs/migrations.md) — Alembic: fresh DB, stamp existing, deploy, rollback
 - [docs/auth-contract.md](docs/auth-contract.md) — JWT claims, cookies, проверка в Hub/Kanban
 - [docs/sku-modules.md](docs/sku-modules.md) — sellable vs internal_only
 - [docs/dogfood-tenant.md](docs/dogfood-tenant.md) — связь с modular CRM PRD
 - [docs/adr/0001-sites-cms-product-boundaries.md](docs/adr/0001-sites-cms-product-boundaries.md) — границы Sites CMS, Content Hub, Site Chat и Office
+- [docs/adr/0002-office-saas-product-model.md](docs/adr/0002-office-saas-product-model.md) — Office как SaaS: поставка, подписки, правило доработок
 - [docs/sites-cms-source-of-truth.md](docs/sites-cms-source-of-truth.md) — владельцы данных, направления синхронизации и правила конфликтов
 - [docs/sites-cms-prd.md](docs/sites-cms-prd.md) — продуктовые требования WCB Sites
 - [docs/sites-cms-tech.md](docs/sites-cms-tech.md) — технический дизайн WCB Sites

@@ -73,6 +73,7 @@ class PublicConfig(BaseModel):
     audiences: list[str]
     access_cookie: str
     refresh_cookie: str
+    demo_mode: bool = False
 
 
 class CounterpartyIn(BaseModel):

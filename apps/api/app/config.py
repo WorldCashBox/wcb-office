@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     # Daily finance day-log cron (GHA → POST /finance/cron/day-log)
     finance_cron_secret: str = ""
 
+    # Sales demo instance (office.demo.worldcashbox.ru): banner + trimmed tenant
+    demo_mode: bool = False
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in ("production", "prod")

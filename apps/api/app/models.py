@@ -526,3 +526,20 @@ class MailingSendLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     campaign: Mapped["MailingCampaign"] = relationship(back_populates="logs")
+
+
+class Deal(Base):
+    """Mini-CRM deals for demo / future sellable module."""
+
+    __tablename__ = "deals"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    client: Mapped[str] = mapped_column(String(255), default="")
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    # new|talk|proposal|won|lost
+    stage: Mapped[str] = mapped_column(String(50), default="new", index=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

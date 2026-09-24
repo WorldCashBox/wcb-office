@@ -5,7 +5,9 @@ Host: `155.212.132.213` · `office.worldcashbox.ru`
 ## Автодеплой (по умолчанию)
 
 Push в `main` → GitHub Actions → SSH → `deploy/server-deploy.sh`  
-(git fetch/reset + venv/pip + seed + pm2 api/web).
+(git fetch/reset + venv/pip + **alembic upgrade** + seed + pm2 api/web).
+
+Перед первым деплоем с Alembic на уже живой БД: backup → `scripts/migrations.py check` → `stamp --confirm`. См. [docs/migrations.md](../docs/migrations.md).
 
 Секреты репо `WorldCashBox/wcb-office`: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`.
 
@@ -39,9 +41,7 @@ bash /opt/wcb-office/deploy/server-deploy.sh
 | Mail.ru (рассылки) | `MAILRU_CREDENTIALS_PATH` / `secrets/mailru/credentials.local.json` | Профиль `personal` (или `MAIL_SMTP_*`); example: `secrets/mailru/credentials.example.json` |
 
 Seed (`scripts/seed.py`) при деплое подтягивает логины/пароли Beget · Reg.ru · СБИС · Wazzup (кабинет) из `secrets/*` в зашифрованный Access.
-Также `ensure_schema` добавляет колонки паспорта (`summary` / `purpose` / `stack_order`) и таблицы `mailing_*` без Alembic.
-Новые таблицы `files` / `file_links` создаёт `create_all` на старте API.
-Таблица `finance_day_logs` — тоже через `create_all` (дневные снимки для вкладки Финансы).
+Схема БД — только через Alembic (`alembic upgrade head` / `scripts/migrations.py`). Seed и API startup больше не вызывают `create_all` / ручные `ALTER`.
 
 ## Финансы · дневной лог
 

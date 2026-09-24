@@ -10,13 +10,13 @@ from app.rate_limit import allow as rate_allow
 from app.fio import apply_fio
 from app.schemas import LoginRequest, MeUpdateIn, PublicConfig, TokenResponse, UserOut
 from app.security import (
-    ACCESS_COOKIE,
-    REFRESH_COOKIE,
+    access_cookie_name,
     cookie_kwargs,
     create_access_token,
     create_refresh_token,
     decode_token,
     hash_password,
+    refresh_cookie_name,
     verify_password,
 )
 from app.services import audit as audit_svc
@@ -30,13 +30,13 @@ _LOGIN_WINDOW_SEC = 60.0
 def _set_auth_cookies(response: Response, access: str, refresh: str) -> None:
     kw = cookie_kwargs()
     response.set_cookie(
-        ACCESS_COOKIE,
+        access_cookie_name(),
         access,
         max_age=settings.access_token_expire_minutes * 60,
         **kw,
     )
     response.set_cookie(
-        REFRESH_COOKIE,
+        refresh_cookie_name(),
         refresh,
         max_age=settings.refresh_token_expire_days * 24 * 3600,
         **kw,
@@ -89,7 +89,7 @@ async def refresh(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
-    token = request.cookies.get(REFRESH_COOKIE)
+    token = request.cookies.get(refresh_cookie_name())
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
     try:
@@ -113,7 +113,7 @@ async def logout(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     actor: User | None = None
-    token = request.cookies.get(ACCESS_COOKIE)
+    token = request.cookies.get(access_cookie_name())
     if token:
         try:
             payload = decode_token(token, expected_type="access")
@@ -133,8 +133,8 @@ async def logout(
     )
     await db.commit()
     kw = cookie_kwargs()
-    response.delete_cookie(ACCESS_COOKIE, **{k: v for k, v in kw.items() if k != "max_age"})
-    response.delete_cookie(REFRESH_COOKIE, **{k: v for k, v in kw.items() if k != "max_age"})
+    response.delete_cookie(access_cookie_name(), **{k: v for k, v in kw.items() if k != "max_age"})
+    response.delete_cookie(refresh_cookie_name(), **{k: v for k, v in kw.items() if k != "max_age"})
     return {"ok": True}
 
 
@@ -223,6 +223,7 @@ async def public_config() -> PublicConfig:
         iss=settings.issuer,
         cookie_domain=settings.cookie_domain,
         audiences=settings.audiences,
-        access_cookie=ACCESS_COOKIE,
-        refresh_cookie=REFRESH_COOKIE,
+        access_cookie=access_cookie_name(),
+        refresh_cookie=refresh_cookie_name(),
+        demo_mode=settings.demo_mode,
     )

@@ -32,10 +32,7 @@ TENANT_MODULES_PATH=tenants/wcb/modules.yaml
 CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://tasks.worldcashbox.ru,https://chat.worldcashbox.ru
 FILES_UPLOAD_DIR=/var/lib/wcb-office/uploads
 EOF
-  echo "Wrote .env — save OFFICE_JWT_SECRET for hub/tasks:"
-  grep OFFICE_JWT_SECRET .env
-  echo "Initial admin password (change after first login):"
-  grep SEED_ADMIN_PASSWORD .env
+  echo "Wrote .env — store OFFICE_JWT_SECRET and SEED_ADMIN_PASSWORD from the file (not printed)."
 fi
 
 # Durable upload dir for KB file blobs (outside git reset --hard)
@@ -49,11 +46,19 @@ docker compose up -d postgres
 sleep 3
 
 python3 -m venv .venv
+# shellcheck disable=SC1091
 . .venv/bin/activate
 pip install -q -r requirements.txt
 export PYTHONPATH=apps/api
+
+# Schema via Alembic only. Refuses unversioned non-empty DB (stamp after backup first).
+echo "==> Alembic upgrade"
+python scripts/migrations.py upgrade
+
+echo "==> Seed (data only)"
 python scripts/seed.py
 
+# Restart API only after successful migration+seed so a failed migration keeps the old process.
 pm2 delete wcb-office-api 2>/dev/null || true
 pm2 start /opt/wcb-office/.venv/bin/uvicorn --name wcb-office-api --cwd /opt/wcb-office --interpreter none -- \
   app.main:app --host 0.0.0.0 --port 8020

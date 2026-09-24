@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import User
-from app.security import ACCESS_COOKIE, decode_token
+from app.security import access_cookie_name, decode_token
 
 security = HTTPBearer(auto_error=False)
 
@@ -19,7 +19,7 @@ async def get_current_user(
     if creds and creds.credentials:
         token = creds.credentials
     if not token:
-        token = request.cookies.get(ACCESS_COOKIE)
+        token = request.cookies.get(access_cookie_name())
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     try:

@@ -8,6 +8,7 @@ from app.config import settings
 from app.routers import (
     audit,
     auth,
+    deals,
     files,
     finance,
     knowledge,
@@ -26,12 +27,8 @@ async def lifespan(app: FastAPI):
     settings.validate_production_security()
     if settings.yandex_oauth_token:
         os.environ.setdefault("YANDEX_OAUTH_TOKEN", settings.yandex_oauth_token)
-    # Ensure new tables (e.g. project_board_links) exist without full seed.
-    from app.database import engine
-    from app.models import Base
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    # Schema lifecycle is Alembic-only (`alembic upgrade head` / scripts/migrations.py).
+    # Do not call Base.metadata.create_all() here.
     yield
 
 
@@ -59,6 +56,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(modules.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
+app.include_router(deals.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(partner_leads.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")

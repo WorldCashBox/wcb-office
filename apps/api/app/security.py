@@ -12,6 +12,17 @@ ALGORITHM = "HS256"
 
 ACCESS_COOKIE = "wcb_access"
 REFRESH_COOKIE = "wcb_refresh"
+DEMO_ACCESS_COOKIE = "wcb_demo_access"
+DEMO_REFRESH_COOKIE = "wcb_demo_refresh"
+
+
+def access_cookie_name() -> str:
+    """Demo uses distinct names so prod SSO Domain=.worldcashbox.ru does not collide."""
+    return DEMO_ACCESS_COOKIE if settings.demo_mode else ACCESS_COOKIE
+
+
+def refresh_cookie_name() -> str:
+    return DEMO_REFRESH_COOKIE if settings.demo_mode else REFRESH_COOKIE
 
 
 def hash_password(plain: str) -> str:

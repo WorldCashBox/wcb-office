@@ -7,8 +7,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import text
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
@@ -17,7 +15,7 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.crypto import encrypt_secret
-from app.database import SessionLocal, engine
+from app.database import SessionLocal
 from app.models import (  # noqa: F401
     Access,
     AuditEvent,
@@ -201,43 +199,11 @@ def load_sport_class_tilda() -> dict[str, str]:
     }
 
 
-async def ensure_schema() -> None:
-    """create_all + additive columns for existing DBs (no Alembic yet)."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-        await conn.execute(
-            text(
-                """
-                ALTER TABLE resources
-                ADD COLUMN IF NOT EXISTS project_id UUID REFERENCES projects(id)
-                """
-            )
-        )
-        for stmt in (
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(64) NOT NULL DEFAULT ''",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_ext VARCHAR(32) NOT NULL DEFAULT ''",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS bitrix_id VARCHAR(64)",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS saby_id VARCHAR(64)",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR(100) NOT NULL DEFAULT ''",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR(100) NOT NULL DEFAULT ''",
-            "ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_name VARCHAR(100) NOT NULL DEFAULT ''",
-            "ALTER TABLE counterparties ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE counterparties ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS status VARCHAR(50) NOT NULL DEFAULT 'active'",
-            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS manager VARCHAR(255) NOT NULL DEFAULT ''",
-            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS executor VARCHAR(255) NOT NULL DEFAULT ''",
-            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS repo_url VARCHAR(500) NOT NULL DEFAULT ''",
-            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS chat_url VARCHAR(500) NOT NULL DEFAULT ''",
-            "ALTER TABLE projects ADD COLUMN IF NOT EXISTS scope VARCHAR(50) NOT NULL DEFAULT 'internal'",
-            "ALTER TABLE resources ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE resources ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE resources ADD COLUMN IF NOT EXISTS stack_order INTEGER NOT NULL DEFAULT 0",
-        ):
-            await conn.execute(text(stmt))
+async def backfill_legacy_fio() -> None:
+    """Data-only: split legacy `name` into last/first/middle when empty.
 
-    # Backfill FIO parts from legacy single `name` (Фамилия Имя Отчество).
+    Schema changes must go through Alembic — not create_all / ALTER here.
+    """
     async with SessionLocal() as db:
         rows = (
             await db.execute(
@@ -256,6 +222,11 @@ async def ensure_schema() -> None:
             print(f"Backfilled FIO for {len(rows)} user(s)")
 
 
+# Backward-compatible alias for older docs/scripts.
+async def ensure_schema() -> None:
+    await backfill_legacy_fio()
+
+
 async def main() -> None:
     if not settings.encryption_key:
         key = Fernet.generate_key().decode()
@@ -271,7 +242,7 @@ async def main() -> None:
             print(f"Set ENCRYPTION_KEY={key} in .env and re-run")
             settings.encryption_key = key
 
-    await ensure_schema()
+    await backfill_legacy_fio()
 
     beget_creds = load_beget_hosting()
     regru_creds = load_regru_wcb()
