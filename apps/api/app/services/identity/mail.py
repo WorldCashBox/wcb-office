@@ -1,6 +1,7 @@
 """Transactional identity email. Never logs raw tokens.
 
 When SMTP is not configured, messages are stored in CAPTURED for tests/dev.
+In production with AUTH_SIGNUP_ENABLED, callers must fail closed before send.
 """
 
 from __future__ import annotations
@@ -20,12 +21,30 @@ def clear_captured() -> None:
     CAPTURED.clear()
 
 
-def _smtp_ready() -> bool:
-    return bool(
-        (settings.mail_smtp_host or "").strip()
-        and (settings.mail_smtp_user or "").strip()
-        and (settings.mail_smtp_password or "").strip()
-        and (settings.mail_from_email or settings.mail_smtp_user or "").strip()
+def smtp_ready() -> bool:
+    """True when mailings fallback credentials resolve (env or credentials file)."""
+    try:
+        from app.services.mailings.provider import load_smtp_credentials_fallback
+
+        load_smtp_credentials_fallback()
+        return True
+    except Exception:
+        return False
+
+
+def require_smtp_for_public_identity() -> None:
+    """Fail closed when signup is public in production and SMTP is unavailable."""
+    from fastapi import HTTPException, status
+
+    if not settings.auth_signup_enabled:
+        return
+    if not settings.is_production:
+        return
+    if smtp_ready():
+        return
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Signup temporarily unavailable",
     )
 
 
@@ -45,14 +64,29 @@ async def send_identity_email(
         "kind": kind,
         "link": link,
     }
-    if not _smtp_ready():
+    if not smtp_ready():
+        if settings.is_production and settings.auth_signup_enabled:
+            from fastapi import HTTPException, status
+
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Signup temporarily unavailable",
+            )
         if token:
             entry["token"] = token
         CAPTURED.append(entry)
         logger.info("identity email captured (no SMTP) kind=%s to=%s", kind, to)
         return
+
     from app.services.mailings.provider import get_email_provider
 
-    provider = get_email_provider()
-    await provider.send(to=to, subject=subject, html=html, text=text)
+    try:
+        provider = get_email_provider()
+        await provider.send(to=to, subject=subject, html=html, text=text)
+    except Exception:
+        logger.exception("identity email failed kind=%s to=%s", kind, to)
+        CAPTURED.append({**{k: v for k, v in entry.items() if k != "token"}, "failed": True})
+        raise
+
     CAPTURED.append({k: v for k, v in entry.items() if k != "token"})
+    logger.info("identity email sent kind=%s to=%s", kind, to)

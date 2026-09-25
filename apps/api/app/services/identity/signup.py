@@ -24,6 +24,7 @@ from app.security import hash_password
 from app.services.identity import mail as identity_mail
 from app.services.identity.offering import ensure_default_signup_offering, offering_module_keys
 from app.services.identity.tokens import hash_token, new_raw_token
+from app.services import audit as audit_svc
 
 VERIFY_TTL_HOURS = 48
 NEUTRAL_OK = {"ok": True}
@@ -68,6 +69,7 @@ async def create_signup_request(
     last_name: str = "",
 ) -> dict:
     _require_signup_enabled()
+    identity_mail.require_smtp_for_public_identity()
     display = email.strip()
     normalized = _normalize_email(email)
     org_name = (org_name or "").strip()
@@ -113,20 +115,48 @@ async def create_signup_request(
     await db.flush()
 
     link = f"{settings.public_url.rstrip('/')}/verify?token={raw}"
-    await identity_mail.send_identity_email(
-        to=normalized,
-        subject="Подтвердите регистрацию в WorldCashBox Office",
-        text=f"Перейдите по ссылке для подтверждения: {link}",
-        html=f'<p>Перейдите по ссылке для подтверждения:</p><p><a href="{link}">{link}</a></p>',
-        kind="signup_verify",
-        token=raw,
-        link=link,
-    )
+    try:
+        await identity_mail.send_identity_email(
+            to=normalized,
+            subject="Подтвердите регистрацию в WorldCashBox Office",
+            text=f"Перейдите по ссылке для подтверждения: {link}",
+            html=f'<p>Перейдите по ссылке для подтверждения:</p><p><a href="{link}">{link}</a></p>',
+            kind="signup_verify",
+            token=raw,
+            link=link,
+        )
+        await audit_svc.record(
+            db,
+            action="identity.email_sent",
+            meta={"kind": "signup_verify"},
+        )
+    except HTTPException:
+        await audit_svc.record(
+            db,
+            action="identity.email_failed",
+            meta={"kind": "signup_verify"},
+        )
+        await audit_svc.record(db, action="signup.failed", meta={"reason": "email"})
+        raise
+    except Exception:
+        await audit_svc.record(
+            db,
+            action="identity.email_failed",
+            meta={"kind": "signup_verify"},
+        )
+        await audit_svc.record(db, action="signup.failed", meta={"reason": "email"})
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to send verification email",
+        ) from None
+
+    await audit_svc.record(db, action="signup.requested", meta={"org_name": org_name})
     return NEUTRAL_OK
 
 
 async def resend_verification(db: AsyncSession, *, email: str) -> dict:
     _require_signup_enabled()
+    identity_mail.require_smtp_for_public_identity()
     normalized = _normalize_email(email)
     req = (
         await db.execute(
@@ -155,15 +185,38 @@ async def resend_verification(db: AsyncSession, *, email: str) -> dict:
     await db.flush()
 
     link = f"{settings.public_url.rstrip('/')}/verify?token={raw}"
-    await identity_mail.send_identity_email(
-        to=normalized,
-        subject="Подтвердите регистрацию в WorldCashBox Office",
-        text=f"Перейдите по ссылке для подтверждения: {link}",
-        html=f'<p>Перейдите по ссылке для подтверждения:</p><p><a href="{link}">{link}</a></p>',
-        kind="signup_verify",
-        token=raw,
-        link=link,
-    )
+    try:
+        await identity_mail.send_identity_email(
+            to=normalized,
+            subject="Подтвердите регистрацию в WorldCashBox Office",
+            text=f"Перейдите по ссылке для подтверждения: {link}",
+            html=f'<p>Перейдите по ссылке для подтверждения:</p><p><a href="{link}">{link}</a></p>',
+            kind="signup_verify",
+            token=raw,
+            link=link,
+        )
+        await audit_svc.record(
+            db,
+            action="identity.email_sent",
+            meta={"kind": "signup_verify"},
+        )
+    except HTTPException:
+        await audit_svc.record(
+            db,
+            action="identity.email_failed",
+            meta={"kind": "signup_verify"},
+        )
+        raise
+    except Exception:
+        await audit_svc.record(
+            db,
+            action="identity.email_failed",
+            meta={"kind": "signup_verify"},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to send verification email",
+        ) from None
     return NEUTRAL_OK
 
 
@@ -176,6 +229,7 @@ async def verify_signup(db: AsyncSession, *, token: str) -> User:
         )
     ).scalar_one_or_none()
     if req is None:
+        await audit_svc.record(db, action="signup.failed", meta={"reason": "bad_token"})
         raise HTTPException(status_code=400, detail="Invalid or expired token")
 
     now = datetime.now(UTC)
@@ -275,4 +329,12 @@ async def verify_signup(db: AsyncSession, *, token: str) -> User:
 
     req.consumed_at = now
     await db.flush()
+    await audit_svc.record(
+        db,
+        action="signup.verified",
+        actor=user,
+        entity_type="user",
+        entity_id=user.id,
+        meta={"org_id": slug},
+    )
     return user

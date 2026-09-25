@@ -183,6 +183,17 @@ async def _offering_out(db: AsyncSession, offering: Offering) -> OfferingOut:
     )
 
 
+@platform_router.get("/identity-ops")
+async def platform_identity_ops(
+    user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    _require_platform_admin(user)
+    from app.services.identity.lifecycle import identity_ops_snapshot
+
+    return await identity_ops_snapshot(db)
+
+
 @platform_router.get("/capabilities", response_model=list[CapabilityOut])
 async def platform_list_capabilities(
     kind: str | None = None,

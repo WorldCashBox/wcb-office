@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     # Daily finance day-log cron (GHA → POST /finance/cron/day-log)
     finance_cron_secret: str = ""
 
+    # Identity lifecycle cron (GHA → POST /auth/cron/lifecycle)
+    auth_cron_secret: str = ""
+
     # Sales demo instance (office.demo.worldcashbox.ru): banner + trimmed tenant
     demo_mode: bool = False
 

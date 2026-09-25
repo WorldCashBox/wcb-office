@@ -18,8 +18,14 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    api<{ signup_enabled?: boolean }>("/api/v1/auth/public-config")
-      .then((c) => setEnabled(Boolean(c.signup_enabled)))
+    api<{ signup_enabled?: boolean; signup_available?: boolean }>("/api/v1/auth/public-config")
+      .then((c) => {
+        if (!c.signup_enabled) {
+          setEnabled(false);
+          return;
+        }
+        setEnabled(c.signup_available !== false);
+      })
       .catch(() => setEnabled(false));
   }, []);
 
@@ -54,8 +60,10 @@ export default function SignupPage() {
         </div>
         <div className="login-card">
           <BrandLockup href={null} showOfficeBadge />
-          <h1>Регистрация закрыта</h1>
-          <p className="page-lead">Самостоятельная регистрация пока отключена.</p>
+          <h1>Регистрация недоступна</h1>
+          <p className="page-lead">
+            Самостоятельная регистрация закрыта или временно недоступна. Попробуйте позже или войдите, если аккаунт уже есть.
+          </p>
           <Link className="btn btn-primary" href="/login" style={{ width: "100%", textAlign: "center" }}>
             Войти
           </Link>

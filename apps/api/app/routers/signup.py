@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.rate_limit import allow as rate_allow
+from app.rate_limit_http import enforce_rate_limit
 from app.schemas import TokenResponse, UserOut
 from app.security import create_access_token, create_refresh_token
 from app.services import audit as audit_svc
@@ -57,10 +57,16 @@ async def signup(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     ip = audit_svc.client_ip(request) or "unknown"
-    if not rate_allow(f"signup:{ip}", limit=_LIMIT, window_sec=_WINDOW):
-        raise HTTPException(status_code=429, detail="Too many requests")
-    if not rate_allow(f"signup:{payload.email.lower()}", limit=_LIMIT, window_sec=_WINDOW):
-        raise HTTPException(status_code=429, detail="Too many requests")
+    await enforce_rate_limit(
+        db, f"signup:{ip}", limit=_LIMIT, window_sec=_WINDOW, request=request
+    )
+    await enforce_rate_limit(
+        db,
+        f"signup:{payload.email.lower()}",
+        limit=_LIMIT,
+        window_sec=_WINDOW,
+        request=request,
+    )
     result = await create_signup_request(
         db,
         email=str(payload.email),
@@ -80,8 +86,9 @@ async def signup_resend(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     ip = audit_svc.client_ip(request) or "unknown"
-    if not rate_allow(f"signup_resend:{ip}", limit=_LIMIT, window_sec=_WINDOW):
-        raise HTTPException(status_code=429, detail="Too many requests")
+    await enforce_rate_limit(
+        db, f"signup_resend:{ip}", limit=_LIMIT, window_sec=_WINDOW, request=request
+    )
     result = await resend_verification(db, email=str(payload.email))
     await db.commit()
     return result
@@ -96,8 +103,9 @@ async def signup_verify(
 ) -> TokenResponse:
     assert_cookie_csrf(request)
     ip = audit_svc.client_ip(request) or "unknown"
-    if not rate_allow(f"signup_verify:{ip}", limit=20, window_sec=3600.0):
-        raise HTTPException(status_code=429, detail="Too many requests")
+    await enforce_rate_limit(
+        db, f"signup_verify:{ip}", limit=20, window_sec=3600.0, request=request
+    )
     user = await verify_signup(db, token=payload.token)
     if settings.auth_server_sessions:
         session, refresh = await issue_session(db, user, device_meta=_device_meta(request))

@@ -53,6 +53,18 @@ Seed (`scripts/seed.py`) при деплое подтягивает логины
 2. Перезапустить API: `pm2 restart wcb-office-api --update-env`
 3. Без секрета cron вернёт 503; ручной «Обновить» на `/finance` всё равно пишет день.
 
+## Identity · lifecycle + public signup
+
+Ночная очистка: GitHub Actions `identity-lifecycle.yml` → `POST /api/v1/auth/cron/lifecycle`.
+
+1. Сгенерировать секрет и прописать **одинаково**:
+   - на VPS в `/opt/wcb-office/.env`: `AUTH_CRON_SECRET=…`
+   - в GitHub secrets репо `wcb-office`: `AUTH_CRON_SECRET`
+2. `pm2 restart wcb-office-api --update-env`
+3. Публичный signup: после SMTP smoke и default offering выставить на VPS `AUTH_SIGNUP_ENABLED=true` и снова restart API. Rollback: `false` + restart.
+
+Ops snapshot (WCB admin): `GET /api/v1/platform/identity-ops`.
+
 ## Файлы (KB + Kanban)
 
 Blobs лежат вне git tree: `FILES_UPLOAD_DIR` (прод default `/var/lib/wcb-office/uploads`).

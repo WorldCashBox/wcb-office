@@ -1,0 +1,25 @@
+name: Identity lifecycle
+
+on:
+  schedule:
+    # 03:20 UTC ≈ morning Yekaterinburg (UTC+5)
+    - cron: "20 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run identity lifecycle cleanup
+        env:
+          AUTH_CRON_SECRET: ${{ secrets.AUTH_CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AUTH_CRON_SECRET:-}" ]; then
+            echo "AUTH_CRON_SECRET is not set in repo secrets" >&2
+            exit 1
+          fi
+          curl -fsS -X POST \
+            "https://office.worldcashbox.ru/api/v1/auth/cron/lifecycle" \
+            -H "X-Cron-Secret: ${AUTH_CRON_SECRET}" \
+            -H "Accept: application/json"

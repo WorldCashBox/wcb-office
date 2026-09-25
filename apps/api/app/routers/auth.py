@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,7 +7,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.fio import apply_fio
 from app.models import User
-from app.rate_limit import allow as rate_allow
+from app.rate_limit_http import enforce_rate_limit
 from app.schemas import LoginRequest, MeUpdateIn, PublicConfig, TokenResponse, UserOut
 from app.security import (
     access_cookie_name,
@@ -66,10 +66,22 @@ async def login(
 ) -> TokenResponse:
     assert_cookie_csrf(request)
     ip = audit_svc.client_ip(request) or "unknown"
-    if not rate_allow(f"login:{ip}", limit=_LOGIN_LIMIT, window_sec=_LOGIN_WINDOW_SEC):
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts")
-    if not rate_allow(f"login:{payload.email.lower()}", limit=_LOGIN_LIMIT, window_sec=_LOGIN_WINDOW_SEC):
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many login attempts")
+    await enforce_rate_limit(
+        db,
+        f"login:{ip}",
+        limit=_LOGIN_LIMIT,
+        window_sec=_LOGIN_WINDOW_SEC,
+        request=request,
+        detail="Too many login attempts",
+    )
+    await enforce_rate_limit(
+        db,
+        f"login:{payload.email.lower()}",
+        limit=_LOGIN_LIMIT,
+        window_sec=_LOGIN_WINDOW_SEC,
+        request=request,
+        detail="Too many login attempts",
+    )
     result = await db.execute(select(User).where(User.email == payload.email, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if not user or not verify_password(payload.password, user.password_hash):
@@ -222,8 +234,9 @@ async def forgot_password_endpoint(
 
     body = Body.model_validate(await request.json())
     ip = audit_svc.client_ip(request) or "unknown"
-    if not rate_allow(f"forgot:{ip}", limit=5, window_sec=3600.0):
-        raise HTTPException(status_code=429, detail="Too many requests")
+    await enforce_rate_limit(
+        db, f"forgot:{ip}", limit=5, window_sec=3600.0, request=request
+    )
     result = await forgot_password(db, email=str(body.email))
     await db.commit()
     return result
@@ -246,8 +259,9 @@ async def reset_password_endpoint(
     assert_cookie_csrf(request)
     body = Body.model_validate(await request.json())
     ip = audit_svc.client_ip(request) or "unknown"
-    if not rate_allow(f"reset:{ip}", limit=10, window_sec=3600.0):
-        raise HTTPException(status_code=429, detail="Too many requests")
+    await enforce_rate_limit(
+        db, f"reset:{ip}", limit=10, window_sec=3600.0, request=request
+    )
     user = await reset_password(db, token=body.token, new_password=body.password)
     await audit_svc.record(
         db,
@@ -350,6 +364,10 @@ async def update_me(
 
 @router.get("/public-config", response_model=PublicConfig)
 async def public_config() -> PublicConfig:
+    from app.services.identity.mail import smtp_ready
+
+    enabled = settings.auth_signup_enabled
+    available = enabled and (smtp_ready() or not settings.is_production)
     return PublicConfig(
         iss=settings.issuer,
         cookie_domain=settings.cookie_domain,
@@ -357,5 +375,29 @@ async def public_config() -> PublicConfig:
         access_cookie=access_cookie_name(),
         refresh_cookie=refresh_cookie_name(),
         demo_mode=settings.demo_mode,
-        signup_enabled=settings.auth_signup_enabled,
+        signup_enabled=enabled,
+        signup_available=available,
     )
+
+
+@router.post("/cron/lifecycle")
+async def auth_cron_lifecycle(
+    db: AsyncSession = Depends(get_db),
+    x_cron_secret: str | None = Header(default=None, alias="X-Cron-Secret"),
+) -> dict:
+    from app.services.identity.lifecycle import run_lifecycle
+
+    expected = (settings.auth_cron_secret or "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="AUTH_CRON_SECRET is not configured")
+    if not x_cron_secret or x_cron_secret != expected:
+        raise HTTPException(status_code=401, detail="Invalid cron secret")
+    result = await run_lifecycle(db)
+    await audit_svc.record(
+        db,
+        action="identity.lifecycle",
+        org_id="wcb",
+        meta={k: v for k, v in result.items() if k != "at"},
+    )
+    await db.commit()
+    return {"ok": True, **result}

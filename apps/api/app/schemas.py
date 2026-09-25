@@ -75,6 +75,7 @@ class PublicConfig(BaseModel):
     refresh_cookie: str
     demo_mode: bool = False
     signup_enabled: bool = False
+    signup_available: bool = False
 
 
 class CounterpartyIn(BaseModel):
