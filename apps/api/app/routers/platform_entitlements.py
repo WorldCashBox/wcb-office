@@ -167,7 +167,10 @@ def _require_platform_admin(user: User) -> User:
 
 
 async def _offering_out(db: AsyncSession, offering: Offering) -> OfferingOut:
-    items = await offering_svc.offering_items(db, offering.id)
+    offering_id = offering.id
+    items = await offering_svc.offering_items(db, offering_id)
+    # Refresh after bulk UPDATE may have expired attributes on the instance.
+    await db.refresh(offering)
     return OfferingOut(
         id=offering.id,
         name=offering.name,

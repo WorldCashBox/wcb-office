@@ -112,6 +112,7 @@ async def create_offering(
     await db.flush()
     if items is not None:
         await _replace_items(db, offering.id, items)
+    await db.refresh(offering)
     return offering
 
 
@@ -161,4 +162,5 @@ async def set_default_signup(db: AsyncSession, offering_id: str) -> Offering:
     )
     offering.is_default_signup = True
     await db.flush()
+    await db.refresh(offering)
     return offering
