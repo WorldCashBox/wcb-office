@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,6 +19,13 @@ from tests.support.disposable_db import (  # noqa: E402
     assert_disposable_database_url,
     start_disposable_postgres,
     stop_disposable_postgres,
+)
+
+# Exists but has no usable SMTP profile — blocks fallback to home/.secrets on CI
+_EMPTY_MAILRU = Path(tempfile.gettempdir()) / "wcb-office-empty-mailru.json"
+_EMPTY_MAILRU.write_text(
+    '{"default_profile":"personal","profiles":{"personal":{}}}\n',
+    encoding="utf-8",
 )
 
 
@@ -78,6 +86,7 @@ class PublicSignupIntegrationTests(unittest.IsolatedAsyncioTestCase):
         from app.routers import signup as signup_mod
         from app.services.identity import mail as mail_mod
         from app.services.identity import signup as signup_svc
+        from app.services.mailings import provider as mailings_provider
 
         os.environ["DATABASE_URL"] = self.db_url
         os.environ["AUTH_SIGNUP_ENABLED"] = "true" if signup else "false"
@@ -88,17 +97,19 @@ class PublicSignupIntegrationTests(unittest.IsolatedAsyncioTestCase):
         os.environ["SECRET_KEY"] = "test-secret-key-public-signup"
         os.environ["TENANT_MODULES_PATH"] = "tenants/wcb/modules.yaml"
         os.environ["AUTH_CRON_SECRET"] = cron_secret
-        # Force no SMTP
+        # Force no SMTP (empty profile file must exist so fallback does not scan home/.secrets)
         os.environ["MAIL_SMTP_HOST"] = ""
         os.environ["MAIL_SMTP_USER"] = ""
         os.environ["MAIL_SMTP_PASSWORD"] = ""
-        os.environ["MAILRU_CREDENTIALS_PATH"] = "/nonexistent/mailru.json"
+        os.environ["MAILRU_CREDENTIALS_PATH"] = str(_EMPTY_MAILRU)
 
         config_mod.settings = config_mod.Settings()
         security_mod.settings = config_mod.settings
         auth_mod.settings = config_mod.settings
         signup_mod.settings = config_mod.settings
         signup_svc.settings = config_mod.settings
+        mail_mod.settings = config_mod.settings
+        mailings_provider.settings = config_mod.settings
         mail_mod.clear_captured()
 
         await db_mod.engine.dispose()
@@ -148,25 +159,22 @@ class PublicSignupIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_production_signup_without_smtp_returns_503(self) -> None:
         await self._reset_db(signup=True, production=True)
+        from app import config as app_config
         from app.services.identity import mail as mail_mod
 
-        mail_mod.smtp_ready = lambda: False  # type: ignore[assignment]
-        try:
-            async with self._client() as client:
-                resp = await client.post(
-                    "/api/v1/signup",
-                    json={
-                        "email": "a@example.com",
-                        "password": "password12",
-                        "org_name": "Acme",
-                    },
-                )
-                self.assertEqual(resp.status_code, 503, resp.text)
-        finally:
-            # restore real helper for other tests in the class
-            from importlib import reload
-
-            reload(mail_mod)
+        self.assertFalse(mail_mod.smtp_ready())
+        self.assertTrue(app_config.settings.is_production)
+        self.assertTrue(app_config.settings.auth_signup_enabled)
+        async with self._client() as client:
+            resp = await client.post(
+                "/api/v1/signup",
+                json={
+                    "email": "a@example.com",
+                    "password": "password12",
+                    "org_name": "Acme",
+                },
+            )
+            self.assertEqual(resp.status_code, 503, resp.text)
 
     async def test_rate_limit_persists_in_postgres(self) -> None:
         await self._reset_db(signup=True, production=False)

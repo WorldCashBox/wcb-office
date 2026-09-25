@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from app.config import settings
+from app import config as app_config
 
 logger = logging.getLogger(__name__)
 
@@ -27,15 +27,16 @@ def smtp_ready() -> bool:
         from app.services.mailings.provider import load_smtp_credentials_fallback
 
         load_smtp_credentials_fallback()
-        return True
     except Exception:
         return False
+    return True
 
 
 def require_smtp_for_public_identity() -> None:
     """Fail closed when signup is public in production and SMTP is unavailable."""
     from fastapi import HTTPException, status
 
+    settings = app_config.settings
     if not settings.auth_signup_enabled:
         return
     if not settings.is_production:
@@ -58,6 +59,7 @@ async def send_identity_email(
     token: str | None = None,
     link: str | None = None,
 ) -> None:
+    settings = app_config.settings
     entry = {
         "to": to,
         "subject": subject,
