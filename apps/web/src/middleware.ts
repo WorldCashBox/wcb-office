@@ -21,24 +21,9 @@ export function middleware(request: NextRequest) {
   if (isPublic) {
     if (pathname.startsWith("/login") && request.cookies.get(cookieName)?.value) {
       const next = request.nextUrl.searchParams.get("next") || "/";
-      if (next.startsWith("http://") || next.startsWith("https://")) {
-        try {
-          const u = new URL(next);
-          const host = u.hostname.toLowerCase();
-          if (cookieName.startsWith("wcb_demo_")) {
-            if (host === "office.demo.worldcashbox.ru" || host.endsWith(".demo.worldcashbox.ru")) {
-              return NextResponse.redirect(u);
-            }
-          } else if (host === "worldcashbox.ru" || host.endsWith(".worldcashbox.ru")) {
-            return NextResponse.redirect(u);
-          }
-        } catch {
-          /* ignore */
-        }
-      } else if (next.startsWith("/") && !next.startsWith("//")) {
-        return NextResponse.redirect(new URL(next, request.url));
-      }
-      return NextResponse.redirect(new URL("/", request.url));
+      const select = new URL("/select-org", request.url);
+      select.searchParams.set("next", next);
+      return NextResponse.redirect(select);
     }
     return NextResponse.next();
   }

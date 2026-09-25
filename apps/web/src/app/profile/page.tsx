@@ -8,143 +8,7 @@ const ROLE_LABEL: Record<string, string> = {
   admin: "Админ",
   manager: "Менеджер",
   viewer: "Просмотр",
-  owner: "Владелец",
 };
-
-type OrgRow = {
-  id: string;
-  name: string;
-  slug: string | null;
-  role: string;
-  is_current: boolean;
-};
-
-function OrganizationsPanel({ onSwitched }: { onSwitched: (u: User) => void }) {
-  const [orgs, setOrgs] = useState<OrgRow[]>([]);
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  async function loadOrgs() {
-    try {
-      const rows = await api<OrgRow[]>("/api/v1/organizations");
-      setOrgs(rows);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось загрузить организации");
-    }
-  }
-
-  useEffect(() => {
-    loadOrgs();
-  }, []);
-
-  async function onCreate(e: FormEvent) {
-    e.preventDefault();
-    setError("");
-    setNotice("");
-    setBusy(true);
-    try {
-      const res = await api<{ user: User }>("/api/v1/organizations", {
-        method: "POST",
-        body: JSON.stringify({ name: name.trim() }),
-      });
-      setName("");
-      setNotice("Организация создана");
-      onSwitched(res.user);
-      await loadOrgs();
-      window.location.assign("/");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось создать организацию");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onSwitch(orgId: string) {
-    setError("");
-    setNotice("");
-    setBusy(true);
-    try {
-      const res = await api<{ user: User }>(`/api/v1/organizations/${orgId}/switch`, {
-        method: "POST",
-      });
-      onSwitched(res.user);
-      await loadOrgs();
-      window.location.assign("/");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось переключить организацию");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="profile__section" aria-labelledby="profile-orgs-title">
-      <div className="profile__panel">
-        <div className="profile__panel-head">
-          <h2 id="profile-orgs-title" className="profile__panel-title">
-            Организации
-          </h2>
-        </div>
-        {error ? (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {notice ? <p className="empty-hint">{notice}</p> : null}
-        <ul className="profile__org-list" style={{ listStyle: "none", padding: 0, margin: "0 0 1rem" }}>
-          {orgs.map((o) => (
-            <li
-              key={o.id}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "0.75rem",
-                marginBottom: "0.5rem",
-              }}
-            >
-              <span>
-                <strong>{o.name}</strong>
-                {o.slug ? ` · ${o.slug}` : ""}
-                {o.is_current ? " · текущая" : ""}
-                {` · ${ROLE_LABEL[o.role] ?? o.role}`}
-              </span>
-              {!o.is_current ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={busy}
-                  onClick={() => onSwitch(o.id)}
-                >
-                  Переключить
-                </button>
-              ) : null}
-            </li>
-          ))}
-          {!orgs.length ? <li className="empty-hint">Пока нет memberships</li> : null}
-        </ul>
-        <form onSubmit={onCreate} style={{ display: "grid", gap: "0.75rem" }}>
-          <label className="field">
-            Новая организация
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              maxLength={255}
-              disabled={busy}
-              placeholder="Название команды"
-            />
-          </label>
-          <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>
-            {busy ? "Создание…" : "Создать организацию"}
-          </button>
-        </form>
-      </div>
-    </section>
-  );
-}
 
 const MODULE_LABEL: Record<string, string> = {
   knowledge: "База",
@@ -355,7 +219,11 @@ export default function ProfilePage() {
           </p>
         ) : null}
 
-        <OrganizationsPanel onSwitched={applyUser} />
+        <p className="page-lead" style={{ marginBottom: "1rem" }}>
+          Организация: <strong>{me.org_id || "—"}</strong>
+          {" · "}
+          <a href="/select-org">Сменить или создать</a>
+        </p>
 
         <section className="profile__section" aria-labelledby="profile-contacts-title">
           <form className="profile__panel" onSubmit={onSaveContacts}>

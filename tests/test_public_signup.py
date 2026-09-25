@@ -190,7 +190,7 @@ class PublicSignupIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(resp.status_code, 409, resp.text)
             self.assertIn("уже зарегистрирован", resp.json()["detail"])
-            self.assertIn("профиле", resp.json()["detail"].lower())
+            self.assertIn("организацию", resp.json()["detail"].lower())
 
     async def test_production_signup_without_smtp_returns_503(self) -> None:
         await self._reset_db(signup=True, production=True)

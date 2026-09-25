@@ -77,11 +77,8 @@ function LoginForm() {
         method: "POST",
         body: JSON.stringify({ email: loginEmail, password: loginPassword }),
       });
-      if (next.startsWith("http://") || next.startsWith("https://")) {
-        window.location.assign(next);
-      } else {
-        router.replace(next);
-      }
+      const select = `/select-org?next=${encodeURIComponent(next)}`;
+      router.replace(select);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось войти. Проверьте email и пароль.");
     } finally {
