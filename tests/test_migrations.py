@@ -224,7 +224,7 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await engine.dispose()
 
-        self.assertEqual(version, "0002_control_plane")
+        self.assertEqual(version, "0003_rate_limits")
         for name in (
             "organizations",
             "organization_memberships",
@@ -239,6 +239,7 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
             "signup_requests",
             "password_reset_tokens",
             "organization_invitations",
+            "rate_limit_buckets",
         ):
             self.assertIn(name, tables_at_head)
 
