@@ -67,3 +67,10 @@ jobs:
           TENANT_MODULES_PATH: tenants/wcb/modules.yaml
         run: |
           python -m unittest tests.test_identity.IdentityIntegrationTests -v
+
+      - name: Entitlements administration integration tests (disposable Postgres :5435)
+        env:
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+          TENANT_MODULES_PATH: tenants/wcb/modules.yaml
+        run: |
+          python -m unittest tests.test_entitlements.EntitlementsIntegrationTests -v

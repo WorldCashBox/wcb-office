@@ -92,6 +92,21 @@ export function IconBoard(props: IconProps = {}) {
   );
 }
 
+export function IconDeals(props: IconProps = {}) {
+  return (
+    <svg {...stroke(props)}>
+      <path
+        d="M4 7.5h16v11H4z"
+        stroke="currentColor"
+        strokeWidth={sw}
+        strokeLinejoin="round"
+      />
+      <path d="M8 7.5V6a4 4 0 0 1 8 0v1.5" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+      <path d="M4 12h16" stroke="currentColor" strokeWidth={sw} />
+    </svg>
+  );
+}
+
 export function IconSite(props: IconProps = {}) {
   return (
     <svg {...stroke(props)}>
@@ -178,6 +193,21 @@ export function IconFinance(props: IconProps = {}) {
       <path d="M4 10h16" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
       <circle cx="8" cy="14.5" r="1.15" fill="currentColor" stroke="none" />
       <path d="M12 13.5h5.5" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Platform admin: offerings / org subscriptions. */
+export function IconPlatform(props: IconProps = {}) {
+  return (
+    <svg {...stroke(props)}>
+      <path
+        d="M12 3.5 19.5 7.5v9L12 20.5 4.5 16.5v-9L12 3.5Z"
+        stroke="currentColor"
+        strokeWidth={sw}
+        strokeLinejoin="round"
+      />
+      <path d="M12 12v8.5M4.5 7.5 12 12l7.5-4.5" stroke="currentColor" strokeWidth={sw} strokeLinejoin="round" />
     </svg>
   );
 }

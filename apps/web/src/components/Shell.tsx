@@ -20,6 +20,7 @@ import {
   IconMailings,
   IconOverview,
   IconPeople,
+  IconPlatform,
   IconSite,
 } from "@/components/NavIcons";
 import { rememberRecent } from "@/lib/recent";
@@ -45,6 +46,8 @@ type NavItem = {
   moduleId?: string;
   /** Admin-only nav items */
   adminOnly?: boolean;
+  /** WCB platform admin (offerings / subscriptions) */
+  platformOnly?: boolean;
   match?: (path: string) => boolean;
 };
 
@@ -153,6 +156,16 @@ const NAV: NavItem[] = [
     adminOnly: true,
     match: (p) => p.startsWith("/audit"),
   },
+  {
+    id: "platform",
+    href: "/platform/offerings",
+    label: "Платформа",
+    icon: IconPlatform,
+    external: false,
+    adminOnly: true,
+    platformOnly: true,
+    match: (p) => p.startsWith("/platform"),
+  },
 ];
 
 function titleFromPath(pathname: string, demo = false): string {
@@ -186,6 +199,7 @@ export function Shell({
   const [modules, setModules] = useState<string[] | undefined>(userModules);
   const [role, setRole] = useState<string | undefined>(userRole);
   const [displayName, setDisplayName] = useState<string | undefined>(userName);
+  const [orgId, setOrgId] = useState<string | undefined>();
   const [demoMode, setDemoMode] = useState(() => isDemoHost());
   const pageTitle = (title ?? titleFromPath(pathname, demoMode)).trim();
 
@@ -207,12 +221,20 @@ export function Shell({
   }, []);
 
   useEffect(() => {
-    if (userModules && userRole && userName) return;
-    api<{ modules: string[]; role: string; name: string }>("/api/v1/auth/me")
+    if (userModules && userRole && userName) {
+      api<{ org_id: string }>("/api/v1/auth/me")
+        .then((u) => setOrgId(u.org_id))
+        .catch(() => {
+          /* ignore */
+        });
+      return;
+    }
+    api<{ modules: string[]; role: string; name: string; org_id: string }>("/api/v1/auth/me")
       .then((u) => {
         setModules(u.modules);
         setRole(u.role);
         setDisplayName(u.name);
+        setOrgId(u.org_id);
       })
       .catch(() => {
         /* page may redirect */
@@ -234,6 +256,9 @@ export function Shell({
     if (item.adminOnly) {
       if (role !== "admin") return false;
       if (demoMode && !DEMO_ADMIN_NAV.has(item.id)) return false;
+    }
+    if (item.platformOnly) {
+      if (orgId !== "wcb") return false;
     }
     if (!item.moduleId) return true;
     if (!allowed) return false;

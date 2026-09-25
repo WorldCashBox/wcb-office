@@ -17,6 +17,7 @@ from app.routers import (
     notifications,
     organizations,
     partner_leads,
+    platform_entitlements,
     platform_sites,
     signup,
     users,
@@ -72,6 +73,8 @@ app.include_router(mailings.public_router, prefix="/api/v1")
 app.include_router(audit.router, prefix="/api/v1")
 app.include_router(finance.router, prefix="/api/v1")
 app.include_router(platform_sites.router, prefix="/api/v1")
+app.include_router(platform_entitlements.client_router, prefix="/api/v1")
+app.include_router(platform_entitlements.platform_router, prefix="/api/v1")
 
 
 @app.get("/api/v1/health")
