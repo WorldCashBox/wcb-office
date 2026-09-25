@@ -148,16 +148,25 @@ class PublicSignupIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_production_signup_without_smtp_returns_503(self) -> None:
         await self._reset_db(signup=True, production=True)
-        async with self._client() as client:
-            resp = await client.post(
-                "/api/v1/signup",
-                json={
-                    "email": "a@example.com",
-                    "password": "password12",
-                    "org_name": "Acme",
-                },
-            )
-            self.assertEqual(resp.status_code, 503, resp.text)
+        from app.services.identity import mail as mail_mod
+
+        mail_mod.smtp_ready = lambda: False  # type: ignore[assignment]
+        try:
+            async with self._client() as client:
+                resp = await client.post(
+                    "/api/v1/signup",
+                    json={
+                        "email": "a@example.com",
+                        "password": "password12",
+                        "org_name": "Acme",
+                    },
+                )
+                self.assertEqual(resp.status_code, 503, resp.text)
+        finally:
+            # restore real helper for other tests in the class
+            from importlib import reload
+
+            reload(mail_mod)
 
     async def test_rate_limit_persists_in_postgres(self) -> None:
         await self._reset_db(signup=True, production=False)
