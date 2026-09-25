@@ -10,7 +10,11 @@ from app.services.identity.invitations import (
     revoke_invitation,
 )
 from app.services.identity.offering import ensure_default_signup_offering
-from app.services.identity.orgs import list_user_organizations, switch_organization
+from app.services.identity.orgs import (
+    create_organization_for_user,
+    list_user_organizations,
+    switch_organization,
+)
 from app.services.identity.password_reset import forgot_password, reset_password
 from app.services.identity.signup import (
     create_signup_request,
@@ -22,6 +26,7 @@ from app.services.identity.tokens import hash_token, new_raw_token
 __all__ = [
     "accept_invitation",
     "create_invitation",
+    "create_organization_for_user",
     "create_signup_request",
     "ensure_default_signup_offering",
     "forgot_password",

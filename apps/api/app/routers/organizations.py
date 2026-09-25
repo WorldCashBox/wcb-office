@@ -25,11 +25,19 @@ from app.services.identity.invitations import (
     list_invitations,
     revoke_invitation,
 )
-from app.services.identity.orgs import list_user_organizations, switch_organization
+from app.services.identity.orgs import (
+    create_organization_for_user,
+    list_user_organizations,
+    switch_organization,
+)
 from app.sessions import assert_cookie_csrf, issue_session
 
 router = APIRouter(tags=["organizations"])
 public_router = APIRouter(tags=["invitations"])
+
+
+class CreateOrgIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
 
 
 class OrgOut(BaseModel):
@@ -132,6 +140,43 @@ async def get_organizations(
         )
         for org, mem in rows
     ]
+
+
+@router.post("/organizations", response_model=TokenResponse, status_code=201)
+async def post_create_organization(
+    payload: CreateOrgIn,
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    """Logged-in user creates another organization (multi-org). Not public signup."""
+    assert_cookie_csrf(request)
+    user, org, _mem, session, raw_refresh = await create_organization_for_user(
+        db,
+        user=user,
+        name=payload.name,
+        device_meta=_device_meta(request),
+    )
+    if settings.auth_server_sessions and session is not None and raw_refresh:
+        access = create_access_token(user, sid=session.id)
+        refresh = raw_refresh
+    else:
+        access = create_access_token(user)
+        refresh = create_refresh_token(user)
+    _set_cookies(response, access, refresh)
+    await audit_svc.record(
+        db,
+        action="org_create",
+        actor=user,
+        entity_type="organization",
+        entity_id=org.id,
+        meta={"slug": org.slug, "name": org.name},
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
 
 
 @router.post("/organizations/{organization_id}/switch", response_model=TokenResponse)

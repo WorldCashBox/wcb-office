@@ -84,7 +84,7 @@ async def create_signup_request(
     if existing_user is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Этот email уже зарегистрирован. Войдите или сбросьте пароль.",
+            detail="Этот email уже зарегистрирован. Войдите и создайте организацию в профиле.",
         )
 
     slug_base = _slugify(org_name)

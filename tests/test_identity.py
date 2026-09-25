@@ -310,6 +310,49 @@ class IdentityIntegrationTests(unittest.IsolatedAsyncioTestCase):
             logout_all = await client.post("/api/v1/auth/logout-all", headers=headers)
             self.assertEqual(logout_all.status_code, 200, logout_all.text)
 
+    async def test_create_organization_from_session(self) -> None:
+        await self._reset_db(signup=True, sessions=True)
+        async with self._client() as client:
+            await client.post(
+                "/api/v1/signup",
+                json={
+                    "email": "multi@example.com",
+                    "password": "password12",
+                    "org_name": "First Org",
+                    "first_name": "Multi",
+                },
+            )
+            from app.services.identity import mail as mail_mod
+
+            token = next(
+                e["token"] for e in mail_mod.CAPTURED if e.get("kind") == "signup_verify" and e.get("token")
+            )
+            origin = {"Origin": "http://localhost:3010"}
+            verified = await client.post(
+                "/api/v1/signup/verify",
+                json={"token": token},
+                headers=origin,
+            )
+            self.assertEqual(verified.status_code, 200, verified.text)
+            headers = {
+                **origin,
+                "Authorization": f"Bearer {verified.json()['access_token']}",
+            }
+
+            created = await client.post(
+                "/api/v1/organizations",
+                headers=headers,
+                json={"name": "Second Org"},
+            )
+            self.assertEqual(created.status_code, 201, created.text)
+            self.assertEqual(created.json()["user"]["org_id"], "second-org")
+
+            orgs = await client.get("/api/v1/organizations", headers=headers)
+            self.assertEqual(orgs.status_code, 200)
+            slugs = {o["slug"] for o in orgs.json()}
+            self.assertIn("first-org", slugs)
+            self.assertIn("second-org", slugs)
+
 
 if __name__ == "__main__":
     unittest.main()

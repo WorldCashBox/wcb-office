@@ -1,15 +1,44 @@
-"""List orgs and switch current organization (updates User.org_id for JWT)."""
+"""List orgs, create org, and switch current organization (updates User.org_id for JWT)."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Organization, OrganizationMembership, Session, User
+from app.models import (
+    Organization,
+    OrganizationEntitlement,
+    OrganizationMembership,
+    OrganizationSubscription,
+    Session,
+    User,
+)
 from app.sessions import issue_session
+
+
+def _slugify(name: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+    if not base:
+        base = "org"
+    return base[:80]
+
+
+async def _unique_slug(db: AsyncSession, base: str) -> str:
+    slug = base
+    n = 0
+    while True:
+        hit = (
+            await db.execute(select(Organization).where(Organization.slug == slug))
+        ).scalar_one_or_none()
+        if hit is None:
+            return slug
+        n += 1
+        slug = f"{base}-{n}"
 
 
 async def list_user_organizations(
@@ -33,6 +62,81 @@ async def list_user_organizations(
     return [(org, mem) for org, mem in rows]
 
 
+async def create_organization_for_user(
+    db: AsyncSession,
+    *,
+    user: User,
+    name: str,
+    device_meta: dict | None = None,
+) -> tuple[User, Organization, OrganizationMembership, Session | None, str | None]:
+    """Create org + owner membership + default offering; switch user onto it."""
+    from app.services.identity.offering import ensure_default_signup_offering, offering_module_keys
+
+    org_name = (name or "").strip()
+    if not org_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Organization name required")
+
+    slug_base = _slugify(org_name)
+    taken = (
+        await db.execute(select(Organization).where(Organization.slug == slug_base))
+    ).scalar_one_or_none()
+    if taken is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Организация с таким названием уже есть. Выберите другое название.",
+        )
+
+    offering = await ensure_default_signup_offering(db)
+    module_keys = await offering_module_keys(db, offering)
+    slug = await _unique_slug(db, slug_base)
+
+    org = Organization(
+        id=str(uuid4()),
+        name=org_name,
+        slug=slug,
+        status="active",
+        entitlements_version=1,
+    )
+    db.add(org)
+    await db.flush()
+
+    membership = OrganizationMembership(
+        id=str(uuid4()),
+        organization_id=org.id,
+        user_id=user.id,
+        role="owner",
+        status="active",
+    )
+    db.add(membership)
+    db.add(
+        OrganizationSubscription(
+            id=str(uuid4()),
+            organization_id=org.id,
+            offering_id=offering.id,
+            status="active",
+            source="create",
+        )
+    )
+    for key in module_keys:
+        db.add(
+            OrganizationEntitlement(
+                id=str(uuid4()),
+                organization_id=org.id,
+                capability_key=key,
+                value_json={"enabled": True},
+                source="offering",
+            )
+        )
+    await db.flush()
+
+    return await switch_organization(
+        db,
+        user=user,
+        organization_id=org.id,
+        device_meta=device_meta,
+    )
+
+
 async def switch_organization(
     db: AsyncSession,
     *,
@@ -44,6 +148,8 @@ async def switch_organization(
 
     Returns (user, org, membership, new_session_or_none, raw_refresh_or_none).
     """
+    from app.services.entitlements.materialize import dual_write_user_modules
+
     membership = (
         await db.execute(
             select(OrganizationMembership).where(
@@ -61,6 +167,12 @@ async def switch_organization(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
     user.org_id = org.slug  # type: ignore[assignment]
+    if membership.role in ("owner", "admin"):
+        user.role = "admin"
+    elif membership.role == "manager":
+        user.role = "manager"
+    else:
+        user.role = "viewer"
 
     # Revoke prior active sessions (org-scoped replacement)
     now = datetime.now(UTC)
@@ -73,6 +185,8 @@ async def switch_organization(
         sess.status = "revoked"
         sess.revoked_at = now
         sess.revoke_reason = "org_switch"
+
+    await dual_write_user_modules(db, org)
 
     from app.config import settings
 
