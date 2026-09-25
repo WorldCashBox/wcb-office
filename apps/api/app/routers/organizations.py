@@ -1,0 +1,281 @@
+"""Organizations list, switch, and invitations."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.database import get_db
+from app.dependencies import get_current_user, require_org_slug
+from app.models import Organization, OrganizationMembership, User
+from app.schemas import TokenResponse, UserOut
+from app.security import (
+    access_cookie_name,
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+)
+from app.services import audit as audit_svc
+from app.services.identity.invitations import (
+    accept_invitation,
+    create_invitation,
+    list_invitations,
+    revoke_invitation,
+)
+from app.services.identity.orgs import list_user_organizations, switch_organization
+from app.sessions import assert_cookie_csrf, issue_session
+
+router = APIRouter(tags=["organizations"])
+public_router = APIRouter(tags=["invitations"])
+
+
+class OrgOut(BaseModel):
+    id: str
+    name: str
+    slug: str | None
+    role: str
+    is_current: bool = False
+
+
+class InviteIn(BaseModel):
+    email: EmailStr
+    role: str = Field(default="viewer")
+
+
+class InviteOut(BaseModel):
+    id: str
+    email: str
+    role: str
+    status: str
+    expires_at: str | None = None
+
+
+class AcceptInviteIn(BaseModel):
+    token: str = Field(min_length=8, max_length=256)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    first_name: str = Field(default="", max_length=100)
+    last_name: str = Field(default="", max_length=100)
+
+
+def _set_cookies(response: Response, access: str, refresh: str) -> None:
+    from app.routers.auth import _set_auth_cookies
+
+    _set_auth_cookies(response, access, refresh)
+
+
+def _device_meta(request: Request) -> dict:
+    return {
+        "ua": (request.headers.get("user-agent") or "")[:500],
+        "ip": audit_svc.client_ip(request) or "",
+    }
+
+
+async def _optional_user(request: Request, db: AsyncSession) -> User | None:
+    tok = request.cookies.get(access_cookie_name())
+    if not tok:
+        return None
+    try:
+        claims = decode_token(tok, expected_type="access")
+    except ValueError:
+        return None
+    user = await db.get(User, claims.get("sub"))
+    if user is None or user.deleted_at is not None:
+        return None
+    return user
+
+
+async def _current_org(db: AsyncSession, user: User) -> Organization:
+    slug = require_org_slug(user)
+    org = (
+        await db.execute(select(Organization).where(Organization.slug == slug))
+    ).scalar_one_or_none()
+    if org is None:
+        raise HTTPException(status_code=403, detail="Organization not found")
+    return org
+
+
+async def _require_org_admin(
+    db: AsyncSession, user: User
+) -> tuple[Organization, OrganizationMembership]:
+    org = await _current_org(db, user)
+    membership = (
+        await db.execute(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == org.id,
+                OrganizationMembership.user_id == user.id,
+                OrganizationMembership.status == "active",
+            )
+        )
+    ).scalar_one_or_none()
+    if membership is None or membership.role not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return org, membership
+
+
+@router.get("/organizations", response_model=list[OrgOut])
+async def get_organizations(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[OrgOut]:
+    current_slug = (user.org_id or "").strip()
+    rows = await list_user_organizations(db, user)
+    return [
+        OrgOut(
+            id=org.id,
+            name=org.name,
+            slug=org.slug,
+            role=mem.role,
+            is_current=bool(org.slug and org.slug == current_slug),
+        )
+        for org, mem in rows
+    ]
+
+
+@router.post("/organizations/{organization_id}/switch", response_model=TokenResponse)
+async def post_switch_org(
+    organization_id: str,
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    assert_cookie_csrf(request)
+    user, org, _mem, session, raw_refresh = await switch_organization(
+        db,
+        user=user,
+        organization_id=organization_id,
+        device_meta=_device_meta(request),
+    )
+    if settings.auth_server_sessions and session is not None and raw_refresh:
+        access = create_access_token(user, sid=session.id)
+        refresh = raw_refresh
+    else:
+        access = create_access_token(user)
+        refresh = create_refresh_token(user)
+    _set_cookies(response, access, refresh)
+    await audit_svc.record(
+        db,
+        action="org_switch",
+        actor=user,
+        entity_type="organization",
+        entity_id=org.id,
+        meta={"slug": org.slug},
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+
+
+@router.get("/organizations/current/invitations", response_model=list[InviteOut])
+async def get_invitations(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[InviteOut]:
+    org, _ = await _require_org_admin(db, user)
+    rows = await list_invitations(db, org_id=org.id)
+    return [
+        InviteOut(
+            id=r.id,
+            email=r.email_normalized,
+            role=r.role,
+            status=r.status,
+            expires_at=r.expires_at.isoformat() if r.expires_at else None,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/organizations/current/invitations", response_model=InviteOut, status_code=201)
+async def post_invitation(
+    payload: InviteIn,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> InviteOut:
+    org, _ = await _require_org_admin(db, user)
+    invite = await create_invitation(
+        db, org=org, inviter=user, email=str(payload.email), role=payload.role
+    )
+    await audit_svc.record(
+        db,
+        action="invite_create",
+        actor=user,
+        entity_type="invitation",
+        entity_id=invite.id,
+        meta={"email": invite.email_normalized, "role": invite.role},
+        request=request,
+    )
+    await db.commit()
+    return InviteOut(
+        id=invite.id,
+        email=invite.email_normalized,
+        role=invite.role,
+        status=invite.status,
+        expires_at=invite.expires_at.isoformat() if invite.expires_at else None,
+    )
+
+
+@router.delete("/organizations/current/invitations/{invitation_id}")
+async def delete_invitation(
+    invitation_id: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    org, _ = await _require_org_admin(db, user)
+    await revoke_invitation(db, org_id=org.id, invitation_id=invitation_id)
+    await audit_svc.record(
+        db,
+        action="invite_revoke",
+        actor=user,
+        entity_type="invitation",
+        entity_id=invitation_id,
+        request=request,
+    )
+    await db.commit()
+    return {"ok": True}
+
+
+@public_router.post("/invitations/accept", response_model=TokenResponse)
+async def accept_invitation_body(
+    payload: AcceptInviteIn,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    assert_cookie_csrf(request)
+    acting = await _optional_user(request, db)
+    user, org = await accept_invitation(
+        db,
+        token=payload.token,
+        password=payload.password,
+        first_name=payload.first_name,
+        last_name=payload.last_name,
+        acting_user=acting,
+    )
+    if org.slug:
+        user.org_id = org.slug
+
+    if settings.auth_server_sessions:
+        session, refresh = await issue_session(db, user, device_meta=_device_meta(request))
+        access = create_access_token(user, sid=session.id)
+    else:
+        access = create_access_token(user)
+        refresh = create_refresh_token(user)
+    _set_cookies(response, access, refresh)
+    await audit_svc.record(
+        db,
+        action="invite_accept",
+        actor=user,
+        entity_type="organization",
+        entity_id=org.id,
+        meta={"email": user.email},
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return TokenResponse(access_token=access, user=UserOut.model_validate(user))

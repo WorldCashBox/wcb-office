@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     # PEM PKCS8 private key for future RS256; JWKS publishes the public half. Not used to sign yet.
     office_jwt_private_key: str = ""
 
+    # Slice 6: public signup/verify (default off until Slice 8)
+    auth_signup_enabled: bool = False
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() in ("production", "prod")

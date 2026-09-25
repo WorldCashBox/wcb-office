@@ -15,8 +15,10 @@ from app.routers import (
     mailings,
     modules,
     notifications,
+    organizations,
     partner_leads,
     platform_sites,
+    signup,
     users,
     yandex,
 )
@@ -54,6 +56,9 @@ app.add_middleware(
 )
 
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(signup.router, prefix="/api/v1")
+app.include_router(organizations.router, prefix="/api/v1")
+app.include_router(organizations.public_router, prefix="/api/v1")
 app.include_router(modules.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(deals.router, prefix="/api/v1")

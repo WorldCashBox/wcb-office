@@ -181,6 +181,89 @@ async def logout(
     return {"ok": True}
 
 
+@router.post("/logout-all")
+async def logout_all(
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    assert_cookie_csrf(request)
+    from app.services.identity.orgs import revoke_all_sessions
+
+    n = await revoke_all_sessions(db, user)
+    await audit_svc.record(
+        db,
+        action="logout_all",
+        actor=user,
+        entity_type="session",
+        entity_id=user.id,
+        meta={"revoked": n},
+        request=request,
+    )
+    await db.commit()
+    kw = cookie_kwargs()
+    response.delete_cookie(access_cookie_name(), **{k: v for k, v in kw.items() if k != "max_age"})
+    response.delete_cookie(refresh_cookie_name(), **{k: v for k, v in kw.items() if k != "max_age"})
+    return {"ok": True, "revoked": n}
+
+
+@router.post("/forgot-password")
+async def forgot_password_endpoint(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from pydantic import BaseModel, EmailStr
+
+    from app.services.identity.password_reset import forgot_password
+
+    class Body(BaseModel):
+        email: EmailStr
+
+    body = Body.model_validate(await request.json())
+    ip = audit_svc.client_ip(request) or "unknown"
+    if not rate_allow(f"forgot:{ip}", limit=5, window_sec=3600.0):
+        raise HTTPException(status_code=429, detail="Too many requests")
+    result = await forgot_password(db, email=str(body.email))
+    await db.commit()
+    return result
+
+
+@router.post("/reset-password")
+async def reset_password_endpoint(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from pydantic import BaseModel, Field
+
+    from app.services.identity.password_reset import reset_password
+
+    class Body(BaseModel):
+        token: str = Field(min_length=8, max_length=256)
+        password: str = Field(min_length=8, max_length=128)
+
+    assert_cookie_csrf(request)
+    body = Body.model_validate(await request.json())
+    ip = audit_svc.client_ip(request) or "unknown"
+    if not rate_allow(f"reset:{ip}", limit=10, window_sec=3600.0):
+        raise HTTPException(status_code=429, detail="Too many requests")
+    user = await reset_password(db, token=body.token, new_password=body.password)
+    await audit_svc.record(
+        db,
+        action="password_reset",
+        actor=user,
+        entity_type="user",
+        entity_id=user.id,
+        ip=ip,
+    )
+    await db.commit()
+    kw = cookie_kwargs()
+    response.delete_cookie(access_cookie_name(), **{k: v for k, v in kw.items() if k != "max_age"})
+    response.delete_cookie(refresh_cookie_name(), **{k: v for k, v in kw.items() if k != "max_age"})
+    return {"ok": True}
+
+
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)) -> UserOut:
     return UserOut.model_validate(user)
@@ -274,4 +357,5 @@ async def public_config() -> PublicConfig:
         access_cookie=access_cookie_name(),
         refresh_cookie=refresh_cookie_name(),
         demo_mode=settings.demo_mode,
+        signup_enabled=settings.auth_signup_enabled,
     )
