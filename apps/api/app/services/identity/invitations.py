@@ -165,9 +165,7 @@ async def accept_invitation(
         )
     ).scalar_one_or_none()
 
-    if acting_user is not None:
-        if acting_user.email.lower() != invite.email_normalized:
-            raise HTTPException(status_code=403, detail="Invitation email mismatch")
+    if acting_user is not None and (acting_user.email or "").lower() == invite.email_normalized:
         user = acting_user
 
     if user is None:
@@ -191,10 +189,8 @@ async def accept_invitation(
         )
         db.add(user)
         await db.flush()
-    else:
-        # Multi-org: keep existing User.org_id unless empty
-        if not (user.org_id or "").strip() and org.slug:
-            user.org_id = org.slug
+    elif not (user.org_id or "").strip() and org.slug:
+        user.org_id = org.slug
 
     mem = (
         await db.execute(
