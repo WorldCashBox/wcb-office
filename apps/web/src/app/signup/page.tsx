@@ -82,7 +82,7 @@ export default function SignupPage() {
           <BrandLockup href={null} showOfficeBadge />
           <h1>Проверьте почту</h1>
           <p className="page-lead">
-            Если адрес ещё не занят, мы отправили ссылку для подтверждения. Затем можно войти.
+            На указанный адрес отправили ссылку для подтверждения. После перехода можно войти.
           </p>
           <Link className="btn btn-primary" href="/login" style={{ width: "100%", textAlign: "center" }}>
             К входу

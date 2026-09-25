@@ -81,9 +81,21 @@ async def create_signup_request(
     existing_user = (
         await db.execute(select(User).where(User.email == normalized, User.deleted_at.is_(None)))
     ).scalar_one_or_none()
-    # Neutral: if user exists, pretend success without leaking
     if existing_user is not None:
-        return NEUTRAL_OK
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Этот email уже зарегистрирован. Войдите или сбросьте пароль.",
+        )
+
+    slug_base = _slugify(org_name)
+    slug_taken = (
+        await db.execute(select(Organization).where(Organization.slug == slug_base))
+    ).scalar_one_or_none()
+    if slug_taken is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Организация с таким названием уже есть. Выберите другое название.",
+        )
 
     raw = new_raw_token()
     now = datetime.now(UTC)

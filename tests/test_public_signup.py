@@ -157,6 +157,40 @@ class PublicSignupIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(resp.status_code, 403)
 
+    async def test_existing_email_returns_409(self) -> None:
+        await self._reset_db(signup=True, production=False)
+        from app.database import SessionLocal
+        from app.models import User
+        from app.security import hash_password
+
+        async with SessionLocal() as db:
+            db.add(
+                User(
+                    id=str(uuid4()),
+                    email="taken@example.com",
+                    password_hash=hash_password("password12"),
+                    name="Taken",
+                    first_name="Taken",
+                    last_name="User",
+                    role="admin",
+                    org_id="wcb",
+                    modules=[],
+                )
+            )
+            await db.commit()
+
+        async with self._client() as client:
+            resp = await client.post(
+                "/api/v1/signup",
+                json={
+                    "email": "taken@example.com",
+                    "password": "password12",
+                    "org_name": "New Org",
+                },
+            )
+            self.assertEqual(resp.status_code, 409, resp.text)
+            self.assertIn("уже зарегистрирован", resp.json()["detail"])
+
     async def test_production_signup_without_smtp_returns_503(self) -> None:
         await self._reset_db(signup=True, production=True)
         from app import config as app_config
