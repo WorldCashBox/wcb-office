@@ -1760,109 +1760,6 @@ html[data-theme="dark"] .auth-shell {
   --login-error-edge: color-mix(in srgb, #fecaca 18%, transparent);
 }
 
-.auth-shell__atmosphere {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.auth-shell__wash {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(120% 80% at 8% 18%, color-mix(in srgb, var(--brand-300) 28%, transparent), transparent 58%),
-    radial-gradient(90% 70% at 92% 88%, color-mix(in srgb, var(--brand-700) 14%, transparent), transparent 55%),
-    linear-gradient(160deg, var(--login-paper) 0%, color-mix(in srgb, var(--login-paper) 88%, #dce4c8) 100%);
-}
-
-html[data-theme="dark"] .auth-shell__wash {
-  background:
-    radial-gradient(110% 75% at 10% 12%, color-mix(in srgb, var(--brand-700) 34%, transparent), transparent 56%),
-    radial-gradient(80% 60% at 88% 86%, color-mix(in srgb, var(--brand-500) 10%, transparent), transparent 52%),
-    linear-gradient(165deg, #0d110a 0%, var(--login-paper) 55%, #141a10 100%);
-}
-
-.auth-shell__rake {
-  position: absolute;
-  inset: -10% 35% -20% -15%;
-  background: linear-gradient(
-    118deg,
-    transparent 0%,
-    color-mix(in srgb, var(--brand-400) 10%, transparent) 38%,
-    transparent 62%
-  );
-  transform: skewX(-12deg);
-  opacity: 0.85;
-}
-
-.auth-shell__grain {
-  position: absolute;
-  inset: 0;
-  opacity: 0.35;
-  mix-blend-mode: multiply;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
-}
-
-html[data-theme="dark"] .auth-shell__grain {
-  opacity: 0.22;
-  mix-blend-mode: soft-light;
-}
-
-.auth-shell__desk {
-  display: block;
-  width: min(38vw, 26rem);
-  max-width: 420px;
-  height: auto;
-  flex-shrink: 0;
-  opacity: 0.55;
-}
-
-.auth-shell__tile rect:first-child {
-  fill: color-mix(in srgb, var(--login-panel) 72%, transparent);
-  stroke: color-mix(in srgb, var(--login-ink) 14%, transparent);
-  stroke-width: 1;
-}
-
-.auth-shell__tile rect:not(:first-child) {
-  fill: color-mix(in srgb, var(--login-ink) 18%, transparent);
-}
-
-.auth-shell__tile circle {
-  fill: color-mix(in srgb, var(--login-lime) 55%, transparent);
-}
-
-.auth-shell__rail {
-  stroke: color-mix(in srgb, var(--login-lime) 55%, transparent);
-}
-
-.auth-shell__tile--a,
-.auth-shell__tile--b,
-.auth-shell__tile--c {
-  /* Static — animated drift restarted on each auth route and looked like a jump. */
-  animation: none;
-}
-
-.auth-shell__tile--b {
-  animation-delay: -4.5s;
-}
-
-.auth-shell__tile--c {
-  animation-delay: -9s;
-}
-
-@keyframes auth-tile-drift {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  50% {
-    transform: translateX(10px);
-  }
-}
-
 .auth-shell__banner {
   position: relative;
   z-index: 3;
@@ -1910,8 +1807,8 @@ html[data-theme="dark"] .auth-shell__grain {
   color: var(--login-lime-deep);
 }
 
-/* Fixed-height frame keeps desk/Office stable across auth screens.
-   Office → WorldCashBox → tagline marks left; desk right. No page scroll. */
+/* Fixed-height frame keeps marks stable across auth screens.
+   Office → WorldCashBox → tagline only. No page scroll. */
 .auth-shell__stage {
   position: relative;
   z-index: 1;
@@ -1951,16 +1848,6 @@ html.fonts-ready .auth-shell__marks {
 
 html[data-theme="dark"].fonts-ready .auth-shell__marks {
   opacity: 1;
-}
-
-.auth-shell__cluster {
-  /* Viewport-fixed: does not move when the form panel changes height. */
-  position: fixed;
-  left: calc(50vw + 12rem + clamp(1rem, 2.5vw, 2rem));
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 0;
-  pointer-events: none;
 }
 
 .auth-shell__mark {
@@ -2344,10 +2231,6 @@ html[data-theme="dark"] .auth-shell__panel {
 }
 
 @media (max-width: 1100px) {
-  .auth-shell__desk {
-    width: min(32vw, 18rem);
-  }
-
   .auth-shell__mark--product {
     font-size: clamp(4rem, 12vw, 6.5rem);
   }
@@ -2375,10 +2258,6 @@ html[data-theme="dark"] .auth-shell__panel {
     right: auto;
     top: auto;
     order: -1;
-  }
-
-  .auth-shell__cluster {
-    display: none;
   }
 
   .auth-shell__mark--product {
@@ -2428,10 +2307,6 @@ html[data-theme="dark"] .auth-shell__panel {
     grid-template-columns: 1fr;
   }
 
-  .auth-shell__desk {
-    display: none;
-  }
-
   .auth-shell__mark--product,
   .auth-shell__mark--brand {
     font-size: clamp(2.5rem, 14vw, 3.75rem);
@@ -2439,14 +2314,6 @@ html[data-theme="dark"] .auth-shell__panel {
 
   .auth-shell__marks .auth-shell__mark--product {
     display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .auth-shell__tile--a,
-  .auth-shell__tile--b,
-  .auth-shell__tile--c {
-    animation: none;
   }
 }
 
