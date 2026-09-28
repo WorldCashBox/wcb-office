@@ -1832,7 +1832,7 @@ html[data-theme="dark"] .auth-shell__grain {
 }
 
 /* Fixed-height frame keeps marks stable across auth screens.
-   Office → WorldCashBox → tagline only. No page scroll. */
+   Office → WorldCashbox → tagline only. No page scroll. */
 .auth-shell__stage {
   position: relative;
   z-index: 1;

@@ -18,7 +18,7 @@ export function AuthShell({
   product = "Office",
   banner,
   barExtra,
-  wordmark = "WorldCashBox",
+  wordmark = "WorldCashbox",
   children,
 }: AuthShellProps) {
   return (
