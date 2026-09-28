@@ -1900,7 +1900,7 @@ html[data-theme="dark"] .auth-shell__grain {
   color: var(--login-lime-deep);
 }
 
-/* Form centered. Cluster (desk + Office mark) to the right, larger.
+/* Form centered. Office left of form, desk cluster right (larger).
    WorldCash under form, slightly left of panel edge. */
 .auth-shell__stage {
   position: relative;
@@ -1937,9 +1937,6 @@ html[data-theme="dark"] .auth-shell__grain {
   top: 50%;
   transform: translateY(-50%);
   z-index: 0;
-  display: flex;
-  align-items: center;
-  gap: clamp(1rem, 2.5vw, 1.75rem);
   pointer-events: none;
 }
 
@@ -1955,6 +1952,11 @@ html[data-theme="dark"] .auth-shell__grain {
 }
 
 .auth-shell__mark--product {
+  position: absolute;
+  right: calc(100% + clamp(0.75rem, 2vw, 1.5rem));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 0;
   font-size: clamp(5rem, 14vw, 8.5rem);
 }
 
@@ -2337,7 +2339,6 @@ html[data-theme="dark"] .auth-shell__panel {
     top: auto;
     transform: none;
     margin: 1.25rem 0 0;
-    justify-content: flex-start;
   }
 
   .auth-shell__desk {
@@ -2346,6 +2347,11 @@ html[data-theme="dark"] .auth-shell__panel {
   }
 
   .auth-shell__mark--product {
+    position: relative;
+    right: auto;
+    top: auto;
+    transform: none;
+    margin-top: 1.25rem;
     font-size: clamp(3.5rem, 16vw, 5.5rem);
   }
 
