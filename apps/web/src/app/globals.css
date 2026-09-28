@@ -1787,13 +1787,20 @@ html[data-theme="dark"] .auth-shell__wash {
 .auth-shell__strokes {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  color: var(--login-lime);
+  overflow: hidden;
 }
 
-.auth-shell__stroke path {
-  fill: currentColor;
+.auth-shell__stamp {
+  position: absolute;
+  display: block;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  transform-origin: center center;
+  /* Drop the PNG black plate; keep the lime bars intact. */
+  mix-blend-mode: lighten;
+  pointer-events: none;
+  user-select: none;
 }
 
 .auth-shell__grain {
