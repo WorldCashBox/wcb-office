@@ -102,6 +102,8 @@ async def ensure_default_signup_offering(db: AsyncSession) -> Offering:
         await _strip_wcb_only_entitlements_from_external_orgs(db)
         if changed:
             await db.flush()
+            # Push new sellable items (e.g. board) onto orgs already on this offering.
+            await _rematerialize_orgs_on_offering(db, existing)
         return existing
 
     await _ensure_capabilities(db, desired)
@@ -117,6 +119,35 @@ async def ensure_default_signup_offering(db: AsyncSession) -> Offering:
     await _sync_offering_items(db, offering, desired)
     await _strip_wcb_only_entitlements_from_external_orgs(db)
     return offering
+
+
+async def _rematerialize_orgs_on_offering(db: AsyncSession, offering: Offering) -> None:
+    """Re-apply offering entitlements + user.modules for every org subscribed to this offering."""
+    from app.models import Organization, OrganizationSubscription
+    from app.services.entitlements.materialize import put_subscription
+
+    subs = list(
+        (
+            await db.execute(
+                select(OrganizationSubscription).where(
+                    OrganizationSubscription.offering_id == offering.id,
+                    OrganizationSubscription.status == "active",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for sub in subs:
+        org = await db.get(Organization, sub.organization_id)
+        if org is None or (org.slug or "").strip() == "wcb":
+            continue
+        await put_subscription(
+            db,
+            org.id,
+            offering_id=offering.id,
+            sub_status=sub.status or "active",
+        )
 
 
 async def _strip_wcb_only_entitlements_from_external_orgs(db: AsyncSession) -> None:
