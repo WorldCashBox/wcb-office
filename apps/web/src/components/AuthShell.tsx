@@ -5,8 +5,6 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 type AuthShellProps = {
   /** Background product mark (same treatment as wordmark) */
   product?: string;
-  /** Quiet line above the Office mark */
-  line: string;
   /** Optional strip above the stage (e.g. demo banner) */
   banner?: ReactNode;
   /** Extra controls in the top bar next to theme toggle */
@@ -63,7 +61,6 @@ function DeskMark() {
 
 export function AuthShell({
   product = "Office",
-  line,
   banner,
   barExtra,
   wordmark = "WorldCashBox",
@@ -97,11 +94,15 @@ export function AuthShell({
             {children}
           </div>
 
-          <div className="auth-shell__marks">
-            <p className="auth-shell__caption">{line}</p>
-            <p className="auth-shell__mark auth-shell__mark--product" aria-hidden="true">
+          <div className="auth-shell__marks" aria-hidden="true">
+            <p className="auth-shell__mark auth-shell__mark--product">
               {product}
-              <span className="auth-shell__mark auth-shell__mark--brand">{wordmark}</span>
+              <span className="auth-shell__mark auth-shell__mark--brand">
+                {wordmark}
+                <span className="auth-shell__mark auth-shell__mark--tagline">
+                  Рабочее пространство для вашей организации.
+                </span>
+              </span>
             </p>
           </div>
 

@@ -96,11 +96,6 @@ function LoginForm() {
   return (
     <AuthShell
       product={demoMode ? "Demo" : "Office"}
-      line={
-        demoMode
-          ? "Учебные данные: выберите роль или войдите вручную."
-          : "Рабочее пространство для вашей организации."
-      }
       banner={
         demoMode ? (
           <div className="demo-banner" role="status">

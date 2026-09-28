@@ -110,7 +110,7 @@ function SelectOrgForm() {
 
   if (loading) {
     return (
-      <AuthShell product="Office" line="Загружаем ваши организации…">
+      <AuthShell product="Office">
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Организация</h1>
           <p className="auth-shell__intro">Загрузка…</p>
@@ -120,7 +120,7 @@ function SelectOrgForm() {
   }
 
   return (
-    <AuthShell product="Office" line="Выберите рабочее пространство или создайте новое.">
+    <AuthShell product="Office">
       <div className="auth-shell__panel-head">
         <h1 className="auth-shell__title">Организация</h1>
         <p className="auth-shell__intro">

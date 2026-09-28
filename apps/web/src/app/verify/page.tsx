@@ -31,7 +31,7 @@ function VerifyForm() {
   }, [token, router]);
 
   return (
-    <AuthShell product="Office" line="Подтверждаем регистрацию аккаунта.">
+    <AuthShell product="Office">
       <div className="auth-shell__panel-head">
         <h1 className="auth-shell__title">Подтверждение</h1>
         {loading ? <p className="auth-shell__intro">Подтверждаем регистрацию…</p> : null}

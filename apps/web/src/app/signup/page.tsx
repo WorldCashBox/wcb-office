@@ -55,7 +55,7 @@ export default function SignupPage() {
 
   if (enabled === false) {
     return (
-      <AuthShell product="Office" line="Самостоятельная регистрация сейчас закрыта.">
+      <AuthShell product="Office">
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Регистрация недоступна</h1>
           <p className="auth-shell__intro">
@@ -71,7 +71,7 @@ export default function SignupPage() {
 
   if (done) {
     return (
-      <AuthShell product="Office" line="Почти готово: подтвердите адрес.">
+      <AuthShell product="Office">
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Проверьте почту</h1>
           <p className="auth-shell__intro">
@@ -86,7 +86,7 @@ export default function SignupPage() {
   }
 
   return (
-    <AuthShell product="Office" line="Создайте организацию и аккаунт владельца.">
+    <AuthShell product="Office">
       <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Регистрация</h1>
