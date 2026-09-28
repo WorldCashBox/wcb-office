@@ -1986,17 +1986,15 @@ html[data-theme="dark"] .auth-shell__mark {
 .auth-shell__logo {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 0.18em);
+  bottom: calc(100% + 0.12em);
   display: block;
-  width: 0.72em;
+  width: 100%;
   height: auto;
-  border-radius: 0.14em;
+  aspect-ratio: 1;
+  overflow: visible;
+  color: inherit;
   pointer-events: none;
   user-select: none;
-}
-
-html[data-theme="dark"] .auth-shell__logo {
-  opacity: 0.14;
 }
 
 .auth-shell__mark--brand {

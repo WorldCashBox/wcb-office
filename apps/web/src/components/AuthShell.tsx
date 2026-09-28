@@ -96,14 +96,18 @@ export function AuthShell({
 
           <div className="auth-shell__marks" aria-hidden="true">
             <p className="auth-shell__mark auth-shell__mark--product">
-              <img
+              <svg
                 className="auth-shell__logo"
-                src="/brand/logo-icon.png"
-                alt=""
-                width={128}
-                height={128}
-                decoding="async"
-              />
+                viewBox="0 0 32 32"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <rect width="32" height="32" rx="8" fill="currentColor" />
+                <path
+                  fill="var(--login-paper)"
+                  d="M8.5 30V18.2h2.65l2.9 7.35 2.9-7.35H19.5V30h-2.35v-7.1l-2.55 6.35h-1.5l-2.55-6.35V30H8.5Z"
+                />
+              </svg>
               {product}
               <span className="auth-shell__mark auth-shell__mark--brand">
                 {wordmark}
