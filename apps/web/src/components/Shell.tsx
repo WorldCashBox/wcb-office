@@ -1,10 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken } from "@/lib/api";
-import { AppShell, type AppShellNavItem } from "@/components/wcb-shell";
+import {
+  AppShell,
+  type AppShellLinkProps,
+  type AppShellNavItem,
+} from "@/components/wcb-shell";
 import { BrandLockup } from "@/components/BrandLockup";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -25,6 +37,14 @@ import {
 } from "@/components/NavIcons";
 import { rememberRecent } from "@/lib/recent";
 
+function SoftLink({ href, className, children, onClick, ...rest }: AppShellLinkProps) {
+  return (
+    <Link href={href} className={className} onClick={onClick} {...rest}>
+      {children}
+    </Link>
+  );
+}
+
 /** Admin nav items kept in DEMO_MODE (roles / people). */
 const DEMO_ADMIN_NAV = new Set(["users"]);
 
@@ -42,11 +62,8 @@ type NavItem = {
   label: string;
   icon: NavIcon;
   external: boolean;
-  /** If set, item is shown only when user has this module (or id === "office"). */
   moduleId?: string;
-  /** Admin-only nav items */
   adminOnly?: boolean;
-  /** WCB platform admin (offerings / subscriptions) */
   platformOnly?: boolean;
   match?: (path: string) => boolean;
 };
@@ -175,18 +192,53 @@ function titleFromPath(pathname: string, demo = false): string {
   return hit?.label ?? "";
 }
 
-type ShellProps = {
-  children: React.ReactNode;
-  /** Override topbar title (entity name on detail pages). */
+type ShellChrome = {
   title?: string;
-  /** Extra controls in the topbar (e.g. view switcher). */
-  topbarExtra?: React.ReactNode;
+  topbarExtra?: ReactNode;
   userName?: string;
   userModules?: string[];
   userRole?: string;
 };
 
-export function Shell({
+type ShellChromeApi = {
+  setChrome: (chrome: ShellChrome) => void;
+};
+
+const ShellChromeContext = createContext<ShellChromeApi | null>(null);
+
+type ShellProps = {
+  children: ReactNode;
+  /** Override topbar title (entity name on detail pages). */
+  title?: string;
+  /** Extra controls in the topbar (e.g. view switcher). */
+  topbarExtra?: ReactNode;
+  userName?: string;
+  userModules?: string[];
+  userRole?: string;
+};
+
+/** Nested Shell inside persistent layout: only pushes chrome, does not remount AppShell. */
+function ShellNest({
+  children,
+  title,
+  topbarExtra,
+  userName,
+  userModules,
+  userRole,
+  setChrome,
+}: ShellProps & { setChrome: (chrome: ShellChrome) => void }) {
+  useLayoutEffect(() => {
+    setChrome({ title, topbarExtra, userName, userModules, userRole });
+  }, [title, topbarExtra, userName, userModules, userRole, setChrome]);
+
+  useEffect(() => {
+    return () => setChrome({});
+  }, [setChrome]);
+
+  return <>{children}</>;
+}
+
+function ShellRoot({
   children,
   title,
   topbarExtra,
@@ -196,18 +248,29 @@ export function Shell({
 }: ShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [modules, setModules] = useState<string[] | undefined>(userModules);
-  const [role, setRole] = useState<string | undefined>(userRole);
-  const [displayName, setDisplayName] = useState<string | undefined>(userName);
+  const [chrome, setChromeState] = useState<ShellChrome>({});
+  const setChrome = useCallback((next: ShellChrome) => {
+    setChromeState(next);
+  }, []);
+
+  const effectiveTitle = title ?? chrome.title;
+  const effectiveExtra = topbarExtra ?? chrome.topbarExtra;
+  const effectiveUserName = userName ?? chrome.userName;
+  const effectiveModules = userModules ?? chrome.userModules;
+  const effectiveRole = userRole ?? chrome.userRole;
+
+  const [modules, setModules] = useState<string[] | undefined>(effectiveModules);
+  const [role, setRole] = useState<string | undefined>(effectiveRole);
+  const [displayName, setDisplayName] = useState<string | undefined>(effectiveUserName);
   const [orgId, setOrgId] = useState<string | undefined>();
   const [demoMode, setDemoMode] = useState(() => isDemoHost());
-  const pageTitle = (title ?? titleFromPath(pathname, demoMode)).trim();
+  const pageTitle = (effectiveTitle ?? titleFromPath(pathname, demoMode)).trim();
 
   useEffect(() => {
-    if (userModules) setModules(userModules);
-    if (userRole) setRole(userRole);
-    if (userName) setDisplayName(userName);
-  }, [userModules, userRole, userName]);
+    if (effectiveModules) setModules(effectiveModules);
+    if (effectiveRole) setRole(effectiveRole);
+    if (effectiveUserName) setDisplayName(effectiveUserName);
+  }, [effectiveModules, effectiveRole, effectiveUserName]);
 
   useEffect(() => {
     api<{ demo_mode?: boolean }>("/api/v1/auth/public-config")
@@ -221,7 +284,7 @@ export function Shell({
   }, []);
 
   useEffect(() => {
-    if (userModules && userRole && userName) {
+    if (effectiveModules && effectiveRole && effectiveUserName) {
       api<{ org_id: string }>("/api/v1/auth/me")
         .then((u) => setOrgId(u.org_id))
         .catch(() => {
@@ -239,7 +302,7 @@ export function Shell({
       .catch(() => {
         /* page may redirect */
       });
-  }, [userModules, userRole, userName]);
+  }, [effectiveModules, effectiveRole, effectiveUserName]);
 
   async function logout() {
     try {
@@ -291,43 +354,55 @@ export function Shell({
     };
   });
 
-  // Prefer Next Link for internal routes without forking AppShell.
-  // AppShell uses <a href>; Next App Router still handles same-origin navigation.
-
   return (
-    <AppShell
-      className={demoMode ? "shell--demo" : ""}
-      brand={<BrandLockup showOfficeBadge />}
-      nav={navItems}
-      title={pageTitle}
-      topbarExtra={topbarExtra}
-      sidebarStorageKey="wcb_office_sidebar_mode"
-      sidebarLabel="Навигация офиса"
-      topbarEnd={
-        <>
-          {demoMode ? (
-            <span className="demo-badge" title="Учебные данные · не для реальной работы">
-              Демо
-            </span>
-          ) : null}
-          <ThemeToggle />
-          <NotificationBell />
-          {displayName ? (
-            <Link
-              href="/profile"
-              className={`topbar-user__name${pathname.startsWith("/profile") ? " is-active" : ""}`}
-              title="Профиль"
-            >
-              {displayName}
-            </Link>
-          ) : null}
-          <button type="button" className="btn" onClick={logout}>
-            Выйти
-          </button>
-        </>
-      }
-    >
-      {children}
-    </AppShell>
+    <ShellChromeContext.Provider value={{ setChrome }}>
+      <AppShell
+        className={demoMode ? "shell--demo" : ""}
+        brand={<BrandLockup showOfficeBadge />}
+        nav={navItems}
+        title={pageTitle}
+        topbarExtra={effectiveExtra}
+        sidebarStorageKey="wcb_office_sidebar_mode"
+        sidebarLabel="Навигация офиса"
+        linkComponent={SoftLink}
+        topbarEnd={
+          <>
+            {demoMode ? (
+              <span className="demo-badge" title="Учебные данные · не для реальной работы">
+                Демо
+              </span>
+            ) : null}
+            <ThemeToggle />
+            <NotificationBell />
+            {displayName ? (
+              <Link
+                href="/profile"
+                className={`topbar-user__name${pathname.startsWith("/profile") ? " is-active" : ""}`}
+                title="Профиль"
+              >
+                {displayName}
+              </Link>
+            ) : null}
+            <button type="button" className="btn" onClick={logout}>
+              Выйти
+            </button>
+          </>
+        }
+      >
+        {children}
+      </AppShell>
+    </ShellChromeContext.Provider>
   );
+}
+
+/**
+ * App chrome. When rendered inside a persistent layout Shell, nested instances
+ * only update title / topbar / user props — AppShell stays mounted.
+ */
+export function Shell(props: ShellProps) {
+  const parent = useContext(ShellChromeContext);
+  if (parent) {
+    return <ShellNest {...props} setChrome={parent.setChrome} />;
+  }
+  return <ShellRoot {...props} />;
 }
