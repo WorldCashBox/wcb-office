@@ -1,17 +1,18 @@
 "use client";
 
-import { FormEvent, Suspense, useState } from "react";
+import { FormEvent, Suspense, useId, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { BrandLockup } from "@/components/BrandLockup";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthShell } from "@/components/AuthShell";
 
 function ResetForm() {
   const router = useRouter();
   const params = useSearchParams();
   const token = params.get("token") || "";
+  const errorId = useId();
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -37,33 +38,47 @@ function ResetForm() {
   }
 
   return (
-    <div className="login-page">
-      <div className="login-theme">
-        <ThemeToggle />
-      </div>
-      <form className="login-card" onSubmit={onSubmit}>
-        <BrandLockup href={null} showOfficeBadge />
-        <h1>Новый пароль</h1>
-        <label className="field">
+    <AuthShell product="Офис" line="Задайте новый пароль для входа.">
+      <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
+        <div className="auth-shell__panel-head">
+          <h1 className="auth-shell__title">Новый пароль</h1>
+          <p className="auth-shell__intro">Минимум 8 символов</p>
+        </div>
+        <label className="auth-shell__field" htmlFor="reset-password">
           Пароль
-          <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
-            required
-            minLength={8}
-            autoComplete="new-password"
-          />
+          <span className="auth-shell__password">
+            <input
+              id="reset-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type={showPassword ? "text" : "password"}
+              required
+              minLength={8}
+              autoComplete="new-password"
+            />
+            <button
+              type="button"
+              className="auth-shell__reveal"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-pressed={showPassword}
+            >
+              {showPassword ? "Скрыть" : "Показать"}
+            </button>
+          </span>
         </label>
-        {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: "100%" }}>
+        {error ? (
+          <p id={errorId} className="auth-shell__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button className="auth-shell__submit" type="submit" disabled={loading}>
           {loading ? "Сохранение…" : "Сохранить"}
         </button>
-        <p className="page-lead" style={{ marginTop: "1rem" }}>
+        <p className="auth-shell__links">
           <Link href="/login">Ко входу</Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }
 

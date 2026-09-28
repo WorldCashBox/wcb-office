@@ -1,15 +1,16 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { BrandLockup } from "@/components/BrandLockup";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthShell } from "@/components/AuthShell";
 
 export default function SignupPage() {
+  const errorId = useId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [orgName, setOrgName] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -54,88 +55,126 @@ export default function SignupPage() {
 
   if (enabled === false) {
     return (
-      <div className="login-page">
-        <div className="login-theme">
-          <ThemeToggle />
-        </div>
-        <div className="login-card">
-          <BrandLockup href={null} showOfficeBadge />
-          <h1>Регистрация недоступна</h1>
-          <p className="page-lead">
-            Самостоятельная регистрация закрыта или временно недоступна. Попробуйте позже или войдите, если аккаунт уже есть.
+      <AuthShell product="Офис" line="Самостоятельная регистрация сейчас закрыта.">
+        <div className="auth-shell__panel-head">
+          <h1 className="auth-shell__title">Регистрация недоступна</h1>
+          <p className="auth-shell__intro">
+            Попробуйте позже или войдите, если аккаунт уже есть.
           </p>
-          <Link className="btn btn-primary" href="/login" style={{ width: "100%", textAlign: "center" }}>
-            Войти
-          </Link>
         </div>
-      </div>
+        <Link className="auth-shell__submit" href="/login">
+          Войти
+        </Link>
+      </AuthShell>
     );
   }
 
   if (done) {
     return (
-      <div className="login-page">
-        <div className="login-theme">
-          <ThemeToggle />
-        </div>
-        <div className="login-card">
-          <BrandLockup href={null} showOfficeBadge />
-          <h1>Проверьте почту</h1>
-          <p className="page-lead">
+      <AuthShell product="Офис" line="Почти готово: подтвердите адрес.">
+        <div className="auth-shell__panel-head">
+          <h1 className="auth-shell__title">Проверьте почту</h1>
+          <p className="auth-shell__intro">
             На указанный адрес отправили ссылку для подтверждения. После перехода можно войти.
           </p>
-          <Link className="btn btn-primary" href="/login" style={{ width: "100%", textAlign: "center" }}>
-            К входу
-          </Link>
         </div>
-      </div>
+        <Link className="auth-shell__submit" href="/login">
+          К входу
+        </Link>
+      </AuthShell>
     );
   }
 
   return (
-    <div className="login-page">
-      <div className="login-theme">
-        <ThemeToggle />
-      </div>
-      <form className="login-card" onSubmit={onSubmit}>
-        <BrandLockup href={null} showOfficeBadge />
-        <h1>Регистрация</h1>
-        <p className="page-lead">Создайте организацию и аккаунт владельца.</p>
-        <label className="field">
+    <AuthShell product="Офис" line="Создайте организацию и аккаунт владельца.">
+      <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
+        <div className="auth-shell__panel-head">
+          <h1 className="auth-shell__title">Регистрация</h1>
+          <p className="auth-shell__intro">Организация, email и пароль владельца</p>
+        </div>
+
+        <label className="auth-shell__field" htmlFor="signup-org">
           Организация
-          <input value={orgName} onChange={(e) => setOrgName(e.target.value)} required maxLength={255} />
-        </label>
-        <label className="field">
-          Email
-          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required autoComplete="email" />
-        </label>
-        <label className="field">
-          Имя
-          <input value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" />
-        </label>
-        <label className="field">
-          Фамилия
-          <input value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" />
-        </label>
-        <label className="field">
-          Пароль
           <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
+            id="signup-org"
+            value={orgName}
+            onChange={(e) => setOrgName(e.target.value)}
             required
-            minLength={8}
-            autoComplete="new-password"
+            maxLength={255}
+            autoComplete="organization"
           />
         </label>
-        {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit" disabled={loading || enabled === null} style={{ width: "100%" }}>
+
+        <label className="auth-shell__field" htmlFor="signup-email">
+          Email
+          <input
+            id="signup-email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            type="email"
+            required
+            autoComplete="email"
+          />
+        </label>
+
+        <div className="auth-shell__field-row">
+          <label className="auth-shell__field" htmlFor="signup-first">
+            Имя
+            <input
+              id="signup-first"
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              autoComplete="given-name"
+            />
+          </label>
+          <label className="auth-shell__field" htmlFor="signup-last">
+            Фамилия
+            <input
+              id="signup-last"
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              autoComplete="family-name"
+            />
+          </label>
+        </div>
+
+        <label className="auth-shell__field" htmlFor="signup-password">
+          Пароль
+          <span className="auth-shell__password">
+            <input
+              id="signup-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type={showPassword ? "text" : "password"}
+              required
+              minLength={8}
+              autoComplete="new-password"
+            />
+            <button
+              type="button"
+              className="auth-shell__reveal"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-pressed={showPassword}
+            >
+              {showPassword ? "Скрыть" : "Показать"}
+            </button>
+          </span>
+        </label>
+
+        {error ? (
+          <p id={errorId} className="auth-shell__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <button className="auth-shell__submit" type="submit" disabled={loading || enabled === null}>
           {loading ? "Отправка…" : "Зарегистрироваться"}
         </button>
-        <p className="page-lead" style={{ marginTop: "1rem" }}>
+
+        <p className="auth-shell__links">
           Уже есть аккаунт? <Link href="/login">Войти</Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }

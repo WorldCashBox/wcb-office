@@ -1,10 +1,10 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useId, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { BrandLockup } from "@/components/BrandLockup";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthShell } from "@/components/AuthShell";
 import { isDemoHost } from "@/lib/demo";
 
 type DemoAccount = { label: string; email: string; hint: string };
@@ -50,8 +50,10 @@ function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
+  const errorId = useId();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [demoMode, setDemoMode] = useState(() => isDemoHost());
@@ -61,7 +63,7 @@ function LoginForm() {
       .then((cfg) => {
         if (cfg.demo_mode) {
           setDemoMode(true);
-          document.title = "Демо · Вход в Офис";
+          document.title = "Демо: Вход в Офис";
         }
       })
       .catch(() => {
@@ -92,29 +94,36 @@ function LoginForm() {
   }
 
   return (
-    <div className="login-wrap">
-      {demoMode ? (
-        <div className="demo-banner" role="status">
-          <strong>Демо</strong>
-          <span>· учебные данные · не для реальной работы</span>
-        </div>
-      ) : null}
-      <div className="login-theme">
-        {demoMode ? (
-          <span className="demo-badge" title="Учебные данные · не для реальной работы">
+    <AuthShell
+      product={demoMode ? "Демо" : "Офис"}
+      line={
+        demoMode
+          ? "Учебные данные: выберите роль или войдите вручную."
+          : "Рабочее пространство для вашей организации."
+      }
+      banner={
+        demoMode ? (
+          <div className="demo-banner" role="status">
+            <strong>Демо</strong>
+            <span>учебные данные, не для реальной работы</span>
+          </div>
+        ) : null
+      }
+      barExtra={
+        demoMode ? (
+          <span className="demo-badge" title="Учебные данные, не для реальной работы">
             Демо
           </span>
-        ) : null}
-        <ThemeToggle />
-      </div>
-      <form className="login-card" onSubmit={onSubmit}>
-        <BrandLockup href={null} showOfficeBadge />
-        <h1>{demoMode ? "Демо Office" : "Вход в Офис"}</h1>
-        <p className="page-lead">
-          {demoMode
-            ? "Выберите роль или войдите вручную. Пароль для всех демо-аккаунтов: demo2026"
-            : "Один аккаунт для модулей команды."}
-        </p>
+        ) : null
+      }
+    >
+      <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
+        <div className="auth-shell__panel-head">
+          <h1 className="auth-shell__title">{demoMode ? "Демо Office" : "Вход"}</h1>
+          <p className="auth-shell__intro">
+            {demoMode ? "Пароль для всех демо-аккаунтов: demo2026" : "Email и пароль аккаунта Офиса"}
+          </p>
+        </div>
 
         {demoMode ? (
           <div className="demo-role-grid">
@@ -133,33 +142,58 @@ function LoginForm() {
           </div>
         ) : null}
 
-        <label className="field">
+        <label className="auth-shell__field" htmlFor="login-email">
           Email
-          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required autoComplete="username" />
-        </label>
-        <label className="field">
-          Пароль
           <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
+            id="login-email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            type="email"
             required
-            autoComplete="current-password"
+            autoComplete="username"
           />
         </label>
-        {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: "100%" }}>
+
+        <label className="auth-shell__field" htmlFor="login-password">
+          Пароль
+          <span className="auth-shell__password">
+            <input
+              id="login-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type={showPassword ? "text" : "password"}
+              required
+              autoComplete="current-password"
+            />
+            <button
+              type="button"
+              className="auth-shell__reveal"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-pressed={showPassword}
+            >
+              {showPassword ? "Скрыть" : "Показать"}
+            </button>
+          </span>
+        </label>
+
+        {error ? (
+          <p id={errorId} className="auth-shell__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <button className="auth-shell__submit" type="submit" disabled={loading}>
           {loading ? "Вход…" : "Войти"}
         </button>
+
         {!demoMode ? (
-          <p className="page-lead" style={{ marginTop: "1rem" }}>
-            <a href="/forgot-password">Забыли пароль?</a>
-            {" · "}
-            <a href="/signup">Регистрация</a>
+          <p className="auth-shell__links">
+            <Link href="/forgot-password">Забыли пароль?</Link>
+            <Link href="/signup">Регистрация</Link>
           </p>
         ) : null}
       </form>
-    </div>
+    </AuthShell>
   );
 }
 

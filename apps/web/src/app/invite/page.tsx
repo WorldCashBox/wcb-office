@@ -1,17 +1,18 @@
 "use client";
 
-import { FormEvent, Suspense, useState } from "react";
+import { FormEvent, Suspense, useId, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { BrandLockup } from "@/components/BrandLockup";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthShell } from "@/components/AuthShell";
 
 function InviteForm() {
   const router = useRouter();
   const params = useSearchParams();
   const token = params.get("token") || "";
+  const errorId = useId();
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [error, setError] = useState("");
@@ -44,43 +45,58 @@ function InviteForm() {
   }
 
   return (
-    <div className="login-page">
-      <div className="login-theme">
-        <ThemeToggle />
-      </div>
-      <form className="login-card" onSubmit={onSubmit}>
-        <BrandLockup href={null} showOfficeBadge />
-        <h1>Приглашение</h1>
-        <p className="page-lead">
-          Если у вас ещё нет аккаунта — задайте пароль. Если уже вошли с этим email — пароль не нужен.
-        </p>
-        <label className="field">
-          Имя
-          <input value={firstName} onChange={(e) => setFirstName(e.target.value)} />
-        </label>
-        <label className="field">
-          Фамилия
-          <input value={lastName} onChange={(e) => setLastName(e.target.value)} />
-        </label>
-        <label className="field">
+    <AuthShell product="Офис" line="Вас пригласили в организацию команды.">
+      <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
+        <div className="auth-shell__panel-head">
+          <h1 className="auth-shell__title">Приглашение</h1>
+          <p className="auth-shell__intro">
+            Новый аккаунт — задайте пароль. Если уже вошли с этим email — пароль не нужен.
+          </p>
+        </div>
+        <div className="auth-shell__field-row">
+          <label className="auth-shell__field" htmlFor="invite-first">
+            Имя
+            <input id="invite-first" value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" />
+          </label>
+          <label className="auth-shell__field" htmlFor="invite-last">
+            Фамилия
+            <input id="invite-last" value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" />
+          </label>
+        </div>
+        <label className="auth-shell__field" htmlFor="invite-password">
           Пароль (для нового аккаунта)
-          <input
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            type="password"
-            minLength={8}
-            autoComplete="new-password"
-          />
+          <span className="auth-shell__password">
+            <input
+              id="invite-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type={showPassword ? "text" : "password"}
+              minLength={8}
+              autoComplete="new-password"
+            />
+            <button
+              type="button"
+              className="auth-shell__reveal"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-pressed={showPassword}
+            >
+              {showPassword ? "Скрыть" : "Показать"}
+            </button>
+          </span>
         </label>
-        {error ? <p className="error">{error}</p> : null}
-        <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: "100%" }}>
+        {error ? (
+          <p id={errorId} className="auth-shell__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button className="auth-shell__submit" type="submit" disabled={loading}>
           {loading ? "Принятие…" : "Принять"}
         </button>
-        <p className="page-lead" style={{ marginTop: "1rem" }}>
+        <p className="auth-shell__links">
           <Link href="/login">Ко входу</Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }
 

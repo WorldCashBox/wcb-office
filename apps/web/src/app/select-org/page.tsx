@@ -1,11 +1,10 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useId, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api, User } from "@/lib/api";
-import { BrandLockup } from "@/components/BrandLockup";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthShell } from "@/components/AuthShell";
 
 type OrgRow = {
   id: string;
@@ -42,17 +41,14 @@ function safeNext(raw: string | null): string {
 }
 
 function enterDestination(next: string) {
-  if (next.startsWith("http://") || next.startsWith("https://")) {
-    window.location.assign(next);
-  } else {
-    window.location.assign(next);
-  }
+  window.location.assign(next);
 }
 
 function SelectOrgForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
+  const errorId = useId();
   const [orgs, setOrgs] = useState<OrgRow[]>([]);
   const [me, setMe] = useState<User | null>(null);
   const [name, setName] = useState("");
@@ -62,11 +58,8 @@ function SelectOrgForm() {
   const [showCreate, setShowCreate] = useState(false);
 
   useEffect(() => {
-    document.title = "Организация · WorldCashbox Офис";
-    Promise.all([
-      api<User>("/api/v1/auth/me"),
-      api<OrgRow[]>("/api/v1/organizations"),
-    ])
+    document.title = "Организация: WorldCashbox Офис";
+    Promise.all([api<User>("/api/v1/auth/me"), api<OrgRow[]>("/api/v1/organizations")])
       .then(([user, rows]) => {
         setMe(user);
         setOrgs(rows);
@@ -117,107 +110,95 @@ function SelectOrgForm() {
 
   if (loading) {
     return (
-      <div className="login-wrap">
-        <div className="login-theme">
-          <ThemeToggle />
+      <AuthShell product="Офис" line="Загружаем ваши организации…">
+        <div className="auth-shell__panel-head">
+          <h1 className="auth-shell__title">Организация</h1>
+          <p className="auth-shell__intro">Загрузка…</p>
         </div>
-        <div className="login-card">
-          <BrandLockup href={null} showOfficeBadge />
-          <p className="page-lead">Загрузка…</p>
-        </div>
-      </div>
+      </AuthShell>
     );
   }
 
   return (
-    <div className="login-wrap">
-      <div className="login-theme">
-        <ThemeToggle />
-      </div>
-      <div className="login-card">
-        <BrandLockup href={null} showOfficeBadge />
-        <h1>Выберите организацию</h1>
-        <p className="page-lead">
+    <AuthShell product="Офис" line="Выберите рабочее пространство или создайте новое.">
+      <div className="auth-shell__panel-head">
+        <h1 className="auth-shell__title">Организация</h1>
+        <p className="auth-shell__intro">
           {me ? (
             <>
-              Вы вошли как <strong>{me.email}</strong>. Куда зайти?
+              Вы вошли как <strong>{me.email}</strong>
             </>
           ) : (
             "Куда зайти?"
           )}
         </p>
+      </div>
 
-        {error ? (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        ) : null}
+      {error ? (
+        <p id={errorId} className="auth-shell__error" role="alert">
+          {error}
+        </p>
+      ) : null}
 
-        <ul className="org-pick-list" style={{ listStyle: "none", padding: 0, margin: "0 0 1rem", display: "grid", gap: "0.5rem" }}>
+      {orgs.length ? (
+        <ul className="auth-shell__org-list">
           {orgs.map((o) => (
             <li key={o.id}>
               <button
                 type="button"
-                className="btn btn-primary"
-                style={{ width: "100%", textAlign: "left" }}
+                className={`auth-shell__org${o.is_current ? " is-current" : ""}`}
                 disabled={busy}
                 onClick={() => onEnter(o.id)}
               >
-                <span style={{ display: "block", fontWeight: 600 }}>{o.name}</span>
-                <span style={{ display: "block", opacity: 0.85, fontSize: "0.85em" }}>
+                <span className="auth-shell__org-name">{o.name}</span>
+                <span className="auth-shell__org-meta">
                   {ROLE_LABEL[o.role] ?? o.role}
-                  {o.slug ? ` · ${o.slug}` : ""}
-                  {o.is_current ? " · текущая" : ""}
+                  {o.slug ? `, ${o.slug}` : ""}
+                  {o.is_current ? ", текущая" : ""}
                 </span>
               </button>
             </li>
           ))}
         </ul>
+      ) : null}
 
-        {showCreate ? (
-          <form onSubmit={onCreate} style={{ display: "grid", gap: "0.75rem" }}>
-            <label className="field">
-              Новая организация
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                maxLength={255}
-                disabled={busy}
-                placeholder="Название команды"
-                autoFocus
-              />
-            </label>
-            <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()} style={{ width: "100%" }}>
-              {busy ? "Создание…" : "Создать и войти"}
+      {showCreate ? (
+        <form onSubmit={onCreate}>
+          <label className="auth-shell__field" htmlFor="org-create-name">
+            Новая организация
+            <input
+              id="org-create-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              maxLength={255}
+              disabled={busy}
+              placeholder="Название команды"
+              autoFocus
+            />
+          </label>
+          <button className="auth-shell__submit" type="submit" disabled={busy || !name.trim()}>
+            {busy ? "Создание…" : "Создать и войти"}
+          </button>
+          {orgs.length ? (
+            <button type="button" className="auth-shell__ghost" disabled={busy} onClick={() => setShowCreate(false)}>
+              Отмена
             </button>
-            {orgs.length ? (
-              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setShowCreate(false)}>
-                Отмена
-              </button>
-            ) : null}
-          </form>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ width: "100%" }}
-            disabled={busy}
-            onClick={() => setShowCreate(true)}
-          >
-            Создать организацию
-          </button>
-        )}
+          ) : null}
+        </form>
+      ) : (
+        <button type="button" className="auth-shell__ghost" disabled={busy} onClick={() => setShowCreate(true)}>
+          Создать организацию
+        </button>
+      )}
 
-        <p className="page-lead" style={{ marginTop: "1rem" }}>
-          <button type="button" className="btn btn-ghost" onClick={onLogout} disabled={busy}>
-            Выйти
-          </button>
-          {" · "}
-          <Link href="/profile">Профиль</Link>
-        </p>
-      </div>
-    </div>
+      <p className="auth-shell__links">
+        <button type="button" className="auth-shell__text-btn" onClick={onLogout} disabled={busy}>
+          Выйти
+        </button>
+        <Link href="/profile">Профиль</Link>
+      </p>
+    </AuthShell>
   );
 }
 

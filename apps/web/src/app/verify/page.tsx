@@ -4,8 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { BrandLockup } from "@/components/BrandLockup";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthShell } from "@/components/AuthShell";
 
 function VerifyForm() {
   const router = useRouter();
@@ -32,24 +31,22 @@ function VerifyForm() {
   }, [token, router]);
 
   return (
-    <div className="login-page">
-      <div className="login-theme">
-        <ThemeToggle />
+    <AuthShell product="Офис" line="Подтверждаем регистрацию аккаунта.">
+      <div className="auth-shell__panel-head">
+        <h1 className="auth-shell__title">Подтверждение</h1>
+        {loading ? <p className="auth-shell__intro">Подтверждаем регистрацию…</p> : null}
       </div>
-      <div className="login-card">
-        <BrandLockup href={null} showOfficeBadge />
-        <h1>Подтверждение</h1>
-        {loading ? <p className="page-lead">Подтверждаем регистрацию…</p> : null}
-        {error ? (
-          <>
-            <p className="error">{error}</p>
-            <Link className="btn btn-primary" href="/login" style={{ width: "100%", textAlign: "center" }}>
-              Ко входу
-            </Link>
-          </>
-        ) : null}
-      </div>
-    </div>
+      {error ? (
+        <>
+          <p className="auth-shell__error" role="alert">
+            {error}
+          </p>
+          <Link className="auth-shell__submit" href="/login">
+            Ко входу
+          </Link>
+        </>
+      ) : null}
+    </AuthShell>
   );
 }
 

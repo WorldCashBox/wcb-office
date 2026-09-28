@@ -1,12 +1,12 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useId, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { BrandLockup } from "@/components/BrandLockup";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthShell } from "@/components/AuthShell";
 
 export default function ForgotPasswordPage() {
+  const errorId = useId();
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -30,32 +30,47 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="login-page">
-      <div className="login-theme">
-        <ThemeToggle />
-      </div>
-      <form className="login-card" onSubmit={onSubmit}>
-        <BrandLockup href={null} showOfficeBadge />
-        <h1>Сброс пароля</h1>
-        {done ? (
-          <p className="page-lead">Если аккаунт существует, мы отправили ссылку на почту.</p>
-        ) : (
-          <>
-            <p className="page-lead">Укажите email — пришлём ссылку для нового пароля.</p>
-            <label className="field">
-              Email
-              <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
-            </label>
-            {error ? <p className="error">{error}</p> : null}
-            <button className="btn btn-primary" type="submit" disabled={loading} style={{ width: "100%" }}>
-              {loading ? "Отправка…" : "Отправить"}
-            </button>
-          </>
-        )}
-        <p className="page-lead" style={{ marginTop: "1rem" }}>
-          <Link href="/login">Ко входу</Link>
-        </p>
-      </form>
-    </div>
+    <AuthShell product="Офис" line="Восстановим доступ по ссылке на почту.">
+      {done ? (
+        <>
+          <div className="auth-shell__panel-head">
+            <h1 className="auth-shell__title">Проверьте почту</h1>
+            <p className="auth-shell__intro">Если аккаунт существует, мы отправили ссылку на почту.</p>
+          </div>
+          <p className="auth-shell__links">
+            <Link href="/login">Ко входу</Link>
+          </p>
+        </>
+      ) : (
+        <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
+          <div className="auth-shell__panel-head">
+            <h1 className="auth-shell__title">Сброс пароля</h1>
+            <p className="auth-shell__intro">Укажите email — пришлём ссылку для нового пароля.</p>
+          </div>
+          <label className="auth-shell__field" htmlFor="forgot-email">
+            Email
+            <input
+              id="forgot-email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              type="email"
+              required
+              autoComplete="email"
+            />
+          </label>
+          {error ? (
+            <p id={errorId} className="auth-shell__error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <button className="auth-shell__submit" type="submit" disabled={loading}>
+            {loading ? "Отправка…" : "Отправить"}
+          </button>
+          <p className="auth-shell__links">
+            <Link href="/login">Ко входу</Link>
+          </p>
+        </form>
+      )}
+    </AuthShell>
   );
 }
