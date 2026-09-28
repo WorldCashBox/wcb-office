@@ -247,10 +247,7 @@ class IsolationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(patch.status_code, 404)
 
             audit_b = await client.get("/api/v1/audit", headers=headers_b)
-            self.assertEqual(audit_b.status_code, 200, audit_b.text)
-            entity_ids = {row.get("entity_id") for row in audit_b.json()}
-            self.assertIn("partner-only", entity_ids)
-            self.assertNotIn("wcb-only", entity_ids)
+            self.assertEqual(audit_b.status_code, 403)
 
             fin = await client.get("/api/v1/finance/overview", headers=headers_b)
             self.assertEqual(fin.status_code, 403)

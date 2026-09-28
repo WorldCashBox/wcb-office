@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import require_org_slug, require_roles
+from app.dependencies import assert_wcb_org, require_roles
 from app.models import AuditEvent, User
 from app.schemas import AuditEventOut
 
@@ -20,7 +20,7 @@ async def list_audit_events(
     current: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> list[AuditEventOut]:
-    org_id = require_org_slug(current)
+    org_id = assert_wcb_org(current)
     stmt = (
         select(AuditEvent)
         .where(AuditEvent.org_id == org_id)

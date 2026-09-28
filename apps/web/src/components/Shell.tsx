@@ -144,6 +144,7 @@ const NAV: NavItem[] = [
     icon: IconFinance,
     external: false,
     adminOnly: true,
+    platformOnly: true,
     match: (p) => p.startsWith("/finance"),
   },
   {
@@ -162,6 +163,7 @@ const NAV: NavItem[] = [
     icon: IconLeads,
     external: false,
     adminOnly: true,
+    platformOnly: true,
     match: (p) => p.startsWith("/partner-leads"),
   },
   {
@@ -171,6 +173,7 @@ const NAV: NavItem[] = [
     icon: IconAudit,
     external: false,
     adminOnly: true,
+    platformOnly: true,
     match: (p) => p.startsWith("/audit"),
   },
   {
