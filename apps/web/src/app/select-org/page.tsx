@@ -1,10 +1,11 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useId, useState } from "react";
+import { FormEvent, Suspense, useEffect, useId, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api, User } from "@/lib/api";
 import { AuthShell } from "@/components/AuthShell";
+import { Select } from "@/components/Select";
 
 type OrgRow = {
   id: string;
@@ -12,13 +13,6 @@ type OrgRow = {
   slug: string | null;
   role: string;
   is_current: boolean;
-};
-
-const ROLE_LABEL: Record<string, string> = {
-  admin: "Админ",
-  manager: "Менеджер",
-  viewer: "Просмотр",
-  owner: "Владелец",
 };
 
 function safeNext(raw: string | null): string {
@@ -44,14 +38,6 @@ function enterDestination(next: string) {
   window.location.assign(next);
 }
 
-function orgOptionLabel(o: OrgRow): string {
-  const role = ROLE_LABEL[o.role] ?? o.role;
-  const bits = [o.name, role];
-  if (o.slug) bits.push(o.slug);
-  if (o.is_current) bits.push("текущая");
-  return bits.join(", ");
-}
-
 function SelectOrgForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -65,6 +51,11 @@ function SelectOrgForm() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+
+  const orgOptions = useMemo(
+    () => orgs.map((o) => ({ value: o.id, label: o.name })),
+    [orgs],
+  );
 
   useEffect(() => {
     document.title = "Организация: WorldCashbox Офис";
@@ -212,23 +203,17 @@ function SelectOrgForm() {
           </p>
         </div>
 
-        <label className="auth-shell__field" htmlFor="org-select">
-          Организация
-          <select
-            id="org-select"
-            className="auth-shell__select"
+        <div className="auth-shell__field">
+          <span id="org-select-label">Организация</span>
+          <Select
+            className="auth-shell__ui-select"
+            aria-label="Организация"
             value={selectedId}
-            onChange={(e) => setSelectedId(e.target.value)}
-            required
-            disabled={busy || !orgs.length}
-          >
-            {orgs.map((o) => (
-              <option key={o.id} value={o.id}>
-                {orgOptionLabel(o)}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={orgOptions}
+            onChange={setSelectedId}
+            placeholder="Выберите организацию"
+          />
+        </div>
 
         {error ? (
           <p id={errorId} className="auth-shell__error" role="alert">
