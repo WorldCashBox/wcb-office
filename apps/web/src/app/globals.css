@@ -1953,11 +1953,15 @@ html[data-theme="dark"] .auth-shell__grain {
   font-weight: 800;
   letter-spacing: -0.045em;
   line-height: 0.78;
-  /* Opaque mix with paper — overlaps keep the same tint (no alpha stacking). */
-  color: color-mix(in srgb, var(--login-ink) 9%, var(--login-paper));
+  color: color-mix(in srgb, var(--login-ink) 9%, transparent);
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
+}
+
+html[data-theme="dark"] .auth-shell__mark {
+  /* Opaque on dark so overlaps stay even; light keeps the airy transparent tint. */
+  color: color-mix(in srgb, var(--login-ink) 9%, var(--login-paper));
 }
 
 .auth-shell__mark--product {
