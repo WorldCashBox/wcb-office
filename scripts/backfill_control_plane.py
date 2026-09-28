@@ -355,7 +355,7 @@ async def run_backfill() -> int:
                 print(f"FAIL: org {slug} has {len(owners)} active owners (want 1)")
                 ok = False
 
-        # Every live non-orphan user must have exactly one active membership overall
+        # Every live non-orphan user must have ≥1 active membership (multi-org is allowed).
         for user in live:
             if not (user.org_id or "").strip():
                 continue
@@ -371,9 +371,20 @@ async def run_backfill() -> int:
                 .scalars()
                 .all()
             )
-            if len(ms) != 1:
+            if len(ms) < 1:
+                print(f"FAIL: user {user.email} has no active memberships")
+                ok = False
+                continue
+            # Active JWT org must still be one of the memberships.
+            org_slugs = set()
+            for m in ms:
+                org = await db.get(Organization, m.organization_id)
+                if org is not None and (org.slug or "").strip():
+                    org_slugs.add(org.slug.strip())
+            if (user.org_id or "").strip() not in org_slugs:
                 print(
-                    f"FAIL: user {user.email} has {len(ms)} active memberships (want 1)"
+                    f"FAIL: user {user.email} active org_id={user.org_id!r} "
+                    f"not in memberships {sorted(org_slugs)}"
                 )
                 ok = False
 

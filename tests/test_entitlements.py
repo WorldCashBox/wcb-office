@@ -343,7 +343,7 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 for e in after_body["entitlements"]
                 if e["source"] == "offering"
             }
-            self.assertEqual(after_keys, {"board", "content", "sites"})
+            self.assertEqual(after_keys, {"sites"})
             self.assertGreater(after_body["organization"]["entitlements_version"], version_before)
 
             from app.database import SessionLocal
