@@ -2121,6 +2121,57 @@ html[data-theme="dark"] .auth-shell__panel {
   cursor: not-allowed;
 }
 
+.auth-shell__select {
+  box-sizing: border-box;
+  min-height: 2.45rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.4rem 2.25rem 0.4rem 0.85rem;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--login-ink);
+  background-color: color-mix(in srgb, var(--login-paper) 55%, var(--login-panel));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23141912' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 0.75rem;
+  border: 1px solid var(--login-panel-edge);
+  border-radius: 0.7rem;
+  box-shadow: none;
+  appearance: none;
+  cursor: pointer;
+  field-sizing: fixed;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+html[data-theme="dark"] .auth-shell__select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23e8ecdf' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.auth-shell__select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--login-lime) 28%, var(--login-panel-edge));
+}
+
+.auth-shell__select:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--login-lime) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--login-lime) 22%, transparent);
+}
+
+.auth-shell__select:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.auth-shell__select:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
 .auth-shell__field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2298,75 +2349,6 @@ html[data-theme="dark"] .auth-shell__panel {
 .auth-shell__text-btn:disabled {
   opacity: 0.62;
   cursor: not-allowed;
-}
-
-.auth-shell__org-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.5rem;
-  min-width: 0;
-  width: 100%;
-}
-
-.auth-shell__org {
-  display: grid;
-  gap: 0.1rem;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  padding: 0.7rem 0.9rem;
-  text-align: left;
-  border: 1px solid var(--login-panel-edge);
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--login-paper) 55%, var(--login-panel));
-  color: var(--login-ink);
-  font: inherit;
-  cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.auth-shell__org:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--login-lime) 40%, var(--login-panel-edge));
-  background: color-mix(in srgb, var(--login-lime) 8%, var(--login-panel));
-}
-
-.auth-shell__org:focus-visible {
-  outline: 2px solid var(--login-lime);
-  outline-offset: 2px;
-}
-
-.auth-shell__org:disabled {
-  opacity: 0.62;
-  cursor: wait;
-}
-
-.auth-shell__org.is-current {
-  border-color: color-mix(in srgb, var(--login-lime) 45%, transparent);
-  box-shadow: inset 3px 0 0 var(--login-lime);
-}
-
-.auth-shell__org-name {
-  font-size: 0.95rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.auth-shell__org-meta {
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: var(--login-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @media (max-width: 1100px) {

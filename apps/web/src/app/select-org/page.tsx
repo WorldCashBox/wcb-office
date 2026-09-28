@@ -44,6 +44,14 @@ function enterDestination(next: string) {
   window.location.assign(next);
 }
 
+function orgOptionLabel(o: OrgRow): string {
+  const role = ROLE_LABEL[o.role] ?? o.role;
+  const bits = [o.name, role];
+  if (o.slug) bits.push(o.slug);
+  if (o.is_current) bits.push("текущая");
+  return bits.join(", ");
+}
+
 function SelectOrgForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -51,6 +59,7 @@ function SelectOrgForm() {
   const errorId = useId();
   const [orgs, setOrgs] = useState<OrgRow[]>([]);
   const [me, setMe] = useState<User | null>(null);
+  const [selectedId, setSelectedId] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -63,6 +72,8 @@ function SelectOrgForm() {
       .then(([user, rows]) => {
         setMe(user);
         setOrgs(rows);
+        const current = rows.find((o) => o.is_current) ?? rows[0];
+        setSelectedId(current?.id ?? "");
         if (!rows.length) setShowCreate(true);
       })
       .catch(() => {
@@ -71,11 +82,13 @@ function SelectOrgForm() {
       .finally(() => setLoading(false));
   }, [router, next]);
 
-  async function onEnter(orgId: string) {
+  async function onEnter(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedId) return;
     setError("");
     setBusy(true);
     try {
-      await api(`/api/v1/organizations/${orgId}/switch`, { method: "POST" });
+      await api(`/api/v1/organizations/${selectedId}/switch`, { method: "POST" });
       enterDestination(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось войти в организацию");
@@ -119,53 +132,25 @@ function SelectOrgForm() {
     );
   }
 
-  return (
-    <AuthShell product="Office">
-      <div className="auth-shell__panel-head">
-        <h1 className="auth-shell__title">Организация</h1>
-        <p className="auth-shell__intro">
-          {me ? (
-            <>
-              Вы вошли как <strong>{me.email}</strong>
-            </>
-          ) : (
-            "Куда зайти?"
-          )}
-        </p>
-      </div>
+  if (showCreate) {
+    return (
+      <AuthShell product="Office">
+        <form onSubmit={onCreate} aria-describedby={error ? errorId : undefined}>
+          <div className="auth-shell__panel-head">
+            <h1 className="auth-shell__title">Новая организация</h1>
+            <p className="auth-shell__intro">
+              {me ? (
+                <>
+                  Аккаунт <strong>{me.email}</strong>
+                </>
+              ) : (
+                "Название команды"
+              )}
+            </p>
+          </div>
 
-      {error ? (
-        <p id={errorId} className="auth-shell__error" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      {orgs.length ? (
-        <ul className="auth-shell__org-list">
-          {orgs.map((o) => (
-            <li key={o.id}>
-              <button
-                type="button"
-                className={`auth-shell__org${o.is_current ? " is-current" : ""}`}
-                disabled={busy}
-                onClick={() => onEnter(o.id)}
-              >
-                <span className="auth-shell__org-name">{o.name}</span>
-                <span className="auth-shell__org-meta">
-                  {ROLE_LABEL[o.role] ?? o.role}
-                  {o.slug ? `, ${o.slug}` : ""}
-                  {o.is_current ? ", текущая" : ""}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      {showCreate ? (
-        <form onSubmit={onCreate}>
           <label className="auth-shell__field" htmlFor="org-create-name">
-            Новая организация
+            Название
             <input
               id="org-create-name"
               value={name}
@@ -177,27 +162,102 @@ function SelectOrgForm() {
               autoFocus
             />
           </label>
+
+          {error ? (
+            <p id={errorId} className="auth-shell__error" role="alert">
+              {error}
+            </p>
+          ) : null}
+
           <button className="auth-shell__submit" type="submit" disabled={busy || !name.trim()}>
             {busy ? "Создание…" : "Создать и войти"}
           </button>
-          {orgs.length ? (
-            <button type="button" className="auth-shell__ghost" disabled={busy} onClick={() => setShowCreate(false)}>
-              Отмена
-            </button>
-          ) : null}
-        </form>
-      ) : (
-        <button type="button" className="auth-shell__ghost" disabled={busy} onClick={() => setShowCreate(true)}>
-          Создать организацию
-        </button>
-      )}
 
-      <p className="auth-shell__links">
-        <button type="button" className="auth-shell__text-btn" onClick={onLogout} disabled={busy}>
-          Выйти
+          <p className="auth-shell__links">
+            {orgs.length ? (
+              <button
+                type="button"
+                className="auth-shell__text-btn"
+                disabled={busy}
+                onClick={() => {
+                  setShowCreate(false);
+                  setError("");
+                }}
+              >
+                К выбору
+              </button>
+            ) : null}
+            <button type="button" className="auth-shell__text-btn" onClick={onLogout} disabled={busy}>
+              Выйти
+            </button>
+          </p>
+        </form>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell product="Office">
+      <form onSubmit={onEnter} aria-describedby={error ? errorId : undefined}>
+        <div className="auth-shell__panel-head">
+          <h1 className="auth-shell__title">Организация</h1>
+          <p className="auth-shell__intro">
+            {me ? (
+              <>
+                Вы вошли как <strong>{me.email}</strong>
+              </>
+            ) : (
+              "Выберите рабочее пространство"
+            )}
+          </p>
+        </div>
+
+        <label className="auth-shell__field" htmlFor="org-select">
+          Организация
+          <select
+            id="org-select"
+            className="auth-shell__select"
+            value={selectedId}
+            onChange={(e) => setSelectedId(e.target.value)}
+            required
+            disabled={busy || !orgs.length}
+          >
+            {orgs.map((o) => (
+              <option key={o.id} value={o.id}>
+                {orgOptionLabel(o)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {error ? (
+          <p id={errorId} className="auth-shell__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <button className="auth-shell__submit" type="submit" disabled={busy || !selectedId}>
+          {busy ? "Вход…" : "Войти"}
         </button>
-        <Link href="/profile">Профиль</Link>
-      </p>
+
+        <p className="auth-shell__links">
+          <button
+            type="button"
+            className="auth-shell__text-btn"
+            disabled={busy}
+            onClick={() => {
+              setShowCreate(true);
+              setError("");
+            }}
+          >
+            Создать организацию
+          </button>
+          <button type="button" className="auth-shell__text-btn" onClick={onLogout} disabled={busy}>
+            Выйти
+          </button>
+          <Link href="/profile">Профиль</Link>
+        </p>
+      </form>
     </AuthShell>
   );
 }
