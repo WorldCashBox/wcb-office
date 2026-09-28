@@ -22,14 +22,14 @@ export function BrandLockup({ href = "/", showOfficeBadge = false, className = "
           <span className="brand-lockup__world">World</span>
           <span className="brand-lockup__cashbox">Cashbox</span>
         </span>
-        {showOfficeBadge ? <span className="brand-lockup__subtitle">Офис</span> : null}
+        {showOfficeBadge ? <span className="brand-lockup__subtitle">Office</span> : null}
       </span>
     </>
   );
 
   if (href) {
     return (
-      <Link href={href} className={`brand-lockup ${className}`.trim()} aria-label="WorldCashbox Офис">
+      <Link href={href} className={`brand-lockup ${className}`.trim()} aria-label="WorldCashbox Office">
         {inner}
       </Link>
     );
