@@ -1817,11 +1817,11 @@ html[data-theme="dark"] .auth-shell__grain {
 }
 
 .auth-shell__bar .brand-lockup {
-  color: var(--login-ink);
+  color: var(--ink);
 }
 
 .auth-shell__bar .brand-lockup__subtitle {
-  color: var(--login-muted);
+  color: var(--muted);
 }
 
 .auth-shell__bar-actions {
@@ -1833,16 +1833,17 @@ html[data-theme="dark"] .auth-shell__grain {
 .auth-shell .theme-toggle {
   width: 2.75rem;
   height: 2.75rem;
-  border-radius: 0.85rem;
-  border-color: var(--login-panel-edge);
-  background: color-mix(in srgb, var(--login-panel) 88%, transparent);
-  color: var(--login-muted);
+  border-radius: var(--radius-sm);
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--ink-secondary);
   box-shadow: none;
 }
 
 .auth-shell .theme-toggle:hover {
-  background: color-mix(in srgb, var(--login-lime) 12%, var(--login-panel));
-  color: var(--login-lime-deep);
+  background: var(--nav-hover);
+  border-color: var(--border-strong);
+  color: var(--ink);
 }
 
 /* Fixed-height frame keeps marks stable across auth screens.
@@ -1936,22 +1937,19 @@ html[data-theme="dark"] .auth-shell__mark {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
-  padding: 1.2rem 1.25rem 1.1rem;
+  gap: 0.75rem;
+  padding: 1.15rem 1.2rem 1.1rem;
   overflow: hidden;
-  background: var(--login-panel);
-  border: 1px solid var(--login-panel-edge);
-  border-radius: 1.15rem 0.45rem 1.15rem 1.15rem;
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent),
-    0 1px 2px color-mix(in srgb, var(--login-ink) 6%, transparent),
-    0 10px 28px -12px color-mix(in srgb, var(--login-ink) 14%, transparent);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 
 .auth-shell__panel > form {
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.75rem;
   margin: 0;
   min-width: 0;
   width: 100%;
@@ -1959,89 +1957,86 @@ html[data-theme="dark"] .auth-shell__mark {
 }
 
 html[data-theme="dark"] .auth-shell__panel {
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent),
-    0 1px 1px color-mix(in srgb, #000 28%, transparent),
-    0 8px 18px color-mix(in srgb, #000 22%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 28%, transparent);
 }
 
 .auth-shell__panel-head {
   display: grid;
-  gap: 0.25rem;
-  margin-bottom: 0;
+  gap: 0.3rem;
+  margin-bottom: 0.1rem;
   min-width: 0;
 }
 
 .auth-shell__title {
   margin: 0;
-  font-size: 1.3rem;
-  font-weight: 700;
+  font-size: clamp(1.35rem, 1vw + 1.1rem, 1.55rem);
+  font-weight: 800;
   letter-spacing: -0.03em;
-  line-height: 1.15;
-  color: var(--login-ink);
+  line-height: 1.2;
+  color: var(--ink);
   text-wrap: balance;
 }
 
 .auth-shell__intro {
   margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--login-muted);
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--muted);
   text-wrap: pretty;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .auth-shell__intro strong {
-  color: var(--login-ink);
+  color: var(--ink);
   font-weight: 650;
 }
 
 .auth-shell__field {
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 0.35rem;
   min-width: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--login-soft);
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
 }
 
 .auth-shell__field input {
   box-sizing: border-box;
-  min-height: 2.45rem;
+  min-height: 2.5rem;
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 0.4rem 0.85rem;
+  padding: 0.5rem 0.85rem;
   font: inherit;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--login-ink);
-  background: color-mix(in srgb, var(--login-paper) 55%, var(--login-panel));
-  border: 1px solid var(--login-panel-edge);
-  border-radius: 0.7rem;
+  font-size: 0.92rem;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-sm);
   box-shadow: none;
   field-sizing: fixed;
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    background-color 0.15s ease;
+    border-color 140ms var(--ease-color),
+    box-shadow 140ms var(--ease-out),
+    background-color 140ms var(--ease-color);
 }
 
 .auth-shell__field input::placeholder {
-  color: color-mix(in srgb, var(--login-ink) 38%, transparent);
+  color: var(--muted);
 }
 
 .auth-shell__field input:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--login-lime) 28%, var(--login-panel-edge));
+  border-color: color-mix(in srgb, var(--ink) 22%, var(--input-border));
 }
 
 .auth-shell__field input:focus-visible {
   outline: none;
-  border-color: color-mix(in srgb, var(--login-lime) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--login-lime) 22%, transparent);
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-400) 28%, transparent);
 }
 
 .auth-shell__field input:focus:not(:focus-visible) {
@@ -2049,7 +2044,7 @@ html[data-theme="dark"] .auth-shell__panel {
 }
 
 .auth-shell__field input:disabled {
-  opacity: 0.7;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -2059,34 +2054,34 @@ html[data-theme="dark"] .auth-shell__panel {
 }
 
 .auth-shell__ui-select .ui-select__trigger {
-  min-height: 2.45rem;
-  padding: 0.4rem 0.75rem;
-  border: 1px solid var(--login-panel-edge);
-  border-radius: 0.7rem;
-  background: color-mix(in srgb, var(--login-paper) 55%, var(--login-panel));
-  color: var(--login-ink);
-  font-size: 0.875rem;
-  font-weight: 500;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 400;
   box-shadow: none;
 }
 
 .auth-shell__ui-select .ui-select__trigger:hover {
-  border-color: color-mix(in srgb, var(--login-lime) 28%, var(--login-panel-edge));
-  background: color-mix(in srgb, var(--login-paper) 55%, var(--login-panel));
+  border-color: color-mix(in srgb, var(--ink) 22%, var(--input-border));
+  background: var(--input-bg);
 }
 
 .auth-shell__ui-select .ui-select__trigger.is-open,
 .auth-shell__ui-select .ui-select__trigger:focus-visible {
-  border-color: color-mix(in srgb, var(--login-lime) 55%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--login-lime) 22%, transparent);
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-400) 28%, transparent);
 }
 
 .auth-shell__ui-select .ui-select__chevron {
-  color: var(--login-muted);
+  color: var(--muted);
 }
 
 .auth-shell__ui-select .ui-select__value.is-placeholder {
-  color: color-mix(in srgb, var(--login-ink) 38%, transparent);
+  color: var(--muted);
 }
 
 .auth-shell__field-row {
@@ -2117,77 +2112,75 @@ html[data-theme="dark"] .auth-shell__panel {
   margin: 0;
   padding: 0 0.4rem;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: calc(var(--radius-sm) - 2px);
   background: transparent;
-  color: var(--login-muted);
+  color: var(--muted);
   font: inherit;
-  font-size: 0.7rem;
-  font-weight: 650;
+  font-size: 0.75rem;
+  font-weight: 600;
   cursor: pointer;
   transform: translateY(-50%);
 }
 
 .auth-shell__reveal:hover {
-  color: var(--login-ink);
-  background: color-mix(in srgb, var(--login-ink) 5%, transparent);
+  color: var(--ink);
+  background: var(--nav-hover);
 }
 
 .auth-shell__reveal:focus-visible {
-  outline: 2px solid var(--login-lime);
+  outline: 2px solid var(--brand-600);
   outline-offset: 1px;
 }
 
 .auth-shell__error {
   margin: 0;
   padding: 0.55rem 0.75rem;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.85rem;
+  font-weight: 500;
   line-height: 1.35;
-  color: var(--login-error-ink);
-  background: var(--login-error-bg);
-  border: 1px solid var(--login-error-edge);
-  border-radius: 0.65rem;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--danger) 22%, transparent);
+  border-radius: var(--radius-sm);
 }
 
 .auth-shell__submit {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.55rem;
+  min-height: 2.5rem;
   width: 100%;
-  margin-top: 0.1rem;
-  padding: 0.55rem 1rem;
-  border: 1px solid color-mix(in srgb, var(--login-submit) 80%, #000);
-  border-radius: 0.75rem;
-  background: var(--login-submit);
-  color: #f7fee7;
+  margin-top: 0.15rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
   font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 0.92rem;
+  font-weight: 500;
+  letter-spacing: 0;
   text-decoration: none;
   cursor: pointer;
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent),
-    0 1px 2px color-mix(in srgb, #000 12%, transparent);
+  box-shadow: none;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease;
+    background-color 140ms var(--ease-color),
+    border-color 140ms var(--ease-color),
+    color 140ms var(--ease-color);
 }
 
 .auth-shell__submit:hover:not(:disabled) {
-  background: var(--login-submit-hover);
-  color: #f7fee7;
+  background: var(--btn-primary-bg-hover);
+  color: var(--btn-primary-fg);
 }
 
 .auth-shell__submit:focus-visible {
-  outline: 2px solid var(--login-lime);
+  outline: 2px solid var(--brand-600);
   outline-offset: 2px;
 }
 
 .auth-shell__submit:disabled {
-  opacity: 0.62;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -2195,33 +2188,36 @@ html[data-theme="dark"] .auth-shell__panel {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.35rem;
+  min-height: 2.5rem;
   width: 100%;
-  padding: 0.45rem 0.9rem;
-  border: 1px solid var(--login-panel-edge);
-  border-radius: 0.7rem;
-  background: transparent;
-  color: var(--login-ink);
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
   font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: 0.9rem;
+  font-weight: 500;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 140ms var(--ease-color),
+    border-color 140ms var(--ease-color),
+    color 140ms var(--ease-color);
 }
 
 .auth-shell__ghost:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--login-ink) 4%, transparent);
-  border-color: color-mix(in srgb, var(--login-lime) 28%, var(--login-panel-edge));
+  background: var(--nav-hover);
+  border-color: var(--border-strong);
 }
 
 .auth-shell__ghost:disabled {
-  opacity: 0.62;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
 .auth-shell__ghost:focus-visible {
-  outline: 2px solid var(--login-lime);
+  outline: 2px solid var(--brand-600);
   outline-offset: 2px;
 }
 
@@ -2231,19 +2227,19 @@ html[data-theme="dark"] .auth-shell__panel {
   align-items: center;
   justify-content: center;
   gap: 0.55rem 1rem;
-  margin: 0;
-  font-size: 0.8125rem;
+  margin: 0.1rem 0 0;
+  font-size: 0.85rem;
   font-weight: 500;
-  color: var(--login-muted);
+  color: var(--muted);
   text-align: center;
 }
 
 .auth-shell__links a,
 .auth-shell__text-btn {
-  color: var(--login-lime-deep);
+  color: var(--brand-700);
   font: inherit;
   font-size: inherit;
-  font-weight: 650;
+  font-weight: 600;
   text-decoration: none;
   background: none;
   border: 0;
@@ -2251,20 +2247,25 @@ html[data-theme="dark"] .auth-shell__panel {
   cursor: pointer;
 }
 
+html[data-theme="dark"] .auth-shell__links a,
+html[data-theme="dark"] .auth-shell__text-btn {
+  color: var(--brand-400);
+}
+
 .auth-shell__links a:hover,
 .auth-shell__text-btn:hover:not(:disabled) {
-  text-decoration: underline;
+  color: var(--ink);
 }
 
 .auth-shell__links a:focus-visible,
 .auth-shell__text-btn:focus-visible {
-  outline: 2px solid var(--login-lime);
+  outline: 2px solid var(--brand-600);
   outline-offset: 2px;
   border-radius: 0.25rem;
 }
 
 .auth-shell__text-btn:disabled {
-  opacity: 0.62;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -2333,8 +2334,7 @@ html[data-theme="dark"] .auth-shell__panel {
   }
 
   .auth-shell__panel {
-    padding: 1.25rem 1.1rem 1.15rem;
-    border-radius: 1rem 0.4rem 1rem 1rem;
+    padding: 1.1rem 1rem 1.05rem;
   }
 
   .auth-shell__bar .brand-lockup__subtitle {
@@ -7628,21 +7628,21 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
   gap: 0.15rem;
   text-align: left;
   padding: 0.8rem 0.95rem;
-  border-radius: 0.8rem;
-  border: 1px solid var(--login-panel-edge, var(--border));
-  background: color-mix(in srgb, var(--login-paper, var(--surface-muted)) 55%, var(--login-panel, var(--surface)));
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
   cursor: pointer;
   font: inherit;
-  color: var(--login-ink, inherit);
+  color: var(--ink);
 }
 
 .demo-role-card:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--login-lime, var(--brand-500)) 40%, var(--login-panel-edge, var(--border)));
-  background: color-mix(in srgb, var(--login-lime, var(--brand-500)) 8%, var(--login-panel, var(--surface)));
+  border-color: var(--border-strong);
+  background: var(--nav-hover);
 }
 
 .demo-role-card:focus-visible {
-  outline: 2px solid var(--login-lime, var(--brand-500));
+  outline: 2px solid var(--brand-600);
   outline-offset: 2px;
 }
 
