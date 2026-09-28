@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
+import { requireWcbOps } from "@/lib/org-gates";
 
 type Settings = {
   enabled: boolean;
@@ -90,7 +91,7 @@ export default function PartnerLeadsPage() {
     setError("");
     const user = await api<User>("/api/v1/auth/me");
     setMe(user);
-    if (user.role !== "admin" && user.role !== "manager") {
+    if (!requireWcbOps(user)) {
       setLoading(false);
       return;
     }
@@ -153,12 +154,12 @@ export default function PartnerLeadsPage() {
     );
   }
 
-  if (me && me.role !== "admin" && me.role !== "manager") {
+  if (me && !requireWcbOps(me)) {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
         <div className="people-denied">
           <h1 className="people-denied__title">Партнёрские заявки</h1>
-          <p className="people-denied__text">Доступ только у админов и менеджеров.</p>
+          <p className="people-denied__text">Доступ только у WorldCash (админ / менеджер).</p>
         </div>
       </Shell>
     );

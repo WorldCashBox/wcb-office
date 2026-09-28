@@ -95,11 +95,9 @@ class User(Base):
     phone: Mapped[str] = mapped_column(String(64), default="")
     phone_ext: Mapped[str] = mapped_column(String(32), default="")
     role: Mapped[str] = mapped_column(String(50), default=UserRole.MANAGER.value)
-    org_id: Mapped[str] = mapped_column(String(100), default="wcb")
-    modules: Mapped[list] = mapped_column(
-        JSONB,
-        default=lambda: ["knowledge", "board", "content", "analytics", "mailings", "site"],
-    )
+    # Fail-closed: never invent wcb / full module set for a new row.
+    org_id: Mapped[str] = mapped_column(String(100), default="")
+    modules: Mapped[list] = mapped_column(JSONB, default=list)
     # External CRM ids for sync — not shown in UI
     bitrix_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     saby_id: Mapped[str | None] = mapped_column(String(64), nullable=True)

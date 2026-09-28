@@ -6,11 +6,12 @@ from app.dependencies import get_current_user, require_modules
 from app.models import User
 from app.schemas import YandexOverviewOut, YandexSiteListItem, YandexSiteOut
 from app.services import yandex_analytics
+from app.dependencies import require_wcb_org_user
 
 router = APIRouter(
     prefix="/yandex",
     tags=["yandex"],
-    dependencies=[Depends(require_modules("analytics"))],
+    dependencies=[Depends(require_modules("analytics")), Depends(require_wcb_org_user)],
 )
 
 

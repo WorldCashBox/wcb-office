@@ -252,6 +252,33 @@ class IsolationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             fin = await client.get("/api/v1/finance/overview", headers=headers_b)
             self.assertEqual(fin.status_code, 403)
 
+            # Dogfood APIs stay closed even if DB modules were poisoned with WCB-only ids.
+            for path in (
+                "/api/v1/knowledge/projects",
+                "/api/v1/files",
+                "/api/v1/yandex/overview",
+                "/api/v1/mailings/sender",
+            ):
+                denied = await client.get(path, headers=headers_b)
+                self.assertEqual(
+                    denied.status_code,
+                    403,
+                    f"{path} → {denied.status_code}: {denied.text}",
+                )
+
+            # Cross-org notification target looks like 404.
+            notif = await client.post(
+                "/api/v1/notifications",
+                headers=headers_b,
+                json={
+                    "user_id": ids["wcb_peer"],
+                    "body": "leak?",
+                    "title": "x",
+                    "priority": "normal",
+                },
+            )
+            self.assertEqual(notif.status_code, 404, notif.text)
+
             pl = await client.get("/api/v1/partner-leads/settings", headers=headers_b)
             self.assertEqual(pl.status_code, 403)
 

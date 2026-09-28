@@ -11,6 +11,7 @@ import { KbIconButton } from "@/components/kb/KbIconButton";
 import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
 import { RelationList } from "@/components/kb/RelationList";
 import { api, User } from "@/lib/api";
+import { canAccessDogfoodModule } from "@/lib/org-gates";
 import {
   Access,
   canEditKb,
@@ -81,14 +82,18 @@ export default function ResourceDetailPage() {
     setLoading(true);
     setError("");
     try {
-      const [u, found, a, l, g] = await Promise.all([
-        api<User>("/api/v1/auth/me"),
+      const u = await api<User>("/api/v1/auth/me");
+      setUser(u);
+      if (!canAccessDogfoodModule(u, "knowledge")) {
+        setResource(null);
+        return;
+      }
+      const [found, a, l, g] = await Promise.all([
         api<Resource>(`/api/v1/knowledge/resources/${id}`),
         api<Access[]>(`/api/v1/knowledge/resources/${id}/accesses`),
         api<ResourceLink[]>(`/api/v1/knowledge/resources/${id}/links`),
         api<GraphData>("/api/v1/knowledge/graph"),
       ]);
-      setUser(u);
       setResource(found);
       setAccesses(a);
       setLinks(l);
@@ -310,8 +315,19 @@ export default function ResourceDetailPage() {
       ? "Кабинет"
       : "Сайт";
 
+  if (user && !canAccessDogfoodModule(user, "knowledge")) {
+    return (
+      <Shell userName={user.name} userModules={user.modules} userRole={user.role}>
+        <div className="people-denied" role="status">
+          <p className="people-denied__title">Только для WorldCash</p>
+          <p className="people-denied__text">База знаний доступна только организации WorldCash.</p>
+        </div>
+      </Shell>
+    );
+  }
+
   return (
-    <Shell userName={user?.name} title={resource?.name}>
+    <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role} title={resource?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
         <Link href="/kb">База</Link>
         <span aria-hidden="true">/</span>

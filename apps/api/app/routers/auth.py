@@ -27,13 +27,7 @@ from app.sessions import (
     revoke_by_refresh,
     rotate_session,
 )
-from app.tenant_gates import modules_for_org
-
-
-def user_out(user: User) -> UserOut:
-    out = UserOut.model_validate(user)
-    out.modules = modules_for_org(out.modules, org_id=out.org_id)
-    return out
+from app.user_out import user_out
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])

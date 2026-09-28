@@ -61,6 +61,12 @@ async def get_current_user(
     return user
 
 
+async def require_wcb_org_user(user: User = Depends(get_current_user)) -> User:
+    """FastAPI dependency: authenticated user must be in org wcb."""
+    assert_wcb_org(user)
+    return user
+
+
 def require_roles(*roles: str):
     async def _dep(user: User = Depends(get_current_user)) -> User:
         if user.role not in roles:

@@ -112,8 +112,11 @@ async def dual_write_user_modules(db: AsyncSession, org: Organization) -> None:
             if grants:
                 raw = sorted(entitled & grants)
             else:
-                # No explicit grants: keep intersection with previous modules as soft grant.
+                # Soft grant ∩ entitled. Never re-hydrate WCB_ONLY from a prior
+                # wcb membership into an external org (modules_for_org also strips).
                 prev = {m for m in (user.modules or []) if isinstance(m, str) and m}
+                if slug != "wcb":
+                    prev -= WCB_ONLY_MODULES
                 raw = sorted(entitled & prev) if prev else []
         user.modules = modules_for_org(raw, org_id=slug)
     await db.flush()

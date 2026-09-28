@@ -13,6 +13,7 @@ import {
   MailingSenderStatus,
   User,
 } from "@/lib/api";
+import { canAccessDogfoodModule } from "@/lib/org-gates";
 import { rememberRecent } from "@/lib/recent";
 
 const MAIL_PRESETS: Record<
@@ -235,13 +236,17 @@ export default function MailingsPage() {
   const selectedCampaign = campaigns.find((c) => c.id === selectedCampaignId);
 
   const refresh = useCallback(async () => {
-    const [u, sn, ls, cs] = await Promise.all([
-      api<User>("/api/v1/auth/me"),
+    const u = await api<User>("/api/v1/auth/me");
+    setMe(u);
+    if (!canAccessDogfoodModule(u, "mailings")) {
+      setLoading(false);
+      return;
+    }
+    const [sn, ls, cs] = await Promise.all([
       api<MailingSenderStatus>("/api/v1/mailings/sender"),
       api<MailingList[]>("/api/v1/mailings/lists"),
       api<MailingCampaign[]>("/api/v1/mailings/campaigns"),
     ]);
-    setMe(u);
     setSender(sn);
     setLists(ls);
     setCampaigns(cs);
@@ -612,10 +617,13 @@ export default function MailingsPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [accountOpen, accountBusy]);
 
-  if (me && !me.modules.includes("mailings")) {
+  if (me && !canAccessDogfoodModule(me, "mailings")) {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
-        <p className="error">Нет доступа к модулю рассылок</p>
+        <div className="people-denied" role="status">
+          <p className="people-denied__title">Только для WorldCash</p>
+          <p className="people-denied__text">Рассылки доступны только организации WorldCash.</p>
+        </div>
       </Shell>
     );
   }

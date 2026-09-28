@@ -31,6 +31,7 @@ from app.services.identity.orgs import (
     switch_organization,
 )
 from app.sessions import assert_cookie_csrf, issue_session
+from app.user_out import user_out
 
 router = APIRouter(tags=["organizations"])
 public_router = APIRouter(tags=["invitations"])
@@ -176,7 +177,7 @@ async def post_create_organization(
     )
     await db.commit()
     await db.refresh(user)
-    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+    return TokenResponse(access_token=access, user=user_out(user))
 
 
 @router.post("/organizations/{organization_id}/switch", response_model=TokenResponse)
@@ -212,7 +213,7 @@ async def post_switch_org(
     )
     await db.commit()
     await db.refresh(user)
-    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+    return TokenResponse(access_token=access, user=user_out(user))
 
 
 @router.get("/organizations/current/invitations", response_model=list[InviteOut])
@@ -323,4 +324,4 @@ async def accept_invitation_body(
     )
     await db.commit()
     await db.refresh(user)
-    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+    return TokenResponse(access_token=access, user=user_out(user))

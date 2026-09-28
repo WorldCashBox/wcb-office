@@ -120,11 +120,12 @@ async def finance_refresh(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    org_id = assert_wcb_org(user)
     results = await finance_svc.refresh_providers(db)
     ok = all(bool(r.get("ok")) for r in results.values())
     day = await finance_svc.record_day_log(
         db,
-        org_id=assert_wcb_org(user),
+        org_id=org_id,
         source="refresh",
         refresh=False,
     )
@@ -137,8 +138,8 @@ async def finance_refresh(
         meta={"ok": ok, "providers": results, "day": day.get("day")},
     )
     await db.commit()
-    overview = await finance_svc.build_overview(db, org_id=assert_wcb_org(user))
-    months = await finance_svc.list_months(db, org_id=assert_wcb_org(user), limit=24)
+    overview = await finance_svc.build_overview(db, org_id=org_id)
+    months = await finance_svc.list_months(db, org_id=org_id, limit=24)
     return {"ok": ok, "providers": results, "overview": overview, "months": months, "day": day}
 
 

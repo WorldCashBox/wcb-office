@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
+import { requireWcbAdmin } from "@/lib/org-gates";
 
 type BegetServer = {
   id: string;
@@ -633,7 +634,7 @@ export default function FinancePage() {
     try {
       const user = await api<User>("/api/v1/auth/me");
       setMe(user);
-      if (user.role !== "admin") {
+      if (!requireWcbAdmin(user)) {
         setData(null);
         setMonths([]);
         return;
@@ -755,13 +756,15 @@ export default function FinancePage() {
   const selected = selectedMonth ? months.find((m) => m.month === selectedMonth) : null;
   const selectedIsLive = selectedMonth === thisMonth;
 
-  if (me && me.role !== "admin") {
+  if (me && !requireWcbAdmin(me)) {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
         <div className="fin">
           <div className="people-denied" role="status">
-            <p className="people-denied__title">Только для администраторов</p>
-            <p className="people-denied__text">Финансы доступны роли «Админ».</p>
+            <p className="people-denied__title">Только для WorldCash</p>
+            <p className="people-denied__text">
+              Финансы доступны администраторам организации WorldCash.
+            </p>
           </div>
         </div>
       </Shell>

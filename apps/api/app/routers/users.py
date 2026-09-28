@@ -14,6 +14,8 @@ from app.schemas import UserOut
 from app.security import hash_password
 from app.services import audit as audit_svc
 from app.services.modules import load_modules
+from app.tenant_gates import modules_for_org
+from app.user_out import user_out
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -71,7 +73,7 @@ def _validate_role(role: str) -> str:
     return role
 
 
-def _validate_modules(modules: list[str]) -> list[str]:
+def _validate_modules(modules: list[str], *, org_id: str) -> list[str]:
     known = _known_module_ids()
     cleaned: list[str] = []
     for mid in modules:
@@ -79,7 +81,8 @@ def _validate_modules(modules: list[str]) -> list[str]:
             raise HTTPException(status_code=400, detail=f"Unknown module: {mid}")
         if mid not in cleaned:
             cleaned.append(mid)
-    return cleaned
+    # External orgs cannot grant dogfood-only modules into User.modules.
+    return modules_for_org(cleaned, org_id=org_id)
 
 
 @router.get("/directory", response_model=list[DirectoryUserOut])
@@ -166,7 +169,7 @@ async def create_user(
         phone=payload.phone.strip(),
         phone_ext=payload.phone_ext.strip(),
         role=_validate_role(payload.role),
-        modules=_validate_modules(payload.modules),
+        modules=_validate_modules(payload.modules, org_id=org_id),
         password_hash=hash_password(password),
         org_id=org_id,
     )
@@ -187,7 +190,7 @@ async def create_user(
     )
     await db.commit()
     await db.refresh(user)
-    base = UserOut.model_validate(user).model_dump()
+    base = user_out(user).model_dump()
     return UserCreateOut(**base, temporary_password=temp_password)
 
 
@@ -234,7 +237,7 @@ async def update_user(
             raise HTTPException(status_code=400, detail="Cannot demote yourself")
         user.role = _validate_role(payload.role)
     if payload.modules is not None:
-        user.modules = _validate_modules(payload.modules)
+        user.modules = _validate_modules(payload.modules, org_id=org_id)
     password_changed = payload.password is not None
     if password_changed:
         user.password_hash = hash_password(payload.password)
@@ -256,7 +259,7 @@ async def update_user(
     )
     await db.commit()
     await db.refresh(user)
-    return UserOut.model_validate(user)
+    return user_out(user)
 
 
 @router.post("/{user_id}/reset-password", response_model=UserCreateOut)

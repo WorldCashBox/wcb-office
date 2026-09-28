@@ -78,13 +78,18 @@ class SiteChatAuthContractTests(unittest.TestCase):
         self.assertIn("sites", decode_token(create_access_token(with_sites), expected_type="access")["aud"])
 
     def test_chat_module_can_be_assigned_but_is_not_implicit(self) -> None:
-        self.assertEqual(_validate_modules(["chat"]), ["chat"])
-        self.assertNotIn("chat", _validate_modules([]))
+        self.assertEqual(_validate_modules(["chat"], org_id="wcb"), ["chat"])
+        self.assertNotIn("chat", _validate_modules([], org_id="wcb"))
 
     def test_legacy_site_module_remains_valid(self) -> None:
-        self.assertEqual(_validate_modules(["site"]), ["site"])
-        self.assertEqual(_validate_modules(["sites"]), ["sites"])
-        self.assertEqual(_validate_modules(["site", "sites"]), ["site", "sites"])
+        self.assertEqual(_validate_modules(["site"], org_id="wcb"), ["site"])
+        self.assertEqual(_validate_modules(["sites"], org_id="wcb"), ["sites"])
+        self.assertEqual(_validate_modules(["site", "sites"], org_id="wcb"), ["site", "sites"])
+
+    def test_external_org_cannot_assign_wcb_only_modules(self) -> None:
+        self.assertEqual(_validate_modules(["board", "sites"], org_id="partner"), ["sites"])
+        self.assertEqual(_validate_modules(["knowledge", "chat"], org_id="partner"), [])
+
 
     def test_modules_for_user_empty_is_fail_closed(self) -> None:
         self.assertEqual(modules_for_user([]), [])

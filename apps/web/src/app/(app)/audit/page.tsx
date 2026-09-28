@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
+import { requireWcbAdmin } from "@/lib/org-gates";
 
 type AuditEvent = {
   id: string;
@@ -97,7 +98,7 @@ export default function AuditPage() {
     try {
       const meRes = await api<User>("/api/v1/auth/me");
       setMe(meRes);
-      if (meRes.role !== "admin") {
+      if (!requireWcbAdmin(meRes)) {
         setEvents([]);
         return;
       }
@@ -118,14 +119,14 @@ export default function AuditPage() {
     void load(filter);
   }, [filter, load]);
 
-  if (me && me.role !== "admin") {
+  if (me && !requireWcbAdmin(me)) {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
         <div className="audit">
           <div className="people-denied" role="status">
-            <p className="people-denied__title">Только для администраторов</p>
+            <p className="people-denied__title">Только для WorldCash</p>
             <p className="people-denied__text">
-              Журнал действий доступен роли «Админ».
+              Журнал действий доступен администраторам организации WorldCash.
             </p>
           </div>
         </div>

@@ -21,14 +21,47 @@ function authFromRequest(req: NextRequest): string | null {
   return `Bearer ${token}`;
 }
 
+/** Unverified JWT payload peek for defense-in-depth (Tasks verifies signature). */
+function claimsAllowTasksProxy(token: string): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return false;
+    const json = Buffer.from(parts[1]!.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString(
+      "utf8",
+    );
+    const payload = JSON.parse(json) as {
+      org_id?: unknown;
+      modules?: unknown;
+      type?: unknown;
+    };
+    if (payload.type !== "access") return false;
+    const orgId = typeof payload.org_id === "string" ? payload.org_id.trim() : "";
+    if (orgId !== "wcb") return false;
+    const modules = Array.isArray(payload.modules) ? payload.modules : [];
+    return modules.includes("board");
+  } catch {
+    return false;
+  }
+}
+
 async function proxy(req: NextRequest, pathParts: string[]) {
+  const authorization = authFromRequest(req);
+  if (!authorization) {
+    return NextResponse.json({ error: "Требуется авторизация" }, { status: 401 });
+  }
+
+  // Soft claim check (unverified decode): Tasks verifies JWT with shared secret.
+  const token = authorization.replace(/^Bearer\s+/i, "").trim();
+  if (!claimsAllowTasksProxy(token)) {
+    return NextResponse.json({ error: "Нет доступа к задачам" }, { status: 403 });
+  }
+
   const subpath = pathParts.join("/");
   const url = new URL(req.url);
   const target = `${upstreamBase()}/api/${subpath}${url.search}`;
 
   const headers = new Headers();
-  const authorization = authFromRequest(req);
-  if (authorization) headers.set("authorization", authorization);
+  headers.set("authorization", authorization);
   const contentType = req.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
   const accept = req.headers.get("accept");

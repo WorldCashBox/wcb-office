@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.crypto import decrypt_secret, encrypt_secret
 from app.database import get_db
-from app.dependencies import can_see_secrets, get_current_user, require_modules, require_roles
+from app.dependencies import can_see_secrets, get_current_user, require_modules, require_roles, require_wcb_org_user
 from app.models import (
     Access,
     Counterparty,
@@ -68,7 +68,7 @@ ROLE_EDGE_LABELS = {
 router = APIRouter(
     prefix="/knowledge",
     tags=["knowledge"],
-    dependencies=[Depends(require_modules("knowledge"))],
+    dependencies=[Depends(require_modules("knowledge")), Depends(require_wcb_org_user)],
 )
 
 PROVIDER_BY_CP_NAME = {

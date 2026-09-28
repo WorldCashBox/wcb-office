@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -64,7 +65,21 @@ async def create_notification(
     user: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationOut:
+    org_id = require_org_slug(user)
     target_id = payload.user_id or user.id
+    if payload.user_id:
+        target = (
+            await db.execute(
+                select(User).where(
+                    User.id == payload.user_id,
+                    User.deleted_at.is_(None),
+                    User.org_id == org_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if target is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        target_id = target.id
     if payload.priority not in ("low", "normal", "high"):
         raise HTTPException(status_code=400, detail="priority must be low|normal|high")
     row, _created = await notif_svc.create(
@@ -76,7 +91,7 @@ async def create_notification(
         source=payload.source or "system",
         tags=payload.tags,
         channels=payload.channels,
-        org_id=require_org_slug(user),
+        org_id=org_id,
         entity_namespace=payload.entity_namespace,
         entity_type=payload.entity_type,
         entity_id=payload.entity_id,

@@ -11,6 +11,7 @@ import { KbIconButton } from "@/components/kb/KbIconButton";
 import { PassportHead, PassportLinkList } from "@/components/kb/PassportHead";
 import { StackEditor } from "@/components/kb/StackEditor";
 import { api, User } from "@/lib/api";
+import { canAccessDogfoodModule } from "@/lib/org-gates";
 import { tasksFetch } from "@/lib/tasks/api";
 import { BOARD_ID, type ProjectData } from "@/lib/tasks/types";
 import {
@@ -62,12 +63,16 @@ export default function ProjectDetailPage() {
   const editable = canEditKb(user?.role);
 
   const load = useCallback(async () => {
-    const [u, detail, g] = await Promise.all([
-      api<User>("/api/v1/auth/me"),
+    const u = await api<User>("/api/v1/auth/me");
+    setUser(u);
+    if (!canAccessDogfoodModule(u, "knowledge")) {
+      setData(null);
+      return;
+    }
+    const [detail, g] = await Promise.all([
       api<ProjectDetail>(`/api/v1/knowledge/projects/${id}`),
       api<GraphData>("/api/v1/knowledge/graph"),
     ]);
-    setUser(u);
     setData(detail);
     setGraph(g);
 
@@ -213,7 +218,14 @@ export default function ProjectDetailPage() {
     : "";
 
   return (
-    <Shell userName={user?.name} title={data?.name}>
+    <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role} title={data?.name}>
+      {user && !canAccessDogfoodModule(user, "knowledge") ? (
+        <div className="people-denied" role="status">
+          <p className="people-denied__title">Только для WorldCash</p>
+          <p className="people-denied__text">База знаний доступна только организации WorldCash.</p>
+        </div>
+      ) : (
+      <>
       <nav className="kb-crumb" aria-label="Навигация">
         <Link href="/kb">База</Link>
         <span aria-hidden="true">/</span>
@@ -444,6 +456,8 @@ export default function ProjectDetailPage() {
           ) : null}
         </>
       ) : null}
+      </>
+      )}
     </Shell>
   );
 }

@@ -10,6 +10,7 @@ import { EntityFiles } from "@/components/kb/EntityFiles";
 import { KbIconButton } from "@/components/kb/KbIconButton";
 import { PassportHead } from "@/components/kb/PassportHead";
 import { api, User } from "@/lib/api";
+import { canAccessDogfoodModule } from "@/lib/org-gates";
 import {
   Access,
   canEditKb,
@@ -62,12 +63,16 @@ export default function CounterpartyDetailPage() {
   const secretsOk = canSeeSecrets(user?.role);
 
   const load = useCallback(async () => {
-    const [u, detail, g] = await Promise.all([
-      api<User>("/api/v1/auth/me"),
+    const u = await api<User>("/api/v1/auth/me");
+    setUser(u);
+    if (!canAccessDogfoodModule(u, "knowledge")) {
+      setData(null);
+      return;
+    }
+    const [detail, g] = await Promise.all([
       api<CounterpartyDetail>(`/api/v1/knowledge/counterparties/${id}`),
       api<GraphData>("/api/v1/knowledge/graph"),
     ]);
-    setUser(u);
     setData(detail);
     setGraph(g);
     setAccesses(detail.accesses || []);
@@ -214,8 +219,19 @@ export default function CounterpartyDetailPage() {
           ? "https://www.reg.ru/user/"
           : null;
 
+  if (user && !canAccessDogfoodModule(user, "knowledge")) {
+    return (
+      <Shell userName={user.name} userModules={user.modules} userRole={user.role}>
+        <div className="people-denied" role="status">
+          <p className="people-denied__title">Только для WorldCash</p>
+          <p className="people-denied__text">База знаний доступна только организации WorldCash.</p>
+        </div>
+      </Shell>
+    );
+  }
+
   return (
-    <Shell userName={user?.name} title={data?.name}>
+    <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role} title={data?.name}>
       <nav className="kb-crumb" aria-label="Навигация">
         <Link href="/kb?tab=places">База</Link>
         <span aria-hidden="true">/</span>

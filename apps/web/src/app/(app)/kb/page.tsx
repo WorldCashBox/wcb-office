@@ -7,6 +7,7 @@ import { KbMap } from "@/components/kb/KbMap";
 import { StackKindFilters } from "@/components/kb/StackKindFilters";
 import { StackCatalog } from "@/components/kb/StackCatalog";
 import { api, User } from "@/lib/api";
+import { canAccessDogfoodModule } from "@/lib/org-gates";
 import { rememberRecent } from "@/lib/recent";
 import {
   Counterparty,
@@ -68,14 +69,22 @@ function KnowledgeInner() {
     setLoading(true);
     const qs = search ? `?q=${encodeURIComponent(search)}` : "";
     try {
+      const u = await api<User>("/api/v1/auth/me");
+      setUser(u);
+      if (!canAccessDogfoodModule(u, "knowledge")) {
+        setCounterparties([]);
+        setProjects([]);
+        setResources([]);
+        setError("");
+        return;
+      }
+
       const requests: [
-        Promise<User>,
         Promise<Counterparty[]>,
         Promise<Project[]>,
         Promise<Resource[]>,
         Promise<Project[] | null>,
       ] = [
-        api<User>("/api/v1/auth/me"),
         api<Counterparty[]>(`/api/v1/knowledge/counterparties${qs}`),
         api<Project[]>(`/api/v1/knowledge/projects${qs}`),
         api<Resource[]>(`/api/v1/knowledge/resources${qs}`),
@@ -83,7 +92,7 @@ function KnowledgeInner() {
           ? api<Project[]>("/api/v1/knowledge/projects")
           : Promise.resolve(null),
       ];
-      const [u, cps, projsMatched, res, allProjects] = await Promise.all(requests);
+      const [cps, projsMatched, res, allProjects] = await Promise.all(requests);
 
       const byId = new Map<string, Project>();
       for (const p of projsMatched) byId.set(p.id, p);
@@ -96,7 +105,6 @@ function KnowledgeInner() {
         }
       }
 
-      setUser(u);
       setCounterparties(cps);
       setProjects([...byId.values()]);
       setResources(res);
@@ -282,8 +290,19 @@ function KnowledgeInner() {
     })).filter((section) => section.stacks.length > 0);
   }, [filteredStacks]);
 
+  if (user && !canAccessDogfoodModule(user, "knowledge")) {
+    return (
+      <Shell userName={user.name} userModules={user.modules} userRole={user.role}>
+        <div className="people-denied" role="status">
+          <p className="people-denied__title">Только для WorldCash</p>
+          <p className="people-denied__text">База знаний доступна только организации WorldCash.</p>
+        </div>
+      </Shell>
+    );
+  }
+
   return (
-    <Shell userName={user?.name}>
+    <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role}>
       <div className="kb-index">
         {error ? (
           <p className="error" role="alert">

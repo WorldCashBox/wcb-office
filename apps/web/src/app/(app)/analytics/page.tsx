@@ -9,6 +9,7 @@ import {
   YandexOverview,
   YandexSiteAnalytics,
 } from "@/lib/api";
+import { canAccessDogfoodModule } from "@/lib/org-gates";
 import { rememberRecent } from "@/lib/recent";
 
 const DAY_OPTIONS = [7, 14, 30] as const;
@@ -228,7 +229,14 @@ export default function AnalyticsPage() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const load = useCallback(
-    async (showSpinner = true) => {
+    async (showSpinner = true, me?: User | null) => {
+      const actor = me ?? user;
+      if (actor && !canAccessDogfoodModule(actor, "analytics")) {
+        setSites([]);
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
       if (showSpinner) setLoading(true);
       else setRefreshing(true);
       setError("");
@@ -247,7 +255,7 @@ export default function AnalyticsPage() {
         setRefreshing(false);
       }
     },
-    [days],
+    [days, user],
   );
 
   useEffect(() => {
@@ -258,13 +266,25 @@ export default function AnalyticsPage() {
       external: false,
     });
     api<User>("/api/v1/auth/me")
-      .then(setUser)
-      .catch((e) => setError(e.message));
+      .then((u) => {
+        setUser(u);
+        if (canAccessDogfoodModule(u, "analytics")) {
+          load(true, u);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch((e) => {
+        setError(e.message);
+        setLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    if (!user || !canAccessDogfoodModule(user, "analytics")) return;
     load();
-  }, [load]);
+  }, [days]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const siteKeys = sites.map((s) => s.key);
   const selected = sites.find((s) => s.key === selectedKey);
@@ -280,8 +300,19 @@ export default function AnalyticsPage() {
     ? Math.max(...selected.metrika.daily.map((r) => r.visits ?? 0), 0)
     : 0;
 
+  if (user && !canAccessDogfoodModule(user, "analytics")) {
+    return (
+      <Shell userName={user.name} userModules={user.modules} userRole={user.role}>
+        <div className="people-denied" role="status">
+          <p className="people-denied__title">Только для WorldCash</p>
+          <p className="people-denied__text">Аналитика доступна только организации WorldCash.</p>
+        </div>
+      </Shell>
+    );
+  }
+
   return (
-    <Shell userName={user?.name}>
+    <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role}>
       <div className={`an${isRefreshing ? " is-refreshing" : ""}`}>
         <div className="an-top" role="toolbar" aria-label="Период и обновление">
           <div className="an-period" role="group" aria-label="Период">

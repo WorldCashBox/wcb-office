@@ -14,11 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_modules, require_roles
+from app.dependencies import get_current_user, require_modules, require_roles, require_wcb_org_user
 from app.models import Counterparty, FileLink, Project, Resource, StoredFile, User
 from app.schemas import FileLinkCreate, FileOut
 from app.services import audit as audit_svc
 from app.services import files_storage as storage
+from app.tenant_gates import modules_for_org
 
 KB_ENTITY_TYPES = frozenset({"project", "resource", "counterparty"})
 TASK_ENTITY_TYPE = "task_card"
@@ -33,7 +34,11 @@ UUID_RE = re.compile(
 )
 MODULE_GATE = Depends(require_modules("knowledge", "board"))
 
-router = APIRouter(prefix="/files", tags=["files"])
+router = APIRouter(
+    prefix="/files",
+    tags=["files"],
+    dependencies=[Depends(require_wcb_org_user)],
+)
 
 
 class KbEntityBrief(BaseModel):
@@ -79,7 +84,10 @@ def _normalize_write_entity_type(entity_type: str) -> str:
 def _require_write_for_entity(user: User, entity_type: str) -> None:
     """KB attaches stay admin|manager; task_card allows any board user."""
     if _is_task_entity(entity_type):
-        modules = user.modules if isinstance(user.modules, list) else []
+        modules = modules_for_org(
+            user.modules if isinstance(user.modules, list) else [],
+            org_id=user.org_id,
+        )
         if user.role in WRITE_ROLES or "board" in modules:
             return
         raise HTTPException(status_code=403, detail="Forbidden")

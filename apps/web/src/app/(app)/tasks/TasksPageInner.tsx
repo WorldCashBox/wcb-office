@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
+import { canAccessDogfoodModule } from "@/lib/org-gates";
 import { tasksFetch } from "@/lib/tasks/api";
 import { BOARD_ID, type BoardData, type Assignee } from "@/lib/tasks/types";
 import { normalizeCardKind, normalizeMeetingStatus, normalizePriority, sessionFromOfficeUser } from "@/lib/tasks/utils";
@@ -70,6 +71,9 @@ export default function TasksPageInner() {
       try {
         const me = await api<User>("/api/v1/auth/me");
         setUser(me);
+        if (!canAccessDogfoodModule(me, "board")) {
+          return;
+        }
 
         const directory = await api<DirectoryUser[]>("/api/v1/users/directory");
         let syncedUsers: Assignee[] | undefined;
@@ -126,22 +130,25 @@ export default function TasksPageInner() {
     return sessionFromOfficeUser(user);
   }, [user]);
 
-  const allowed = !!user?.modules?.includes("board");
+  const allowed = canAccessDogfoodModule(user, "board");
 
   return (
     <Shell
       title="Задачи"
-      topbarExtra={<TasksViewTabs />}
+      topbarExtra={allowed ? <TasksViewTabs /> : undefined}
       userName={user?.name}
       userModules={user?.modules}
       userRole={user?.role}
     >
       {loading ? (
         <p className="empty-hint">Загружаем задачи…</p>
+      ) : user && !allowed ? (
+        <div className="people-denied" role="status">
+          <p className="people-denied__title">Только для WorldCash</p>
+          <p className="people-denied__text">Задачи доступны только организации WorldCash.</p>
+        </div>
       ) : error ? (
         <p className="error">{error}</p>
-      ) : !allowed ? (
-        <p className="error">Нет доступа к модулю задач</p>
       ) : !board || !sessionUser ? (
         <p className="error">Задачи не найдены</p>
       ) : (

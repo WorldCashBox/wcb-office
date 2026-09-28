@@ -296,6 +296,6 @@ async def notify_users(
 
 
 @router.get("/defaults", response_model=PartnerLeadsSettingsOut)
-async def get_defaults(user: User = Depends(get_current_user)) -> PartnerLeadsSettingsOut:
-    _ = user
+async def get_defaults(user: User = Depends(require_roles("admin"))) -> PartnerLeadsSettingsOut:
+    assert_wcb_org(user)
     return PartnerLeadsSettingsOut(**pl_svc.DEFAULT_SETTINGS)

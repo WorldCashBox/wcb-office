@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_modules, require_org_slug, require_roles
+from app.dependencies import get_current_user, require_modules, require_org_slug, require_roles, require_wcb_org_user
 from app.models import MailingCampaign, MailingList, MailingRecipient, MailingSendLog, User
 from app.services import audit as audit_svc
 from app.services.mailings import (
@@ -26,7 +26,7 @@ from app.services.mailings import accounts as mail_accounts
 router = APIRouter(
     prefix="/mailings",
     tags=["mailings"],
-    dependencies=[Depends(require_modules("mailings"))],
+    dependencies=[Depends(require_modules("mailings")), Depends(require_wcb_org_user)],
 )
 
 WRITE_ROLES = ("admin", "manager")
