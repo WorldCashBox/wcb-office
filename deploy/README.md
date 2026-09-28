@@ -2,10 +2,12 @@
 
 Host: `155.212.132.213` · `office.worldcashbox.ru`
 
-## Автодеплой (по умолчанию)
+## Автодеплой (по умолчанию для ship)
 
 Push в `main` → GitHub Actions → SSH → `deploy/server-deploy.sh`  
 (git fetch/reset + venv/pip + **alembic upgrade** + seed + pm2 api/web).
+
+Политика хаба: `.worldcash/deploy-policy.json` — **ship** (готовая задача → main) vs **park** (уборка/WIP → `wip/…`, не main).
 
 Перед первым деплоем с Alembic на уже живой БД: backup → `scripts/migrations.py check` → `stamp --confirm`. См. [docs/migrations.md](../docs/migrations.md).
 
@@ -13,7 +15,7 @@ Push в `main` → GitHub Actions → SSH → `deploy/server-deploy.sh`
 
 На VPS для `git pull`: `/root/.ssh/github_office` (deploy key read-only на репо).
 
-Opt-out только явно: «без деплоя» / «не пушить».
+Opt-out ship: «без деплоя» / «не пушить».
 
 ## Ручной fallback
 
