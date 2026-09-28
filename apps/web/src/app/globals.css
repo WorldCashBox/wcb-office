@@ -1975,13 +1975,11 @@ html[data-theme="dark"] .auth-shell__grain {
   position: absolute;
   left: 0.02em;
   top: calc(100% + 0.28em);
-  max-width: 18rem;
-  font-size: clamp(1rem, 2.4vw, 1.45rem);
+  font-size: clamp(0.95rem, 2.1vw, 1.35rem);
   font-weight: 700;
   letter-spacing: -0.03em;
-  line-height: 1.2;
-  white-space: normal;
-  text-wrap: balance;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .auth-shell__panel {
@@ -2420,8 +2418,7 @@ html[data-theme="dark"] .auth-shell__panel {
     top: auto;
     display: block;
     margin-top: 0.35em;
-    max-width: 18rem;
-    font-size: clamp(0.9rem, 3.2vw, 1.15rem);
+    font-size: clamp(0.85rem, 2.8vw, 1.1rem);
   }
 
   .auth-shell__bar {
