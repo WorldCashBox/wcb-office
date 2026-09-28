@@ -100,7 +100,7 @@ export function AuthShell({
               <span className="auth-shell__mark auth-shell__mark--brand">
                 {wordmark}
                 <span className="auth-shell__mark auth-shell__mark--tagline">
-                  Рабочее пространство для вашей организации.
+                  Рабочее пространство для вашей организации
                 </span>
               </span>
             </p>
