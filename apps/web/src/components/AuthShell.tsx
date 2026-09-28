@@ -99,13 +99,12 @@ export function AuthShell({
             {children}
           </div>
 
-          <p className="auth-shell__mark auth-shell__mark--product" aria-hidden="true">
-            {product}
-          </p>
-
-          <p className="auth-shell__mark auth-shell__mark--brand" aria-hidden="true">
-            {wordmark}
-          </p>
+          <div className="auth-shell__marks" aria-hidden="true">
+            <p className="auth-shell__mark auth-shell__mark--product">
+              {product}
+              <span className="auth-shell__mark auth-shell__mark--brand">{wordmark}</span>
+            </p>
+          </div>
 
           <div className="auth-shell__cluster" aria-hidden="true">
             <DeskMark />
