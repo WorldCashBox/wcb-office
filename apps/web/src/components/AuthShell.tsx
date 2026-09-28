@@ -5,13 +5,13 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 type AuthShellProps = {
   /** Background product mark (same treatment as wordmark) */
   product?: string;
-  /** Quiet caption above the form */
+  /** Heading caption above the Office mark */
   line: string;
   /** Optional strip above the stage (e.g. demo banner) */
   banner?: ReactNode;
   /** Extra controls in the top bar next to theme toggle */
   barExtra?: ReactNode;
-  /** Giant muted brand mark under the form */
+  /** Giant muted brand mark under Office */
   wordmark?: string;
   children: ReactNode;
 };
@@ -66,7 +66,7 @@ export function AuthShell({
   line,
   banner,
   barExtra,
-  wordmark = "WorldCash",
+  wordmark = "WorldCashBox",
   children,
 }: AuthShellProps) {
   return (
@@ -93,14 +93,13 @@ export function AuthShell({
 
       <main className="auth-shell__stage">
         <div className="auth-shell__anchor">
-          <p className="auth-shell__caption">{line}</p>
-
           <div id="auth-content" className="auth-shell__panel">
             {children}
           </div>
 
-          <div className="auth-shell__marks" aria-hidden="true">
-            <p className="auth-shell__mark auth-shell__mark--product">
+          <div className="auth-shell__aside">
+            <p className="auth-shell__caption">{line}</p>
+            <p className="auth-shell__mark auth-shell__mark--product" aria-hidden="true">
               {product}
               <span className="auth-shell__mark auth-shell__mark--brand">{wordmark}</span>
             </p>
