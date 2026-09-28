@@ -1936,7 +1936,19 @@ html[data-theme="dark"] .auth-shell__grain {
   right: calc(100% + clamp(0.75rem, 2vw, 1.5rem));
   top: calc(50% + 2.75rem);
   z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.12rem;
   pointer-events: none;
+}
+
+.auth-shell__brand-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.18em;
+  font-size: clamp(4.25rem, 13vw, 7.5rem);
 }
 
 .auth-shell__cluster {
@@ -1951,8 +1963,8 @@ html[data-theme="dark"] .auth-shell__grain {
 .auth-shell__mark {
   margin: 0;
   font-weight: 800;
-  letter-spacing: -0.045em;
-  line-height: 0.78;
+  letter-spacing: -0.04em;
+  line-height: 0.9;
   color: color-mix(in srgb, var(--login-ink) 9%, transparent);
   white-space: nowrap;
   user-select: none;
@@ -1960,26 +1972,18 @@ html[data-theme="dark"] .auth-shell__grain {
 }
 
 .auth-shell__mark--product {
-  position: relative;
   font-size: clamp(5rem, 14vw, 8.5rem);
 }
 
 .auth-shell__mark--brand {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 0.15em);
-  font-size: clamp(4.25rem, 13vw, 7.5rem);
+  font-size: 1em;
 }
 
 .auth-shell__mark--tagline {
-  position: absolute;
-  left: 0;
-  top: calc(100% + 0.22em);
   font-size: 0.3em;
   font-weight: 700;
   letter-spacing: -0.028em;
-  line-height: 1;
-  white-space: nowrap;
+  line-height: 1.05;
 }
 
 .auth-shell__panel {
@@ -2366,8 +2370,8 @@ html[data-theme="dark"] .auth-shell__panel {
     font-size: clamp(4rem, 12vw, 6.5rem);
   }
 
-  .auth-shell__mark--brand {
-    font-size: clamp(4.25rem, 14vw, 7rem);
+  .auth-shell__brand-stack {
+    font-size: clamp(4rem, 12vw, 6.5rem);
   }
 }
 
@@ -2391,6 +2395,10 @@ html[data-theme="dark"] .auth-shell__panel {
     order: -1;
   }
 
+  .auth-shell__brand-stack {
+    font-size: clamp(2.75rem, 14vw, 4.5rem);
+  }
+
   .auth-shell__cluster {
     position: relative;
     left: auto;
@@ -2401,24 +2409,6 @@ html[data-theme="dark"] .auth-shell__panel {
 
   .auth-shell__mark--product {
     font-size: clamp(3.25rem, 18vw, 5rem);
-  }
-
-  .auth-shell__mark--brand {
-    position: relative;
-    left: auto;
-    top: auto;
-    display: block;
-    margin-top: 0.3em;
-    font-size: clamp(2.75rem, 14vw, 4.5rem);
-  }
-
-  .auth-shell__mark--tagline {
-    position: relative;
-    left: auto;
-    top: auto;
-    display: block;
-    margin-top: 0.35em;
-    font-size: clamp(0.85rem, 2.8vw, 1.1rem);
   }
 
   .auth-shell__bar {
@@ -2450,8 +2440,7 @@ html[data-theme="dark"] .auth-shell__panel {
     display: none;
   }
 
-  .auth-shell__mark--product,
-  .auth-shell__mark--brand {
+  .auth-shell__brand-stack {
     font-size: clamp(2.5rem, 14vw, 3.75rem);
   }
 

@@ -95,15 +95,13 @@ export function AuthShell({
           </div>
 
           <div className="auth-shell__marks" aria-hidden="true">
-            <p className="auth-shell__mark auth-shell__mark--product">
-              {product}
-              <span className="auth-shell__mark auth-shell__mark--brand">
-                {wordmark}
-                <span className="auth-shell__mark auth-shell__mark--tagline">
-                  Рабочее пространство для вашей организации
-                </span>
-              </span>
-            </p>
+            <p className="auth-shell__mark auth-shell__mark--product">{product}</p>
+            <div className="auth-shell__brand-stack">
+              <p className="auth-shell__mark auth-shell__mark--brand">{wordmark}</p>
+              <p className="auth-shell__mark auth-shell__mark--tagline">
+                Рабочее пространство для вашей организации
+              </p>
+            </div>
           </div>
 
           <div className="auth-shell__cluster" aria-hidden="true">
