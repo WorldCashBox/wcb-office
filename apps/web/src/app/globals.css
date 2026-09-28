@@ -1804,8 +1804,8 @@ html[data-theme="dark"] .auth-shell__grain {
 
 .auth-shell__desk {
   display: block;
-  width: min(22vw, 15rem);
-  max-width: 240px;
+  width: min(34vw, 22rem);
+  max-width: 360px;
   height: auto;
   flex-shrink: 0;
   opacity: 0.55;
@@ -1905,62 +1905,69 @@ html[data-theme="dark"] .auth-shell__grain {
   z-index: 1;
   flex: 1 1 auto;
   display: grid;
-  place-items: center;
-  width: 100%;
-  padding-block: clamp(4.75rem, 11vh, 7rem) clamp(4rem, 10vh, 6rem);
+  grid-template-columns: minmax(0, 1.15fr) minmax(18rem, 24rem);
+  align-items: center;
+  gap: clamp(1.5rem, 4.5vw, 3.75rem);
+  width: min(100%, 68rem);
+  margin: 0 auto;
+  padding-block: clamp(4.75rem, 10vh, 6.5rem) clamp(5.5rem, 12vh, 8rem);
 }
 
-.auth-shell__anchor {
+.auth-shell__story {
   position: relative;
-  z-index: 1;
-  width: min(24rem, 100%);
-}
-
-.auth-shell__side {
-  position: absolute;
-  right: calc(100% + clamp(1rem, 3vw, 2.25rem));
-  top: 50%;
-  transform: translateY(-50%);
+  z-index: 0;
   display: flex;
   align-items: center;
-  gap: clamp(0.85rem, 2vw, 1.5rem);
-  pointer-events: none;
+  gap: clamp(1rem, 2.5vw, 1.75rem);
+  min-width: 0;
+  padding-left: clamp(0rem, 1vw, 0.5rem);
 }
 
-.auth-shell__caption {
+.auth-shell__story-deco {
+  flex-shrink: 0;
+}
+
+.auth-shell__story-copy {
   position: relative;
-  z-index: 1;
-  margin: 0 auto 0.85rem;
+  z-index: 0;
+  min-width: 0;
   max-width: 22rem;
-  font-size: 0.9375rem;
+}
+
+.auth-shell__product {
+  margin: 0 0 0.85rem;
+  font-size: clamp(2.75rem, 6vw, 4.5rem);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 0.92;
+  color: color-mix(in srgb, var(--login-ink) 58%, var(--login-lime-deep));
+  text-wrap: balance;
+}
+
+.auth-shell__line {
+  margin: 0;
+  max-width: 17rem;
+  font-size: 1.05rem;
   font-weight: 500;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--login-muted);
   text-wrap: pretty;
-  text-align: center;
 }
 
-.auth-shell__mark {
+.auth-shell__wordmark {
+  position: absolute;
+  left: 0;
+  top: calc(100% + clamp(2.5rem, 8vh, 4.5rem));
+  z-index: 0;
   margin: 0;
+  font-size: clamp(4.75rem, 15vw, 9rem);
   font-weight: 800;
   letter-spacing: -0.045em;
   line-height: 0.78;
   color: color-mix(in srgb, var(--login-ink) 9%, transparent);
+  white-space: nowrap;
   user-select: none;
   pointer-events: none;
-  white-space: nowrap;
-}
-
-.auth-shell__mark--product {
-  position: static;
-  font-size: clamp(4.25rem, 12vw, 7.5rem);
-}
-
-.auth-shell__mark--brand {
-  position: absolute;
-  left: -0.12em;
-  top: calc(100% + 0.15rem);
-  font-size: clamp(3.25rem, 11vw, 6.5rem);
 }
 
 .auth-shell__panel {
@@ -2311,46 +2318,51 @@ html[data-theme="dark"] .auth-shell__panel {
 
 @media (max-width: 1100px) {
   .auth-shell__desk {
-    width: min(18vw, 11rem);
+    width: min(28vw, 16rem);
   }
 
-  .auth-shell__mark--product {
-    font-size: clamp(3.5rem, 10vw, 5.5rem);
+  .auth-shell__product {
+    font-size: clamp(2.4rem, 5.5vw, 3.5rem);
   }
 
-  .auth-shell__mark--brand {
-    font-size: clamp(2.75rem, 10vw, 5rem);
+  .auth-shell__wordmark {
+    font-size: clamp(4rem, 13vw, 7rem);
   }
 }
 
 @media (max-width: 900px) {
-  .auth-shell__side {
-    right: auto;
-    left: 0;
-    top: auto;
-    bottom: calc(100% + 0.85rem);
-    transform: none;
-    width: max-content;
-    max-width: min(100%, 22rem);
+  .auth-shell__stage {
+    grid-template-columns: 1fr;
+    align-content: center;
+    gap: 1.75rem;
+    padding-block: clamp(4.5rem, 10vh, 6rem) clamp(5rem, 12vh, 7rem);
+  }
+
+  .auth-shell__story {
+    order: -1;
   }
 
   .auth-shell__desk {
-    width: 7.5rem;
-    opacity: 0.4;
+    width: min(42vw, 12rem);
+    opacity: 0.45;
   }
 
-  .auth-shell__mark--product {
-    font-size: clamp(3rem, 14vw, 4.5rem);
+  .auth-shell__product {
+    font-size: clamp(2.25rem, 9vw, 3rem);
+  }
+
+  .auth-shell__wordmark {
+    position: relative;
+    top: auto;
+    left: auto;
+    margin-top: 1.25rem;
+    font-size: clamp(3.25rem, 18vw, 5.5rem);
   }
 
   .auth-shell__bar {
     top: 0.85rem;
     left: 0.85rem;
     right: 0.85rem;
-  }
-
-  .auth-shell__stage {
-    padding-block: clamp(6.5rem, 14vh, 8rem) clamp(5rem, 12vh, 7rem);
   }
 }
 
@@ -2376,8 +2388,8 @@ html[data-theme="dark"] .auth-shell__panel {
     display: none;
   }
 
-  .auth-shell__mark--brand {
-    font-size: clamp(2.4rem, 16vw, 4rem);
+  .auth-shell__wordmark {
+    font-size: clamp(2.75rem, 16vw, 4.25rem);
   }
 }
 
