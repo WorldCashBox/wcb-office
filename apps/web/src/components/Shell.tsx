@@ -14,12 +14,12 @@ import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken } from "@/lib/api";
 import {
   AppShell,
+  TopbarAccount,
   type AppShellLinkProps,
   type AppShellNavItem,
 } from "@/components/wcb-shell";
 import { BrandLockup } from "@/components/BrandLockup";
 import { NotificationBell } from "@/components/NotificationBell";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import {
   IconAnalytics,
   IconAudit,
@@ -366,27 +366,21 @@ function ShellRoot({
         sidebarLabel="Навигация офиса"
         linkComponent={SoftLink}
         topbarEnd={
-          <>
-            {demoMode ? (
-              <span className="demo-badge" title="Учебные данные · не для реальной работы">
-                Демо
-              </span>
-            ) : null}
-            <ThemeToggle />
-            <NotificationBell />
-            {displayName ? (
-              <Link
-                href="/profile"
-                className={`topbar-user__name${pathname.startsWith("/profile") ? " is-active" : ""}`}
-                title="Профиль"
-              >
-                {displayName}
-              </Link>
-            ) : null}
-            <button type="button" className="btn" onClick={logout}>
-              Выйти
-            </button>
-          </>
+          <TopbarAccount
+            displayName={displayName}
+            profileHref="/profile"
+            profileActive={pathname.startsWith("/profile")}
+            themeStorageKey="wcb_office_theme"
+            onLogout={logout}
+            leading={
+              demoMode ? (
+                <span className="demo-badge" title="Учебные данные · не для реальной работы">
+                  Демо
+                </span>
+              ) : null
+            }
+            extra={<NotificationBell />}
+          />
         }
       >
         {children}
