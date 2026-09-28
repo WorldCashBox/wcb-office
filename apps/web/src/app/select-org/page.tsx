@@ -226,6 +226,9 @@ function SelectOrgForm() {
         </button>
 
         <p className="auth-shell__links">
+          <button type="button" className="auth-shell__text-btn" onClick={onLogout} disabled={busy}>
+            Выйти
+          </button>
           <button
             type="button"
             className="auth-shell__text-btn"
@@ -236,9 +239,6 @@ function SelectOrgForm() {
             }}
           >
             Создать организацию
-          </button>
-          <button type="button" className="auth-shell__text-btn" onClick={onLogout} disabled={busy}>
-            Выйти
           </button>
           <Link href="/profile">Профиль</Link>
         </p>
