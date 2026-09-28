@@ -5,7 +5,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 type AuthShellProps = {
   /** Background product mark (same treatment as wordmark) */
   product?: string;
-  /** Heading caption above the Office mark */
+  /** Quiet line above the Office mark */
   line: string;
   /** Optional strip above the stage (e.g. demo banner) */
   banner?: ReactNode;
@@ -97,7 +97,7 @@ export function AuthShell({
             {children}
           </div>
 
-          <div className="auth-shell__aside">
+          <div className="auth-shell__marks">
             <p className="auth-shell__caption">{line}</p>
             <p className="auth-shell__mark auth-shell__mark--product" aria-hidden="true">
               {product}
