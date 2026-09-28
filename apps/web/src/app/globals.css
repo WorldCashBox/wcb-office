@@ -1730,7 +1730,7 @@ a.card-btn {
   display: flex;
   flex-direction: column;
   padding: clamp(1rem, 2.5vw, 1.75rem);
-  overflow: clip;
+  overflow: hidden;
   color: var(--login-ink);
   background: var(--login-paper);
 }
@@ -1804,8 +1804,8 @@ html[data-theme="dark"] .auth-shell__grain {
 
 .auth-shell__desk {
   display: block;
-  width: min(34vw, 22rem);
-  max-width: 360px;
+  width: min(30vw, 20rem);
+  max-width: 320px;
   height: auto;
   flex-shrink: 0;
   opacity: 0.55;
@@ -1900,27 +1900,38 @@ html[data-theme="dark"] .auth-shell__grain {
   color: var(--login-lime-deep);
 }
 
+/* Confirmed composition:
+   [desk][Office........]
+         [line]
+         [  FORM  ]  ← viewport center
+   [WorldCash............→ under form]
+*/
 .auth-shell__stage {
   position: relative;
   z-index: 1;
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(18rem, 24rem);
-  align-items: center;
-  gap: clamp(1.5rem, 4.5vw, 3.75rem);
-  width: min(100%, 68rem);
-  margin: 0 auto;
+  place-items: center;
+  width: 100%;
   padding-block: clamp(4.75rem, 10vh, 6.5rem) clamp(5.5rem, 12vh, 8rem);
 }
 
-.auth-shell__story {
+.auth-shell__anchor {
   position: relative;
+  z-index: 1;
+  width: min(24rem, 100%);
+}
+
+.auth-shell__story {
+  position: absolute;
+  right: calc(100% + clamp(1.25rem, 3vw, 2.5rem));
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 0;
   display: flex;
   align-items: center;
   gap: clamp(1rem, 2.5vw, 1.75rem);
-  min-width: 0;
-  padding-left: clamp(0rem, 1vw, 0.5rem);
+  pointer-events: none;
 }
 
 .auth-shell__story-deco {
@@ -1931,7 +1942,12 @@ html[data-theme="dark"] .auth-shell__grain {
   position: relative;
   z-index: 0;
   min-width: 0;
-  max-width: 22rem;
+  max-width: 20rem;
+  pointer-events: none;
+}
+
+.auth-shell__story-copy .auth-shell__line {
+  pointer-events: auto;
 }
 
 .auth-shell__product {
@@ -1954,13 +1970,14 @@ html[data-theme="dark"] .auth-shell__grain {
   text-wrap: pretty;
 }
 
+/* Same left edge as Office; size runs under the centered form */
 .auth-shell__wordmark {
   position: absolute;
   left: 0;
-  top: calc(100% + clamp(2.5rem, 8vh, 4.5rem));
+  top: clamp(11rem, 34vh, 18rem);
   z-index: 0;
   margin: 0;
-  font-size: clamp(4.75rem, 15vw, 9rem);
+  font-size: clamp(5rem, 16vw, 9rem);
   font-weight: 800;
   letter-spacing: -0.045em;
   line-height: 0.78;
@@ -2318,7 +2335,7 @@ html[data-theme="dark"] .auth-shell__panel {
 
 @media (max-width: 1100px) {
   .auth-shell__desk {
-    width: min(28vw, 16rem);
+    width: min(24vw, 14rem);
   }
 
   .auth-shell__product {
@@ -2326,24 +2343,33 @@ html[data-theme="dark"] .auth-shell__panel {
   }
 
   .auth-shell__wordmark {
-    font-size: clamp(4rem, 13vw, 7rem);
+    font-size: clamp(4.25rem, 14vw, 7rem);
+    top: clamp(10rem, 32vh, 16rem);
   }
 }
 
 @media (max-width: 900px) {
   .auth-shell__stage {
-    grid-template-columns: 1fr;
-    align-content: center;
-    gap: 1.75rem;
-    padding-block: clamp(4.5rem, 10vh, 6rem) clamp(5rem, 12vh, 7rem);
+    padding-block: clamp(5.5rem, 12vh, 7rem) clamp(5rem, 12vh, 7rem);
   }
 
   .auth-shell__story {
-    order: -1;
+    position: relative;
+    right: auto;
+    top: auto;
+    transform: none;
+    margin: 0 0 1.5rem;
+    max-width: 22rem;
+  }
+
+  .auth-shell__anchor {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .auth-shell__desk {
-    width: min(42vw, 12rem);
+    width: min(40vw, 11rem);
     opacity: 0.45;
   }
 
@@ -2353,9 +2379,9 @@ html[data-theme="dark"] .auth-shell__panel {
 
   .auth-shell__wordmark {
     position: relative;
-    top: auto;
     left: auto;
-    margin-top: 1.25rem;
+    top: auto;
+    margin-top: 1rem;
     font-size: clamp(3.25rem, 18vw, 5.5rem);
   }
 

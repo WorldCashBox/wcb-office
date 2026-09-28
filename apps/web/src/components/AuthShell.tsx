@@ -11,7 +11,7 @@ type AuthShellProps = {
   banner?: ReactNode;
   /** Extra controls in the top bar next to theme toggle */
   barExtra?: ReactNode;
-  /** Giant muted brand mark under the form, left-aligned with product */
+  /** Giant muted brand mark; left-aligned with product, runs under the form */
   wordmark?: string;
   children: ReactNode;
 };
@@ -92,23 +92,25 @@ export function AuthShell({
       </header>
 
       <main className="auth-shell__stage">
-        <div className="auth-shell__story">
-          <div className="auth-shell__story-deco" aria-hidden="true">
-            <DeskMark />
+        <div className="auth-shell__anchor">
+          <div className="auth-shell__story">
+            <div className="auth-shell__story-deco" aria-hidden="true">
+              <DeskMark />
+            </div>
+            <div className="auth-shell__story-copy">
+              <p className="auth-shell__product" aria-hidden="true">
+                {product}
+              </p>
+              <p className="auth-shell__line">{line}</p>
+              <p className="auth-shell__wordmark" aria-hidden="true">
+                {wordmark}
+              </p>
+            </div>
           </div>
-          <div className="auth-shell__story-copy">
-            <p className="auth-shell__product" aria-hidden="true">
-              {product}
-            </p>
-            <p className="auth-shell__line">{line}</p>
-            <p className="auth-shell__wordmark" aria-hidden="true">
-              {wordmark}
-            </p>
-          </div>
-        </div>
 
-        <div id="auth-content" className="auth-shell__panel">
-          {children}
+          <div id="auth-content" className="auth-shell__panel">
+            {children}
+          </div>
         </div>
       </main>
     </div>
