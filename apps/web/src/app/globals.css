@@ -1973,11 +1973,11 @@ html[data-theme="dark"] .auth-shell__grain {
 
 .auth-shell__mark--tagline {
   position: absolute;
-  left: 0.02em;
-  top: calc(100% + 0.28em);
-  font-size: clamp(0.95rem, 2.1vw, 1.35rem);
+  left: 0;
+  top: calc(100% + 0.22em);
+  font-size: 0.3em;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.028em;
   line-height: 1;
   white-space: nowrap;
 }
