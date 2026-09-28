@@ -30,7 +30,7 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <AuthShell product="Офис" line="Восстановим доступ по ссылке на почту.">
+    <AuthShell product="Office" line="Восстановим доступ по ссылке на почту.">
       {done ? (
         <>
           <div className="auth-shell__panel-head">

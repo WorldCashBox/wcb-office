@@ -45,7 +45,7 @@ function InviteForm() {
   }
 
   return (
-    <AuthShell product="Офис" line="Вас пригласили в организацию команды.">
+    <AuthShell product="Office" line="Вас пригласили в организацию команды.">
       <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Приглашение</h1>

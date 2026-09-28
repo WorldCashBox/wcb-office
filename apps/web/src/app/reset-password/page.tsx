@@ -38,7 +38,7 @@ function ResetForm() {
   }
 
   return (
-    <AuthShell product="Офис" line="Задайте новый пароль для входа.">
+    <AuthShell product="Office" line="Задайте новый пароль для входа.">
       <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Новый пароль</h1>

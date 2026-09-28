@@ -95,7 +95,7 @@ function LoginForm() {
 
   return (
     <AuthShell
-      product={demoMode ? "Демо" : "Офис"}
+      product={demoMode ? "Demo" : "Office"}
       line={
         demoMode
           ? "Учебные данные: выберите роль или войдите вручную."

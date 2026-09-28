@@ -62,7 +62,7 @@ function DeskMark() {
 }
 
 export function AuthShell({
-  product = "Офис",
+  product = "Office",
   line,
   banner,
   barExtra,
@@ -79,7 +79,6 @@ export function AuthShell({
         <div className="auth-shell__wash" />
         <div className="auth-shell__rake" />
         <div className="auth-shell__grain" />
-        <DeskMark />
       </div>
 
       {banner ? <div className="auth-shell__banner">{banner}</div> : null}
@@ -94,9 +93,10 @@ export function AuthShell({
 
       <main className="auth-shell__stage">
         <div className="auth-shell__anchor">
-          <p className="auth-shell__mark auth-shell__mark--product" aria-hidden="true">
-            {product}
-          </p>
+          <div className="auth-shell__side" aria-hidden="true">
+            <DeskMark />
+            <p className="auth-shell__mark auth-shell__mark--product">{product}</p>
+          </div>
 
           <p className="auth-shell__caption">{line}</p>
 
