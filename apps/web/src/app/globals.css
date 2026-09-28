@@ -29,6 +29,9 @@
 
   /* Mild figure tracking for Onest (default is proportional-nums) */
   --tracking-nums: -0.02em;
+
+  /* next/font injects --font-onest; keep system fallbacks for first paint */
+  --font: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
 }
 
 html[data-theme="dark"] {
@@ -1938,8 +1941,16 @@ html[data-theme="dark"] .auth-shell__grain {
   top: calc(50% + 2.75rem);
   z-index: 0;
   pointer-events: none;
-  /* Flatten glyphs, then fade once — light tint without darker overlaps. */
+  /* Hidden until fonts-ready — avoids fallback→Onest flash on the watermark. */
+  opacity: 0;
+}
+
+html.fonts-ready .auth-shell__marks {
   opacity: 0.09;
+}
+
+html[data-theme="dark"].fonts-ready .auth-shell__marks {
+  opacity: 1;
 }
 
 .auth-shell__cluster {
@@ -1961,10 +1972,6 @@ html[data-theme="dark"] .auth-shell__grain {
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
-}
-
-html[data-theme="dark"] .auth-shell__marks {
-  opacity: 1;
 }
 
 html[data-theme="dark"] .auth-shell__mark {
