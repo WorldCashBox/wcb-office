@@ -7,6 +7,7 @@ from app.database import get_db
 from app.models import User
 from app.security import access_cookie_name, decode_token
 from app.tenant import maybe_log_dual_read
+from app.tenant_gates import modules_for_org
 
 security = HTTPBearer(auto_error=False)
 
@@ -70,10 +71,13 @@ def require_roles(*roles: str):
 
 
 def require_modules(*module_ids: str):
-    """User must have at least one of the listed modules."""
+    """User must have at least one of the listed modules (after org gates)."""
 
     async def _dep(user: User = Depends(get_current_user)) -> User:
-        allowed = user.modules if isinstance(user.modules, list) else []
+        allowed = modules_for_org(
+            user.modules if isinstance(user.modules, list) else [],
+            org_id=user.org_id,
+        )
         if not set(module_ids) & set(allowed):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
