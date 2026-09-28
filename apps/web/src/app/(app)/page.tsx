@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, ModuleItem, User } from "@/lib/api";
@@ -13,6 +13,19 @@ const LOCAL_MODULES: Record<string, string> = {
   board: "/tasks",
 };
 
+/** Nav/ops paths that must not surface for non-wcb orgs (even via «Недавнее»). */
+const WCB_ONLY_RECENT_PREFIXES = [
+  "/kb",
+  "/tasks",
+  "/board",
+  "/finance",
+  "/partner-leads",
+  "/audit",
+  "/analytics",
+  "/mailings",
+  "/platform",
+];
+
 function moduleHref(m: ModuleItem) {
   if (LOCAL_MODULES[m.id]) return LOCAL_MODULES[m.id];
   return m.base_url + (m.menu_path === "/" ? "" : m.menu_path);
@@ -20,6 +33,18 @@ function moduleHref(m: ModuleItem) {
 
 function isExternal(m: ModuleItem) {
   return !(m.id in LOCAL_MODULES);
+}
+
+function recentAllowed(item: RecentItem, orgId: string, moduleIds: Set<string>) {
+  if (orgId === "wcb") return true;
+  const href = (item.href || "").trim();
+  if (WCB_ONLY_RECENT_PREFIXES.some((p) => href === p || href.startsWith(`${p}/`) || href.startsWith(`${p}?`))) {
+    return false;
+  }
+  if (item.id && LOCAL_MODULES[item.id] && !moduleIds.has(item.id)) {
+    return false;
+  }
+  return true;
 }
 
 export default function HomePage() {
@@ -32,15 +57,20 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    setRecent(readRecent());
     Promise.all([api<User>("/api/v1/auth/me"), api<ModuleItem[]>("/api/v1/modules")])
       .then(([u, m]) => {
         setUser(u);
         setModules(m);
+        const ids = new Set(m.map((x) => x.id));
+        const orgId = (u.org_id || "").trim();
+        setRecent(readRecent().filter((r) => recentAllowed(r, orgId, ids)));
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
+
+  const moduleIds = useMemo(() => new Set(modules.map((m) => m.id)), [modules]);
+  const canUseKnowledge = moduleIds.has("knowledge");
 
   function openModule(m: ModuleItem) {
     const href = moduleHref(m);
@@ -51,7 +81,7 @@ export default function HomePage() {
       href,
       external,
     });
-    setRecent(readRecent());
+    setRecent(readRecent().filter((r) => recentAllowed(r, user?.org_id || "", moduleIds)));
     if (external) {
       window.open(href, "_blank", "noopener,noreferrer");
     } else {
@@ -61,6 +91,7 @@ export default function HomePage() {
 
   function onSearch(e: FormEvent) {
     e.preventDefault();
+    if (!canUseKnowledge) return;
     const query = q.trim();
     rememberRecent({
       id: "knowledge",
@@ -83,22 +114,24 @@ export default function HomePage() {
           {greetName ? `, ${greetName}` : ""}
         </p>
 
-        <form className="dash-search" onSubmit={onSearch} role="search">
-          <label className="visually-hidden" htmlFor="dash-q">
-            Поиск в техкартах
-          </label>
-          <input
-            id="dash-q"
-            className="input"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Найти в базе: Beget, партнёр, бот…"
-            autoComplete="off"
-          />
-          <button className="btn btn-primary" type="submit">
-            В базу
-          </button>
-        </form>
+        {canUseKnowledge ? (
+          <form className="dash-search" onSubmit={onSearch} role="search">
+            <label className="visually-hidden" htmlFor="dash-q">
+              Поиск в техкартах
+            </label>
+            <input
+              id="dash-q"
+              className="input"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Найти в базе: Beget, партнёр, бот…"
+              autoComplete="off"
+            />
+            <button className="btn btn-primary" type="submit">
+              В базу
+            </button>
+          </form>
+        ) : null}
 
         {error ? <p className="error">{error}</p> : null}
 
