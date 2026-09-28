@@ -1946,10 +1946,15 @@ html[data-theme="dark"] .auth-shell__grain {
 }
 
 html.fonts-ready .auth-shell__marks {
+  opacity: 1;
+}
+
+.auth-shell__marks-ink {
+  position: relative;
   opacity: 0.09;
 }
 
-html[data-theme="dark"].fonts-ready .auth-shell__marks {
+html[data-theme="dark"] .auth-shell__marks-ink {
   opacity: 1;
 }
 
@@ -1986,21 +1991,15 @@ html[data-theme="dark"] .auth-shell__mark {
 .auth-shell__logo {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 0.12em);
+  top: 0;
+  transform: translateY(calc(-100% - 0.12em));
   display: block;
   width: 100%;
+  height: auto;
   aspect-ratio: 1;
-  background-color: currentColor;
-  -webkit-mask-image: url("/brand/logo-icon.png");
-  -webkit-mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  -webkit-mask-mode: luminance;
-  mask-image: url("/brand/logo-icon.png");
-  mask-size: contain;
-  mask-repeat: no-repeat;
-  mask-position: center;
-  mask-mode: luminance;
+  object-fit: contain;
+  /* Knock out the PNG's black plate; keep original lime bars. */
+  mix-blend-mode: lighten;
   pointer-events: none;
   user-select: none;
 }

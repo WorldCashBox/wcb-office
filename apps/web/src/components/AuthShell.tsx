@@ -95,16 +95,25 @@ export function AuthShell({
           </div>
 
           <div className="auth-shell__marks" aria-hidden="true">
-            <p className="auth-shell__mark auth-shell__mark--product">
-              <span className="auth-shell__logo" aria-hidden="true" />
-              {product}
-              <span className="auth-shell__mark auth-shell__mark--brand">
-                {wordmark}
-                <span className="auth-shell__mark auth-shell__mark--tagline">
-                  Рабочее пространство для вашей организации
+            <img
+              className="auth-shell__logo"
+              src="/brand/logo-icon.png"
+              alt=""
+              width={240}
+              height={240}
+              decoding="async"
+            />
+            <div className="auth-shell__marks-ink">
+              <p className="auth-shell__mark auth-shell__mark--product">
+                {product}
+                <span className="auth-shell__mark auth-shell__mark--brand">
+                  {wordmark}
+                  <span className="auth-shell__mark auth-shell__mark--tagline">
+                    Рабочее пространство для вашей организации
+                  </span>
                 </span>
-              </span>
-            </p>
+              </p>
+            </div>
           </div>
         </div>
 
