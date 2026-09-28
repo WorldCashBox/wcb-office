@@ -1942,11 +1942,12 @@ html[data-theme="dark"] .auth-shell__grain {
 
 .auth-shell__caption {
   position: absolute;
-  left: 0.04em;
-  bottom: calc(100% + 0.7rem);
+  left: auto;
+  right: 0;
+  bottom: calc(100% + 0.55rem);
   margin: 0;
-  width: max(14rem, 100%);
-  max-width: 15.5rem;
+  width: max-content;
+  max-width: 14.5rem;
   font-size: 1.05rem;
   font-weight: 650;
   letter-spacing: -0.025em;
