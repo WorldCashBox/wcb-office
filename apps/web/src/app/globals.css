@@ -1989,10 +1989,18 @@ html[data-theme="dark"] .auth-shell__mark {
   bottom: calc(100% + 0.12em);
   display: block;
   width: 100%;
-  height: auto;
   aspect-ratio: 1;
-  overflow: visible;
-  color: inherit;
+  background-color: currentColor;
+  -webkit-mask-image: url("/brand/logo-icon.png");
+  -webkit-mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-mode: luminance;
+  mask-image: url("/brand/logo-icon.png");
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-mode: luminance;
   pointer-events: none;
   user-select: none;
 }
