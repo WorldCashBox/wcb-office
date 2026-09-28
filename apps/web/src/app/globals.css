@@ -1807,11 +1807,7 @@ html[data-theme="dark"] .auth-shell__grain {
 }
 
 .auth-shell__bar .brand-lockup {
-  color: var(--login-ink);
-}
-
-.auth-shell__bar .brand-lockup__subtitle {
-  color: var(--login-muted);
+  color: inherit;
 }
 
 .auth-shell__bar-actions {
