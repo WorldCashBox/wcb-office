@@ -7621,7 +7621,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 }
 
 .demo-role-card__hint {
-  color: var(--login-muted, var(--muted));
+  color: var(--muted);
   font-size: 0.8rem;
   font-weight: 500;
 }
