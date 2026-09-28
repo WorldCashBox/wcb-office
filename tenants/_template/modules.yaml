@@ -1,5 +1,5 @@
-# Шаблон модулей для клиентского тенанта (без internal_only).
-# board/content/chat пока не sellable: нет tenant isolation (общие данные WCB).
+﻿# Шаблон модулей для клиентского тенанта (без internal_only).
+# content/chat пока не sellable: нет tenant isolation.
 modules:
   - id: sites
     name: Sites
@@ -7,4 +7,10 @@ modules:
     base_url: https://sites.example.com
     menu_path: /
     description: WCB Sites CMS — контент и релизы сайтов
+  - id: board
+    name: Задачи
+    sku: sellable
+    base_url: https://office.worldcashbox.ru
+    menu_path: /tasks
+    description: Канбан-доска организации
   # CRM core modules добавляются позже (contacts, deals)

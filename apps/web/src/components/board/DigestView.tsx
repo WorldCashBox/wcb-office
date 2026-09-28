@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { tasksFetch } from "@/lib/tasks/api";
 import type { ActivityItem } from "@/lib/tasks/types";
-import { BOARD_ID } from "@/lib/tasks/types";
 import {
   addLocalDays,
   dayBoundsUnix,
@@ -63,7 +62,7 @@ function DigestRow({
 }
 
 export function DigestView() {
-  const { selectCard } = useBoard();
+  const { board, selectCard } = useBoard();
   const [day, setDay] = useState(() => startOfLocalDay(new Date()));
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,7 +73,7 @@ export function DigestView() {
     setError("");
     const { since, until } = dayBoundsUnix(target);
     const params = new URLSearchParams({
-      boardId: BOARD_ID,
+      boardId: board.id,
       since: String(since),
       until: String(until),
       limit: "200",
@@ -92,7 +91,7 @@ export function DigestView() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [board.id]);
 
   useEffect(() => {
     void load(day);

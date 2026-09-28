@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
-import { canAccessDogfoodModule } from "@/lib/org-gates";
+import { hasModule } from "@/lib/org-gates";
 import { tasksFetch } from "@/lib/tasks/api";
-import { BOARD_ID, type BoardData, type Assignee } from "@/lib/tasks/types";
+import type { BoardData, Assignee } from "@/lib/tasks/types";
 import { normalizeCardKind, normalizeMeetingStatus, normalizePriority, sessionFromOfficeUser } from "@/lib/tasks/utils";
 import { BoardProvider } from "@/components/board/BoardProvider";
 import { BoardApp } from "@/components/board/BoardApp";
@@ -71,7 +71,7 @@ export default function TasksPageInner() {
       try {
         const me = await api<User>("/api/v1/auth/me");
         setUser(me);
-        if (!canAccessDogfoodModule(me, "board")) {
+        if (!hasModule(me, "board")) {
           return;
         }
 
@@ -98,7 +98,7 @@ export default function TasksPageInner() {
           console.warn("Tasks users/sync error", syncErr);
         }
 
-        const boardRes = await tasksFetch(`boards/${BOARD_ID}`);
+        const boardRes = await tasksFetch("boards/current");
         if (!boardRes.ok) {
           const text = await boardRes.text();
           const short =
@@ -130,7 +130,7 @@ export default function TasksPageInner() {
     return sessionFromOfficeUser(user);
   }, [user]);
 
-  const allowed = canAccessDogfoodModule(user, "board");
+  const allowed = hasModule(user, "board");
 
   return (
     <Shell
@@ -144,8 +144,8 @@ export default function TasksPageInner() {
         <p className="empty-hint">Загружаем задачи…</p>
       ) : user && !allowed ? (
         <div className="people-denied" role="status">
-          <p className="people-denied__title">Только для WorldCash</p>
-          <p className="people-denied__text">Задачи доступны только организации WorldCash.</p>
+          <p className="people-denied__title">Нет доступа</p>
+          <p className="people-denied__text">Модуль задач не подключён для этой организации.</p>
         </div>
       ) : error ? (
         <p className="error">{error}</p>

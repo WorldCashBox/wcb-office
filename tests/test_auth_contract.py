@@ -46,9 +46,8 @@ class SiteChatAuthContractTests(unittest.TestCase):
             modules=["chat", "board", "sites"],
         )
         payload = decode_token(create_access_token(user), expected_type="access")
-        self.assertEqual(payload["modules"], ["sites"])
+        self.assertEqual(payload["modules"], ["board", "sites"])
         self.assertNotIn("chat", payload["modules"])
-        self.assertNotIn("board", payload["modules"])
 
     def test_sites_module_appears_in_token_only_when_assigned(self) -> None:
         with_sites = SimpleNamespace(
@@ -87,7 +86,7 @@ class SiteChatAuthContractTests(unittest.TestCase):
         self.assertEqual(_validate_modules(["site", "sites"], org_id="wcb"), ["site", "sites"])
 
     def test_external_org_cannot_assign_wcb_only_modules(self) -> None:
-        self.assertEqual(_validate_modules(["board", "sites"], org_id="partner"), ["sites"])
+        self.assertEqual(_validate_modules(["board", "sites"], org_id="partner"), ["board", "sites"])
         self.assertEqual(_validate_modules(["knowledge", "chat"], org_id="partner"), [])
 
 

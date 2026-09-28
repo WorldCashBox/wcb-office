@@ -16,8 +16,6 @@ const LOCAL_MODULES: Record<string, string> = {
 /** Nav/ops paths that must not surface for non-wcb orgs (even via «Недавнее»). */
 const WCB_ONLY_RECENT_PREFIXES = [
   "/kb",
-  "/tasks",
-  "/board",
   "/finance",
   "/partner-leads",
   "/audit",

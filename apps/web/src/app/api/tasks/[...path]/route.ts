@@ -36,7 +36,7 @@ function claimsAllowTasksProxy(token: string): boolean {
     };
     if (payload.type !== "access") return false;
     const orgId = typeof payload.org_id === "string" ? payload.org_id.trim() : "";
-    if (orgId !== "wcb") return false;
+    if (!orgId) return false;
     const modules = Array.isArray(payload.modules) ? payload.modules : [];
     return modules.includes("board");
   } catch {
@@ -50,7 +50,6 @@ async function proxy(req: NextRequest, pathParts: string[]) {
     return NextResponse.json({ error: "Требуется авторизация" }, { status: 401 });
   }
 
-  // Soft claim check (unverified decode): Tasks verifies JWT with shared secret.
   const token = authorization.replace(/^Bearer\s+/i, "").trim();
   if (!claimsAllowTasksProxy(token)) {
     return NextResponse.json({ error: "Нет доступа к задачам" }, { status: 403 });

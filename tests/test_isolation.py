@@ -53,7 +53,7 @@ class IsolationUnitTests(unittest.TestCase):
         self.assertIn("knowledge", wcb_ids)
         self.assertIn("board", wcb_ids)
         self.assertNotIn("knowledge", other_ids)
-        self.assertNotIn("board", other_ids)
+        self.assertIn("board", other_ids)
         self.assertNotIn("content", other_ids)
         self.assertIn("sites", other_ids)
 

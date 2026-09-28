@@ -39,7 +39,7 @@ class FinanceRefreshAssertOrderTests(unittest.TestCase):
 
 
 class UserOutOrgStripTests(unittest.TestCase):
-    def test_external_org_user_out_strips_board(self) -> None:
+    def test_external_org_user_out_keeps_board_strips_knowledge(self) -> None:
         user = SimpleNamespace(
             id="u1",
             email="ext@example.com",
@@ -57,7 +57,7 @@ class UserOutOrgStripTests(unittest.TestCase):
         out = user_out(user)  # type: ignore[arg-type]
         self.assertEqual(out.org_id, "partner")
         self.assertIn("sites", out.modules)
-        self.assertNotIn("board", out.modules)
+        self.assertIn("board", out.modules)
         self.assertNotIn("knowledge", out.modules)
 
 

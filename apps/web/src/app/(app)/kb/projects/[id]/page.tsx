@@ -13,7 +13,7 @@ import { StackEditor } from "@/components/kb/StackEditor";
 import { api, User } from "@/lib/api";
 import { canAccessDogfoodModule } from "@/lib/org-gates";
 import { tasksFetch } from "@/lib/tasks/api";
-import { BOARD_ID, type ProjectData } from "@/lib/tasks/types";
+import { type ProjectData } from "@/lib/tasks/types";
 import {
   canEditKb,
   GraphData,
@@ -77,7 +77,11 @@ export default function ProjectDetailPage() {
     setGraph(g);
 
     try {
-      const res = await tasksFetch(`projects?boardId=${BOARD_ID}`);
+      const boardRes = await tasksFetch("boards/current");
+      if (!boardRes.ok) return;
+      const board = (await boardRes.json()) as { id?: string };
+      if (!board?.id) return;
+      const res = await tasksFetch(`projects?boardId=${board.id}`);
       if (res.ok) {
         const list = (await res.json()) as ProjectData[];
         setBoardProjects(Array.isArray(list) ? list : []);

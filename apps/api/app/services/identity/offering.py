@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import ROOT_DIR
 from app.models import Capability, Offering, OfferingItem
-from app.tenant_gates import WCB_ONLY_MODULES, modules_for_org
+from app.tenant_gates import WCB_ONLY_MODULES, module_blocked_for_org, modules_for_org
 
 ENABLED = {"enabled": True}
 STARTER_NAME = "Starter"
@@ -120,7 +120,10 @@ async def ensure_default_signup_offering(db: AsyncSession) -> Offering:
 
 
 async def _strip_wcb_only_entitlements_from_external_orgs(db: AsyncSession) -> None:
-    """Remove dogfood module entitlements from every non-wcb org (offering + override)."""
+    """Remove dogfood module entitlements from every non-wcb org (offering + override).
+
+    Pilot orgs in CONTENT_PILOT_ORGS may keep allowed modules (e.g. content).
+    """
     from app.models import Organization, OrganizationEntitlement
     from app.services.entitlements.materialize import dual_write_user_modules
 
@@ -128,6 +131,7 @@ async def _strip_wcb_only_entitlements_from_external_orgs(db: AsyncSession) -> N
         (await db.execute(select(Organization).where(Organization.slug != "wcb"))).scalars().all()
     )
     for org in orgs:
+        slug = (org.slug or "").strip()
         doomed = list(
             (
                 await db.execute(
@@ -140,6 +144,7 @@ async def _strip_wcb_only_entitlements_from_external_orgs(db: AsyncSession) -> N
             .scalars()
             .all()
         )
+        doomed = [row for row in doomed if module_blocked_for_org(row.capability_key, slug)]
         if not doomed:
             continue
         for row in doomed:

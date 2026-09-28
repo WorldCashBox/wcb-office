@@ -343,7 +343,7 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 for e in after_body["entitlements"]
                 if e["source"] == "offering"
             }
-            self.assertEqual(after_keys, {"sites"})
+            self.assertEqual(after_keys, {"board", "sites"})
             self.assertGreater(after_body["organization"]["entitlements_version"], version_before)
 
             from app.database import SessionLocal
@@ -354,8 +354,8 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 ext_user = (
                     await db.execute(select(User).where(User.email == ext_email))
                 ).scalar_one()
-                # board/content are WCB-only until tenant isolation; JWT/modules strip them.
-                self.assertEqual(set(ext_user.modules), {"sites"})
+                # content still WCB-only; board is tenant-scoped and survives for external orgs.
+                self.assertEqual(set(ext_user.modules), {"board", "sites"})
 
             # Override preserves offering rows; disable one module
             ov = await client.put(
@@ -368,7 +368,7 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             cur = await client.get("/api/v1/entitlements/current", headers=eh)
             self.assertEqual(cur.status_code, 200, cur.text)
             cur_body = cur.json()
-            self.assertNotIn("board", cur_body["modules"])
+            self.assertIn("board", cur_body["modules"])
             self.assertNotIn("content", cur_body["modules"])
             self.assertNotIn("sites", cur_body["modules"])
             sites_row = next(
@@ -387,4 +387,4 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             cur2 = await client.get("/api/v1/entitlements/current", headers=eh)
             self.assertEqual(cur2.status_code, 200)
             self.assertIn("sites", cur2.json()["modules"])
-            self.assertNotIn("board", cur2.json()["modules"])
+            self.assertIn("board", cur2.json()["modules"])

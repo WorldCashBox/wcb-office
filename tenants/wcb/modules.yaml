@@ -19,7 +19,7 @@ modules:
     description: Email-рассылки — списки, кампании, SMTP
   - id: board
     name: Задачи
-    sku: internal_only
+    sku: sellable
     base_url: https://office.worldcashbox.ru/tasks
     menu_path: /tasks
     description: Задачи команды — план, доска, итог

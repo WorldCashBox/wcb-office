@@ -22,7 +22,7 @@ from app.models import (
     User,
 )
 from app.tenant import _entitlement_enabled
-from app.tenant_gates import WCB_ONLY_MODULES, modules_for_org
+from app.tenant_gates import module_blocked_for_org, modules_for_org
 
 VALID_SUB_STATUS = frozenset({"active", "grace", "suspended", "cancelled"})
 
@@ -113,10 +113,10 @@ async def dual_write_user_modules(db: AsyncSession, org: Organization) -> None:
                 raw = sorted(entitled & grants)
             else:
                 # Soft grant ∩ entitled. Never re-hydrate WCB_ONLY from a prior
-                # wcb membership into an external org (modules_for_org also strips).
+                # wcb membership into an external org (modules_for_org also strips;
+                # CONTENT_PILOT_ORGS may keep content).
                 prev = {m for m in (user.modules or []) if isinstance(m, str) and m}
-                if slug != "wcb":
-                    prev -= WCB_ONLY_MODULES
+                prev = {m for m in prev if not module_blocked_for_org(m, slug)}
                 raw = sorted(entitled & prev) if prev else []
         user.modules = modules_for_org(raw, org_id=slug)
     await db.flush()
@@ -149,8 +149,9 @@ async def _replace_offering_entitlements(
             )
         ).scalars().all()
     )
+    org_slug = (org.slug or "").strip()
     for item in items:
-        if (org.slug or "").strip() != "wcb" and item.capability_key in WCB_ONLY_MODULES:
+        if module_blocked_for_org(item.capability_key, org_slug):
             continue
         db.add(
             OrganizationEntitlement(
@@ -229,7 +230,7 @@ async def put_override(
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST, detail="capability_key required"
         )
-    if (org.slug or "").strip() != "wcb" and key in WCB_ONLY_MODULES:
+    if module_blocked_for_org(key, (org.slug or "").strip()):
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST,
             detail=f"Module {key} is WCB-only until tenant isolation lands",

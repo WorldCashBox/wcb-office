@@ -1,16 +1,20 @@
 """Temporary gates until modules prove cross-tenant isolation.
 
-Tasks (board), Content Hub, Knowledge, Chat and several WCB ops modules still
-share global data or credentials. External orgs must not receive them in JWT /
-User.modules until tenant contracts land. Sites CMS is excluded (has isolation tests).
+Content Hub, Knowledge, Chat and several WCB ops modules still share global
+data or credentials. External orgs must not receive them in JWT / User.modules
+until tenant contracts land. Sites CMS and Tasks (board) are excluded — they
+have isolation tests / per-org boards.
+
+Exception: Content Hub pilot orgs in CONTENT_PILOT_ORGS may receive `content`
+while Max/TG user sessions remain global (ops restores WCB session after demos).
 """
 
 from __future__ import annotations
 
-# Dogfood-only until Tasks/Hub/Knowledge tenant contracts + cross-tenant E2E.
+# Dogfood-only until Hub/Knowledge tenant contracts + cross-tenant E2E.
+# board removed: Tasks is per-org (board-{orgId} / board-main for wcb).
 WCB_ONLY_MODULES: frozenset[str] = frozenset(
     {
-        "board",
         "content",
         "knowledge",
         "chat",
@@ -21,6 +25,25 @@ WCB_ONLY_MODULES: frozenset[str] = frozenset(
     }
 )
 
+# Closed beta: Content Hub design partners (slug == organizations.slug / JWT org_id).
+CONTENT_PILOT_ORGS: frozenset[str] = frozenset({"msa-auto"})
+
+# Modules that pilot orgs may keep despite being in WCB_ONLY_MODULES.
+_PILOT_ALLOWED_MODULES: frozenset[str] = frozenset({"content"})
+
+
+def module_blocked_for_org(module: str, org_id: str | None) -> bool:
+    """True if this module must not appear on the given org."""
+    mid = (module or "").strip()
+    slug = (org_id or "").strip()
+    if not mid or mid not in WCB_ONLY_MODULES:
+        return False
+    if slug == "wcb":
+        return False
+    if mid in _PILOT_ALLOWED_MODULES and slug in CONTENT_PILOT_ORGS:
+        return False
+    return True
+
 
 def modules_for_org(modules: list[str] | None, *, org_id: str | None) -> list[str]:
     """Filter module ids for the active org. Empty org → no modules (fail-closed)."""
@@ -30,4 +53,4 @@ def modules_for_org(modules: list[str] | None, *, org_id: str | None) -> list[st
         return []
     if slug == "wcb":
         return list(raw)
-    return [m for m in raw if m not in WCB_ONLY_MODULES]
+    return [m for m in raw if not module_blocked_for_org(m, slug)]
