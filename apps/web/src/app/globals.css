@@ -1763,29 +1763,29 @@ html[data-theme="dark"] .auth-shell {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(120% 80% at 8% 18%, color-mix(in srgb, var(--brand-300) 28%, transparent), transparent 58%),
-    radial-gradient(90% 70% at 92% 88%, color-mix(in srgb, var(--brand-700) 14%, transparent), transparent 55%),
-    linear-gradient(160deg, var(--login-paper) 0%, color-mix(in srgb, var(--login-paper) 88%, #dce4c8) 100%);
+    radial-gradient(55% 48% at 50% 46%, color-mix(in srgb, var(--brand-300) 34%, transparent), transparent 72%),
+    radial-gradient(80% 60% at 50% 100%, color-mix(in srgb, var(--brand-700) 10%, transparent), transparent 58%),
+    linear-gradient(180deg, color-mix(in srgb, var(--login-paper) 92%, #dce4c8) 0%, var(--login-paper) 55%, color-mix(in srgb, var(--login-paper) 90%, #d5dfc0) 100%);
 }
 
 html[data-theme="dark"] .auth-shell__wash {
   background:
-    radial-gradient(110% 75% at 10% 12%, color-mix(in srgb, var(--brand-700) 34%, transparent), transparent 56%),
-    radial-gradient(80% 60% at 88% 86%, color-mix(in srgb, var(--brand-500) 10%, transparent), transparent 52%),
-    linear-gradient(165deg, #0d110a 0%, var(--login-paper) 55%, #141a10 100%);
+    radial-gradient(52% 46% at 50% 44%, color-mix(in srgb, var(--brand-700) 38%, transparent), transparent 70%),
+    radial-gradient(70% 50% at 50% 100%, color-mix(in srgb, var(--brand-500) 12%, transparent), transparent 55%),
+    linear-gradient(180deg, #0d110a 0%, var(--login-paper) 48%, #141a10 100%);
 }
 
 .auth-shell__rake {
   position: absolute;
-  inset: -10% 35% -20% -15%;
+  inset: -20% 20% -25% 20%;
   background: linear-gradient(
     118deg,
     transparent 0%,
-    color-mix(in srgb, var(--brand-400) 10%, transparent) 38%,
-    transparent 62%
+    color-mix(in srgb, var(--brand-400) 9%, transparent) 46%,
+    transparent 68%
   );
-  transform: skewX(-12deg);
-  opacity: 0.85;
+  transform: skewX(-10deg);
+  opacity: 0.75;
 }
 
 .auth-shell__grain {
@@ -1804,13 +1804,12 @@ html[data-theme="dark"] .auth-shell__grain {
 
 .auth-shell__desk {
   position: absolute;
-  left: clamp(-8rem, -4vw, -1rem);
-  bottom: 8%;
-  top: auto;
-  width: min(38vw, 22rem);
-  max-width: 360px;
-  transform: none;
-  opacity: 0.32;
+  left: 50%;
+  top: 52%;
+  width: min(42vw, 28rem);
+  max-width: 420px;
+  transform: translate(-108%, -42%);
+  opacity: 0.22;
 }
 
 .auth-shell__tile rect:first-child {
@@ -1907,49 +1906,60 @@ html[data-theme="dark"] .auth-shell__grain {
   z-index: 1;
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(18rem, 24rem);
-  align-items: center;
-  align-content: center;
-  gap: clamp(1.75rem, 5vw, 4.5rem);
-  width: min(100%, 68rem);
-  margin: 0 auto;
-  padding-top: clamp(4.5rem, 10vh, 6.5rem);
-  padding-bottom: clamp(3.5rem, 9vh, 5.5rem);
+  place-items: center;
+  width: 100%;
+  padding-block: clamp(4.75rem, 11vh, 7rem) clamp(4rem, 10vh, 6rem);
 }
 
-.auth-shell__story {
+.auth-shell__anchor {
   position: relative;
   z-index: 1;
-  max-width: 20rem;
-  padding-left: clamp(0rem, 2vw, 1.5rem);
+  width: min(24rem, 100%);
 }
 
-.auth-shell__product {
-  margin: 0 0 0.95rem;
-  font-size: clamp(2.75rem, 6vw, 4.5rem);
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  line-height: 0.92;
-  text-wrap: balance;
-}
-
-.auth-shell__product-word {
-  display: inline-block;
-  color: color-mix(in srgb, var(--login-ink) 58%, var(--login-lime-deep));
-}
-
-.auth-shell__line {
-  margin: 0;
-  max-width: 17rem;
-  font-size: 1.05rem;
+.auth-shell__caption {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 0.85rem;
+  max-width: 22rem;
+  font-size: 0.9375rem;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--login-muted);
   text-wrap: pretty;
+  text-align: center;
+  margin-inline: auto;
+}
+
+.auth-shell__mark {
+  margin: 0;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.78;
+  color: color-mix(in srgb, var(--login-ink) 9%, transparent);
+  user-select: none;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.auth-shell__mark--product {
+  position: absolute;
+  right: calc(100% + clamp(0.75rem, 2.5vw, 1.75rem));
+  top: 50%;
+  transform: translateY(-52%);
+  font-size: clamp(4.5rem, 14vw, 8.5rem);
+}
+
+.auth-shell__mark--brand {
+  position: absolute;
+  left: -0.12em;
+  top: calc(100% + 0.15rem);
+  font-size: clamp(3.25rem, 11vw, 6.5rem);
 }
 
 .auth-shell__panel {
   position: relative;
+  z-index: 1;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -2293,44 +2303,29 @@ html[data-theme="dark"] .auth-shell__panel {
   color: var(--login-muted);
 }
 
-.auth-shell__wordmark {
-  position: absolute;
-  z-index: 0;
-  left: clamp(0.5rem, 3vw, 2rem);
-  bottom: -0.12em;
-  margin: 0;
-  font-size: clamp(4.5rem, 16vw, 9rem);
-  font-weight: 800;
-  letter-spacing: -0.045em;
-  line-height: 0.78;
-  color: color-mix(in srgb, var(--login-ink) 8%, transparent);
-  user-select: none;
-  pointer-events: none;
+@media (max-width: 1100px) {
+  .auth-shell__mark--product {
+    font-size: clamp(3.5rem, 12vw, 6rem);
+    right: calc(100% + 0.65rem);
+  }
+
+  .auth-shell__mark--brand {
+    font-size: clamp(2.75rem, 10vw, 5rem);
+  }
 }
 
-@media (max-width: 900px) {
-  .auth-shell__stage {
-    grid-template-columns: 1fr;
-    align-content: center;
-    gap: 1.75rem;
-  }
-
-  .auth-shell__story {
-    max-width: none;
-    padding-left: 0;
-  }
-
-  .auth-shell__product {
-    font-size: clamp(2rem, 9vw, 2.75rem);
+@media (max-width: 820px) {
+  .auth-shell__mark--product {
+    right: auto;
+    left: -0.08em;
+    top: auto;
+    bottom: calc(100% + 0.35rem);
+    transform: none;
+    font-size: clamp(3.25rem, 18vw, 5.5rem);
   }
 
   .auth-shell__desk {
-    width: min(58vw, 16rem);
-    left: auto;
-    right: -3rem;
-    bottom: 4%;
-    top: auto;
-    opacity: 0.22;
+    display: none;
   }
 
   .auth-shell__bar {
@@ -2339,8 +2334,8 @@ html[data-theme="dark"] .auth-shell__panel {
     right: 0.85rem;
   }
 
-  .auth-shell__wordmark {
-    font-size: clamp(3.5rem, 22vw, 6rem);
+  .auth-shell__stage {
+    padding-block: clamp(5.5rem, 12vh, 7rem) clamp(5rem, 12vh, 7rem);
   }
 }
 
@@ -2360,6 +2355,10 @@ html[data-theme="dark"] .auth-shell__panel {
 
   .auth-shell__field-row {
     grid-template-columns: 1fr;
+  }
+
+  .auth-shell__mark--brand {
+    font-size: clamp(2.4rem, 16vw, 4rem);
   }
 }
 
