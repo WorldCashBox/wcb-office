@@ -1983,6 +1983,22 @@ html[data-theme="dark"] .auth-shell__mark {
   font-size: clamp(5rem, 14vw, 8.5rem);
 }
 
+.auth-shell__logo {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 0.18em);
+  display: block;
+  width: 0.72em;
+  height: auto;
+  border-radius: 0.14em;
+  pointer-events: none;
+  user-select: none;
+}
+
+html[data-theme="dark"] .auth-shell__logo {
+  opacity: 0.14;
+}
+
 .auth-shell__mark--brand {
   position: absolute;
   left: 0;

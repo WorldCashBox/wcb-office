@@ -96,6 +96,14 @@ export function AuthShell({
 
           <div className="auth-shell__marks" aria-hidden="true">
             <p className="auth-shell__mark auth-shell__mark--product">
+              <img
+                className="auth-shell__logo"
+                src="/brand/logo-icon.png"
+                alt=""
+                width={128}
+                height={128}
+                decoding="async"
+              />
               {product}
               <span className="auth-shell__mark auth-shell__mark--brand">
                 {wordmark}
