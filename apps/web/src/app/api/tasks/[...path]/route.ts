@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessTokenFromCookieHeader } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,18 +11,14 @@ function upstreamBase() {
   return DEFAULT_TASKS.replace(/\/$/, "");
 }
 
-/** undici fetch forbids setting Cookie — lift wcb_access into Authorization. */
+/** undici fetch forbids setting Cookie — lift access JWT into Authorization. */
 function authFromRequest(req: NextRequest): string | null {
   const existing = req.headers.get("authorization");
   if (existing) return existing;
   const cookie = req.headers.get("cookie") || "";
-  const match = cookie.match(/(?:^|;\s*)wcb_access=([^;]+)/);
-  if (!match) return null;
-  try {
-    return `Bearer ${decodeURIComponent(match[1]!)}`;
-  } catch {
-    return `Bearer ${match[1]}`;
-  }
+  const token = accessTokenFromCookieHeader(cookie, req.headers);
+  if (!token) return null;
+  return `Bearer ${token}`;
 }
 
 async function proxy(req: NextRequest, pathParts: string[]) {

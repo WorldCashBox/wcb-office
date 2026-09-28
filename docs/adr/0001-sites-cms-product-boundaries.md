@@ -198,7 +198,7 @@ CMS принимает только валидный Office access token с:
 - объединённая медиатека всех модулей;
 - Digital, Evobox, fn-kassa и Technostroy;
 - WordPress/универсальная plugin-система;
-- биллинг и self-service onboarding внешнего tenant.
+- биллинг и self-service onboarding внешнего tenant (относятся к Office control plane; продуктовая модель — [ADR-0002](0002-office-saas-product-model.md)).
 
 Старая `/admin` сначала переводится в режим совместимости или read-only. Удаление допускается только после подтверждённого функционального паритета, миграционной сверки данных и успешного rollback drill.
 

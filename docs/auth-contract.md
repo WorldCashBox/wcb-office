@@ -11,6 +11,7 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 
 В dev `COOKIE_DOMAIN` пустой (host-only).
 
+**Демо** (`DEMO_MODE`, `office.demo.worldcashbox.ru`): отдельные имена `wcb_demo_access` / `wcb_demo_refresh`, host-only cookie (`COOKIE_DOMAIN` пустой), свой `OFFICE_JWT_SECRET` и БД. Prod SSO cookie на `.worldcashbox.ru` на демо не используется и не перезаписывается.
 ## Access JWT claims
 
 ```json

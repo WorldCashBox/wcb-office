@@ -1,0 +1,14 @@
+modules:
+  - id: board
+    name: Задачи
+    sku: sellable
+    base_url: https://office.demo.worldcashbox.ru/tasks
+    menu_path: /tasks
+    description: Задачи команды — план, доска, итог
+  - id: deals
+    name: Сделки
+    sku: sellable
+    base_url: https://office.demo.worldcashbox.ru/deals
+    menu_path: /deals
+    description: Мини-CRM — сделки и суммы с правами «свои / все»
+# Admin nav «Роли» (/users) is built-in — shown in DEMO_MODE for admin

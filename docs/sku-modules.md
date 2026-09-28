@@ -2,6 +2,8 @@
 
 Конфиг: `tenants/*/modules.yaml`.
 
+Коммерческая модель (SaaS-подписка открывает sellable-модули; доработки → общий SKU / entitlement, не форк): [ADR-0002](adr/0002-office-saas-product-model.md).
+
 | sku | Значение | Пример |
 |-----|----------|--------|
 | `sellable` | Можно включить в клиентский продукт / подписку | `content`, `analytics`, `chat` |
