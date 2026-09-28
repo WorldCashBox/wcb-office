@@ -96,7 +96,6 @@ export function AuthShell({
 
           <div className="auth-shell__marks" aria-hidden="true">
             <p className="auth-shell__mark auth-shell__mark--product">
-              <span className="auth-shell__logo" aria-hidden="true" />
               {product}
               <span className="auth-shell__mark auth-shell__mark--brand">
                 {wordmark}
