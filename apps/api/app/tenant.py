@@ -23,6 +23,7 @@ from app.models import (
     OrganizationSubscription,
     User,
 )
+from app.roles import is_org_admin_membership
 
 logger = logging.getLogger("office.auth.dual_read")
 
@@ -62,6 +63,8 @@ def roles_compatible(legacy_role: str, membership_role: str | None) -> bool:
         return False
     if legacy_role == "admin":
         return membership_role in ("owner", "admin")
+    if legacy_role == "integrator":
+        return membership_role == "integrator"
     return legacy_role == membership_role
 
 
@@ -158,7 +161,7 @@ async def resolve_tenant_context(db: AsyncSession, user: User) -> TenantContext:
 
     now = datetime.now(UTC)
     entitled = await _entitled_module_keys(db, org.id, now=now)
-    if membership.role in ("owner", "admin"):
+    if is_org_admin_membership(membership.role):
         ctx.modules = sorted(entitled)
     else:
         grants = await _membership_grant_keys(db, membership.id)

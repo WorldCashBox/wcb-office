@@ -232,7 +232,7 @@ export const ROLE_OPTIONS = Object.entries(ROLE_LABELS)
   .map(([value, label]) => ({ value, label }));
 
 export function canEditKb(role: string | undefined | null): boolean {
-  return role === "admin" || role === "manager";
+  return role === "admin" || role === "integrator" || role === "manager";
 }
 
 /** Full ResourceIn body for PATCH/POST (API replaces all fields). */
@@ -266,7 +266,7 @@ export function resourceWriteBody(
 }
 
 export function canSeeSecrets(role: string | undefined | null): boolean {
-  return role === "admin";
+  return role === "admin" || role === "integrator";
 }
 
 export const STATUS_LABELS: Record<string, string> = {

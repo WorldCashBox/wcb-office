@@ -11,6 +11,7 @@ from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug
 from app.models import Organization, OrganizationMembership, User
+from app.roles import is_org_admin_membership
 from app.schemas import TokenResponse, UserOut
 from app.security import (
     access_cookie_name,
@@ -119,7 +120,7 @@ async def _require_org_admin(
             )
         )
     ).scalar_one_or_none()
-    if membership is None or membership.role not in ("owner", "admin"):
+    if membership is None or not is_org_admin_membership(membership.role):
         raise HTTPException(status_code=403, detail="Forbidden")
     return org, membership
 

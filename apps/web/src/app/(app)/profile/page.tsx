@@ -3,12 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
-
-const ROLE_LABEL: Record<string, string> = {
-  admin: "Админ",
-  manager: "Менеджер",
-  viewer: "Просмотр",
-};
+import { isAdminRole, roleLabel } from "@/lib/roles";
 
 const MODULE_LABEL: Record<string, string> = {
   knowledge: "База",
@@ -34,7 +29,8 @@ function initials(name: string, lastName?: string, firstName?: string): string {
 }
 
 function roleClass(role: string): string {
-  if (role === "admin" || role === "manager" || role === "viewer") return role;
+  if (isAdminRole(role)) return "admin";
+  if (role === "manager" || role === "viewer") return role;
   return "viewer";
 }
 
@@ -198,7 +194,7 @@ export default function ProfilePage() {
                 ·
               </span>
               <span className={`profile__role profile__role--${role}`}>
-                {ROLE_LABEL[me.role] ?? me.role}
+                {roleLabel(me.role)}
               </span>
             </p>
             {me.modules?.length ? (

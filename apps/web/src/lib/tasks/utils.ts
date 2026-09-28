@@ -463,7 +463,7 @@ export function sessionFromOfficeUser(user: {
     id: user.id,
     username: email,
     name: short || user.name || email,
-    role: user.role === "admin" ? "admin" : "user",
+    role: user.role === "admin" || user.role === "integrator" ? "admin" : "user",
   };
 }
 

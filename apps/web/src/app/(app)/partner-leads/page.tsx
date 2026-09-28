@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 import { requireWcbOps } from "@/lib/org-gates";
+import { isAdminRole } from "@/lib/roles";
 
 type Settings = {
   enabled: boolean;
@@ -118,7 +119,7 @@ export default function PartnerLeadsPage() {
 
   async function onSave(e: FormEvent) {
     e.preventDefault();
-    if (!settings || me?.role !== "admin") return;
+    if (!settings || !isAdminRole(me?.role)) return;
     setBusy(true);
     setNotice("");
     setError("");
@@ -172,7 +173,7 @@ export default function PartnerLeadsPage() {
           <button type="button" className="btn" onClick={() => load()} disabled={busy}>
             Обновить
           </button>
-          {me?.role === "admin" ? (
+          {isAdminRole(me?.role) ? (
             <button
               type="button"
               className="btn"
@@ -258,7 +259,7 @@ export default function PartnerLeadsPage() {
         {settings ? (
           <form className="pl-form" onSubmit={onSave}>
             <h2 className="pl-h2">Настройки</h2>
-            <fieldset disabled={me?.role !== "admin" || busy} className="pl-fieldset">
+            <fieldset disabled={!isAdminRole(me?.role) || busy} className="pl-fieldset">
               <label className="pl-check">
                 <input
                   type="checkbox"
@@ -365,7 +366,7 @@ export default function PartnerLeadsPage() {
                 <textarea rows={2} value={alertText} onChange={(e) => setAlertText(e.target.value)} />
               </label>
 
-              {me?.role === "admin" ? (
+              {isAdminRole(me?.role) ? (
                 <div className="pl-actions">
                   <button type="submit" className="btn" disabled={busy}>
                     {busy ? "Сохраняю…" : "Сохранить"}

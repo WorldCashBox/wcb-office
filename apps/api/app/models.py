@@ -26,6 +26,7 @@ class Base(DeclarativeBase):
 
 class UserRole(str, enum.Enum):
     ADMIN = "admin"
+    INTEGRATOR = "integrator"
     MANAGER = "manager"
     VIEWER = "viewer"
 
@@ -593,7 +594,7 @@ class OrganizationMembership(Base):
         UUID(as_uuid=False), ForeignKey("organizations.id"), nullable=False, index=True
     )
     user_id: Mapped[str] = mapped_column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
-    # owner | admin | manager | viewer
+    # owner | admin | integrator | manager | viewer
     role: Mapped[str] = mapped_column(String(50), nullable=False, default="viewer")
     # invited | active | suspended | revoked
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="invited", index=True)
@@ -796,7 +797,7 @@ class OrganizationInvitation(Base):
         UUID(as_uuid=False), ForeignKey("organizations.id"), nullable=False, index=True
     )
     email_normalized: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
-    # owner | admin | manager | viewer
+    # owner | admin | integrator | manager | viewer
     role: Mapped[str] = mapped_column(String(50), nullable=False, default="viewer")
     token_hash: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

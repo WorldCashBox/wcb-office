@@ -15,6 +15,7 @@ import {
 } from "@/lib/api";
 import { canAccessDogfoodModule } from "@/lib/org-gates";
 import { rememberRecent } from "@/lib/recent";
+import { isAdminRole } from "@/lib/roles";
 
 const MAIL_PRESETS: Record<
   string,
@@ -231,7 +232,7 @@ export default function MailingsPage() {
   );
   const [consent, setConsent] = useState(false);
 
-  const canWrite = me?.role === "admin" || me?.role === "manager";
+  const canWrite = isAdminRole(me?.role) || me?.role === "manager";
   const selectedList = lists.find((l) => l.id === selectedListId);
   const selectedCampaign = campaigns.find((c) => c.id === selectedCampaignId);
 
@@ -588,7 +589,7 @@ export default function MailingsPage() {
   }
 
   async function clearAccount() {
-    if (me?.role !== "admin") return;
+    if (!isAdminRole(me?.role)) return;
     if (!window.confirm("Отвязать почту, сохранённую в Office? Останется только серверная, если есть.")) {
       return;
     }
@@ -1261,7 +1262,7 @@ export default function MailingsPage() {
                   <button type="submit" className="btn btn-primary" disabled={accountBusy}>
                     Сохранить
                   </button>
-                  {me?.role === "admin" ? (
+                  {isAdminRole(me?.role) ? (
                     <button
                       type="button"
                       className="btn btn-danger"

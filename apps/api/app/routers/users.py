@@ -10,6 +10,7 @@ from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug, require_roles
 from app.models import User, UserRole
 from app.fio import apply_fio, format_fio
+from app.roles import ASSIGNABLE_ROLES, is_admin_user_role
 from app.schemas import UserOut
 from app.security import hash_password
 from app.services import audit as audit_svc
@@ -19,7 +20,7 @@ from app.user_out import user_out
 
 router = APIRouter(prefix="/users", tags=["users"])
 
-ALLOWED_ROLES = {r.value for r in UserRole}
+ALLOWED_ROLES = ASSIGNABLE_ROLES
 ALL_MODULE_IDS = frozenset(
     {"knowledge", "board", "content", "analytics", "mailings", "site", "sites", "chat", "deals"}
 )
@@ -233,7 +234,7 @@ async def update_user(
     if payload.phone_ext is not None:
         user.phone_ext = payload.phone_ext.strip()
     if payload.role is not None:
-        if user.id == current.id and payload.role != "admin":
+        if user.id == current.id and not is_admin_user_role(payload.role):
             raise HTTPException(status_code=400, detail="Cannot demote yourself")
         user.role = _validate_role(payload.role)
     if payload.modules is not None:

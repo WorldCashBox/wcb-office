@@ -42,10 +42,12 @@ def _base_claims(user: Any, token_type: str, minutes: int | None = None, days: i
         exp = now + timedelta(minutes=minutes or settings.access_token_expire_minutes)
     raw_modules = user.modules if isinstance(user.modules, list) else []
     modules = modules_for_org(raw_modules, org_id=getattr(user, "org_id", None))
+    # Auth contract: claim `name` is given name for chrome; full FIO stays on User.name in DB/API.
+    given = (getattr(user, "first_name", None) or "").strip() or (user.name or "")
     return {
         "sub": user.id,
         "email": user.email,
-        "name": user.name,
+        "name": given,
         "role": user.role,
         "org_id": user.org_id,
         "modules": modules,

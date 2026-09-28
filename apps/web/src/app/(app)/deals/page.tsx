@@ -10,6 +10,7 @@ import { DealsList } from "@/components/deals/DealsList";
 import { DealsViewTabs } from "@/components/deals/DealsViewTabs";
 import { api, User } from "@/lib/api";
 import { type Deal, type DealPatch, parseDealsView } from "@/lib/deals";
+import { isAdminRole } from "@/lib/roles";
 
 function DealsPageInner() {
   const router = useRouter();
@@ -52,7 +53,7 @@ function DealsPageInner() {
     };
   }, [load]);
 
-  const isBoss = user?.role === "admin";
+  const isBoss = isAdminRole(user?.role);
   const selected = useMemo(
     () => deals.find((d) => d.id === selectedId) ?? null,
     [deals, selectedId],

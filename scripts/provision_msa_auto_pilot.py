@@ -108,6 +108,7 @@ async def ensure_user(
     email: str,
     role: str,
     name: str,
+    switch_org: bool = False,
 ) -> None:
     email_n = email.strip().lower()
     membership_role = {
@@ -115,8 +116,11 @@ async def ensure_user(
         "owner": "owner",
         "manager": "manager",
         "viewer": "viewer",
+        "integrator": "integrator",
     }.get(role, "manager")
-    office_role = "admin" if membership_role in ("owner", "admin") else membership_role
+    from app.roles import legacy_role_from_membership
+
+    office_role = legacy_role_from_membership(membership_role)
 
     user = (
         await db.execute(select(User).where(User.email == email_n, User.deleted_at.is_(None)))
@@ -137,11 +141,14 @@ async def ensure_user(
         await db.flush()
         print(f"Created user {email_n} (temp password printed once below)")
     else:
-        user.org_id = ORG_SLUG
-        user.role = office_role
+        if switch_org:
+            user.org_id = ORG_SLUG
+            user.role = office_role
+            print(f"User exists: {email_n} — switched org_id={ORG_SLUG} role={office_role}")
+        else:
+            print(f"User exists: {email_n} — keep org_id={user.org_id} (membership only)")
         if name:
             user.name = name
-        print(f"User exists: {email_n} — switched org_id={ORG_SLUG}")
 
     mem = (
         await db.execute(
@@ -178,6 +185,11 @@ async def main() -> None:
     parser.add_argument("--email", action="append", default=[], help="User email (repeatable)")
     parser.add_argument("--role", default="manager", help="Role for --email users")
     parser.add_argument("--name", default="", help="Display name for single --email")
+    parser.add_argument(
+        "--switch",
+        action="store_true",
+        help="For existing users, also set User.org_id/role to this org (default: membership only)",
+    )
     args = parser.parse_args()
 
     async with SessionLocal() as db:
@@ -190,6 +202,7 @@ async def main() -> None:
                 email=email,
                 role=args.role,
                 name=args.name if len(args.email) == 1 else "",
+                switch_org=args.switch,
             )
         await db.commit()
     print("Done. Login: https://office.worldcashbox.ru → Контент → hub.worldcashbox.ru")

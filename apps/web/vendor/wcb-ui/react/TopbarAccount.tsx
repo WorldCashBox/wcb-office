@@ -6,7 +6,7 @@ import { ThemeToggle } from './ThemeToggle'
 const DEFAULT_PROFILE_HREF = 'https://office.worldcashbox.ru/profile'
 
 export type TopbarAccountProps = {
-  /** Prefer Office JWT `name`; callers fall back to email. */
+  /** Given name for the profile link (not full FIO). */
   displayName?: string
   /** Office apps use `/profile`; Hub/Sites use the Office URL. */
   profileHref?: string

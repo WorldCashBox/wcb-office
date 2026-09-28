@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import User
+from app.roles import expand_allowed_roles, is_admin_user_role
 from app.security import access_cookie_name, decode_token
 from app.tenant import maybe_log_dual_read
 from app.tenant_gates import modules_for_org
@@ -69,7 +70,7 @@ async def require_wcb_org_user(user: User = Depends(get_current_user)) -> User:
 
 def require_roles(*roles: str):
     async def _dep(user: User = Depends(get_current_user)) -> User:
-        if user.role not in roles:
+        if user.role not in expand_allowed_roles(*roles):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
         return user
 
@@ -95,5 +96,5 @@ def require_modules(*module_ids: str):
 
 
 def can_see_secrets(user: User) -> bool:
-    """Logins/passwords in knowledge — admin only (managers see structure without credentials)."""
-    return user.role == "admin"
+    """Logins/passwords in knowledge — admin/integrator only (managers see structure without credentials)."""
+    return is_admin_user_role(user.role)

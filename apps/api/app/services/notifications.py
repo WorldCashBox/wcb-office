@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Notification, NotificationDelivery, User
+from app.roles import ADMIN_EQUIVALENT_USER_ROLES
 from app.services.channels import ChannelRouter, render_message
 
 
@@ -120,10 +121,14 @@ async def create_for_admins(
     entity_url: str | None = None,
     idempotency_key_prefix: str | None = None,
 ) -> list[Notification]:
-    """Fan-out one alert to all active admin users (one row per user)."""
+    """Fan-out one alert to all active admin/integrator users (one row per user)."""
     admins = (
         await db.execute(
-            select(User).where(User.deleted_at.is_(None), User.role == "admin", User.org_id == org_id)
+            select(User).where(
+                User.deleted_at.is_(None),
+                User.role.in_(tuple(ADMIN_EQUIVALENT_USER_ROLES)),
+                User.org_id == org_id,
+            )
         )
     ).scalars().all()
     created: list[Notification] = []

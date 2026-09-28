@@ -15,7 +15,11 @@ export function requireWcbAdmin(me: MeLike | null | undefined): boolean {
 }
 
 export function requireWcbOps(me: MeLike | null | undefined): boolean {
-  return !!me && isWcbOrg(me.org_id) && (me.role === "admin" || me.role === "manager");
+  return (
+    !!me &&
+    isWcbOrg(me.org_id) &&
+    (me.role === "admin" || me.role === "integrator" || me.role === "manager")
+  );
 }
 
 export function hasModule(me: MeLike | null | undefined, moduleId: string): boolean {

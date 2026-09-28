@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken } from "@/lib/api";
+import { topbarGivenName } from "@/lib/displayName";
 import {
   AppShell,
   TopbarAccount,
@@ -36,6 +37,7 @@ import {
   IconSite,
 } from "@/components/NavIcons";
 import { rememberRecent } from "@/lib/recent";
+import { isAdminRole } from "@/lib/roles";
 
 function SoftLink({ href, className, children, onClick, ...rest }: AppShellLinkProps) {
   return (
@@ -264,7 +266,9 @@ function ShellRoot({
 
   const [modules, setModules] = useState<string[] | undefined>(effectiveModules);
   const [role, setRole] = useState<string | undefined>(effectiveRole);
-  const [displayName, setDisplayName] = useState<string | undefined>(effectiveUserName);
+  const [displayName, setDisplayName] = useState<string | undefined>(() =>
+    effectiveUserName ? topbarGivenName({ name: effectiveUserName }) : undefined,
+  );
   const [orgId, setOrgId] = useState<string | undefined>();
   const [demoMode, setDemoMode] = useState(() => isDemoHost());
   const pageTitle = (effectiveTitle ?? titleFromPath(pathname, demoMode)).trim();
@@ -272,8 +276,7 @@ function ShellRoot({
   useEffect(() => {
     if (effectiveModules) setModules(effectiveModules);
     if (effectiveRole) setRole(effectiveRole);
-    if (effectiveUserName) setDisplayName(effectiveUserName);
-  }, [effectiveModules, effectiveRole, effectiveUserName]);
+  }, [effectiveModules, effectiveRole]);
 
   useEffect(() => {
     api<{ demo_mode?: boolean }>("/api/v1/auth/public-config")
@@ -287,23 +290,22 @@ function ShellRoot({
   }, []);
 
   useEffect(() => {
-    if (effectiveModules && effectiveRole && effectiveUserName) {
-      api<{ org_id: string }>("/api/v1/auth/me")
-        .then((u) => setOrgId(u.org_id))
-        .catch(() => {
-          /* ignore */
-        });
-      return;
-    }
-    api<{ modules: string[]; role: string; name: string; org_id: string }>("/api/v1/auth/me")
+    api<{
+      modules: string[];
+      role: string;
+      name: string;
+      first_name?: string;
+      org_id: string;
+    }>("/api/v1/auth/me")
       .then((u) => {
-        setModules(u.modules);
-        setRole(u.role);
-        setDisplayName(u.name);
+        if (!effectiveModules) setModules(u.modules);
+        if (!effectiveRole) setRole(u.role);
+        setDisplayName(topbarGivenName(u) || undefined);
         setOrgId(u.org_id);
       })
       .catch(() => {
-        /* page may redirect */
+        /* page may redirect; keep prop-derived short name if any */
+        if (effectiveUserName) setDisplayName(topbarGivenName({ name: effectiveUserName }));
       });
   }, [effectiveModules, effectiveRole, effectiveUserName]);
 
@@ -320,7 +322,7 @@ function ShellRoot({
   const allowed = modules ?? null;
   const visibleNav = NAV.filter((item) => {
     if (item.adminOnly) {
-      if (role !== "admin") return false;
+      if (!isAdminRole(role)) return false;
       if (demoMode && !DEMO_ADMIN_NAV.has(item.id)) return false;
     }
     if (item.platformOnly) {

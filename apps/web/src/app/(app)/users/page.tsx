@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
+import { ASSIGNABLE_ROLES, isAdminRole, roleLabel } from "@/lib/roles";
 
 const MODULE_OPTIONS = [
   { id: "knowledge", label: "База" },
@@ -15,11 +16,7 @@ const MODULE_OPTIONS = [
   { id: "chat", label: "Чаты с сайта" },
 ] as const;
 
-const ROLE_OPTIONS = [
-  { id: "admin", label: "Админ" },
-  { id: "manager", label: "Менеджер" },
-  { id: "viewer", label: "Просмотр" },
-] as const;
+const ROLE_OPTIONS = ASSIGNABLE_ROLES;
 
 type RoleId = (typeof ROLE_OPTIONS)[number]["id"];
 type RoleFilter = "all" | RoleId;
@@ -55,10 +52,6 @@ const emptyDraft = (): Draft => ({
   modules: ["knowledge"],
   password: "",
 });
-
-function roleLabel(role: string): string {
-  return ROLE_OPTIONS.find((r) => r.id === role)?.label ?? role;
-}
 
 function moduleLabel(id: string): string {
   return MODULE_OPTIONS.find((m) => m.id === id)?.label ?? id;
@@ -138,7 +131,7 @@ export default function UsersPage() {
   const counts = useMemo(() => {
     const base = { all: users.length, admin: 0, manager: 0, viewer: 0 };
     for (const u of users) {
-      if (u.role === "admin") base.admin += 1;
+      if (u.role === "admin" || u.role === "integrator") base.admin += 1;
       else if (u.role === "manager") base.manager += 1;
       else if (u.role === "viewer") base.viewer += 1;
     }
@@ -148,7 +141,11 @@ export default function UsersPage() {
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return users.filter((u) => {
-      if (roleFilter !== "all" && u.role !== roleFilter) return false;
+      if (roleFilter === "admin") {
+        if (u.role !== "admin" && u.role !== "integrator") return false;
+      } else if (roleFilter !== "all" && u.role !== roleFilter) {
+        return false;
+      }
       if (!needle) return true;
       const phone = `${u.phone || ""} ${u.phone_ext || ""}`.toLowerCase();
       return (
@@ -234,9 +231,12 @@ export default function UsersPage() {
         middle_name: editDraft.middle_name.trim(),
         phone: editDraft.phone.trim(),
         phone_ext: editDraft.phone_ext.trim(),
-        role: editDraft.role,
         modules: editDraft.modules,
       };
+      // Integrator is ops-only; do not round-trip it through assignable-role validation.
+      if (editDraft.role !== "integrator") {
+        body.role = editDraft.role;
+      }
       if (editDraft.password.trim()) body.password = editDraft.password.trim();
       await api<User>(`/api/v1/users/${editingId}`, {
         method: "PATCH",
@@ -299,7 +299,7 @@ export default function UsersPage() {
     }
   }
 
-  if (me && me.role !== "admin") {
+  if (me && !isAdminRole(me.role)) {
     return (
       <Shell userName={me.name} userModules={me.modules} userRole={me.role}>
         <div className="people">
@@ -552,7 +552,12 @@ export default function UsersPage() {
             {filtered.map((u) => {
               const isMe = u.id === me?.id;
               const editing = editingId === u.id;
-              const role = (ROLE_OPTIONS.some((r) => r.id === u.role) ? u.role : "viewer") as RoleId;
+              const roleLocked = u.role === "integrator";
+              const roleTone = ROLE_OPTIONS.some((r) => r.id === u.role)
+                ? u.role
+                : u.role === "integrator"
+                  ? "admin"
+                  : "viewer";
 
               return (
                 <li key={u.id} className={`people-card${editing ? " is-editing" : ""}`}>
@@ -597,19 +602,23 @@ export default function UsersPage() {
                         </label>
                         <label className="field">
                           Роль
-                          <select
-                            value={editDraft.role}
-                            onChange={(e) =>
-                              setEditDraft({ ...editDraft, role: e.target.value })
-                            }
-                            disabled={isMe}
-                          >
-                            {ROLE_OPTIONS.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {r.label}
-                              </option>
-                            ))}
-                          </select>
+                          {roleLocked ? (
+                            <input value={roleLabel(editDraft.role)} disabled readOnly />
+                          ) : (
+                            <select
+                              value={editDraft.role}
+                              onChange={(e) =>
+                                setEditDraft({ ...editDraft, role: e.target.value })
+                              }
+                              disabled={isMe}
+                            >
+                              {ROLE_OPTIONS.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                         </label>
                         <label className="field">
                           Телефон
@@ -686,14 +695,14 @@ export default function UsersPage() {
                     </form>
                   ) : (
                     <div className="people-row">
-                      <span className={`people-avatar people-avatar--${role}`} aria-hidden="true">
+                      <span className={`people-avatar people-avatar--${roleTone}`} aria-hidden="true">
                         {initials(u.name, u.last_name, u.first_name)}
                       </span>
                       <div className="people-row__main">
                         <div className="people-row__title-line">
                           <span className="people-row__name">{u.name}</span>
                           {isMe ? <span className="people-you">вы</span> : null}
-                          <span className={`people-role people-role--${role}`}>
+                          <span className={`people-role people-role--${roleTone}`}>
                             {roleLabel(u.role)}
                           </span>
                         </div>

@@ -17,7 +17,7 @@ from app.services.identity import mail as identity_mail
 from app.services.identity.tokens import hash_token, new_raw_token
 
 INVITE_TTL_DAYS = 7
-ALLOWED_ROLES = frozenset({"admin", "manager", "viewer"})
+ALLOWED_ROLES = frozenset({"admin", "manager", "viewer"})  # integrator: ops/code only
 
 
 async def create_invitation(

@@ -21,6 +21,7 @@ from app.models import (
     OrganizationSubscription,
     User,
 )
+from app.roles import is_org_admin_membership
 from app.tenant import _entitlement_enabled
 from app.tenant_gates import module_blocked_for_org, modules_for_org
 
@@ -105,7 +106,7 @@ async def dual_write_user_modules(db: AsyncSession, org: Organization) -> None:
         membership = by_user.get(user.id)
         if membership is None:
             continue
-        if membership.role in ("owner", "admin"):
+        if is_org_admin_membership(membership.role):
             raw = sorted(entitled)
         else:
             grants = await _membership_grant_keys(db, membership.id)

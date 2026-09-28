@@ -34,6 +34,8 @@ class DualReadCompareUnitTests(unittest.TestCase):
         self.assertTrue(roles_compatible("admin", "owner"))
         self.assertTrue(roles_compatible("admin", "admin"))
         self.assertFalse(roles_compatible("admin", "manager"))
+        self.assertTrue(roles_compatible("integrator", "integrator"))
+        self.assertFalse(roles_compatible("integrator", "admin"))
         self.assertTrue(roles_compatible("manager", "manager"))
         self.assertFalse(roles_compatible("manager", "viewer"))
 

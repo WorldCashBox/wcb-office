@@ -18,6 +18,7 @@ from app.models import (
     Session,
     User,
 )
+from app.roles import legacy_role_from_membership
 from app.sessions import issue_session
 
 
@@ -167,12 +168,7 @@ async def switch_organization(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
     user.org_id = org.slug  # type: ignore[assignment]
-    if membership.role in ("owner", "admin"):
-        user.role = "admin"
-    elif membership.role == "manager":
-        user.role = "manager"
-    else:
-        user.role = "viewer"
+    user.role = legacy_role_from_membership(membership.role)
 
     # Revoke prior active sessions (org-scoped replacement)
     now = datetime.now(UTC)
