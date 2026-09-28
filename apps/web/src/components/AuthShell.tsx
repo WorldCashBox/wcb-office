@@ -105,10 +105,10 @@ export function AuthShell({
               </span>
             </p>
           </div>
+        </div>
 
-          <div className="auth-shell__cluster" aria-hidden="true">
-            <DeskMark />
-          </div>
+        <div className="auth-shell__cluster" aria-hidden="true">
+          <DeskMark />
         </div>
       </main>
     </div>

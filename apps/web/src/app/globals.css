@@ -1838,7 +1838,8 @@ html[data-theme="dark"] .auth-shell__grain {
 .auth-shell__tile--a,
 .auth-shell__tile--b,
 .auth-shell__tile--c {
-  animation: auth-tile-drift 14s ease-in-out infinite;
+  /* Static — animated drift restarted on each auth route and looked like a jump. */
+  animation: none;
 }
 
 .auth-shell__tile--b {
@@ -1942,8 +1943,9 @@ html[data-theme="dark"] .auth-shell__grain {
 }
 
 .auth-shell__cluster {
-  position: absolute;
-  left: calc(100% + clamp(1rem, 2.5vw, 2rem));
+  /* Viewport-fixed: does not move when the form panel changes height. */
+  position: fixed;
+  left: calc(50vw + 12rem + clamp(1rem, 2.5vw, 2rem));
   top: 50%;
   transform: translateY(-50%);
   z-index: 0;
@@ -2402,10 +2404,6 @@ html[data-theme="dark"] .auth-shell__panel {
   }
 
   .auth-shell__cluster {
-    position: relative;
-    left: auto;
-    top: auto;
-    transform: none;
     display: none;
   }
 
