@@ -1784,32 +1784,6 @@ html[data-theme="dark"] .auth-shell__wash {
     linear-gradient(165deg, #0d110a 0%, var(--login-paper) 55%, #141a10 100%);
 }
 
-.auth-shell__strokes {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-
-.auth-shell__stamp {
-  position: absolute;
-  display: block;
-  aspect-ratio: 1;
-  background-color: color-mix(in srgb, var(--login-lime) 70%, var(--login-ink));
-  -webkit-mask-image: url("/brand/logo-icon.png");
-  -webkit-mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  -webkit-mask-mode: luminance;
-  mask-image: url("/brand/logo-icon.png");
-  mask-size: contain;
-  mask-repeat: no-repeat;
-  mask-position: center;
-  mask-mode: luminance;
-  transform-origin: center center;
-  pointer-events: none;
-  user-select: none;
-}
-
 .auth-shell__grain {
   position: absolute;
   inset: 0;

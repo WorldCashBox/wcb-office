@@ -14,42 +14,6 @@ type AuthShellProps = {
   children: ReactNode;
 };
 
-/** Scattered logo marks — uniform scale + rotate only, no skew. */
-const LOGO_STAMPS = [
-  { left: "-4%", top: "2%", size: "22vw", rotate: -12, opacity: 0.2 },
-  { left: "78%", top: "-6%", size: "18vw", rotate: 158, opacity: 0.16 },
-  { left: "68%", top: "58%", size: "20vw", rotate: 42, opacity: 0.15 },
-  { left: "2%", top: "62%", size: "16vw", rotate: -128, opacity: 0.18 },
-  { left: "42%", top: "-8%", size: "12vw", rotate: 88, opacity: 0.14 },
-  { left: "86%", top: "70%", size: "14vw", rotate: -48, opacity: 0.16 },
-  { left: "28%", top: "78%", size: "11vw", rotate: 16, opacity: 0.18 },
-  { left: "52%", top: "32%", size: "8vw", rotate: -162, opacity: 0.12 },
-  { left: "14%", top: "28%", size: "9vw", rotate: 64, opacity: 0.15 },
-  { left: "72%", top: "22%", size: "10vw", rotate: -92, opacity: 0.14 },
-  { left: "36%", top: "8%", size: "7vw", rotate: 132, opacity: 0.16 },
-  { left: "58%", top: "82%", size: "15vw", rotate: -24, opacity: 0.12 },
-] as const;
-
-function StrokeField() {
-  return (
-    <div className="auth-shell__strokes" aria-hidden="true">
-      {LOGO_STAMPS.map((s, i) => (
-        <span
-          key={i}
-          className="auth-shell__stamp"
-          style={{
-            left: s.left,
-            top: s.top,
-            width: s.size,
-            opacity: s.opacity,
-            transform: `rotate(${s.rotate}deg)`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 export function AuthShell({
   product = "Office",
   banner,
@@ -65,7 +29,6 @@ export function AuthShell({
 
       <div className="auth-shell__atmosphere" aria-hidden="true">
         <div className="auth-shell__wash" />
-        <StrokeField />
         <div className="auth-shell__grain" />
       </div>
 
