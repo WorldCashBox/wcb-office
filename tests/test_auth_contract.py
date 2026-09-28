@@ -21,7 +21,7 @@ class SiteChatAuthContractTests(unittest.TestCase):
             email="operator@example.test",
             name="Operator",
             role="manager",
-            org_id="org-test",
+            org_id="wcb",
             modules=["chat"],
         )
 
@@ -34,7 +34,21 @@ class SiteChatAuthContractTests(unittest.TestCase):
         self.assertIn("office", aud)
         self.assertEqual(payload["modules"], ["chat"])
         self.assertNotIn("sites", payload["modules"])
-        self.assertEqual(payload["org_id"], "org-test")
+        self.assertEqual(payload["org_id"], "wcb")
+
+    def test_external_org_token_strips_wcb_only_modules(self) -> None:
+        user = SimpleNamespace(
+            id="user-ext",
+            email="ext@example.test",
+            name="Ext",
+            role="owner",
+            org_id="partner",
+            modules=["chat", "board", "sites"],
+        )
+        payload = decode_token(create_access_token(user), expected_type="access")
+        self.assertEqual(payload["modules"], ["sites"])
+        self.assertNotIn("chat", payload["modules"])
+        self.assertNotIn("board", payload["modules"])
 
     def test_sites_module_appears_in_token_only_when_assigned(self) -> None:
         with_sites = SimpleNamespace(

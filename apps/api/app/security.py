@@ -6,6 +6,7 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 
 from app.config import settings
+from app.tenant_gates import modules_for_org
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 ALGORITHM = "HS256"
@@ -39,7 +40,8 @@ def _base_claims(user: Any, token_type: str, minutes: int | None = None, days: i
         exp = now + timedelta(days=days)
     else:
         exp = now + timedelta(minutes=minutes or settings.access_token_expire_minutes)
-    modules = user.modules if isinstance(user.modules, list) else []
+    raw_modules = user.modules if isinstance(user.modules, list) else []
+    modules = modules_for_org(raw_modules, org_id=getattr(user, "org_id", None))
     return {
         "sub": user.id,
         "email": user.email,

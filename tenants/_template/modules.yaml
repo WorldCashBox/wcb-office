@@ -1,17 +1,6 @@
 # Шаблон модулей для клиентского тенанта (без internal_only).
+# board/content/chat пока не sellable: нет tenant isolation (общие данные WCB).
 modules:
-  - id: content
-    name: Контент
-    sku: sellable
-    base_url: https://hub.example.com
-    menu_path: /
-    description: Content Hub
-  - id: board
-    name: Задачи
-    sku: sellable
-    base_url: https://board.example.com
-    menu_path: /
-    description: Задачи команды
   - id: sites
     name: Sites
     sku: sellable

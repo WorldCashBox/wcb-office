@@ -354,7 +354,8 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 ext_user = (
                     await db.execute(select(User).where(User.email == ext_email))
                 ).scalar_one()
-                self.assertEqual(set(ext_user.modules), {"board", "content", "sites"})
+                # board/content are WCB-only until tenant isolation; JWT/modules strip them.
+                self.assertEqual(set(ext_user.modules), {"sites"})
 
             # Override preserves offering rows; disable one module
             ov = await client.put(
@@ -367,8 +368,8 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             cur = await client.get("/api/v1/entitlements/current", headers=eh)
             self.assertEqual(cur.status_code, 200, cur.text)
             cur_body = cur.json()
-            self.assertIn("board", cur_body["modules"])
-            self.assertIn("content", cur_body["modules"])
+            self.assertNotIn("board", cur_body["modules"])
+            self.assertNotIn("content", cur_body["modules"])
             self.assertNotIn("sites", cur_body["modules"])
             sites_row = next(
                 e for e in cur_body["entitlements"] if e["capability_key"] == "sites"
@@ -386,3 +387,4 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             cur2 = await client.get("/api/v1/entitlements/current", headers=eh)
             self.assertEqual(cur2.status_code, 200)
             self.assertIn("sites", cur2.json()["modules"])
+            self.assertNotIn("board", cur2.json()["modules"])

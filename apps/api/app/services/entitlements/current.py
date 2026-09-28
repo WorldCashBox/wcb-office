@@ -18,6 +18,7 @@ from app.models import (
     User,
 )
 from app.tenant import _entitlement_enabled
+from app.tenant_gates import modules_for_org
 
 
 def _effective_rows(
@@ -99,10 +100,13 @@ async def get_current_entitlements(db: AsyncSession, user: User) -> dict[str, An
         ).all()
     )
     entitlements = _effective_rows(rows, now=now)
-    modules = sorted(
-        e["capability_key"]
-        for e in entitlements
-        if e["kind"] == "module" and e["enabled"]
+    modules = modules_for_org(
+        sorted(
+            e["capability_key"]
+            for e in entitlements
+            if e["kind"] == "module" and e["enabled"]
+        ),
+        org_id=slug,
     )
 
     return {

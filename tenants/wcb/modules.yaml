@@ -7,25 +7,25 @@ modules:
     description: Техкарты — партнёры, ресурсы, доступы
   - id: analytics
     name: Аналитика
-    sku: sellable
+    sku: internal_only
     base_url: https://office.worldcashbox.ru/analytics
     menu_path: /analytics
     description: Метрика и Вебмастер по сайтам
   - id: mailings
     name: Рассылки
-    sku: sellable
+    sku: internal_only
     base_url: https://office.worldcashbox.ru/mailings
     menu_path: /mailings
     description: Email-рассылки — списки, кампании, SMTP
   - id: board
     name: Задачи
-    sku: internal
+    sku: internal_only
     base_url: https://office.worldcashbox.ru/tasks
     menu_path: /tasks
     description: Задачи команды — план, доска, итог
   - id: content
     name: Контент
-    sku: sellable
+    sku: internal_only
     base_url: https://hub.worldcashbox.ru
     menu_path: /
     description: Content Hub — конвейер публикаций
@@ -37,7 +37,7 @@ modules:
     description: WCB Sites CMS — контент и релизы сайтов
   - id: chat
     name: Чат
-    sku: sellable
+    sku: internal_only
     base_url: https://chat.worldcashbox.ru/
     menu_path: /
     description: Site Chat — виджет и inbox

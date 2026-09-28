@@ -22,6 +22,7 @@ from app.models import (
     User,
 )
 from app.tenant import _entitlement_enabled
+from app.tenant_gates import modules_for_org
 
 VALID_SUB_STATUS = frozenset({"active", "grace", "suspended", "cancelled"})
 
@@ -105,15 +106,16 @@ async def dual_write_user_modules(db: AsyncSession, org: Organization) -> None:
         if membership is None:
             continue
         if membership.role in ("owner", "admin"):
-            user.modules = sorted(entitled)
+            raw = sorted(entitled)
         else:
             grants = await _membership_grant_keys(db, membership.id)
             if grants:
-                user.modules = sorted(entitled & grants)
+                raw = sorted(entitled & grants)
             else:
                 # No explicit grants: keep intersection with previous modules as soft grant.
                 prev = {m for m in (user.modules or []) if isinstance(m, str) and m}
-                user.modules = sorted(entitled & prev) if prev else []
+                raw = sorted(entitled & prev) if prev else []
+        user.modules = modules_for_org(raw, org_id=slug)
     await db.flush()
 
 

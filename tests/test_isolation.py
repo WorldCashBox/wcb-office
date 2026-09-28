@@ -36,7 +36,7 @@ class IsolationUnitTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 403)
         self.assertEqual(assert_wcb_org(SimpleNamespace(org_id="wcb")), "wcb")
 
-    def test_modules_hide_internal_only_for_non_wcb(self) -> None:
+    def test_modules_hide_wcb_only_and_internal_for_non_wcb(self) -> None:
         os.environ["TENANT_MODULES_PATH"] = "tenants/wcb/modules.yaml"
         from app import config as config_mod
 
@@ -45,14 +45,17 @@ class IsolationUnitTests(unittest.TestCase):
 
         modules_mod.settings = config_mod.settings
 
-        allowed = ["knowledge", "board", "content"]
+        allowed = ["knowledge", "board", "content", "sites"]
         wcb = modules_for_user(allowed, org_id="wcb")
         other = modules_for_user(allowed, org_id="partner")
         wcb_ids = {m.id for m in wcb}
         other_ids = {m.id for m in other}
         self.assertIn("knowledge", wcb_ids)
+        self.assertIn("board", wcb_ids)
         self.assertNotIn("knowledge", other_ids)
-        self.assertIn("board", other_ids)
+        self.assertNotIn("board", other_ids)
+        self.assertNotIn("content", other_ids)
+        self.assertIn("sites", other_ids)
 
 
 def _docker_ok() -> bool:

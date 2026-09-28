@@ -27,6 +27,14 @@ from app.sessions import (
     revoke_by_refresh,
     rotate_session,
 )
+from app.tenant_gates import modules_for_org
+
+
+def user_out(user: User) -> UserOut:
+    out = UserOut.model_validate(user)
+    out.modules = modules_for_org(out.modules, org_id=out.org_id)
+    return out
+
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -113,7 +121,7 @@ async def login(
         ip=ip,
     )
     await db.commit()
-    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+    return TokenResponse(access_token=access, user=user_out(user))
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -140,7 +148,7 @@ async def refresh(
         access = create_access_token(user, sid=new_session.id)
         _set_auth_cookies(response, access, new_refresh)
         await db.commit()
-        return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+        return TokenResponse(access_token=access, user=user_out(user))
 
     try:
         payload = decode_token(token, expected_type="refresh")
@@ -153,7 +161,7 @@ async def refresh(
     access = create_access_token(user)
     new_refresh = create_refresh_token(user)
     _set_auth_cookies(response, access, new_refresh)
-    return TokenResponse(access_token=access, user=UserOut.model_validate(user))
+    return TokenResponse(access_token=access, user=user_out(user))
 
 
 @router.post("/logout")
@@ -280,7 +288,7 @@ async def reset_password_endpoint(
 
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)) -> UserOut:
-    return UserOut.model_validate(user)
+    return user_out(user)
 
 
 @router.patch("/me", response_model=UserOut)
@@ -331,7 +339,7 @@ async def update_me(
         changed.append("password")
 
     if not changed:
-        return UserOut.model_validate(user)
+        return user_out(user)
 
     await audit_svc.record(
         db,
@@ -359,7 +367,7 @@ async def update_me(
     await db.commit()
     await db.refresh(user)
 
-    return UserOut.model_validate(user)
+    return user_out(user)
 
 
 @router.get("/public-config", response_model=PublicConfig)

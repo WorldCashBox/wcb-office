@@ -19,13 +19,13 @@ STARTER_NAME = "Starter"
 def _template_sellable_module_ids() -> list[str]:
     path = ROOT_DIR / "tenants" / "_template" / "modules.yaml"
     if not path.is_file():
-        return ["board", "content", "sites"]
+        return ["sites"]
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     out: list[str] = []
     for item in data.get("modules") or []:
         if (item.get("sku") or "") == "sellable" and item.get("id"):
             out.append(str(item["id"]))
-    return out or ["board", "content", "sites"]
+    return out or ["sites"]
 
 
 async def ensure_default_signup_offering(db: AsyncSession) -> Offering:
