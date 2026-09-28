@@ -674,9 +674,9 @@ html[data-theme="dark"] .notif__item.is-unread {
 
 .brand-lockup__subtitle {
   display: block;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   text-transform: none;
   color: var(--brand-600);
   line-height: 1;
