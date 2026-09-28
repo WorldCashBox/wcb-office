@@ -32,6 +32,19 @@ async def lifespan(app: FastAPI):
         os.environ.setdefault("YANDEX_OAUTH_TOKEN", settings.yandex_oauth_token)
     # Schema lifecycle is Alembic-only (`alembic upgrade head` / scripts/migrations.py).
     # Do not call Base.metadata.create_all() here.
+    # Scrub Starter + external-org dogfood entitlements left from pre-isolation bootstrap.
+    try:
+        from app.database import SessionLocal
+        from app.services.identity.offering import ensure_default_signup_offering
+
+        async with SessionLocal() as db:
+            await ensure_default_signup_offering(db)
+            await db.commit()
+    except Exception:
+        # Boot must not die if DB is mid-migrate; next signup/create also reconciles.
+        import logging
+
+        logging.getLogger("office.startup").exception("signup offering scrub failed")
     yield
 
 

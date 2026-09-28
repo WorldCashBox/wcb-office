@@ -42,6 +42,15 @@ class TenantGatesTests(unittest.TestCase):
         self.assertEqual(payload["modules"], ["sites"])
         self.assertNotIn("board", payload["modules"])
 
+    def test_template_sellable_excludes_wcb_only(self) -> None:
+        from app.services.identity.offering import _template_sellable_module_ids
+
+        ids = _template_sellable_module_ids()
+        self.assertTrue(ids)
+        for mid in ids:
+            self.assertNotIn(mid, WCB_ONLY_MODULES)
+        self.assertIn("sites", ids)
+
     def test_require_modules_uses_org_gates(self) -> None:
         dep = require_modules("knowledge", "board")
 

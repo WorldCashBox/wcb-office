@@ -87,8 +87,8 @@ async def create_organization_for_user(
         )
 
     offering = await ensure_default_signup_offering(db)
-    module_keys = await offering_module_keys(db, offering)
     slug = await _unique_slug(db, slug_base)
+    module_keys = await offering_module_keys(db, offering, org_slug=slug)
 
     org = Organization(
         id=str(uuid4()),

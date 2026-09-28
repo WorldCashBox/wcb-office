@@ -280,8 +280,8 @@ async def verify_signup(db: AsyncSession, *, token: str) -> User:
         return existing
 
     offering = await ensure_default_signup_offering(db)
-    module_keys = await offering_module_keys(db, offering)
     slug = await _unique_slug(db, _slugify(req.org_name))
+    module_keys = await offering_module_keys(db, offering, org_slug=slug)
 
     first = (req.first_name or "").strip() or "User"
     last = (req.last_name or "").strip()

@@ -22,7 +22,7 @@ from app.models import (
     User,
 )
 from app.tenant import _entitlement_enabled
-from app.tenant_gates import modules_for_org
+from app.tenant_gates import WCB_ONLY_MODULES, modules_for_org
 
 VALID_SUB_STATUS = frozenset({"active", "grace", "suspended", "cancelled"})
 
@@ -147,6 +147,8 @@ async def _replace_offering_entitlements(
         ).scalars().all()
     )
     for item in items:
+        if (org.slug or "").strip() != "wcb" and item.capability_key in WCB_ONLY_MODULES:
+            continue
         db.add(
             OrganizationEntitlement(
                 id=str(uuid4()),
@@ -223,6 +225,11 @@ async def put_override(
     if not key:
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST, detail="capability_key required"
+        )
+    if (org.slug or "").strip() != "wcb" and key in WCB_ONLY_MODULES:
+        raise HTTPException(
+            status_code=http_status.HTTP_400_BAD_REQUEST,
+            detail=f"Module {key} is WCB-only until tenant isolation lands",
         )
     cap = await db.get(Capability, key)
     if cap is None:
