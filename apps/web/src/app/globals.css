@@ -1711,22 +1711,8 @@ a.card-btn {
   align-items: center;
 }
 
-/* —— Auth shell (login / signup / org) — Hub login-shell language —— */
+/* —— Auth shell (login / signup / org) — same tokens as Office chrome —— */
 .auth-shell {
-  --login-ink: #141912;
-  --login-paper: #f2f4ed;
-  --login-panel: #f7f8f3;
-  --login-panel-edge: color-mix(in srgb, var(--login-ink) 10%, transparent);
-  --login-muted: color-mix(in srgb, var(--login-ink) 58%, transparent);
-  --login-soft: color-mix(in srgb, var(--login-ink) 42%, transparent);
-  --login-lime: var(--brand-600);
-  --login-lime-deep: var(--brand-800);
-  --login-submit: color-mix(in srgb, var(--brand-700) 78%, #1a2e05);
-  --login-submit-hover: color-mix(in srgb, var(--brand-700) 62%, #1a2e05);
-  --login-error-ink: #7f1d1d;
-  --login-error-bg: color-mix(in srgb, #fecaca 55%, var(--login-panel));
-  --login-error-edge: color-mix(in srgb, #991b1b 22%, transparent);
-
   position: relative;
   isolation: isolate;
   height: 100dvh;
@@ -1735,29 +1721,13 @@ a.card-btn {
   flex-direction: column;
   padding: clamp(0.85rem, 2vw, 1.5rem);
   overflow: hidden;
-  color: var(--login-ink);
-  background: var(--login-paper);
+  color: var(--ink);
+  background: var(--page);
 }
 
 body:has(.auth-shell) {
   height: 100dvh;
   overflow: hidden;
-}
-
-html[data-theme="dark"] .auth-shell {
-  --login-ink: #e8ecdf;
-  --login-paper: #10140c;
-  --login-panel: #171d13;
-  --login-panel-edge: color-mix(in srgb, #e8ecdf 12%, transparent);
-  --login-muted: color-mix(in srgb, #e8ecdf 58%, transparent);
-  --login-soft: color-mix(in srgb, #e8ecdf 42%, transparent);
-  --login-lime: var(--brand-400);
-  --login-lime-deep: var(--brand-200);
-  --login-submit: color-mix(in srgb, var(--brand-500) 82%, #365314);
-  --login-submit-hover: color-mix(in srgb, var(--brand-400) 70%, #365314);
-  --login-error-ink: #fecaca;
-  --login-error-bg: color-mix(in srgb, #7f1d1d 42%, var(--login-panel));
-  --login-error-edge: color-mix(in srgb, #fecaca 18%, transparent);
 }
 
 .auth-shell__atmosphere {
@@ -1768,33 +1738,27 @@ html[data-theme="dark"] .auth-shell {
   overflow: hidden;
 }
 
+/* Quiet page-toned wash — no Hub lime bloom */
 .auth-shell__wash {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(120% 80% at 8% 18%, color-mix(in srgb, var(--brand-300) 28%, transparent), transparent 58%),
-    radial-gradient(90% 70% at 92% 88%, color-mix(in srgb, var(--brand-700) 14%, transparent), transparent 55%),
-    linear-gradient(160deg, var(--login-paper) 0%, color-mix(in srgb, var(--login-paper) 88%, #dce4c8) 100%);
-}
-
-html[data-theme="dark"] .auth-shell__wash {
-  background:
-    radial-gradient(110% 75% at 10% 12%, color-mix(in srgb, var(--brand-700) 34%, transparent), transparent 56%),
-    radial-gradient(80% 60% at 88% 86%, color-mix(in srgb, var(--brand-500) 10%, transparent), transparent 52%),
-    linear-gradient(165deg, #0d110a 0%, var(--login-paper) 55%, #141a10 100%);
+    radial-gradient(95% 70% at 12% 8%, color-mix(in srgb, var(--sidebar-bg) 55%, transparent), transparent 62%),
+    radial-gradient(80% 60% at 94% 92%, color-mix(in srgb, var(--surface-muted) 40%, transparent), transparent 58%),
+    var(--page);
 }
 
 .auth-shell__grain {
   position: absolute;
   inset: 0;
-  opacity: 0.35;
+  opacity: 0.12;
   mix-blend-mode: multiply;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
   background-size: 180px 180px;
 }
 
 html[data-theme="dark"] .auth-shell__grain {
-  opacity: 0.22;
+  opacity: 0.1;
   mix-blend-mode: soft-light;
 }
 
@@ -1882,7 +1846,7 @@ html[data-theme="dark"] .auth-shell__grain {
 }
 
 html.fonts-ready .auth-shell__marks {
-  opacity: 0.09;
+  opacity: 0.07;
 }
 
 html[data-theme="dark"].fonts-ready .auth-shell__marks {
@@ -1894,14 +1858,14 @@ html[data-theme="dark"].fonts-ready .auth-shell__marks {
   font-weight: 800;
   letter-spacing: -0.045em;
   line-height: 0.78;
-  color: var(--login-ink);
+  color: var(--ink);
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
 }
 
 html[data-theme="dark"] .auth-shell__mark {
-  color: color-mix(in srgb, var(--login-ink) 9%, var(--login-paper));
+  color: color-mix(in srgb, var(--ink) 10%, var(--page));
 }
 
 .auth-shell__mark--product {
@@ -1943,7 +1907,7 @@ html[data-theme="dark"] .auth-shell__mark {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 8%, transparent);
+  box-shadow: none;
 }
 
 .auth-shell__panel > form {
@@ -1957,7 +1921,7 @@ html[data-theme="dark"] .auth-shell__mark {
 }
 
 html[data-theme="dark"] .auth-shell__panel {
-  box-shadow: 0 1px 2px color-mix(in srgb, #000 28%, transparent);
+  box-shadow: none;
 }
 
 .auth-shell__panel-head {
