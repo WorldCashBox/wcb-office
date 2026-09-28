@@ -35,7 +35,8 @@ async def _get_org(db: AsyncSession, organization_id: str) -> Organization:
     return org
 
 
-async def _entitled_module_keys(db: AsyncSession, organization_id: str) -> set[str]:
+async def entitled_module_keys(db: AsyncSession, organization_id: str) -> set[str]:
+    """Enabled module capability keys for an organization (override wins)."""
     now = datetime.now(UTC)
     rows = list(
         (
@@ -75,12 +76,45 @@ async def _membership_grant_keys(db: AsyncSession, membership_id: str) -> set[st
     return {k for k in rows if k}
 
 
+async def sync_membership_module_grants(
+    db: AsyncSession,
+    membership_id: str,
+    modules: list[str],
+) -> None:
+    """Replace membership_module_grants with the given module keys."""
+    wanted = {m for m in modules if isinstance(m, str) and m.strip()}
+    existing = list(
+        (
+            await db.execute(
+                select(MembershipModuleGrant).where(
+                    MembershipModuleGrant.membership_id == membership_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    have = {g.module_key for g in existing}
+    for key in sorted(wanted - have):
+        db.add(
+            MembershipModuleGrant(
+                id=str(uuid4()),
+                membership_id=membership_id,
+                module_key=key,
+            )
+        )
+    for grant in existing:
+        if grant.module_key not in wanted:
+            await db.delete(grant)
+    await db.flush()
+
+
 async def dual_write_user_modules(db: AsyncSession, org: Organization) -> None:
     """Sync User.modules for users whose active org slug matches this org."""
     slug = (org.slug or "").strip()
     if not slug:
         return
-    entitled = await _entitled_module_keys(db, org.id)
+    entitled = await entitled_module_keys(db, org.id)
     memberships = list(
         (
             await db.execute(

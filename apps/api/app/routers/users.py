@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from secrets import token_urlsafe
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
@@ -8,12 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug, require_roles
-from app.models import User, UserRole
 from app.fio import apply_fio, format_fio
+from app.models import Organization, OrganizationMembership, User, UserRole
 from app.roles import ASSIGNABLE_ROLES, is_admin_user_role
 from app.schemas import UserOut
 from app.security import hash_password
 from app.services import audit as audit_svc
+from app.services.entitlements import materialize as mat_svc
 from app.services.modules import load_modules
 from app.tenant_gates import modules_for_org
 from app.user_out import user_out
@@ -26,12 +28,33 @@ ALL_MODULE_IDS = frozenset(
 )
 DIRECTORY_SKIP_EMAILS = frozenset({"admin@worldcashbox.ru"})
 
+MODULE_LABELS = {
+    "knowledge": "База",
+    "analytics": "Аналитика",
+    "mailings": "Рассылки",
+    "board": "Задачи",
+    "content": "Контент",
+    "sites": "Sites",
+    "site": "Sites (legacy)",
+    "chat": "Чаты с сайта",
+    "deals": "Сделки",
+}
+
 
 class DirectoryUserOut(BaseModel):
     id: str
     email: str
     name: str
     first_name: str = ""
+
+
+class AssignableModuleOut(BaseModel):
+    id: str
+    label: str
+
+
+class AssignableModulesOut(BaseModel):
+    modules: list[AssignableModuleOut]
 
 
 class UserCreateIn(BaseModel):
@@ -42,7 +65,7 @@ class UserCreateIn(BaseModel):
     phone: str = Field(default="", max_length=64)
     phone_ext: str = Field(default="", max_length=32)
     role: str = UserRole.MANAGER.value
-    modules: list[str] = Field(default_factory=lambda: ["knowledge"])
+    modules: list[str] = Field(default_factory=list)
     password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
@@ -75,6 +98,7 @@ def _validate_role(role: str) -> str:
 
 
 def _validate_modules(modules: list[str], *, org_id: str) -> list[str]:
+    """Known ids + WCB-only gates (no plan check — use _validate_modules_for_plan)."""
     known = _known_module_ids()
     cleaned: list[str] = []
     for mid in modules:
@@ -82,8 +106,93 @@ def _validate_modules(modules: list[str], *, org_id: str) -> list[str]:
             raise HTTPException(status_code=400, detail=f"Unknown module: {mid}")
         if mid not in cleaned:
             cleaned.append(mid)
-    # External orgs cannot grant dogfood-only modules into User.modules.
     return modules_for_org(cleaned, org_id=org_id)
+
+
+async def _org_by_slug(db: AsyncSession, slug: str) -> Organization | None:
+    return (
+        await db.execute(select(Organization).where(Organization.slug == slug))
+    ).scalar_one_or_none()
+
+
+async def _plan_module_ids(db: AsyncSession, *, org_id: str) -> set[str]:
+    """Module keys included in the active org plan (entitlements ∩ org gates)."""
+    org = await _org_by_slug(db, org_id)
+    if org is None:
+        return set()
+    entitled = await mat_svc.entitled_module_keys(db, org.id)
+    return set(modules_for_org(sorted(entitled), org_id=org_id))
+
+
+async def _validate_modules_for_plan(
+    db: AsyncSession,
+    modules: list[str],
+    *,
+    org_id: str,
+) -> list[str]:
+    """Reject modules outside the org plan; strip dogfood via modules_for_org."""
+    known = _known_module_ids()
+    plan = await _plan_module_ids(db, org_id=org_id)
+    for mid in modules:
+        if mid not in known:
+            raise HTTPException(status_code=400, detail=f"Unknown module: {mid}")
+        gated = modules_for_org([mid], org_id=org_id)
+        if not gated:
+            # Dogfood / blocked for this org — treat as unknown for external admins.
+            raise HTTPException(
+                status_code=400,
+                detail=f"Модуль «{MODULE_LABELS.get(mid, mid)}» недоступен для этой организации",
+            )
+        if mid not in plan:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Модуль «{MODULE_LABELS.get(mid, mid)}» не входит в тариф организации",
+            )
+    return _validate_modules(modules, org_id=org_id)
+
+
+def _membership_role_for_user_role(user_role: str) -> str:
+    if is_admin_user_role(user_role):
+        return "admin"
+    if user_role == "manager":
+        return "manager"
+    return "viewer"
+
+
+async def _ensure_membership_and_grants(
+    db: AsyncSession,
+    *,
+    user: User,
+    org_slug: str,
+    modules: list[str],
+) -> None:
+    org = await _org_by_slug(db, org_slug)
+    if org is None:
+        return
+    membership = (
+        await db.execute(
+            select(OrganizationMembership).where(
+                OrganizationMembership.organization_id == org.id,
+                OrganizationMembership.user_id == user.id,
+                OrganizationMembership.status == "active",
+            )
+        )
+    ).scalar_one_or_none()
+    if membership is None:
+        membership = OrganizationMembership(
+            id=str(uuid4()),
+            organization_id=org.id,
+            user_id=user.id,
+            role=_membership_role_for_user_role(user.role),
+            status="active",
+        )
+        db.add(membership)
+        await db.flush()
+    else:
+        # Keep owner; otherwise mirror People-page role.
+        if membership.role != "owner":
+            membership.role = _membership_role_for_user_role(user.role)
+    await mat_svc.sync_membership_module_grants(db, membership.id, modules)
 
 
 @router.get("/directory", response_model=list[DirectoryUserOut])
@@ -120,6 +229,21 @@ async def list_directory(
     return out
 
 
+@router.get("/assignable-modules", response_model=AssignableModulesOut)
+async def assignable_modules(
+    current: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+) -> AssignableModulesOut:
+    """Modules the admin may grant on the People page (= org plan ∩ gates)."""
+    org_id = require_org_slug(current)
+    plan = sorted(await _plan_module_ids(db, org_id=org_id))
+    return AssignableModulesOut(
+        modules=[
+            AssignableModuleOut(id=mid, label=MODULE_LABELS.get(mid, mid)) for mid in plan
+        ]
+    )
+
+
 @router.get("", response_model=list[UserOut])
 async def list_users(
     current: User = Depends(require_roles("admin")),
@@ -133,7 +257,7 @@ async def list_users(
             .order_by(User.name)
         )
     ).scalars().all()
-    return [UserOut.model_validate(u) for u in rows]
+    return [user_out(u) for u in rows]
 
 
 @router.post("", response_model=UserCreateOut, status_code=status.HTTP_201_CREATED)
@@ -161,6 +285,7 @@ async def create_user(
     middle_name = payload.middle_name.strip()
     if not first_name:
         raise HTTPException(status_code=400, detail="Имя не может быть пустым")
+    modules = await _validate_modules_for_plan(db, payload.modules, org_id=org_id)
     user = User(
         email=email,
         last_name=last_name,
@@ -170,12 +295,13 @@ async def create_user(
         phone=payload.phone.strip(),
         phone_ext=payload.phone_ext.strip(),
         role=_validate_role(payload.role),
-        modules=_validate_modules(payload.modules, org_id=org_id),
+        modules=modules,
         password_hash=hash_password(password),
         org_id=org_id,
     )
     db.add(user)
     await db.flush()
+    await _ensure_membership_and_grants(db, user=user, org_slug=org_id, modules=modules)
     await audit_svc.record(
         db,
         action="create",
@@ -238,10 +364,14 @@ async def update_user(
             raise HTTPException(status_code=400, detail="Cannot demote yourself")
         user.role = _validate_role(payload.role)
     if payload.modules is not None:
-        user.modules = _validate_modules(payload.modules, org_id=org_id)
+        user.modules = await _validate_modules_for_plan(db, payload.modules, org_id=org_id)
     password_changed = payload.password is not None
     if password_changed:
         user.password_hash = hash_password(payload.password)
+
+    await _ensure_membership_and_grants(
+        db, user=user, org_slug=org_id, modules=list(user.modules or [])
+    )
 
     await audit_svc.record(
         db,
@@ -285,7 +415,7 @@ async def reset_password(
     )
     await db.commit()
     await db.refresh(user)
-    base = UserOut.model_validate(user).model_dump()
+    base = user_out(user).model_dump()
     return UserCreateOut(**base, temporary_password=temp)
 
 

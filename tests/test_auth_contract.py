@@ -89,6 +89,10 @@ class SiteChatAuthContractTests(unittest.TestCase):
         self.assertEqual(_validate_modules(["board", "sites"], org_id="partner"), ["board", "sites"])
         self.assertEqual(_validate_modules(["knowledge", "chat"], org_id="partner"), [])
 
+    def test_validate_modules_strips_dogfood_before_plan_check(self) -> None:
+        # Plan check is async (_validate_modules_for_plan); sync gate still strips dogfood.
+        self.assertEqual(_validate_modules(["board", "knowledge"], org_id="partner"), ["board"])
+
 
     def test_modules_for_user_empty_is_fail_closed(self) -> None:
         self.assertEqual(modules_for_user([]), [])

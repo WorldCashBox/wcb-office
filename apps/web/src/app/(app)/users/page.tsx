@@ -6,15 +6,7 @@ import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 import { ASSIGNABLE_ROLES, isAdminRole, roleLabel } from "@/lib/roles";
 
-const MODULE_OPTIONS = [
-  { id: "knowledge", label: "База" },
-  { id: "analytics", label: "Аналитика" },
-  { id: "mailings", label: "Рассылки" },
-  { id: "board", label: "Задачи" },
-  { id: "content", label: "Контент" },
-  { id: "sites", label: "Sites" },
-  { id: "chat", label: "Чаты с сайта" },
-] as const;
+type ModuleOption = { id: string; label: string };
 
 const ROLE_OPTIONS = ASSIGNABLE_ROLES;
 
@@ -41,7 +33,7 @@ type Notice = {
   email?: string;
 };
 
-const emptyDraft = (): Draft => ({
+const emptyDraft = (modules: string[] = []): Draft => ({
   last_name: "",
   first_name: "",
   middle_name: "",
@@ -49,12 +41,12 @@ const emptyDraft = (): Draft => ({
   phone: "",
   phone_ext: "",
   role: "manager",
-  modules: ["knowledge"],
+  modules,
   password: "",
 });
 
-function moduleLabel(id: string): string {
-  return MODULE_OPTIONS.find((m) => m.id === id)?.label ?? id;
+function moduleLabel(id: string, options: ModuleOption[]): string {
+  return options.find((m) => m.id === id)?.label ?? id;
 }
 
 function initials(name: string, lastName?: string, firstName?: string): string {
@@ -78,12 +70,13 @@ function toggleModule(list: string[], id: string): string[] {
 export default function UsersPage() {
   const [me, setMe] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
+  const [moduleOptions, setModuleOptions] = useState<ModuleOption[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loading, setLoading] = useState(true);
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState<Draft>(emptyDraft);
+  const [editDraft, setEditDraft] = useState<Draft>(emptyDraft());
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
@@ -95,12 +88,19 @@ export default function UsersPage() {
   async function load() {
     setError("");
     try {
-      const [u, list] = await Promise.all([
+      const [u, list, assignable] = await Promise.all([
         api<User>("/api/v1/auth/me"),
         api<User[]>("/api/v1/users"),
+        api<{ modules: ModuleOption[] }>("/api/v1/users/assignable-modules"),
       ]);
       setMe(u);
       setUsers(list);
+      const opts = Array.isArray(assignable.modules) ? assignable.modules : [];
+      setModuleOptions(opts);
+      setDraft((prev) => ({
+        ...prev,
+        modules: prev.modules.filter((id) => opts.some((m) => m.id === id)),
+      }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка загрузки");
     } finally {
@@ -208,7 +208,7 @@ export default function UsersPage() {
       phone: u.phone || "",
       phone_ext: u.phone_ext || "",
       role: u.role,
-      modules: [...u.modules],
+      modules: u.modules.filter((id) => moduleOptions.some((m) => m.id === id)),
       password: "",
     });
     setNotice(null);
@@ -467,24 +467,28 @@ export default function UsersPage() {
               </label>
             </div>
             <fieldset className="people-modules">
-              <legend>Модули</legend>
-              <div className="people-modules__list">
-                {MODULE_OPTIONS.map((m) => {
-                  const on = draft.modules.includes(m.id);
-                  return (
-                    <label key={m.id} className={`people-mod${on ? " is-on" : ""}`}>
-                      <input
-                        type="checkbox"
-                        checked={on}
-                        onChange={() =>
-                          setDraft({ ...draft, modules: toggleModule(draft.modules, m.id) })
-                        }
-                      />
-                      {m.label}
-                    </label>
-                  );
-                })}
-              </div>
+              <legend>Модули (по тарифу)</legend>
+              {moduleOptions.length === 0 ? (
+                <p className="muted people-modules__empty">В тарифе организации пока нет модулей.</p>
+              ) : (
+                <div className="people-modules__list">
+                  {moduleOptions.map((m) => {
+                    const on = draft.modules.includes(m.id);
+                    return (
+                      <label key={m.id} className={`people-mod${on ? " is-on" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() =>
+                            setDraft({ ...draft, modules: toggleModule(draft.modules, m.id) })
+                          }
+                        />
+                        {m.label}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </fieldset>
             <div className="people-form__actions">
               <button className="btn btn-primary" type="submit" disabled={busy}>
@@ -657,27 +661,31 @@ export default function UsersPage() {
                         </label>
                       </div>
                       <fieldset className="people-modules">
-                        <legend>Модули</legend>
-                        <div className="people-modules__list">
-                          {MODULE_OPTIONS.map((m) => {
-                            const on = editDraft.modules.includes(m.id);
-                            return (
-                              <label key={m.id} className={`people-mod${on ? " is-on" : ""}`}>
-                                <input
-                                  type="checkbox"
-                                  checked={on}
-                                  onChange={() =>
-                                    setEditDraft({
-                                      ...editDraft,
-                                      modules: toggleModule(editDraft.modules, m.id),
-                                    })
-                                  }
-                                />
-                                {m.label}
-                              </label>
-                            );
-                          })}
-                        </div>
+                        <legend>Модули (по тарифу)</legend>
+                        {moduleOptions.length === 0 ? (
+                          <p className="muted people-modules__empty">В тарифе организации пока нет модулей.</p>
+                        ) : (
+                          <div className="people-modules__list">
+                            {moduleOptions.map((m) => {
+                              const on = editDraft.modules.includes(m.id);
+                              return (
+                                <label key={m.id} className={`people-mod${on ? " is-on" : ""}`}>
+                                  <input
+                                    type="checkbox"
+                                    checked={on}
+                                    onChange={() =>
+                                      setEditDraft({
+                                        ...editDraft,
+                                        modules: toggleModule(editDraft.modules, m.id),
+                                      })
+                                    }
+                                  />
+                                  {m.label}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
                       </fieldset>
                       <div className="people-form__actions">
                         <button className="btn btn-primary" type="submit" disabled={busy}>
@@ -726,7 +734,7 @@ export default function UsersPage() {
                           {u.modules.length ? (
                             u.modules.map((m) => (
                               <li key={m} className="people-chip">
-                                {moduleLabel(m)}
+                                {moduleLabel(m, moduleOptions)}
                               </li>
                             ))
                           ) : (
