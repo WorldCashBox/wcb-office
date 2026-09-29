@@ -35,12 +35,18 @@ class TenantGatesTests(unittest.TestCase):
 
     def test_content_pilot_org_keeps_content(self) -> None:
         self.assertIn("msa-auto", CONTENT_PILOT_ORGS)
+        self.assertIn("org", CONTENT_PILOT_ORGS)
         mods = ["board", "content", "sites", "knowledge"]
         self.assertEqual(
             modules_for_org(mods, org_id="msa-auto"),
             ["board", "content", "sites"],
         )
+        self.assertEqual(
+            modules_for_org(mods, org_id="org"),
+            ["board", "content", "sites"],
+        )
         self.assertFalse(module_blocked_for_org("content", "msa-auto"))
+        self.assertFalse(module_blocked_for_org("content", "org"))
         self.assertTrue(module_blocked_for_org("knowledge", "msa-auto"))
         self.assertTrue(module_blocked_for_org("content", "partner"))
 

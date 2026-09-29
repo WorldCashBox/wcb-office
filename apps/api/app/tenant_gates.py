@@ -26,7 +26,7 @@ WCB_ONLY_MODULES: frozenset[str] = frozenset(
 )
 
 # Closed beta: Content Hub design partners (slug == organizations.slug / JWT org_id).
-CONTENT_PILOT_ORGS: frozenset[str] = frozenset({"msa-auto"})
+CONTENT_PILOT_ORGS: frozenset[str] = frozenset({"msa-auto", "org"})
 
 # Modules that pilot orgs may keep despite being in WCB_ONLY_MODULES.
 _PILOT_ALLOWED_MODULES: frozenset[str] = frozenset({"content"})
