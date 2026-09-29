@@ -1,6 +1,7 @@
 """Provision Office org msa-auto for Content Hub pilot (idempotent).
 
 Creates organization slug=msa-auto, grants content override entitlement,
+disables Sites CMS (sites) for the pilot plan,
 optionally creates/invites users when --email is passed.
 
 Usage (on server or with prod DATABASE_URL):
@@ -101,6 +102,26 @@ async def ensure_content_entitlement(db, org: Organization) -> None:
     print("Granted content override entitlement")
 
 
+async def ensure_sites_disabled(db, org: Organization) -> None:
+    """CMS (sites) is not part of the MSA pilot plan — override Starter sellable."""
+    cap = await db.get(Capability, "sites")
+    if cap is None:
+        db.add(
+            Capability(
+                key="sites",
+                kind="module",
+                title="Sites CMS",
+                description="Сайты / CMS",
+                meta={},
+            )
+        )
+        await db.flush()
+        print("Created capability: sites")
+    await put_override(db, org.id, "sites", value_json={"enabled": False})
+    await dual_write_user_modules(db, org)
+    print("Disabled sites (CMS) via override")
+
+
 async def ensure_user(
     db,
     org: Organization,
@@ -195,6 +216,7 @@ async def main() -> None:
     async with SessionLocal() as db:
         org = await ensure_org(db)
         await ensure_content_entitlement(db, org)
+        await ensure_sites_disabled(db, org)
         for i, email in enumerate(args.email):
             await ensure_user(
                 db,
