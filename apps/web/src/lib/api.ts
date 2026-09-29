@@ -15,7 +15,6 @@ export type User = {
   first_name?: string;
   middle_name?: string;
   phone?: string;
-  phone_ext?: string;
   role: string;
   org_id: string;
   modules: string[];

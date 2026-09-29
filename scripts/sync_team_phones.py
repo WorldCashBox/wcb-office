@@ -37,47 +37,41 @@ def normalize_mobile(raw: str) -> str:
     return raw.strip()
 
 
-# match any of emails → phone / ext / ids
+# match any of emails → phone / ids
 UPDATES: list[dict] = [
     {
         "emails": ["karishavl@bk.ru", "karina@worldcashbox.ru"],
         "phone": "+7 (924) 730-21-18",
-        "phone_ext": "6658",
         "bitrix_id": "9",
         "saby_id": "9683",
     },
     {
         "emails": ["laumetsdima@mail.ru", "dmitry@worldcashbox.ru"],
         "phone": "+7 (962) 091-32-78",
-        "phone_ext": "1006",
         "bitrix_id": "689",
         "saby_id": "156472",
     },
     {
         "emails": ["sobchak347@gmail.com", "ivan@worldcashbox.ru"],
         "phone": "+7 (919) 534-54-76",
-        "phone_ext": "1003",
         "bitrix_id": "619",
         "saby_id": "153483",
     },
     {
         "emails": ["ai3137800@gmail.com", "alexandra@worldcashbox.ru"],
         "phone": "+7 (908) 459-20-65",
-        "phone_ext": "6682",
         "bitrix_id": "611",
         "saby_id": "133346",
     },
     {
         "emails": ["valeria@worldcashbox.ru"],
         "phone": "",
-        "phone_ext": "",
         "bitrix_id": None,
         "saby_id": "125423",
     },
     {
         "emails": ["lyasya15@mail.ru", "alina@worldcashbox.ru"],
         "phone": "+7 (902) 068-55-85",
-        "phone_ext": "8578",
         "bitrix_id": None,
         "saby_id": "99289",
     },
@@ -104,15 +98,12 @@ async def main() -> None:
             before = {
                 "email": user.email,
                 "phone": user.phone,
-                "phone_ext": user.phone_ext,
                 "bitrix_id": user.bitrix_id,
                 "saby_id": user.saby_id,
             }
             if row.get("phone") is not None:
                 if row["phone"]:
                     user.phone = normalize_mobile(row["phone"])
-            if row.get("phone_ext"):
-                user.phone_ext = str(row["phone_ext"]).strip()
             if row.get("bitrix_id"):
                 user.bitrix_id = str(row["bitrix_id"])
             if row.get("saby_id"):
@@ -124,7 +115,6 @@ async def main() -> None:
                     "after": {
                         "email": user.email,
                         "phone": user.phone,
-                        "phone_ext": user.phone_ext,
                         "bitrix_id": user.bitrix_id,
                         "saby_id": user.saby_id,
                     },

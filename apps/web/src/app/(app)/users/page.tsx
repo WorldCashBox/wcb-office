@@ -20,7 +20,6 @@ type Draft = {
   middle_name: string;
   email: string;
   phone: string;
-  phone_ext: string;
   role: string;
   modules: string[];
   password: string;
@@ -39,7 +38,6 @@ const emptyDraft = (modules: string[] = []): Draft => ({
   middle_name: "",
   email: "",
   phone: "",
-  phone_ext: "",
   role: "manager",
   modules,
   password: "",
@@ -147,7 +145,7 @@ export default function UsersPage() {
         return false;
       }
       if (!needle) return true;
-      const phone = `${u.phone || ""} ${u.phone_ext || ""}`.toLowerCase();
+      const phone = (u.phone || "").toLowerCase();
       return (
         u.name.toLowerCase().includes(needle) ||
         u.email.toLowerCase().includes(needle) ||
@@ -168,7 +166,6 @@ export default function UsersPage() {
         middle_name: draft.middle_name.trim(),
         email: draft.email.trim(),
         phone: draft.phone.trim(),
-        phone_ext: draft.phone_ext.trim(),
         role: draft.role,
         modules: draft.modules,
       };
@@ -206,7 +203,6 @@ export default function UsersPage() {
       middle_name: u.middle_name || "",
       email: u.email,
       phone: u.phone || "",
-      phone_ext: u.phone_ext || "",
       role: u.role,
       modules: u.modules.filter((id) => moduleOptions.some((m) => m.id === id)),
       password: "",
@@ -230,7 +226,6 @@ export default function UsersPage() {
         first_name: editDraft.first_name.trim(),
         middle_name: editDraft.middle_name.trim(),
         phone: editDraft.phone.trim(),
-        phone_ext: editDraft.phone_ext.trim(),
         modules: editDraft.modules,
       };
       // Integrator is ops-only; do not round-trip it through assignable-role validation.
@@ -447,15 +442,6 @@ export default function UsersPage() {
                 />
               </label>
               <label className="field">
-                Внутренний
-                <input
-                  value={draft.phone_ext}
-                  onChange={(e) => setDraft({ ...draft, phone_ext: e.target.value })}
-                  placeholder="1006"
-                  inputMode="numeric"
-                />
-              </label>
-              <label className="field">
                 Пароль
                 <input
                   type="text"
@@ -637,17 +623,6 @@ export default function UsersPage() {
                           />
                         </label>
                         <label className="field">
-                          Внутренний
-                          <input
-                            value={editDraft.phone_ext}
-                            onChange={(e) =>
-                              setEditDraft({ ...editDraft, phone_ext: e.target.value })
-                            }
-                            placeholder="1006"
-                            inputMode="numeric"
-                          />
-                        </label>
-                        <label className="field">
                           Новый пароль
                           <input
                             type="text"
@@ -715,19 +690,11 @@ export default function UsersPage() {
                           </span>
                         </div>
                         <p className="people-row__email">{u.email}</p>
-                        {u.phone || u.phone_ext ? (
+                        {u.phone ? (
                           <p className="people-row__phone">
-                            {u.phone ? (
-                              <a className="people-row__tel" href={`tel:${u.phone.replace(/\s/g, "")}`}>
-                                {u.phone}
-                              </a>
-                            ) : null}
-                            {u.phone && u.phone_ext ? (
-                              <span className="people-row__phone-sep">·</span>
-                            ) : null}
-                            {u.phone_ext ? (
-                              <span className="people-row__ext">вн. {u.phone_ext}</span>
-                            ) : null}
+                            <a className="people-row__tel" href={`tel:${u.phone.replace(/\s/g, "")}`}>
+                              {u.phone}
+                            </a>
                           </p>
                         ) : null}
                         <ul className="people-chips" aria-label="Модули">

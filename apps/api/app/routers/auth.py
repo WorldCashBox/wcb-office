@@ -315,12 +315,6 @@ async def update_me(
             user.phone = phone
             changed.append("phone")
 
-    if payload.phone_ext is not None:
-        phone_ext = payload.phone_ext.strip()
-        if phone_ext != user.phone_ext:
-            user.phone_ext = phone_ext
-            changed.append("phone_ext")
-
     password_changed = False
     if payload.password is not None:
         if not verify_password(payload.current_password or "", user.password_hash):

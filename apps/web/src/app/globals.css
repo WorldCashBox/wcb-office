@@ -3318,15 +3318,6 @@ html[data-theme="dark"] .people-row__tel:hover {
   color: var(--brand-300);
 }
 
-.people-row__phone-sep {
-  color: var(--muted);
-}
-
-.people-row__ext {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
 .people-chips {
   list-style: none;
   margin: 0;

@@ -36,7 +36,6 @@ TEAM = [
         "role": "admin",
         "modules": ALL_MODULES,
         "phone": "+7 (924) 730-21-18",
-        "phone_ext": "6658",
         "bitrix_id": "9",
         "saby_id": "9683",
         "aliases": ["karina@worldcashbox.ru"],
@@ -49,7 +48,6 @@ TEAM = [
         "role": "admin",
         "modules": ALL_MODULES,
         "phone": "+7 (962) 091-32-78",
-        "phone_ext": "1006",
         "bitrix_id": "689",
         "saby_id": "156472",
         "aliases": ["dmitry@worldcashbox.ru"],
@@ -62,7 +60,6 @@ TEAM = [
         "role": "admin",
         "modules": ALL_MODULES,
         "phone": "+7 (919) 534-54-76",
-        "phone_ext": "1003",
         "bitrix_id": "619",
         "saby_id": "153483",
         "aliases": ["ivan@worldcashbox.ru"],
@@ -75,7 +72,6 @@ TEAM = [
         "role": "manager",
         "modules": ["knowledge"],
         "phone": "+7 (908) 459-20-65",
-        "phone_ext": "6682",
         "bitrix_id": "611",
         "saby_id": "133346",
         "aliases": ["alexandra@worldcashbox.ru"],
@@ -99,7 +95,6 @@ TEAM = [
         "role": "manager",
         "modules": ["knowledge"],
         "phone": "+7 (902) 068-55-85",
-        "phone_ext": "8578",
         "saby_id": "99289",
         "aliases": ["alina@worldcashbox.ru"],
     },
@@ -144,8 +139,6 @@ async def main() -> None:
                 existing.modules = list(row["modules"])
                 if row.get("phone"):
                     existing.phone = row["phone"]
-                if row.get("phone_ext"):
-                    existing.phone_ext = row["phone_ext"]
                 if row.get("bitrix_id"):
                     existing.bitrix_id = str(row["bitrix_id"])
                 if row.get("saby_id"):
@@ -185,7 +178,6 @@ async def main() -> None:
                     middle_name=middle,
                     name=format_fio(last, first, middle),
                     phone=row.get("phone") or "",
-                    phone_ext=row.get("phone_ext") or "",
                     role=row["role"],
                     modules=list(row["modules"]),
                     bitrix_id=str(row["bitrix_id"]) if row.get("bitrix_id") else None,

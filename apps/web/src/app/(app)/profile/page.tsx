@@ -48,7 +48,6 @@ export default function ProfilePage() {
   const [firstName, setFirstName] = useState("");
   const [middleName, setMiddleName] = useState("");
   const [phone, setPhone] = useState("");
-  const [phoneExt, setPhoneExt] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
@@ -65,7 +64,6 @@ export default function ProfilePage() {
     setFirstName(u.first_name ?? "");
     setMiddleName(u.middle_name ?? "");
     setPhone(u.phone ?? "");
-    setPhoneExt(u.phone_ext ?? "");
   }
 
   async function load() {
@@ -93,8 +91,7 @@ export default function ProfilePage() {
     (lastName.trim() !== (me.last_name ?? "") ||
       firstName.trim() !== (me.first_name ?? "") ||
       middleName.trim() !== (me.middle_name ?? "") ||
-      phone.trim() !== (me.phone ?? "") ||
-      phoneExt.trim() !== (me.phone_ext ?? ""));
+      phone.trim() !== (me.phone ?? ""));
 
   async function onSaveContacts(e: FormEvent) {
     e.preventDefault();
@@ -110,7 +107,6 @@ export default function ProfilePage() {
           first_name: firstName.trim(),
           middle_name: middleName.trim(),
           phone: phone.trim(),
-          phone_ext: phoneExt.trim(),
         }),
       });
       applyUser(updated);
@@ -280,18 +276,6 @@ export default function ProfilePage() {
                   }}
                   type="tel"
                   autoComplete="tel"
-                  disabled={contactsBusy}
-                />
-              </label>
-              <label className="field">
-                Добавочный
-                <input
-                  value={phoneExt}
-                  onChange={(e) => {
-                    setPhoneExt(e.target.value);
-                    setContactsNotice("");
-                  }}
-                  inputMode="numeric"
                   disabled={contactsBusy}
                 />
               </label>

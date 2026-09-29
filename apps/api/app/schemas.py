@@ -17,7 +17,6 @@ class UserOut(BaseModel):
     first_name: str = ""
     middle_name: str = ""
     phone: str = ""
-    phone_ext: str = ""
     role: str
     org_id: str
     modules: list[str]
@@ -32,7 +31,6 @@ class MeUpdateIn(BaseModel):
     first_name: str | None = Field(default=None, max_length=100)
     middle_name: str | None = Field(default=None, max_length=100)
     phone: str | None = Field(default=None, max_length=64)
-    phone_ext: str | None = Field(default=None, max_length=32)
     current_password: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
 

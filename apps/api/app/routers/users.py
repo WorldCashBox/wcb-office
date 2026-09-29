@@ -63,7 +63,6 @@ class UserCreateIn(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     middle_name: str = Field(default="", max_length=100)
     phone: str = Field(default="", max_length=64)
-    phone_ext: str = Field(default="", max_length=32)
     role: str = UserRole.MANAGER.value
     modules: list[str] = Field(default_factory=list)
     password: str | None = Field(default=None, min_length=8, max_length=128)
@@ -74,7 +73,6 @@ class UserUpdateIn(BaseModel):
     first_name: str | None = Field(default=None, max_length=100)
     middle_name: str | None = Field(default=None, max_length=100)
     phone: str | None = Field(default=None, max_length=64)
-    phone_ext: str | None = Field(default=None, max_length=32)
     role: str | None = None
     modules: list[str] | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
@@ -293,7 +291,6 @@ async def create_user(
         middle_name=middle_name,
         name=format_fio(last_name, first_name, middle_name),
         phone=payload.phone.strip(),
-        phone_ext=payload.phone_ext.strip(),
         role=_validate_role(payload.role),
         modules=modules,
         password_hash=hash_password(password),
@@ -357,8 +354,6 @@ async def update_user(
         )
     if payload.phone is not None:
         user.phone = payload.phone.strip()
-    if payload.phone_ext is not None:
-        user.phone_ext = payload.phone_ext.strip()
     if payload.role is not None:
         if user.id == current.id and not is_admin_user_role(payload.role):
             raise HTTPException(status_code=400, detail="Cannot demote yourself")
@@ -384,7 +379,6 @@ async def update_user(
             "role": user.role,
             "modules": user.modules,
             "phone": user.phone,
-            "phone_ext": user.phone_ext,
             "password_changed": password_changed,
         },
     )
