@@ -70,7 +70,7 @@ export default function HomePage() {
   const moduleIds = useMemo(() => new Set(modules.map((m) => m.id)), [modules]);
   const canUseKnowledge = moduleIds.has("knowledge");
 
-  function openModule(m: ModuleItem) {
+  function trackModule(m: ModuleItem) {
     const href = moduleHref(m);
     const external = isExternal(m);
     rememberRecent({
@@ -80,11 +80,11 @@ export default function HomePage() {
       external,
     });
     setRecent(readRecent().filter((r) => recentAllowed(r, user?.org_id || "", moduleIds)));
-    if (external) {
-      window.open(href, "_blank", "noopener,noreferrer");
-    } else {
-      router.push(href);
-    }
+  }
+
+  function openModule(m: ModuleItem) {
+    trackModule(m);
+    router.push(moduleHref(m));
   }
 
   function onSearch(e: FormEvent) {
@@ -144,13 +144,29 @@ export default function HomePage() {
           <ul className="dash-list">
             {modules.map((m) => (
               <li key={m.id}>
-                <button type="button" className="dash-row" onClick={() => openModule(m)}>
-                  <span className="dash-row__main">
-                    <span className="dash-row__title">{m.name}</span>
-                    <span className="dash-row__desc">{m.description || m.base_url}</span>
-                  </span>
-                  <span className="dash-row__action">{isExternal(m) ? "Открыть" : "Перейти"}</span>
-                </button>
+                {isExternal(m) ? (
+                  <a
+                    className="dash-row"
+                    href={moduleHref(m)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackModule(m)}
+                  >
+                    <span className="dash-row__main">
+                      <span className="dash-row__title">{m.name}</span>
+                      <span className="dash-row__desc">{m.description || m.base_url}</span>
+                    </span>
+                    <span className="dash-row__action">Открыть</span>
+                  </a>
+                ) : (
+                  <button type="button" className="dash-row" onClick={() => openModule(m)}>
+                    <span className="dash-row__main">
+                      <span className="dash-row__title">{m.name}</span>
+                      <span className="dash-row__desc">{m.description || m.base_url}</span>
+                    </span>
+                    <span className="dash-row__action">Перейти</span>
+                  </button>
+                )}
               </li>
             ))}
           </ul>
