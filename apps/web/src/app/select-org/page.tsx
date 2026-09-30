@@ -6,6 +6,7 @@ import Link from "next/link";
 import { api, User } from "@/lib/api";
 import { AuthShell } from "@/components/AuthShell";
 import { Select } from "@/components/Select";
+import { safeNext } from "@/lib/safe-next";
 
 type OrgRow = {
   id: string;
@@ -14,25 +15,6 @@ type OrgRow = {
   role: string;
   is_current: boolean;
 };
-
-function safeNext(raw: string | null): string {
-  const fallback = "/";
-  if (!raw) return fallback;
-  if (raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/select-org") && !raw.startsWith("/login")) {
-    return raw;
-  }
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return fallback;
-    const host = u.hostname.toLowerCase();
-    if (host === "worldcashbox.ru" || host.endsWith(".worldcashbox.ru")) {
-      return u.toString();
-    }
-  } catch {
-    /* ignore */
-  }
-  return fallback;
-}
 
 function enterDestination(next: string) {
   window.location.assign(next);

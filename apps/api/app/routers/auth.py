@@ -124,7 +124,8 @@ async def refresh(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
-    assert_cookie_csrf(request)
+    # Hub may call credentialed refresh; exact Origins via COOKIE_CSRF_EXTRA_ORIGINS.
+    assert_cookie_csrf(request, allow_hub=True)
     token = request.cookies.get(refresh_cookie_name())
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
@@ -164,7 +165,7 @@ async def logout(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    assert_cookie_csrf(request)
+    assert_cookie_csrf(request, allow_hub=True)
     actor: User | None = None
     token = request.cookies.get(access_cookie_name())
     if token:
@@ -202,7 +203,7 @@ async def logout_all(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    assert_cookie_csrf(request)
+    assert_cookie_csrf(request, allow_hub=True)
     from app.services.identity.orgs import revoke_all_sessions
 
     n = await revoke_all_sessions(db, user)
@@ -283,6 +284,53 @@ async def reset_password_endpoint(
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)) -> UserOut:
     return user_out(user)
+
+
+@router.get("/session-context")
+async def session_context(
+    request: Request,
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Read-only authoritative session context for Hub (and other consumers).
+
+    Prefer Authorization: Bearer. Confirms user/org/membership/modules after the
+    same verifier as get_current_user (including optional sid enforcement).
+    """
+    from app.tenant_gates import modules_for_org
+
+    token = None
+    auth = request.headers.get("authorization") or ""
+    if auth.lower().startswith("bearer "):
+        token = auth[7:].strip()
+    if not token:
+        token = request.cookies.get(access_cookie_name())
+
+    sid = None
+    if token:
+        try:
+            claims = decode_token(token, expected_type="access")
+            raw_sid = claims.get("sid")
+            if isinstance(raw_sid, str) and raw_sid.strip():
+                sid = raw_sid.strip()
+        except ValueError:
+            sid = None
+
+    modules = modules_for_org(
+        user.modules if isinstance(user.modules, list) else [],
+        org_id=user.org_id,
+    )
+    return {
+        "sub": user.id,
+        "email": user.email,
+        "name": user.first_name or user.name or "",
+        "role": user.role,
+        "org_id": user.org_id,
+        "modules": modules,
+        "content_granted": "content" in modules,
+        "sid": sid,
+        "auth_server_sessions": settings.auth_server_sessions,
+        "auth_enforce_access_session": settings.auth_enforce_access_session,
+    }
 
 
 @router.patch("/me", response_model=UserOut)

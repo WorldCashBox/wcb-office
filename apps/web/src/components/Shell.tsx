@@ -11,7 +11,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { api, clearLegacyToken } from "@/lib/api";
+import { api, clearLegacyToken, SessionError } from "@/lib/api";
 import { topbarGivenName } from "@/lib/displayName";
 import {
   AppShell,
@@ -271,6 +271,9 @@ function ShellRoot({
   );
   const [orgId, setOrgId] = useState<string | undefined>();
   const [demoMode, setDemoMode] = useState(() => isDemoHost());
+  /** /me 503/network: keep cookies, offer retry (not login redirect). */
+  const [authUnavailable, setAuthUnavailable] = useState(false);
+  const [meRetryNonce, setMeRetryNonce] = useState(0);
   const pageTitle = (effectiveTitle ?? titleFromPath(pathname, demoMode)).trim();
 
   useEffect(() => {
@@ -290,6 +293,8 @@ function ShellRoot({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    setAuthUnavailable(false);
     api<{
       modules: string[];
       role: string;
@@ -298,22 +303,37 @@ function ShellRoot({
       org_id: string;
     }>("/api/v1/auth/me")
       .then((u) => {
+        if (cancelled) return;
         if (!effectiveModules) setModules(u.modules);
         if (!effectiveRole) setRole(u.role);
         setDisplayName(topbarGivenName(u) || undefined);
         setOrgId(u.org_id);
+        setAuthUnavailable(false);
       })
-      .catch(() => {
-        /* page may redirect; keep prop-derived short name if any */
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof SessionError && err.kind === "office_unavailable") {
+          setAuthUnavailable(true);
+          return;
+        }
+        /* unauthorized redirects via transport; keep prop-derived short name if any */
         if (effectiveUserName) setDisplayName(topbarGivenName({ name: effectiveUserName }));
       });
-  }, [effectiveModules, effectiveRole, effectiveUserName]);
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveModules, effectiveRole, effectiveUserName, meRetryNonce]);
 
   async function logout() {
     try {
       await api("/api/v1/auth/logout", { method: "POST" });
-    } catch {
-      /* ignore */
+    } catch (err) {
+      window.alert(
+        err instanceof SessionError && err.kind === "office_unavailable"
+          ? "Офис временно недоступен — выход на сервере не подтверждён. Повторите выход позже."
+          : "Не удалось завершить сессию. Повторите выход.",
+      );
+      return;
     }
     clearLegacyToken();
     router.replace("/login");
@@ -358,6 +378,19 @@ function ShellRoot({
       },
     };
   });
+
+  if (authUnavailable) {
+    return (
+      <div className="shell-auth-unavailable" style={{ padding: "2rem", margin: "auto", maxWidth: 32 + "rem" }}>
+        <p>
+          Офис временно недоступен. Сессия не сброшена.{" "}
+          <button type="button" className="btn btn-ghost" onClick={() => setMeRetryNonce((n) => n + 1)}>
+            Повторить подключение
+          </button>
+        </p>
+      </div>
+    );
+  }
 
   return (
     <ShellChromeContext.Provider value={{ setChrome }}>

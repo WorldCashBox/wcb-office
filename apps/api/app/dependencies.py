@@ -3,10 +3,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
-from app.models import User
+from app.models import Organization, OrganizationMembership, User
 from app.roles import expand_allowed_roles, is_admin_user_role
 from app.security import access_cookie_name, decode_token
+from app.sessions import load_active_session
 from app.tenant import maybe_log_dual_read
 from app.tenant_gates import modules_for_org
 
@@ -37,6 +39,86 @@ def assert_wcb_org(user: User) -> str:
     return slug
 
 
+async def _enforce_access_session(
+    db: AsyncSession,
+    *,
+    user: User,
+    payload: dict,
+) -> None:
+    """When AUTH_ENFORCE_ACCESS_SESSION is on, bind access JWT to active Session.
+
+    Rollout contract (documented in auth-contract.md):
+    - AUTH_SERVER_SESSIONS=false → no sid check (JWT-only / legacy refresh).
+    - AUTH_ENFORCE_ACCESS_SESSION=false → issuance may include sid, but consumers
+      still accept access until flag flip (this lane default).
+    - enforce on + token has sid → sid must match active Session for this user,
+      with matching org membership; revoked/expired/mismatched → 401.
+    - enforce on + sid-less token → allowed only while AUTH_ALLOW_SIDLESS_ACCESS
+      is true (migration grace); otherwise 401.
+    """
+    if not settings.auth_server_sessions or not settings.auth_enforce_access_session:
+        return
+
+    sid = payload.get("sid")
+    if not isinstance(sid, str) or not sid.strip():
+        if settings.auth_allow_sidless_access:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session required",
+        )
+
+    session = await load_active_session(db, sid.strip(), user_id=user.id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session revoked",
+        )
+
+    slug = (user.org_id or "").strip()
+    org = (
+        await db.execute(select(Organization).where(Organization.slug == slug))
+    ).scalar_one_or_none() if slug else None
+    if org is None or org.status != "active" or org.id != session.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session organization mismatch",
+        )
+
+    membership = await db.get(OrganizationMembership, session.membership_id)
+    if (
+        membership is None
+        or membership.status != "active"
+        or membership.user_id != user.id
+        or membership.organization_id != session.organization_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session membership invalid",
+        )
+
+
+async def resolve_user_from_access_token(
+    db: AsyncSession,
+    token: str,
+) -> tuple[User, dict]:
+    """Shared verifier for get_current_user and alternate auth paths."""
+    try:
+        payload = decode_token(token, expected_type="access")
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+        ) from None
+    user_id = payload.get("sub")
+    result = await db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    await _enforce_access_session(db, user=user, payload=payload)
+    return user, payload
+
+
 async def get_current_user(
     request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(security),
@@ -49,15 +131,7 @@ async def get_current_user(
         token = request.cookies.get(access_cookie_name())
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-    try:
-        payload = decode_token(token, expected_type="access")
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token") from None
-    user_id = payload.get("sub")
-    result = await db.execute(select(User).where(User.id == user_id, User.deleted_at.is_(None)))
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    user, _payload = await resolve_user_from_access_token(db, token)
     await maybe_log_dual_read(db, user)
     return user
 

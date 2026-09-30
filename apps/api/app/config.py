@@ -71,6 +71,18 @@ class Settings(BaseSettings):
 
     # Slice 4: opaque refresh + server sessions table (access JWT stays HS256)
     auth_server_sessions: bool = False
+    # When true with auth_server_sessions: access JWT must present sid bound to an
+    # active Session row (logout/org-switch revoke before exp). Default off so this
+    # lane does not flip production; integrator enables after Hub consumers ready.
+    auth_enforce_access_session: bool = False
+    # Migration grace for access JWTs issued without sid while sessions were on.
+    # When enforce is on and this is true, sid-less access is accepted until expiry.
+    # Integrator sets false after rollout window so only sid-bound access remains.
+    auth_allow_sidless_access: bool = True
+    # Exact Origins (scheme+host+port) allowed for credentialed refresh/logout from Hub.
+    # Example: https://hub.worldcashbox.ru,http://localhost:5173
+    # Never wildcards / *.worldcashbox.ru. Login/signup/switch-org ignore this list.
+    cookie_csrf_extra_origins: str = ""
     # PEM PKCS8 private key for future RS256; JWKS publishes the public half. Not used to sign yet.
     office_jwt_private_key: str = ""
 
@@ -92,6 +104,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def cookie_csrf_extra_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cookie_csrf_extra_origins.split(",") if o.strip()]
 
     def validate_production_security(self) -> None:
         if not self.is_production:

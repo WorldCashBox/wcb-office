@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { AuthShell } from "@/components/AuthShell";
 import { isDemoHost } from "@/lib/demo";
+import { safeNext } from "@/lib/safe-next";
 
 type DemoAccount = { label: string; email: string; hint: string };
 
@@ -29,23 +30,6 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
 
 const DEMO_PASSWORD = "demo2026";
 
-function safeNext(raw: string | null): string {
-  const fallback = "/";
-  if (!raw) return fallback;
-  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return fallback;
-    const host = u.hostname.toLowerCase();
-    if (host === "worldcashbox.ru" || host.endsWith(".worldcashbox.ru")) {
-      return u.toString();
-    }
-  } catch {
-    /* ignore */
-  }
-  return fallback;
-}
-
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -59,7 +43,7 @@ function LoginForm() {
   const [demoMode, setDemoMode] = useState(() => isDemoHost());
 
   useEffect(() => {
-    api<{ demo_mode?: boolean }>("/api/v1/auth/public-config")
+    api<{ demo_mode?: boolean }>("/api/v1/auth/public-config", { skipRefresh: true, skipAuthRedirect: true })
       .then((cfg) => {
         if (cfg.demo_mode) {
           setDemoMode(true);
@@ -71,6 +55,24 @@ function LoginForm() {
       });
   }, []);
 
+  useEffect(() => {
+    // Cookie existence is not enough — probe session; invalid cookie stays on login.
+    let cancelled = false;
+    (async () => {
+      try {
+        await api("/api/v1/auth/me", { skipAuthRedirect: true });
+        if (!cancelled) {
+          router.replace(`/select-org?next=${encodeURIComponent(next)}`);
+        }
+      } catch {
+        /* stay on login */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router, next]);
+
   async function doLogin(loginEmail: string, loginPassword: string) {
     setError("");
     setLoading(true);
@@ -78,6 +80,7 @@ function LoginForm() {
       await api("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+        skipRefresh: true,
       });
       const select = `/select-org?next=${encodeURIComponent(next)}`;
       router.replace(select);

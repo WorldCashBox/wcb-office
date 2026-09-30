@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -27,36 +27,72 @@ def new_refresh_token() -> str:
     return secrets.token_urlsafe(48)
 
 
-def assert_cookie_csrf(request: Request) -> None:
-    """When server sessions are on, require Origin/Referer to match PUBLIC_URL host."""
+def normalize_origin(value: str) -> str | None:
+    """Return scheme://host[:port] for exact Origin matching. Reject opaque/null."""
+    raw = (value or "").strip()
+    if not raw or raw.lower() in {"null", "opaque"}:
+        return None
+    parsed = urlparse(raw)
+    if parsed.scheme not in {"http", "https"}:
+        return None
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return None
+    port = parsed.port
+    if port is None:
+        return f"{parsed.scheme}://{host}"
+    return f"{parsed.scheme}://{host}:{port}"
+
+
+def cookie_csrf_allowed_origins(*, allow_hub: bool) -> set[str]:
+    """Exact Origins allowed for cookie-authenticated mutations."""
+    allowed: set[str] = set()
+    public = normalize_origin(settings.public_url)
+    if public:
+        allowed.add(public)
+    # Same-origin variants from CORS_ORIGINS that match Office public host.
+    public_host = (urlparse(settings.public_url).hostname or "").lower()
+    for origin in settings.cors_origin_list:
+        norm = normalize_origin(origin)
+        if not norm:
+            continue
+        host = (urlparse(norm).hostname or "").lower()
+        if host == public_host:
+            allowed.add(norm)
+    if allow_hub:
+        for origin in settings.cookie_csrf_extra_origin_list:
+            norm = normalize_origin(origin)
+            if norm:
+                allowed.add(norm)
+    return allowed
+
+
+def assert_cookie_csrf(request: Request, *, allow_hub: bool = False) -> None:
+    """CSRF for cookie mutations when server sessions are on.
+
+    - Origin is required (missing / null / opaque → 403).
+    - Match is exact scheme+host+port against allowlist.
+    - Referer is never a substitute for a bad/missing Origin.
+    - Login/signup/switch-org keep Office-only origins (allow_hub=False).
+    - Refresh/logout may also allow exact Hub Origins (allow_hub=True).
+    """
     if not settings.auth_server_sessions:
         return
-    public = urlparse(settings.public_url)
-    expected_host = (public.hostname or "").lower()
-    if not expected_host:
-        return
 
-    origin = request.headers.get("origin") or ""
-    referer = request.headers.get("referer") or ""
-    candidates = [origin, referer]
-    for value in candidates:
-        if not value:
-            continue
-        host = (urlparse(value).hostname or "").lower()
-        if host == expected_host:
-            return
-        # Allow same public apex (office.demo vs demo) only exact PUBLIC_URL host.
-    # Browser navigations always send Origin/Referer on credentialed POST from the app.
-    # Missing both (e.g. curl /api tools) — allow when neither is present and Authorization used?
-    # Plan: cookie login/refresh/logout — require match when Origin or Referer present;
-    # if both missing, refuse when sessions flag on (fail closed for CSRF).
-    if not origin and not referer:
-        # Non-browser clients (tests) can send Origin explicitly.
+    origin_raw = request.headers.get("origin") or ""
+    origin = normalize_origin(origin_raw)
+    if origin is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Missing Origin",
         )
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid Origin")
+
+    allowed = cookie_csrf_allowed_origins(allow_hub=allow_hub)
+    if origin not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid Origin",
+        )
 
 
 async def _resolve_membership(
@@ -75,6 +111,11 @@ async def _resolve_membership(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Organization not found",
+        )
+    if org.status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Organization inactive",
         )
     membership = (
         await db.execute(
@@ -152,15 +193,45 @@ async def rotate_session(
     *,
     device_meta: dict | None = None,
 ) -> tuple[Session, str]:
-    """Mark old session rotated; issue a new active session for same membership."""
+    """Atomically claim+rotate one active session; losers get 401.
+
+    Uses compare-and-update on status so parallel refresh with the same opaque
+    token cannot create two active replacements.
+    """
     now = datetime.now(UTC)
-    session.status = "rotated"
-    session.revoked_at = now
-    session.revoke_reason = "rotated"
+    claim = await db.execute(
+        update(Session)
+        .where(Session.id == session.id, Session.status == "active")
+        .values(
+            status="rotated",
+            revoked_at=now,
+            revoke_reason="rotated",
+        )
+        .returning(Session.id)
+    )
+    claimed_id = claim.scalar_one_or_none()
+    if claimed_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh",
+        )
 
     user = await db.get(User, session.user_id)
     if user is None or user.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+
+    org = await db.get(Organization, session.organization_id)
+    if org is None or org.status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Organization inactive",
+        )
+    membership = await db.get(OrganizationMembership, session.membership_id)
+    if membership is None or membership.status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Membership not found",
+        )
 
     raw = new_refresh_token()
     new_session = Session(
@@ -201,3 +272,30 @@ async def revoke_by_refresh(db: AsyncSession, raw_refresh: str | None) -> None:
         return
     session = await find_active_session_by_refresh(db, raw_refresh)
     await revoke_session(db, session, reason="logout")
+
+
+async def load_active_session(
+    db: AsyncSession,
+    sid: str,
+    *,
+    user_id: str,
+) -> Session | None:
+    """Return active, non-expired session owned by user_id, or None."""
+    session = await db.get(Session, sid)
+    if session is None:
+        return None
+    if session.user_id != user_id:
+        return None
+    if session.status != "active":
+        return None
+    now = datetime.now(UTC)
+    expires = session.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if expires <= now:
+        session.status = "expired"
+        session.revoked_at = now
+        session.revoke_reason = "expired"
+        await db.flush()
+        return None
+    return session

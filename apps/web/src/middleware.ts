@@ -19,18 +19,15 @@ export function middleware(request: NextRequest) {
   );
 
   if (isPublic) {
-    if (pathname.startsWith("/login") && request.cookies.get(cookieName)?.value) {
-      const next = request.nextUrl.searchParams.get("next") || "/";
-      const select = new URL("/select-org", request.url);
-      select.searchParams.set("next", next);
-      return NextResponse.redirect(select);
-    }
+    // Cookie presence is not a valid session. Do not bounce /login → /select-org
+    // on cookie alone (expired/revoked cookies caused auth loops).
     return NextResponse.next();
   }
 
   if (!request.cookies.get(cookieName)?.value) {
     const login = new URL("/login", request.url);
-    login.searchParams.set("next", pathname);
+    const next = `${pathname}${request.nextUrl.search}${request.nextUrl.hash}`;
+    login.searchParams.set("next", next);
     return NextResponse.redirect(login);
   }
 

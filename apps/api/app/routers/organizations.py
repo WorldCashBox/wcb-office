@@ -17,7 +17,6 @@ from app.security import (
     access_cookie_name,
     create_access_token,
     create_refresh_token,
-    decode_token,
 )
 from app.services import audit as audit_svc
 from app.services.identity.invitations import (
@@ -84,15 +83,19 @@ def _device_meta(request: Request) -> dict:
 
 
 async def _optional_user(request: Request, db: AsyncSession) -> User | None:
+    """Same verifier as get_current_user (incl. optional sid enforcement)."""
+    from app.dependencies import resolve_user_from_access_token
+
     tok = request.cookies.get(access_cookie_name())
+    if not tok:
+        auth = request.headers.get("authorization") or ""
+        if auth.lower().startswith("bearer "):
+            tok = auth[7:].strip()
     if not tok:
         return None
     try:
-        claims = decode_token(tok, expected_type="access")
-    except ValueError:
-        return None
-    user = await db.get(User, claims.get("sub"))
-    if user is None or user.deleted_at is not None:
+        user, _payload = await resolve_user_from_access_token(db, tok)
+    except HTTPException:
         return None
     return user
 

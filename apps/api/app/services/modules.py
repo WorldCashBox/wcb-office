@@ -4,6 +4,7 @@ import yaml
 
 from app.config import ROOT_DIR, settings
 from app.schemas import ModuleOut
+from app.tenant_gates import CONTENT_PILOT_ORGS
 
 
 def load_modules() -> list[ModuleOut]:
@@ -33,12 +34,23 @@ def modules_for_user(
 ) -> list[ModuleOut]:
     """Return modules granted to the user. Empty/None grant means no modules.
 
-    Non-wcb orgs never see sku=internal_only entries.
+    Non-wcb orgs never see sku=internal_only entries, with one pilot exception:
+    `content` remains visible for CONTENT_PILOT_ORGS when already in the grant
+    (matches JWT/sidebar tenant_gates). knowledge/chat/analytics/mailings stay hidden.
     """
     if not allowed:
         return []
     allowed_set = set(allowed)
     mods = [m for m in load_modules() if m.id in allowed_set]
-    if (org_id or "").strip() != "wcb":
-        mods = [m for m in mods if m.sku != "internal_only"]
-    return mods
+    slug = (org_id or "").strip()
+    if slug == "wcb":
+        return mods
+    pilot = slug in CONTENT_PILOT_ORGS
+    kept: list[ModuleOut] = []
+    for m in mods:
+        if m.sku != "internal_only":
+            kept.append(m)
+            continue
+        if pilot and m.id == "content":
+            kept.append(m)
+    return kept
