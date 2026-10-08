@@ -99,7 +99,7 @@ class Settings(BaseSettings):
 
     @property
     def audiences(self) -> list[str]:
-        return ["office", "hub", "tasks", "site", "sites", "chat"]
+        return ["office", "hub", "tasks", "sites", "chat"]
 
     @property
     def cors_origin_list(self) -> list[str]:

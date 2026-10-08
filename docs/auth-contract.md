@@ -22,9 +22,9 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
   "name": "Имя",
   "role": "admin|manager|viewer",
   "org_id": "wcb",
-  "modules": ["knowledge", "board", "content", "analytics", "site", "sites", "chat"],
+  "modules": ["knowledge", "board", "content", "analytics", "sites", "chat"],
   "iss": "https://office.worldcashbox.ru",
-  "aud": ["office", "hub", "tasks", "site", "sites", "chat"],
+  "aud": ["office", "hub", "tasks", "sites", "chat"],
   "type": "access",
   "sid": "session-uuid",
   "exp": 0,
@@ -47,11 +47,10 @@ Issuer: `PUBLIC_URL` (prod: `https://office.worldcashbox.ru`)
 | Office Аналитика | `analytics` |
 | Content Hub | `content` |
 | Tasks (Задачи) | `board` |
-| worldcashbox.ru/admin | `site` |
 | WCB Sites CMS | `sites` |
 | Site Chat | `chat` |
 
-`site` и `sites` — разные module ids: legacy-админка vs новый Sites CMS.
+Legacy module id `site` (worldcashbox.ru/admin) **retired**: grants must use `sites` only; Sites CMS rejects `site`.
 Пустой список `modules` (в т.ч. в Office menu/`modules_for_user`) означает **нет модулей**, а не «все модули».
 Проверка `aud` — по membership нужного audience, не по равенству полному списку issuer.
 

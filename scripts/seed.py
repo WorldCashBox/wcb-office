@@ -291,14 +291,14 @@ async def main() -> None:
                         "content",
                         "analytics",
                         "mailings",
-                        "site",
+                        "sites",
                         "chat",
                     ],
                 )
             )
             print(f"Seeded admin {settings.seed_admin_email}")
 
-        # Ensure mailings/chat modules on existing users (additive dogfood)
+        # Ensure mailings/chat/sites modules on existing users (additive dogfood)
         users = (await db.execute(select(User).where(User.deleted_at.is_(None)))).scalars().all()
         for u in users:
             mods = list(u.modules) if isinstance(u.modules, list) else []
@@ -308,6 +308,13 @@ async def main() -> None:
                 changed = True
             if u.role == "admin" and "chat" not in mods:
                 mods.append("chat")
+                changed = True
+            if "site" in mods:
+                mods = [("sites" if m == "site" else m) for m in mods]
+                mods = list(dict.fromkeys(mods))
+                changed = True
+            if u.role == "admin" and "sites" not in mods:
+                mods.append("sites")
                 changed = True
             if changed:
                 u.modules = mods

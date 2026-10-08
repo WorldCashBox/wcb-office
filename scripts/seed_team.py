@@ -24,7 +24,7 @@ from app.fio import apply_fio, format_fio, split_fio  # noqa: E402
 from app.models import User  # noqa: E402
 from app.security import hash_password  # noqa: E402
 
-ALL_MODULES = ["knowledge", "board", "content", "analytics", "mailings", "site"]
+ALL_MODULES = ["knowledge", "board", "content", "analytics", "mailings", "sites", "chat"]
 
 # Bitrix + Saby synced where possible (phones/ids via sync_team_phones.py).
 TEAM = [
@@ -82,7 +82,7 @@ TEAM = [
         "first_name": "Валерия",
         "middle_name": "Дмитриевна",
         "role": "manager",
-        "modules": ["knowledge", "content", "site"],
+        "modules": ["knowledge", "content", "mailings", "sites"],
         "saby_id": "125423",
         "aliases": [],
         "note": "Saby: email в карточке пустой",

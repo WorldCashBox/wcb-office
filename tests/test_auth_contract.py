@@ -29,9 +29,9 @@ class SiteChatAuthContractTests(unittest.TestCase):
 
         aud = payload["aud"]
         self.assertIn("chat", aud)
-        self.assertIn("site", aud)
         self.assertIn("sites", aud)
         self.assertIn("office", aud)
+        self.assertNotIn("site", aud)
         self.assertEqual(payload["modules"], ["chat"])
         self.assertNotIn("sites", payload["modules"])
         self.assertEqual(payload["org_id"], "wcb")
@@ -64,7 +64,7 @@ class SiteChatAuthContractTests(unittest.TestCase):
             name="B",
             role="manager",
             org_id="wcb",
-            modules=["site"],
+            modules=["knowledge"],
         )
         self.assertEqual(
             decode_token(create_access_token(with_sites), expected_type="access")["modules"],
@@ -72,7 +72,7 @@ class SiteChatAuthContractTests(unittest.TestCase):
         )
         self.assertEqual(
             decode_token(create_access_token(without), expected_type="access")["modules"],
-            ["site"],
+            ["knowledge"],
         )
         self.assertIn("sites", decode_token(create_access_token(with_sites), expected_type="access")["aud"])
 
@@ -80,10 +80,10 @@ class SiteChatAuthContractTests(unittest.TestCase):
         self.assertEqual(_validate_modules(["chat"], org_id="wcb"), ["chat"])
         self.assertNotIn("chat", _validate_modules([], org_id="wcb"))
 
-    def test_legacy_site_module_remains_valid(self) -> None:
-        self.assertEqual(_validate_modules(["site"], org_id="wcb"), ["site"])
+    def test_legacy_site_module_is_rejected(self) -> None:
+        self.assertEqual(_validate_modules(["site"], org_id="wcb"), [])
         self.assertEqual(_validate_modules(["sites"], org_id="wcb"), ["sites"])
-        self.assertEqual(_validate_modules(["site", "sites"], org_id="wcb"), ["site", "sites"])
+        self.assertEqual(_validate_modules(["site", "sites"], org_id="wcb"), ["sites"])
 
     def test_external_org_cannot_assign_wcb_only_modules(self) -> None:
         self.assertEqual(_validate_modules(["board", "sites"], org_id="partner"), ["board", "sites"])

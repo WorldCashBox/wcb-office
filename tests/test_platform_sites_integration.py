@@ -102,7 +102,7 @@ class PlatformSitesIntegrationTests(unittest.TestCase):
             email="none@wcb.test",
             role="admin",
             org_id="wcb",
-            modules=["site"],
+            modules=["knowledge"],
         )
         other = await make_user(
             email="other@tenant.test",
