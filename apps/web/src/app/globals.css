@@ -2113,6 +2113,18 @@ html[data-theme="dark"] .auth-shell__mark {
   outline-offset: 1px;
 }
 
+.auth-shell__notice {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--login-ink);
+  background: color-mix(in srgb, var(--login-lime) 12%, var(--login-panel));
+  border: 1px solid color-mix(in srgb, var(--login-lime-deep) 22%, transparent);
+  border-radius: var(--radius-sm);
+}
+
 .auth-shell__error {
   margin: 0;
   padding: 0.55rem 0.75rem;

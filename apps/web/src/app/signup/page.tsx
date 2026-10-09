@@ -16,7 +16,10 @@ export default function SignupPage() {
   const [lastName, setLastName] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [doneEmail, setDoneEmail] = useState("");
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendNote, setResendNote] = useState("");
 
   useEffect(() => {
     api<{ signup_enabled?: boolean; signup_available?: boolean }>("/api/v1/auth/public-config")
@@ -45,11 +48,30 @@ export default function SignupPage() {
           last_name: lastName,
         }),
       });
+      setDoneEmail(email.trim());
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось зарегистрироваться");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function onResend() {
+    setResendNote("");
+    setResending(true);
+    try {
+      await api("/api/v1/signup/resend-verification", {
+        method: "POST",
+        body: JSON.stringify({ email: doneEmail || email }),
+        skipRefresh: true,
+        skipAuthRedirect: true,
+      });
+      setResendNote("Письмо отправлено ещё раз. Загляните во «Входящие» и в «Спам».");
+    } catch (err) {
+      setResendNote(err instanceof Error ? err.message : "Не удалось отправить письмо");
+    } finally {
+      setResending(false);
     }
   }
 
@@ -73,13 +95,32 @@ export default function SignupPage() {
     return (
       <AuthShell product="Office">
         <div className="auth-shell__panel-head">
-          <h1 className="auth-shell__title">Проверьте почту</h1>
+          <h1 className="auth-shell__title">Подтвердите email</h1>
           <p className="auth-shell__intro">
-            На указанный адрес отправили ссылку для подтверждения. После перехода можно войти.
+            Аккаунт ещё не активен. Мы отправили письмо
+            {doneEmail ? (
+              <>
+                {" "}
+                на <strong>{doneEmail}</strong>
+              </>
+            ) : null}
+            . Откройте его и перейдите по ссылке — только после этого можно войти.
           </p>
         </div>
+        <p className="auth-shell__notice" role="status">
+          Если письма нет — проверьте папку «Спам». Ссылка действует 48 часов.
+        </p>
+        {resendNote ? <p className="auth-shell__notice">{resendNote}</p> : null}
+        <button
+          type="button"
+          className="auth-shell__ghost"
+          disabled={resending || !(doneEmail || email).trim()}
+          onClick={onResend}
+        >
+          {resending ? "Отправка…" : "Отправить письмо ещё раз"}
+        </button>
         <Link className="auth-shell__submit" href="/login">
-          К входу
+          Уже подтвердил — ко входу
         </Link>
       </AuthShell>
     );
@@ -90,7 +131,9 @@ export default function SignupPage() {
       <form onSubmit={onSubmit} aria-describedby={error ? errorId : undefined}>
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Регистрация</h1>
-          <p className="auth-shell__intro">Организация, email и пароль владельца</p>
+          <p className="auth-shell__intro">
+            Организация и данные владельца. После отправки придёт письмо — без подтверждения email войти нельзя.
+          </p>
         </div>
 
         <label className="auth-shell__field" htmlFor="signup-org">
