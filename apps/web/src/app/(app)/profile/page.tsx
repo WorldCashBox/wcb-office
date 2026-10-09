@@ -8,11 +8,16 @@ import { isAdminRole, roleLabel } from "@/lib/roles";
 const MODULE_LABEL: Record<string, string> = {
   knowledge: "База",
   analytics: "Аналитика",
+  mailings: "Рассылки",
   board: "Задачи",
   content: "Контент",
-  site: "Сайт",
+  sites: "Sites",
   chat: "Чаты с сайта",
+  deals: "Сделки",
 };
+
+/** Retired Office module ids — never show in profile chips. */
+const RETIRED_MODULES = new Set(["site"]);
 
 function initials(name: string, lastName?: string, firstName?: string): string {
   const last = (lastName || "").trim();
@@ -193,13 +198,15 @@ export default function ProfilePage() {
                 {roleLabel(me.role)}
               </span>
             </p>
-            {me.modules?.length ? (
+            {me.modules?.filter((id) => !RETIRED_MODULES.has(id)).length ? (
               <ul className="profile__modules" aria-label="Доступные модули">
-                {me.modules.map((id) => (
-                  <li key={id} className="profile__mod">
-                    {MODULE_LABEL[id] ?? id}
-                  </li>
-                ))}
+                {me.modules
+                  .filter((id) => !RETIRED_MODULES.has(id))
+                  .map((id) => (
+                    <li key={id} className="profile__mod">
+                      {MODULE_LABEL[id] ?? id}
+                    </li>
+                  ))}
               </ul>
             ) : null}
           </div>

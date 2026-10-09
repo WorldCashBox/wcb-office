@@ -43,8 +43,16 @@ const emptyDraft = (modules: string[] = []): Draft => ({
   password: "",
 });
 
+/** Retired Office module ids — never show or assign in People UI. */
+const RETIRED_MODULES = new Set(["site"]);
+
 function moduleLabel(id: string, options: ModuleOption[]): string {
+  if (id === "sites") return options.find((m) => m.id === id)?.label ?? "Sites";
   return options.find((m) => m.id === id)?.label ?? id;
+}
+
+function visibleModules(modules: string[]): string[] {
+  return modules.filter((id) => !RETIRED_MODULES.has(id));
 }
 
 function initials(name: string, lastName?: string, firstName?: string): string {
@@ -93,11 +101,15 @@ export default function UsersPage() {
       ]);
       setMe(u);
       setUsers(list);
-      const opts = Array.isArray(assignable.modules) ? assignable.modules : [];
+      const opts = (Array.isArray(assignable.modules) ? assignable.modules : []).filter(
+        (m) => !RETIRED_MODULES.has(m.id),
+      );
       setModuleOptions(opts);
       setDraft((prev) => ({
         ...prev,
-        modules: prev.modules.filter((id) => opts.some((m) => m.id === id)),
+        modules: prev.modules.filter(
+          (id) => !RETIRED_MODULES.has(id) && opts.some((m) => m.id === id),
+        ),
       }));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка загрузки");
@@ -204,7 +216,9 @@ export default function UsersPage() {
       email: u.email,
       phone: u.phone || "",
       role: u.role,
-      modules: u.modules.filter((id) => moduleOptions.some((m) => m.id === id)),
+      modules: visibleModules(u.modules).filter((id) =>
+        moduleOptions.some((m) => m.id === id),
+      ),
       password: "",
     });
     setNotice(null);
@@ -698,8 +712,8 @@ export default function UsersPage() {
                           </p>
                         ) : null}
                         <ul className="people-chips" aria-label="Модули">
-                          {u.modules.length ? (
-                            u.modules.map((m) => (
+                          {visibleModules(u.modules).length ? (
+                            visibleModules(u.modules).map((m) => (
                               <li key={m} className="people-chip">
                                 {moduleLabel(m, moduleOptions)}
                               </li>
