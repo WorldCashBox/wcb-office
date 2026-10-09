@@ -17,13 +17,16 @@ from app.services.identity.orgs import (
 )
 from app.services.identity.password_reset import forgot_password, reset_password
 from app.services.identity.signup import (
+    EMAIL_NOT_VERIFIED,
     create_signup_request,
+    pending_signup_password_match,
     resend_verification,
     verify_signup,
 )
 from app.services.identity.tokens import hash_token, new_raw_token
 
 __all__ = [
+    "EMAIL_NOT_VERIFIED",
     "accept_invitation",
     "create_invitation",
     "create_organization_for_user",
@@ -35,6 +38,7 @@ __all__ = [
     "list_invitations",
     "list_user_organizations",
     "new_raw_token",
+    "pending_signup_password_match",
     "resend_verification",
     "reset_password",
     "revoke_invitation",

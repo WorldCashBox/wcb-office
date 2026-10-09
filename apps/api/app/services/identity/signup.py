@@ -20,7 +20,7 @@ from app.models import (
     SignupRequest,
     User,
 )
-from app.security import hash_password
+from app.security import hash_password, verify_password
 from app.services.identity import mail as identity_mail
 from app.services.identity.offering import ensure_default_signup_offering, offering_module_keys
 from app.services.identity.tokens import hash_token, new_raw_token
@@ -28,10 +28,37 @@ from app.services import audit as audit_svc
 
 VERIFY_TTL_HOURS = 48
 NEUTRAL_OK = {"ok": True}
+# Stable login detail when signup exists but email is not confirmed yet.
+EMAIL_NOT_VERIFIED = "email_not_verified"
 
 
 def _normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+async def pending_signup_password_match(
+    db: AsyncSession, *, email: str, password: str
+) -> bool:
+    """True if an open, non-expired SignupRequest exists and password matches."""
+    normalized = _normalize_email(email)
+    req = (
+        await db.execute(
+            select(SignupRequest)
+            .where(
+                SignupRequest.email_normalized == normalized,
+                SignupRequest.consumed_at.is_(None),
+            )
+            .order_by(SignupRequest.created_at.desc())
+        )
+    ).scalars().first()
+    if req is None:
+        return False
+    expires = req.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if expires <= datetime.now(UTC):
+        return False
+    return verify_password(password, req.password_hash)
 
 
 def _slugify(name: str) -> str:

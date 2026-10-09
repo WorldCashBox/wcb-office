@@ -316,8 +316,13 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
       const detail = (data as { detail?: unknown }).detail;
       let message = "Неверный email или пароль";
       if (typeof detail === "string" && detail.trim()) {
-        message =
-          detail === "Invalid credentials" ? "Неверный email или пароль" : detail;
+        if (detail === "Invalid credentials") {
+          message = "Неверный email или пароль";
+        } else if (detail === "email_not_verified") {
+          message = "email_not_verified";
+        } else {
+          message = detail;
+        }
       }
       throw new Error(message);
     }
@@ -337,8 +342,13 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     const detail = data.detail ?? data.error;
     let message = `HTTP ${res.status}`;
     if (typeof detail === "string") {
-      message =
-        detail === "Invalid credentials" ? "Неверный email или пароль" : detail;
+      if (detail === "Invalid credentials") {
+        message = "Неверный email или пароль";
+      } else if (detail === "email_not_verified") {
+        message = "email_not_verified";
+      } else {
+        message = detail;
+      }
     } else if (Array.isArray(detail) && detail.length) {
       const first = detail[0];
       message =

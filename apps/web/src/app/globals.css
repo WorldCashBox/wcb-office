@@ -2125,6 +2125,21 @@ html[data-theme="dark"] .auth-shell__mark {
   border-radius: var(--radius-sm);
 }
 
+.auth-shell__error p {
+  margin: 0;
+}
+
+.auth-shell__error-actions {
+  margin-top: 0.45rem;
+}
+
+.auth-shell__error-note {
+  margin-top: 0.4rem;
+  color: var(--login-ink);
+  font-weight: 500;
+  opacity: 0.9;
+}
+
 .auth-shell__submit {
   display: inline-flex;
   align-items: center;

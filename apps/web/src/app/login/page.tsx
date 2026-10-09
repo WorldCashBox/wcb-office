@@ -30,6 +30,9 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
 
 const DEMO_PASSWORD = "demo2026";
 
+const VERIFY_MESSAGE =
+  "Сначала подтвердите email — мы отправили ссылку на почту при регистрации. Без этого войти нельзя.";
+
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -39,6 +42,9 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [needsVerify, setNeedsVerify] = useState(false);
+  const [resendNote, setResendNote] = useState("");
+  const [resending, setResending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [demoMode, setDemoMode] = useState(() => isDemoHost());
 
@@ -75,6 +81,8 @@ function LoginForm() {
 
   async function doLogin(loginEmail: string, loginPassword: string) {
     setError("");
+    setNeedsVerify(false);
+    setResendNote("");
     setLoading(true);
     try {
       await api("/api/v1/auth/login", {
@@ -87,7 +95,10 @@ function LoginForm() {
       router.replace(select);
     } catch (err) {
       const raw = err instanceof Error ? err.message : "";
-      if (
+      if (raw === "email_not_verified") {
+        setNeedsVerify(true);
+        setError(VERIFY_MESSAGE);
+      } else if (
         !raw ||
         raw === "Unauthorized" ||
         raw === "Invalid credentials" ||
@@ -109,6 +120,24 @@ function LoginForm() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     await doLogin(email, password);
+  }
+
+  async function onResend() {
+    setResendNote("");
+    setResending(true);
+    try {
+      await api("/api/v1/signup/resend-verification", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+        skipRefresh: true,
+        skipAuthRedirect: true,
+      });
+      setResendNote("Если регистрация ещё не подтверждена — письмо отправлено повторно. Проверьте почту и спам.");
+    } catch (err) {
+      setResendNote(err instanceof Error ? err.message : "Не удалось отправить письмо");
+    } finally {
+      setResending(false);
+    }
   }
 
   return (
@@ -190,9 +219,22 @@ function LoginForm() {
         </label>
 
         {error ? (
-          <p id={errorId} className="auth-shell__error" role="alert">
-            {error}
-          </p>
+          <div id={errorId} className="auth-shell__error" role="alert">
+            <p>{error}</p>
+            {needsVerify ? (
+              <p className="auth-shell__error-actions">
+                <button
+                  type="button"
+                  className="auth-shell__text-btn"
+                  disabled={resending || !email.trim()}
+                  onClick={onResend}
+                >
+                  {resending ? "Отправка…" : "Отправить письмо ещё раз"}
+                </button>
+              </p>
+            ) : null}
+            {resendNote ? <p className="auth-shell__error-note">{resendNote}</p> : null}
+          </div>
         ) : null}
 
         <button className="auth-shell__submit" type="submit" disabled={loading}>

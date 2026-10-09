@@ -328,6 +328,45 @@ class PublicSignupIntegrationTests(unittest.IsolatedAsyncioTestCase):
             ).scalar_one()
             self.assertEqual(pending, 0)
 
+    async def test_login_pending_signup_returns_email_not_verified(self) -> None:
+        await self._reset_db(signup=True, production=False)
+        from app.database import SessionLocal
+        from app.models import SignupRequest
+        from app.security import hash_password
+        from app.services.identity.tokens import hash_token
+
+        email = "pending@example.com"
+        password = "password12"
+        async with SessionLocal() as db:
+            db.add(
+                SignupRequest(
+                    id=str(uuid4()),
+                    email_normalized=email,
+                    email_display=email,
+                    password_hash=hash_password(password),
+                    org_name="Pending Org",
+                    verification_token_hash=hash_token("pending-verify"),
+                    expires_at=datetime.now(UTC) + timedelta(hours=24),
+                    attempts=0,
+                )
+            )
+            await db.commit()
+
+        async with self._client() as client:
+            wrong = await client.post(
+                "/api/v1/auth/login",
+                json={"email": email, "password": "wrong-password"},
+            )
+            self.assertEqual(wrong.status_code, 401, wrong.text)
+            self.assertEqual(wrong.json()["detail"], "Invalid credentials")
+
+            pending = await client.post(
+                "/api/v1/auth/login",
+                json={"email": email, "password": password},
+            )
+            self.assertEqual(pending.status_code, 403, pending.text)
+            self.assertEqual(pending.json()["detail"], "email_not_verified")
+
     async def test_identity_ops_forbidden_for_external(self) -> None:
         await self._reset_db(signup=False)
         from app.database import SessionLocal

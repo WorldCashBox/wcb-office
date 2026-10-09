@@ -20,6 +20,7 @@ from app.security import (
     verify_password,
 )
 from app.services import audit as audit_svc
+from app.services.identity.signup import EMAIL_NOT_VERIFIED, pending_signup_password_match
 from app.sessions import (
     assert_cookie_csrf,
     find_active_session_by_refresh,
@@ -84,14 +85,31 @@ async def login(
         request=request,
         detail="Too many login attempts",
     )
-    result = await db.execute(select(User).where(User.email == payload.email, User.deleted_at.is_(None)))
+    email = str(payload.email).strip().lower()
+    result = await db.execute(select(User).where(User.email == email, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if not user or not verify_password(payload.password, user.password_hash):
+        # Registration started but email not confirmed yet — do not look like a wrong password.
+        if user is None and await pending_signup_password_match(
+            db, email=email, password=payload.password
+        ):
+            await audit_svc.record(
+                db,
+                action="login_failed",
+                entity_type="session",
+                meta={"email": email, "reason": EMAIL_NOT_VERIFIED},
+                ip=ip,
+            )
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=EMAIL_NOT_VERIFIED,
+            )
         await audit_svc.record(
             db,
             action="login_failed",
             entity_type="session",
-            meta={"email": payload.email.lower()},
+            meta={"email": email},
             ip=ip,
         )
         await db.commit()
