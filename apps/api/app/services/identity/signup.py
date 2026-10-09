@@ -28,18 +28,38 @@ from app.services import audit as audit_svc
 
 VERIFY_TTL_HOURS = 48
 NEUTRAL_OK = {"ok": True}
-# Stable login detail when signup exists but email is not confirmed yet.
+# Stable login details when signup exists but User is not created yet.
 EMAIL_NOT_VERIFIED = "email_not_verified"
+SIGNUP_EXPIRED = "signup_expired"
+TOKEN_INVALID = "Ссылка недействительна или устарела. Запросите новое письмо на странице входа или регистрации."
 
 
 def _normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-async def pending_signup_password_match(
+def _verify_mail_bodies(link: str) -> tuple[str, str]:
+    text = (
+        "Чтобы завершить регистрацию в WorldCashBox Office, подтвердите email.\n\n"
+        f"Откройте ссылку (действует {VERIFY_TTL_HOURS} ч.):\n{link}\n\n"
+        "Без этого шага войти в Офис нельзя.\n"
+        "Если вы не регистрировались — просто проигнорируйте письмо."
+    )
+    html = (
+        "<p>Чтобы завершить регистрацию в <strong>WorldCashBox Office</strong>, "
+        "подтвердите email.</p>"
+        f'<p><a href="{link}">Подтвердить email</a></p>'
+        f"<p>Ссылка действует {VERIFY_TTL_HOURS} ч. Без подтверждения войти нельзя.</p>"
+        f'<p style="color:#666;font-size:12px">Если кнопка не открывается: {link}</p>'
+        "<p style=\"color:#666;font-size:12px\">Если вы не регистрировались — проигнорируйте письмо.</p>"
+    )
+    return text, html
+
+
+async def pending_signup_login_block(
     db: AsyncSession, *, email: str, password: str
-) -> bool:
-    """True if an open, non-expired SignupRequest exists and password matches."""
+) -> str | None:
+    """Return login detail code if open SignupRequest matches password, else None."""
     normalized = _normalize_email(email)
     req = (
         await db.execute(
@@ -51,14 +71,14 @@ async def pending_signup_password_match(
             .order_by(SignupRequest.created_at.desc())
         )
     ).scalars().first()
-    if req is None:
-        return False
+    if req is None or not verify_password(password, req.password_hash):
+        return None
     expires = req.expires_at
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
     if expires <= datetime.now(UTC):
-        return False
-    return verify_password(password, req.password_hash)
+        return SIGNUP_EXPIRED
+    return EMAIL_NOT_VERIFIED
 
 
 def _slugify(name: str) -> str:
@@ -154,12 +174,13 @@ async def create_signup_request(
     await db.flush()
 
     link = f"{settings.public_url.rstrip('/')}/verify?token={raw}"
+    text, html = _verify_mail_bodies(link)
     try:
         await identity_mail.send_identity_email(
             to=normalized,
-            subject="Подтвердите регистрацию в WorldCashBox Office",
-            text=f"Перейдите по ссылке для подтверждения: {link}",
-            html=f'<p>Перейдите по ссылке для подтверждения:</p><p><a href="{link}">{link}</a></p>',
+            subject="Подтвердите email — WorldCashBox Office",
+            text=text,
+            html=html,
             kind="signup_verify",
             token=raw,
             link=link,
@@ -186,7 +207,7 @@ async def create_signup_request(
         await audit_svc.record(db, action="signup.failed", meta={"reason": "email"})
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Failed to send verification email",
+            detail="Не удалось отправить письмо. Попробуйте позже или напишите в поддержку.",
         ) from None
 
     await audit_svc.record(db, action="signup.requested", meta={"org_name": org_name})
@@ -210,13 +231,8 @@ async def resend_verification(db: AsyncSession, *, email: str) -> dict:
     if req is None:
         return NEUTRAL_OK
 
+    # Renew even if the previous link expired — otherwise resend silently does nothing.
     now = datetime.now(UTC)
-    expires = req.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=UTC)
-    if expires <= now:
-        return NEUTRAL_OK
-
     raw = new_raw_token()
     req.verification_token_hash = hash_token(raw)
     req.expires_at = now + timedelta(hours=VERIFY_TTL_HOURS)
@@ -224,12 +240,13 @@ async def resend_verification(db: AsyncSession, *, email: str) -> dict:
     await db.flush()
 
     link = f"{settings.public_url.rstrip('/')}/verify?token={raw}"
+    text, html = _verify_mail_bodies(link)
     try:
         await identity_mail.send_identity_email(
             to=normalized,
-            subject="Подтвердите регистрацию в WorldCashBox Office",
-            text=f"Перейдите по ссылке для подтверждения: {link}",
-            html=f'<p>Перейдите по ссылке для подтверждения:</p><p><a href="{link}">{link}</a></p>',
+            subject="Подтвердите email — WorldCashBox Office",
+            text=text,
+            html=html,
             kind="signup_verify",
             token=raw,
             link=link,
@@ -254,7 +271,7 @@ async def resend_verification(db: AsyncSession, *, email: str) -> dict:
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Failed to send verification email",
+            detail="Не удалось отправить письмо. Попробуйте позже или напишите в поддержку.",
         ) from None
     return NEUTRAL_OK
 
@@ -269,7 +286,7 @@ async def verify_signup(db: AsyncSession, *, token: str) -> User:
     ).scalar_one_or_none()
     if req is None:
         await audit_svc.record(db, action="signup.failed", meta={"reason": "bad_token"})
-        raise HTTPException(status_code=400, detail="Invalid or expired token")
+        raise HTTPException(status_code=400, detail=TOKEN_INVALID)
 
     now = datetime.now(UTC)
     # Idempotent: already consumed → return existing user if present
@@ -283,18 +300,18 @@ async def verify_signup(db: AsyncSession, *, token: str) -> User:
             )
         ).scalar_one_or_none()
         if user is None:
-            raise HTTPException(status_code=400, detail="Invalid or expired token")
+            raise HTTPException(status_code=400, detail=TOKEN_INVALID)
         return user
 
     expires = req.expires_at
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=UTC)
     if expires <= now:
-        raise HTTPException(status_code=400, detail="Invalid or expired token")
+        raise HTTPException(status_code=400, detail=TOKEN_INVALID)
 
     req.attempts += 1
     if req.attempts > 20:
-        raise HTTPException(status_code=400, detail="Invalid or expired token")
+        raise HTTPException(status_code=400, detail=TOKEN_INVALID)
 
     existing = (
         await db.execute(

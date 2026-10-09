@@ -318,8 +318,8 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
       if (typeof detail === "string" && detail.trim()) {
         if (detail === "Invalid credentials") {
           message = "Неверный email или пароль";
-        } else if (detail === "email_not_verified") {
-          message = "email_not_verified";
+        } else if (detail === "email_not_verified" || detail === "signup_expired") {
+          message = detail;
         } else {
           message = detail;
         }
@@ -344,8 +344,8 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     if (typeof detail === "string") {
       if (detail === "Invalid credentials") {
         message = "Неверный email или пароль";
-      } else if (detail === "email_not_verified") {
-        message = "email_not_verified";
+      } else if (detail === "email_not_verified" || detail === "signup_expired") {
+        message = detail;
       } else {
         message = detail;
       }

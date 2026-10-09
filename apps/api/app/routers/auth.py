@@ -20,7 +20,11 @@ from app.security import (
     verify_password,
 )
 from app.services import audit as audit_svc
-from app.services.identity.signup import EMAIL_NOT_VERIFIED, pending_signup_password_match
+from app.services.identity.signup import (
+    EMAIL_NOT_VERIFIED,
+    SIGNUP_EXPIRED,
+    pending_signup_login_block,
+)
 from app.sessions import (
     assert_cookie_csrf,
     find_active_session_by_refresh,
@@ -89,22 +93,19 @@ async def login(
     result = await db.execute(select(User).where(User.email == email, User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if not user or not verify_password(payload.password, user.password_hash):
-        # Registration started but email not confirmed yet — do not look like a wrong password.
-        if user is None and await pending_signup_password_match(
-            db, email=email, password=payload.password
-        ):
-            await audit_svc.record(
-                db,
-                action="login_failed",
-                entity_type="session",
-                meta={"email": email, "reason": EMAIL_NOT_VERIFIED},
-                ip=ip,
-            )
-            await db.commit()
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=EMAIL_NOT_VERIFIED,
-            )
+        # Registration started but User not created yet — do not look like a wrong password.
+        if user is None:
+            block = await pending_signup_login_block(db, email=email, password=payload.password)
+            if block in (EMAIL_NOT_VERIFIED, SIGNUP_EXPIRED):
+                await audit_svc.record(
+                    db,
+                    action="login_failed",
+                    entity_type="session",
+                    meta={"email": email, "reason": block},
+                    ip=ip,
+                )
+                await db.commit()
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=block)
         await audit_svc.record(
             db,
             action="login_failed",

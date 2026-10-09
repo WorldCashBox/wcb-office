@@ -33,6 +33,9 @@ const DEMO_PASSWORD = "demo2026";
 const VERIFY_MESSAGE =
   "Сначала подтвердите email — мы отправили ссылку на почту при регистрации. Без этого войти нельзя.";
 
+const EXPIRED_MESSAGE =
+  "Срок подтверждения регистрации истёк. Нажмите «Отправить письмо ещё раз» — придёт новая ссылка.";
+
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -98,6 +101,9 @@ function LoginForm() {
       if (raw === "email_not_verified") {
         setNeedsVerify(true);
         setError(VERIFY_MESSAGE);
+      } else if (raw === "signup_expired") {
+        setNeedsVerify(true);
+        setError(EXPIRED_MESSAGE);
       } else if (
         !raw ||
         raw === "Unauthorized" ||
@@ -132,7 +138,7 @@ function LoginForm() {
         skipRefresh: true,
         skipAuthRedirect: true,
       });
-      setResendNote("Если регистрация ещё не подтверждена — письмо отправлено повторно. Проверьте почту и спам.");
+      setResendNote("Письмо отправлено повторно. Проверьте «Входящие» и «Спам».");
     } catch (err) {
       setResendNote(err instanceof Error ? err.message : "Не удалось отправить письмо");
     } finally {

@@ -367,6 +367,38 @@ class PublicSignupIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pending.status_code, 403, pending.text)
             self.assertEqual(pending.json()["detail"], "email_not_verified")
 
+    async def test_login_expired_signup_returns_signup_expired(self) -> None:
+        await self._reset_db(signup=True, production=False)
+        from app.database import SessionLocal
+        from app.models import SignupRequest
+        from app.security import hash_password
+        from app.services.identity.tokens import hash_token
+
+        email = "expired-signup@example.com"
+        password = "password12"
+        async with SessionLocal() as db:
+            db.add(
+                SignupRequest(
+                    id=str(uuid4()),
+                    email_normalized=email,
+                    email_display=email,
+                    password_hash=hash_password(password),
+                    org_name="Expired Org",
+                    verification_token_hash=hash_token("expired-verify"),
+                    expires_at=datetime.now(UTC) - timedelta(hours=1),
+                    attempts=0,
+                )
+            )
+            await db.commit()
+
+        async with self._client() as client:
+            resp = await client.post(
+                "/api/v1/auth/login",
+                json={"email": email, "password": password},
+            )
+            self.assertEqual(resp.status_code, 403, resp.text)
+            self.assertEqual(resp.json()["detail"], "signup_expired")
+
     async def test_identity_ops_forbidden_for_external(self) -> None:
         await self._reset_db(signup=False)
         from app.database import SessionLocal
