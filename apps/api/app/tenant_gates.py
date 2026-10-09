@@ -30,6 +30,10 @@ CONTENT_PILOT_ORGS: frozenset[str] = frozenset({"msa-auto", "org"})
 # Modules that pilot orgs may keep despite being in WCB_ONLY_MODULES.
 _PILOT_ALLOWED_MODULES: frozenset[str] = frozenset({"content"})
 
+# Retired module ids — strip from JWT / grants / People UI forever.
+# Legacy worldcashbox.ru/admin used `site`; Sites CMS is `sites` only.
+RETIRED_MODULES: frozenset[str] = frozenset({"site"})
+
 
 def module_blocked_for_org(module: str, org_id: str | None) -> bool:
     """True if this module must not appear on the given org."""
@@ -46,7 +50,11 @@ def module_blocked_for_org(module: str, org_id: str | None) -> bool:
 
 def modules_for_org(modules: list[str] | None, *, org_id: str | None) -> list[str]:
     """Filter module ids for the active org. Empty org → no modules (fail-closed)."""
-    raw = [m for m in (modules or []) if isinstance(m, str) and m.strip()]
+    raw = [
+        m
+        for m in (modules or [])
+        if isinstance(m, str) and m.strip() and m.strip() not in RETIRED_MODULES
+    ]
     slug = (org_id or "").strip()
     if not slug:
         return []

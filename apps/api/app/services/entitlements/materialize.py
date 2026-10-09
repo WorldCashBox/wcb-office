@@ -23,7 +23,7 @@ from app.models import (
 )
 from app.roles import is_org_admin_membership
 from app.tenant import _entitlement_enabled
-from app.tenant_gates import module_blocked_for_org, modules_for_org
+from app.tenant_gates import RETIRED_MODULES, module_blocked_for_org, modules_for_org
 
 VALID_SUB_STATUS = frozenset({"active", "grace", "suspended", "cancelled"})
 
@@ -60,6 +60,8 @@ async def entitled_module_keys(db: AsyncSession, organization_id: str) -> set[st
             by_key[ent.capability_key] = ent
     out: set[str] = set()
     for key, ent in by_key.items():
+        if key in RETIRED_MODULES:
+            continue
         if _entitlement_enabled(ent, now=now):
             out.add(key)
     return out
@@ -82,7 +84,9 @@ async def sync_membership_module_grants(
     modules: list[str],
 ) -> None:
     """Replace membership_module_grants with the given module keys."""
-    wanted = {m for m in modules if isinstance(m, str) and m.strip()}
+    wanted = {
+        m for m in modules if isinstance(m, str) and m.strip() and m not in RETIRED_MODULES
+    }
     existing = list(
         (
             await db.execute(

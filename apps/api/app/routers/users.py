@@ -17,7 +17,7 @@ from app.security import hash_password
 from app.services import audit as audit_svc
 from app.services.entitlements import materialize as mat_svc
 from app.services.modules import load_modules
-from app.tenant_gates import modules_for_org
+from app.tenant_gates import RETIRED_MODULES, modules_for_org
 from app.user_out import user_out
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -99,6 +99,8 @@ def _validate_modules(modules: list[str], *, org_id: str) -> list[str]:
     known = _known_module_ids()
     cleaned: list[str] = []
     for mid in modules:
+        if mid in RETIRED_MODULES:
+            continue
         if mid not in known:
             raise HTTPException(status_code=400, detail=f"Unknown module: {mid}")
         if mid not in cleaned:
