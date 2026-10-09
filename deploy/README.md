@@ -40,7 +40,7 @@ bash /opt/wcb-office/deploy/server-deploy.sh
 | Beget | `BEGET_CREDENTIALS_PATH` | JSON с `cloud_vps.api_token` |
 | Wazzup | `WAZZUP_CREDENTIALS_PATH`, `WAZZUP_PROFILE=wcb` | Live: каналы |
 | СБИС | `secrets/saby/credentials.local.json` | Seed Access (логин CRM); example в `secrets/saby/` |
-| Mail.ru (рассылки) | `MAILRU_CREDENTIALS_PATH` / `secrets/mailru/credentials.local.json` | Профиль `personal` (или `MAIL_SMTP_*`); example: `secrets/mailru/credentials.example.json` |
+| Mail.ru (рассылки / identity) | `MAIL_SMTP_*` + `MAIL_FROM_EMAIL` (или `secrets/mailru/credentials.local.json`) | Сейчас: `worldcashbox24@mail.ru` (профиль `office`). **Долг:** заменить на нормальный продуктовый ящик — `.worldcash/AGENTS.md` |
 
 Seed (`scripts/seed.py`) при деплое подтягивает логины/пароли Beget · Reg.ru · СБИС · Wazzup (кабинет) из `secrets/*` в зашифрованный Access.
 Схема БД — только через Alembic (`alembic upgrade head` / `scripts/migrations.py`). Seed и API startup больше не вызывают `create_all` / ручные `ALTER`.

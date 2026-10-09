@@ -267,5 +267,6 @@
 - Slice 8 locked decision «тот же fallback, что mailings» на проде резолвился в `secrets/mailru/credentials.local.json` → профиль `personal` (`la…@mail.ru`).
 - Canary/UI-smoke слали verify на несуществующие `@worldcashbox.ru` → Mail.ru bounce «user not found» на личный ящик.
 - **Сделано сразу:** `AUTH_SIGNUP_ENABLED=false` на prod (форма снова закрыта).
+- **2026-10-09:** identity/mailings переведены на `worldcashbox24@mail.ru` (тот же ящик, что digital-формы). **Долг:** заменить этот ящик на нормальный продуктовый везде — см. `.worldcash/AGENTS.md` § «Долг: почта worldcashbox24@mail.ru».
 - **Правило дальше:** transactional identity (signup / reset / invite) только с **выделенного** ящика продукта (`noreply@…` / `office@…`), явные `MAIL_SMTP_*` (или отдельный non-personal профиль). Запрет fallback на `personal` / домашний `~/.secrets/mailru` для identity.
 - Mailings (рассылки org) и identity — разные контуры; не смешивать.
