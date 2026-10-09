@@ -103,7 +103,7 @@ async def _unique_slug(db: AsyncSession, base: str) -> str:
 
 def _require_signup_enabled() -> None:
     if not settings.auth_signup_enabled:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Signup disabled")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Регистрация недоступна")
 
 
 async def create_signup_request(
@@ -121,9 +121,9 @@ async def create_signup_request(
     normalized = _normalize_email(email)
     org_name = (org_name or "").strip()
     if not org_name:
-        raise HTTPException(status_code=400, detail="Organization name required")
+        raise HTTPException(status_code=400, detail="Укажите название организации")
     if len(password) < 8:
-        raise HTTPException(status_code=400, detail="Password too short")
+        raise HTTPException(status_code=400, detail="Пароль слишком короткий (минимум 8 символов)")
 
     existing_user = (
         await db.execute(select(User).where(User.email == normalized, User.deleted_at.is_(None)))
