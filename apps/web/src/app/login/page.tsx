@@ -81,11 +81,26 @@ function LoginForm() {
         method: "POST",
         body: JSON.stringify({ email: loginEmail, password: loginPassword }),
         skipRefresh: true,
+        skipAuthRedirect: true,
       });
       const select = `/select-org?next=${encodeURIComponent(next)}`;
       router.replace(select);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось войти. Проверьте email и пароль.");
+      const raw = err instanceof Error ? err.message : "";
+      if (
+        !raw ||
+        raw === "Unauthorized" ||
+        raw === "Invalid credentials" ||
+        /^HTTP 401\b/.test(raw)
+      ) {
+        setError("Неверный email или пароль");
+      } else if (raw === "Missing Origin" || raw === "Invalid Origin") {
+        setError("Не удалось войти. Откройте страницу заново и попробуйте ещё раз.");
+      } else if (/too many login attempts/i.test(raw)) {
+        setError("Слишком много попыток. Подождите пару минут и попробуйте снова.");
+      } else {
+        setError(raw);
+      }
     } finally {
       setLoading(false);
     }

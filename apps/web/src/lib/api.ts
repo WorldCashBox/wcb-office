@@ -309,8 +309,20 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (res.status === 401) {
     setConfirmedSessionContext(null);
     clearLegacyToken();
+    // Login/signup/reset: stay on the form and surface the API detail.
+    // Do not redirect — that feels like a random kick.
+    if (isAuthPublicPath(path)) {
+      const data = await res.json().catch(() => ({}));
+      const detail = (data as { detail?: unknown }).detail;
+      let message = "Неверный email или пароль";
+      if (typeof detail === "string" && detail.trim()) {
+        message =
+          detail === "Invalid credentials" ? "Неверный email или пароль" : detail;
+      }
+      throw new Error(message);
+    }
     const authErr = new SessionError("unauthorized", "Unauthorized");
-    if (!skipAuthRedirect && !isAuthPublicPath(path)) {
+    if (!skipAuthRedirect) {
       scheduleAuthRedirect(() => redirectToLogin());
     }
     throw authErr;
@@ -325,7 +337,8 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     const detail = data.detail ?? data.error;
     let message = `HTTP ${res.status}`;
     if (typeof detail === "string") {
-      message = detail;
+      message =
+        detail === "Invalid credentials" ? "Неверный email или пароль" : detail;
     } else if (Array.isArray(detail) && detail.length) {
       const first = detail[0];
       message =
