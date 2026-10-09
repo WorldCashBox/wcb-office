@@ -31,7 +31,7 @@ NEUTRAL_OK = {"ok": True}
 # Stable login details when signup exists but User is not created yet.
 EMAIL_NOT_VERIFIED = "email_not_verified"
 SIGNUP_EXPIRED = "signup_expired"
-TOKEN_INVALID = "Ссылка недействительна или устарела. Запросите новое письмо на странице входа или регистрации."
+TOKEN_INVALID = "Ссылка недействительна или устарела. Запросите новое письмо на странице входа."
 
 
 def _normalize_email(email: str) -> str:
@@ -40,17 +40,15 @@ def _normalize_email(email: str) -> str:
 
 def _verify_mail_bodies(link: str) -> tuple[str, str]:
     text = (
-        "Чтобы завершить регистрацию в WorldCashBox Office, подтвердите email.\n\n"
-        f"Откройте ссылку (действует {VERIFY_TTL_HOURS} ч.):\n{link}\n\n"
-        "Без этого шага войти в Офис нельзя.\n"
-        "Если вы не регистрировались — просто проигнорируйте письмо."
+        "Подтвердите email для WorldCashBox Office.\n\n"
+        f"Ссылка (действует {VERIFY_TTL_HOURS} ч.):\n{link}\n\n"
+        "Если вы не регистрировались — проигнорируйте письмо."
     )
     html = (
-        "<p>Чтобы завершить регистрацию в <strong>WorldCashBox Office</strong>, "
-        "подтвердите email.</p>"
+        "<p>Подтвердите email для <strong>WorldCashBox Office</strong>.</p>"
         f'<p><a href="{link}">Подтвердить email</a></p>'
-        f"<p>Ссылка действует {VERIFY_TTL_HOURS} ч. Без подтверждения войти нельзя.</p>"
-        f'<p style="color:#666;font-size:12px">Если кнопка не открывается: {link}</p>'
+        f"<p>Ссылка действует {VERIFY_TTL_HOURS} ч.</p>"
+        f'<p style="color:#666;font-size:12px">Если ссылка не открывается: {link}</p>'
         "<p style=\"color:#666;font-size:12px\">Если вы не регистрировались — проигнорируйте письмо.</p>"
     )
     return text, html

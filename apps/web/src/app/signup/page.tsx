@@ -97,20 +97,21 @@ export default function SignupPage() {
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Подтвердите email</h1>
           <p className="auth-shell__intro">
-            Аккаунт ещё не активен. Мы отправили письмо
+            Письмо
             {doneEmail ? (
               <>
                 {" "}
                 на <strong>{doneEmail}</strong>
               </>
             ) : null}
-            . Откройте его и перейдите по ссылке — только после этого можно войти.
+            . Откройте ссылку из него — потом можно войти. Срок 48 часов; если нет во «Входящих» — загляните в «Спам».
           </p>
         </div>
-        <p className="auth-shell__notice" role="status">
-          Если письма нет — проверьте папку «Спам». Ссылка действует 48 часов.
-        </p>
-        {resendNote ? <p className="auth-shell__notice">{resendNote}</p> : null}
+        {resendNote ? (
+          <p className="auth-shell__notice" role="status">
+            {resendNote}
+          </p>
+        ) : null}
         <button
           type="button"
           className="auth-shell__ghost"
@@ -120,7 +121,7 @@ export default function SignupPage() {
           {resending ? "Отправка…" : "Отправить письмо ещё раз"}
         </button>
         <Link className="auth-shell__submit" href="/login">
-          Уже подтвердил — ко входу
+          Ко входу
         </Link>
       </AuthShell>
     );
@@ -132,7 +133,7 @@ export default function SignupPage() {
         <div className="auth-shell__panel-head">
           <h1 className="auth-shell__title">Регистрация</h1>
           <p className="auth-shell__intro">
-            Организация и данные владельца. После отправки придёт письмо — без подтверждения email войти нельзя.
+            Организация и данные владельца. После отправки придёт письмо со ссылкой — без неё войти нельзя.
           </p>
         </div>
 

@@ -8,10 +8,10 @@ import { AuthShell } from "@/components/AuthShell";
 
 function mapVerifyError(raw: string): string {
   if (!raw || raw === "Unauthorized" || /^HTTP \d+/.test(raw)) {
-    return "Не удалось подтвердить регистрацию. Попробуйте ещё раз или запросите новое письмо.";
+    return "Не удалось подтвердить. Запросите новое письмо на странице входа.";
   }
   if (raw === "Missing Origin" || raw === "Invalid Origin") {
-    return "Не удалось подтвердить. Откройте ссылку из письма заново в этом же браузере.";
+    return "Откройте ссылку из письма ещё раз в этом же браузере.";
   }
   if (/invalid or expired token/i.test(raw)) {
     return "Ссылка недействительна или устарела. Запросите новое письмо на странице входа.";
