@@ -265,7 +265,7 @@ async def run_backfill() -> int:
         for slug, users in sorted(by_org.items()):
             org = await _ensure_org(db, slug)
 
-            existing_owners = list(
+            existing_owners = (
                 await db.execute(
                     select(OrganizationMembership).where(
                         OrganizationMembership.organization_id == org.id,
