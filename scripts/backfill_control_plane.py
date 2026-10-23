@@ -52,10 +52,22 @@ def _mapped_membership_role(user_role: str, *, is_owner: bool) -> str:
     return "manager"
 
 
-def _pick_owner_user_id(users: list[User], existing_owner_user_id: str | None) -> str:
-    """Keep existing owner; else earliest admin; else earliest user."""
-    if existing_owner_user_id and any(u.id == existing_owner_user_id for u in users):
-        return existing_owner_user_id
+def _pick_owner_user_id(
+    users: list[User], existing_owner_user_ids: list[str] | None = None
+) -> str:
+    """Keep an existing owner; else earliest admin; else earliest user.
+
+    Memberships can span organizations, so an existing owner need not have the
+    same legacy ``User.org_id`` as this organization. Prefer an owner who is in
+    this organization's legacy user set when possible, then the oldest owner.
+    """
+    user_ids = {user.id for user in users}
+    owners = existing_owner_user_ids or []
+    matching_owners = [user_id for user_id in owners if user_id in user_ids]
+    if matching_owners:
+        return matching_owners[0]
+    if owners:
+        return owners[0]
     admins = sorted(
         [u for u in users if u.role == "admin"],
         key=lambda u: (u.created_at is None, u.created_at, u.id),
@@ -253,20 +265,25 @@ async def run_backfill() -> int:
         for slug, users in sorted(by_org.items()):
             org = await _ensure_org(db, slug)
 
-            existing_owner = (
+            existing_owners = list(
                 await db.execute(
                     select(OrganizationMembership).where(
                         OrganizationMembership.organization_id == org.id,
                         OrganizationMembership.status == "active",
                         OrganizationMembership.role == "owner",
+                    ).order_by(
+                        OrganizationMembership.created_at,
+                        OrganizationMembership.id,
                     )
                 )
-            ).scalar_one_or_none()
+            ).scalars().all()
             owner_id = _pick_owner_user_id(
-                users, existing_owner.user_id if existing_owner else None
+                users, [membership.user_id for membership in existing_owners]
             )
 
-            owner_email = next((u.email for u in users if u.id == owner_id), "?")
+            owner_label = next(
+                (u.email for u in users if u.id == owner_id), "existing member"
+            )
             module_keys: set[str] = set(catalog_by_id)
             for user in users:
                 mods = user.modules if isinstance(user.modules, list) else []
@@ -319,7 +336,7 @@ async def run_backfill() -> int:
                     "slug": slug,
                     "org_id": org.id,
                     "users": len(users),
-                    "owner_email": owner_email,
+                    "owner_label": owner_label,
                     "grants_created": org_grants,
                     "entitlements_created": org_ents,
                 }
@@ -351,8 +368,8 @@ async def run_backfill() -> int:
                     print(f"FAIL: live user {user.email} has no active membership in {slug}")
                     ok = False
             owners = [m for m in memberships if m.role == "owner"]
-            if len(owners) != 1:
-                print(f"FAIL: org {slug} has {len(owners)} active owners (want 1)")
+            if not owners:
+                print(f"FAIL: org {slug} has no active owner")
                 ok = False
 
         # Every live non-orphan user must have ≥1 active membership (multi-org is allowed).
@@ -397,7 +414,7 @@ async def run_backfill() -> int:
         for row in report_orgs:
             print(
                 f"  org slug={row['slug']} users={row['users']} "
-                f"owner={row['owner_email']} "
+                f"owner={row['owner_label']} "
                 f"grants_created={row['grants_created']} "
                 f"entitlements_created={row['entitlements_created']}"
             )
