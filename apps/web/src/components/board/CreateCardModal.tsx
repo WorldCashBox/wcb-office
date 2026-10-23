@@ -18,6 +18,7 @@ import {
   visibleProjects,
 } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
+import { CardMetadataFields } from "./CardMetadataFields";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -44,6 +45,8 @@ export function CreateCardModal() {
   const [durationMin, setDurationMin] = useState(String(DEFAULT_MEETING_DURATION_MIN));
   const [priority, setPriority] = useState<Priority>(PRIORITY_DEFAULT);
   const [projectIds, setProjectIds] = useState<string[]>([]);
+  const [tagIds, setTagIds] = useState<string[]>([]);
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>({});
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [subtasks, setSubtasks] = useState<string[]>([]);
   const [subtaskInput, setSubtaskInput] = useState("");
@@ -67,6 +70,8 @@ export function CreateCardModal() {
     const preProject =
       filters.projectId && filters.projectId !== "__none__" ? [filters.projectId] : [];
     setProjectIds(preProject);
+    setTagIds([]);
+    setCustomFieldValues({});
     setAssigneeIds(filters.assigneeId ? [filters.assigneeId] : []);
     setSubtasks([]);
     setSubtaskInput("");
@@ -176,6 +181,8 @@ export function CreateCardModal() {
         durationMin: isMeeting ? Number(durationMin) || DEFAULT_MEETING_DURATION_MIN : null,
         priority,
         projectIds,
+        tagIds,
+        customFieldValues,
         assigneeIds,
         subtaskTitles: subtasks,
       });
@@ -387,6 +394,17 @@ export function CreateCardModal() {
               </div>
             </div>
           ) : null}
+
+          <CardMetadataFields
+            tags={board.tags}
+            fields={board.customFields}
+            tagIds={tagIds}
+            values={customFieldValues}
+            onTagsChange={setTagIds}
+            onValueChange={(fieldId, value) =>
+              setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))
+            }
+          />
 
           <div className="board-field">
             <span>Подзадачи</span>

@@ -23,6 +23,8 @@ type DirectoryUser = {
 function normalizeBoard(raw: BoardData): BoardData {
   return {
     ...raw,
+    tags: raw.tags ?? [],
+    customFields: raw.customFields ?? [],
     columns: raw.columns.map((col) => ({
       ...col,
       cards: col.cards.map((card) => {
@@ -41,6 +43,8 @@ function normalizeBoard(raw: BoardData): BoardData {
             : card.projectId
               ? [card.projectId]
               : [],
+          tags: card.tags ?? [],
+          customFieldValues: card.customFieldValues ?? {},
           assignees: card.assignees ?? [],
           subtasks: card.subtasks ?? [],
           attachments: card.attachments ?? [],

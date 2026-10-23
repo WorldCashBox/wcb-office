@@ -17,10 +17,14 @@ import type {
   CardData,
   CardKind,
   ColumnData,
+  CustomFieldData,
+  CustomFieldFilter,
+  CustomFieldType,
   Filters,
   ProjectData,
   SessionUser,
   Subtask,
+  TagData,
 } from "@/lib/tasks/types";
 import {
   boardUserIdForSession,
@@ -61,7 +65,11 @@ type CardPatch = Partial<
     | "meetingStatus"
     | "columnId"
   >
-> & { durationMin?: number };
+> & {
+  durationMin?: number;
+  tagIds?: string[];
+  customFieldValues?: Record<string, string>;
+};
 
 export type CreateCardInput = {
   kind: CardKind;
@@ -78,6 +86,8 @@ export type CreateCardInput = {
   assigneeIds?: string[];
   subtaskTitles?: string[];
   columnId?: string;
+  tagIds?: string[];
+  customFieldValues?: Record<string, string>;
 };
 
 type BoardContextValue = {
@@ -157,6 +167,17 @@ type BoardContextValue = {
     patch: Partial<Pick<ProjectData, "title" | "description" | "url" | "status" | "color">>,
   ) => Promise<boolean>;
   deleteProject: (id: string) => Promise<void>;
+  createTag: (name: string) => Promise<TagData | null>;
+  updateTag: (id: string, patch: { name?: string; archived?: boolean }) => Promise<boolean>;
+  createCustomField: (data: {
+    name: string;
+    type: CustomFieldType;
+    options?: string[];
+  }) => Promise<CustomFieldData | null>;
+  updateCustomField: (
+    id: string,
+    patch: { name?: string; archived?: boolean },
+  ) => Promise<boolean>;
 };
 
 const BoardContext = createContext<BoardContextValue | null>(null);
@@ -167,6 +188,8 @@ const EMPTY_FILTERS: Filters = {
   projectId: null,
   priority: null,
   overdueOnly: false,
+  tagIds: [],
+  customFieldFilters: {},
 };
 
 function recountProjects(board: BoardData): BoardData {
@@ -264,13 +287,39 @@ export function BoardProvider({
         if (!cardHasNoProjects(card)) return false;
       } else if (filters.projectId && !cardMatchesProjectFilter(card, filters.projectId)) return false;
       if (filters.priority && card.priority !== filters.priority) return false;
+      if (filters.tagIds.length && !filters.tagIds.some((id) => card.tags.some((tag) => tag.id === id))) {
+        return false;
+      }
+      for (const [fieldId, filter] of Object.entries(filters.customFieldFilters)) {
+        const value = card.customFieldValues[fieldId];
+        if (filter.operator === "empty") {
+          if (value !== undefined && value !== "") return false;
+          continue;
+        }
+        if (value === undefined) return false;
+        const field = board.customFields.find((item) => item.id === fieldId);
+        if (filter.operator === "contains") {
+          if (!value.toLocaleLowerCase().includes((filter.value ?? "").toLocaleLowerCase())) return false;
+        } else if (filter.operator === "equals") {
+          if (value !== filter.value) return false;
+        } else if (filter.operator === "range" && field?.type === "number") {
+          const number = Number(value);
+          if (filter.min !== undefined && number < Number(filter.min)) return false;
+          if (filter.max !== undefined && number > Number(filter.max)) return false;
+        } else if (filter.operator === "range" && field?.type === "date") {
+          if (filter.min && value < filter.min) return false;
+          if (filter.max && value > filter.max) return false;
+        } else {
+          return false;
+        }
+      }
       if (filters.overdueOnly) {
         if (card.kind === "meeting") return false;
         if (dueState(card.dueDate) !== "overdue") return false;
       }
       return true;
     },
-    [filters],
+    [filters, board.customFields],
   );
 
   const myBoardUserId = useMemo(
@@ -285,7 +334,9 @@ export function BoardProvider({
         filters.assigneeId ||
         filters.projectId ||
         filters.priority ||
-        filters.overdueOnly
+        filters.overdueOnly ||
+        filters.tagIds.length > 0 ||
+        Object.keys(filters.customFieldFilters).length > 0
       ),
     [filters],
   );
@@ -474,6 +525,8 @@ export function BoardProvider({
       startsAt: created.startsAt ?? null,
       endsAt: created.endsAt ?? null,
       meetingStatus: normalizeMeetingStatus(kind, created.meetingStatus),
+      tags: created.tags ?? [],
+      customFieldValues: created.customFieldValues ?? {},
       assignees: [],
       subtasks: [],
       attachments: [],
@@ -547,6 +600,8 @@ export function BoardProvider({
         startsAt: created.startsAt ?? input.startsAt ?? null,
         endsAt: created.endsAt ?? input.endsAt ?? null,
         meetingStatus: normalizeMeetingStatus(kind, created.meetingStatus),
+        tags: created.tags ?? [],
+        customFieldValues: created.customFieldValues ?? {},
         assignees: [],
         subtasks: [],
         attachments: [],
@@ -589,7 +644,13 @@ export function BoardProvider({
           ...c,
           cards: c.cards.map((card) => {
             if (card.id !== id) return card;
-            const next = { ...card, ...patch };
+            const { tagIds, ...cardPatch } = patch;
+            const next: CardData = { ...card, ...cardPatch };
+            if (tagIds !== undefined) {
+              next.tags = tagIds
+                .map((tagId) => b.tags.find((tag) => tag.id === tagId))
+                .filter((tag): tag is TagData => Boolean(tag));
+            }
             if (patch.projectIds !== undefined) {
               next.projectIds = patch.projectIds;
               next.projectId = patch.projectIds[0] ?? null;
@@ -894,9 +955,20 @@ export function BoardProvider({
         if (input.description !== undefined) patch.description = input.description;
         if (input.dueDate !== undefined) patch.dueDate = input.dueDate;
         if (input.priority !== undefined) patch.priority = input.priority;
+        if (input.tagIds !== undefined) patch.tagIds = input.tagIds;
+        if (input.customFieldValues !== undefined) patch.customFieldValues = input.customFieldValues;
         if (Object.keys(patch).length) {
-          await updateCard(id, patch);
+          const saved = await updateCard(id, patch);
+          if (!saved) throw new Error("Не удалось сохранить теги и поля задачи");
         }
+      }
+
+      if (input.kind === "meeting" && (input.tagIds !== undefined || input.customFieldValues !== undefined)) {
+        const saved = await updateCard(id, {
+          tagIds: input.tagIds ?? [],
+          customFieldValues: input.customFieldValues ?? {},
+        });
+        if (!saved) throw new Error("Не удалось сохранить теги и поля встречи");
       }
 
       for (const userId of input.assigneeIds ?? []) {
@@ -1123,6 +1195,88 @@ export function BoardProvider({
     [replaceBoard, restoreBoard, apiError],
   );
 
+  const createTag = useCallback(async (name: string): Promise<TagData | null> => {
+    const res = await tasksFetch("tags", {
+      method: "POST",
+      body: JSON.stringify({ boardId: boardRef.current.id, name }),
+    });
+    if (!res.ok) {
+      apiError(res.status === 409 ? "Тег с таким названием уже есть" : "Не удалось создать тег");
+      return null;
+    }
+    const created = (await res.json()) as TagData;
+    replaceBoard((b) => ({ ...b, tags: [...b.tags, created].sort((a, c) => a.order - c.order) }));
+    return created;
+  }, [replaceBoard, apiError]);
+
+  const updateTag = useCallback(async (
+    id: string,
+    patch: { name?: string; archived?: boolean },
+  ): Promise<boolean> => {
+    const res = await tasksFetch(`tags/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      apiError(res.status === 409 ? "Тег с таким названием уже есть" : "Не удалось изменить тег");
+      return false;
+    }
+    const updated = (await res.json()) as TagData;
+    replaceBoard((b) => ({
+      ...b,
+      tags: b.tags.map((tag) => tag.id === id ? updated : tag),
+      columns: b.columns.map((column) => ({
+        ...column,
+        cards: column.cards.map((card) => ({
+          ...card,
+          tags: card.tags.map((tag) => tag.id === id ? updated : tag),
+        })),
+      })),
+    }));
+    return true;
+  }, [replaceBoard, apiError]);
+
+  const createCustomField = useCallback(async (data: {
+    name: string;
+    type: CustomFieldType;
+    options?: string[];
+  }): Promise<CustomFieldData | null> => {
+    const res = await tasksFetch("custom-fields", {
+      method: "POST",
+      body: JSON.stringify({ boardId: boardRef.current.id, ...data }),
+    });
+    if (!res.ok) {
+      apiError(res.status === 409 ? "Поле с таким названием уже есть" : "Не удалось создать поле");
+      return null;
+    }
+    const created = (await res.json()) as CustomFieldData;
+    replaceBoard((b) => ({
+      ...b,
+      customFields: [...b.customFields, created].sort((a, c) => a.order - c.order),
+    }));
+    return created;
+  }, [replaceBoard, apiError]);
+
+  const updateCustomField = useCallback(async (
+    id: string,
+    patch: { name?: string; archived?: boolean },
+  ): Promise<boolean> => {
+    const res = await tasksFetch(`custom-fields/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) {
+      apiError(res.status === 409 ? "Поле с таким названием уже есть" : "Не удалось изменить поле");
+      return false;
+    }
+    const updated = (await res.json()) as CustomFieldData;
+    replaceBoard((b) => ({
+      ...b,
+      customFields: b.customFields.map((field) => field.id === id ? updated : field),
+    }));
+    return true;
+  }, [replaceBoard, apiError]);
+
   const value = useMemo<BoardContextValue>(
     () => ({
       board,
@@ -1164,6 +1318,10 @@ export function BoardProvider({
       addProject,
       updateProject,
       deleteProject,
+      createTag,
+      updateTag,
+      createCustomField,
+      updateCustomField,
     }),
     [
       board,
@@ -1205,6 +1363,10 @@ export function BoardProvider({
       addProject,
       updateProject,
       deleteProject,
+      createTag,
+      updateTag,
+      createCustomField,
+      updateCustomField,
     ],
   );
 

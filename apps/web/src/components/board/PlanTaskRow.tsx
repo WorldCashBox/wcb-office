@@ -1,12 +1,14 @@
 "use client";
 
-import type { Assignee, CardData, ProjectData } from "@/lib/tasks/types";
+import type { Assignee, CardData, CustomFieldData, ProjectData } from "@/lib/tasks/types";
+import type { CSSProperties } from "react";
 import { PRIORITIES } from "@/lib/tasks/types";
 import { cn, dueState, formatDueDate, getCardProjectIds, initials } from "@/lib/tasks/utils";
 
 type Props = {
   row: CardData & { columnTitle: string };
   projectById: Map<string, ProjectData>;
+  customFieldById: Map<string, CustomFieldData>;
   selected: boolean;
   compact?: boolean;
   showColumnTitle?: boolean;
@@ -18,6 +20,7 @@ type Props = {
 export function PlanTaskRow({
   row,
   projectById,
+  customFieldById,
   selected,
   compact = false,
   showColumnTitle = false,
@@ -72,6 +75,27 @@ export function PlanTaskRow({
             {p!.title}
           </span>
         ))}
+        {row.tags.map((tag) => (
+          <span
+            key={tag.id}
+            className="board-chip board-metadata-chip"
+            style={{ "--tag-color": tag.color } as CSSProperties}
+          >
+            {tag.name}
+          </span>
+        ))}
+        {Object.entries(row.customFieldValues)
+          .filter(([, value]) => value !== "")
+          .slice(0, 2)
+          .map(([fieldId, value]) => {
+            const field = customFieldById.get(fieldId);
+            if (!field) return null;
+            return (
+              <span key={fieldId} className="board-chip board-metadata-value">
+                <span>{field.name}:</span> {value}
+              </span>
+            );
+          })}
         {showColumnTitle ? <span className="board-muted">{row.columnTitle}</span> : null}
         {dueLabel ? (
           <span className={cn("board-due", due && `is-${due}`)}>{dueLabel}</span>

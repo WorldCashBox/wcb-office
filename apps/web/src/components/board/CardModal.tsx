@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useBoard } from "./BoardProvider";
 import { CardComments } from "./CardComments";
+import { CardMetadataFields } from "./CardMetadataFields";
 import { Select } from "@/components/Select";
 import {
   DEFAULT_MEETING_DURATION_MIN,
@@ -66,6 +67,8 @@ export function CardModal() {
   const [durationMin, setDurationMin] = useState(String(DEFAULT_MEETING_DURATION_MIN));
   const [meetingStatus, setMeetingStatus] = useState<MeetingStatus>("scheduled");
   const [projectIds, setProjectIds] = useState<string[]>([]);
+  const [tagIds, setTagIds] = useState<string[]>([]);
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>({});
   const [subtaskInput, setSubtaskInput] = useState("");
   const [assigneeError, setAssigneeError] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("idle");
@@ -110,6 +113,8 @@ export function CardModal() {
     setDurationMin(String(dur && dur > 0 ? dur : DEFAULT_MEETING_DURATION_MIN));
     setMeetingStatus(found.card.meetingStatus ?? "scheduled");
     setProjectIds(getCardProjectIds(found.card));
+    setTagIds(found.card.tags.map((tag) => tag.id));
+    setCustomFieldValues(found.card.customFieldValues ?? {});
     setSubtaskInput("");
     setAssigneeError("");
     setSaveState("idle");
@@ -556,6 +561,25 @@ export function CardModal() {
                   </div>
                 </div>
               ) : null}
+
+              <CardMetadataFields
+                tags={board.tags}
+                fields={board.customFields}
+                tagIds={tagIds}
+                values={customFieldValues}
+                onTagsChange={(ids) => {
+                  setTagIds(ids);
+                  void persist({ tagIds: ids });
+                }}
+                onValueChange={(fieldId, value) =>
+                  setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))
+                }
+                onValueCommit={(fieldId, value) => {
+                  const next = { ...customFieldValues, [fieldId]: value };
+                  setCustomFieldValues(next);
+                  void persist({ customFieldValues: next });
+                }}
+              />
 
               <div className="board-field">
                 <span>Подзадачи</span>

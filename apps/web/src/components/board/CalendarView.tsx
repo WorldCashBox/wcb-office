@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { CardData, ProjectData } from "@/lib/tasks/types";
+import type { CardData, CustomFieldData, ProjectData } from "@/lib/tasks/types";
+import type { CSSProperties } from "react";
 import { PRIORITIES } from "@/lib/tasks/types";
 import {
   addMonths,
@@ -33,11 +34,13 @@ function formatMonthTitle(d: Date): string {
 function TaskRow({
   row,
   projectById,
+  customFieldById,
   selected,
   onSelect,
 }: {
   row: CalRow;
   projectById: Map<string, ProjectData>;
+  customFieldById: Map<string, CustomFieldData>;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -81,6 +84,27 @@ function TaskRow({
             {p!.title}
           </span>
         ))}
+        {row.tags.map((tag) => (
+          <span
+            key={tag.id}
+            className="board-chip board-metadata-chip"
+            style={{ "--tag-color": tag.color } as CSSProperties}
+          >
+            {tag.name}
+          </span>
+        ))}
+        {Object.entries(row.customFieldValues)
+          .filter(([, value]) => value !== "")
+          .slice(0, 2)
+          .map(([fieldId, value]) => {
+            const field = customFieldById.get(fieldId);
+            if (!field) return null;
+            return (
+              <span key={fieldId} className="board-chip board-metadata-value">
+                <span>{field.name}:</span> {value}
+              </span>
+            );
+          })}
         {!isMeeting ? <span className="board-muted">{row.columnTitle}</span> : (
           <span className="board-muted">Встреча</span>
         )}
@@ -110,8 +134,9 @@ export function CalendarView() {
 
   const monthIsoPrefix = `${cursorMonth.getFullYear()}-${String(cursorMonth.getMonth() + 1).padStart(2, "0")}`;
 
-  const { byDate, undated, projectById, datedCount, gridDays } = useMemo(() => {
+  const { byDate, undated, projectById, customFieldById, datedCount, gridDays } = useMemo(() => {
     const projectMap = new Map(board.projects.map((p) => [p.id, p]));
+    const customFieldMap = new Map(board.customFields.map((field) => [field.id, field]));
     const dated: CalRow[] = [];
     const noDue: CalRow[] = [];
 
@@ -143,10 +168,11 @@ export function CalendarView() {
       byDate: map,
       undated: sortCardsByPriority(noDue),
       projectById: projectMap,
+      customFieldById: customFieldMap,
       datedCount: dated.length,
       gridDays: monthGridDays(cursorMonth),
     };
-  }, [board.columns, board.projects, cursorMonth, matchesFilters]);
+  }, [board.columns, board.projects, board.customFields, cursorMonth, matchesFilters]);
 
   const selectedRows = byDate.get(selectedIso) ?? [];
   const monthDatedCount = useMemo(() => {
@@ -353,6 +379,7 @@ export function CalendarView() {
                 <TaskRow
                   row={row}
                   projectById={projectById}
+                  customFieldById={customFieldById}
                   selected={selectedCardId === row.id}
                   onSelect={() => selectCard(row.id)}
                 />
@@ -385,6 +412,7 @@ export function CalendarView() {
                   <TaskRow
                     row={row}
                     projectById={projectById}
+                    customFieldById={customFieldById}
                     selected={selectedCardId === row.id}
                     onSelect={() => selectCard(row.id)}
                   />

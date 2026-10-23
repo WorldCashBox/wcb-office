@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import type { Assignee, CardData } from "@/lib/tasks/types";
 import {
   PLAN_STAGE_LABEL,
@@ -46,6 +46,10 @@ export function PlanView() {
   const projectById = useMemo(
     () => new Map(board.projects.map((p) => [p.id, p])),
     [board.projects],
+  );
+  const customFieldById = useMemo(
+    () => new Map(board.customFields.map((field) => [field.id, field])),
+    [board.customFields],
   );
 
   const { columns, total } = useMemo(() => {
@@ -197,6 +201,27 @@ export function PlanView() {
                     ) : (
                       <span className="board-muted">Без участника</span>
                     )}
+                    {row.tags.map((tag) => (
+                      <span
+                        key={tag.id}
+                        className="board-chip board-metadata-chip"
+                        style={{ "--tag-color": tag.color } as CSSProperties}
+                      >
+                        {tag.name}
+                      </span>
+                    ))}
+                    {Object.entries(row.customFieldValues)
+                      .filter(([, value]) => value !== "")
+                      .slice(0, 2)
+                      .map(([fieldId, value]) => {
+                        const field = customFieldById.get(fieldId);
+                        if (!field) return null;
+                        return (
+                          <span key={fieldId} className="board-chip board-metadata-value">
+                            <span>{field.name}:</span> {value}
+                          </span>
+                        );
+                      })}
                   </span>
                 </button>
               </li>
@@ -256,6 +281,7 @@ export function PlanView() {
                                   <PlanTaskRow
                                     row={row}
                                     projectById={projectById}
+                                    customFieldById={customFieldById}
                                     selected={selectedCardId === row.id}
                                     onSelect={selectCard}
                                   />
@@ -287,6 +313,7 @@ export function PlanView() {
                   <PlanTaskRow
                     row={row}
                     projectById={projectById}
+                    customFieldById={customFieldById}
                     selected={selectedCardId === row.id}
                     compact
                     showAssignee

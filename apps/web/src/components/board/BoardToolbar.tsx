@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { Select } from "@/components/Select";
-import { PRIORITIES, PRIORITY_LEVELS, type Priority } from "@/lib/tasks/types";
+import { PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority } from "@/lib/tasks/types";
 import { projectFilterOptions } from "@/lib/tasks/utils";
+import { BoardMetadataModal } from "./BoardMetadataModal";
 
 function IconTask({ size = 18 }: { size?: number }) {
   return (
@@ -86,13 +87,17 @@ export function BoardToolbar() {
   } = useBoard();
 
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [metadataOpen, setMetadataOpen] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
+  const closeMetadata = useCallback(() => setMetadataOpen(false), []);
 
   const extraFilterCount = [
     filters.projectId,
     filters.assigneeId,
     filters.priority,
     filters.overdueOnly,
+    filters.tagIds.length,
+    Object.keys(filters.customFieldFilters).length,
   ].filter(Boolean).length;
 
   const selectedProject =
@@ -139,8 +144,52 @@ export function BoardToolbar() {
         clear: () => setFilters({ overdueOnly: false }),
       });
     }
+    for (const tagId of filters.tagIds) {
+      const tag = board.tags.find((item) => item.id === tagId);
+      if (!tag) continue;
+      items.push({
+        key: `tag-${tagId}`,
+        label: tag.name,
+        clear: () => setFilters({ tagIds: filters.tagIds.filter((id) => id !== tagId) }),
+      });
+    }
+    for (const [fieldId, filter] of Object.entries(filters.customFieldFilters)) {
+      const field = board.customFields.find((item) => item.id === fieldId);
+      if (!field) continue;
+      const value = filter.operator === "empty"
+        ? "не задано"
+        : filter.operator === "range"
+          ? `${filter.min || "от…"} — ${filter.max || "до…"}`
+          : filter.value ?? "";
+      items.push({
+        key: `field-${fieldId}`,
+        label: `${field.name}: ${value}`,
+        clear: () => {
+          const next = { ...filters.customFieldFilters };
+          delete next[fieldId];
+          setFilters({ customFieldFilters: next });
+        },
+      });
+    }
     return items;
-  }, [filters, selectedProject, selectedAssignee, setFilters]);
+  }, [filters, selectedProject, selectedAssignee, board.tags, board.customFields, setFilters]);
+
+  function setFieldFilter(fieldId: string, value: CustomFieldFilter | null) {
+    const next = { ...filters.customFieldFilters };
+    if (value) next[fieldId] = value;
+    else delete next[fieldId];
+    setFilters({ customFieldFilters: next });
+  }
+
+  function setFieldRange(fieldId: string, bound: "min" | "max", value: string) {
+    const current = filters.customFieldFilters[fieldId];
+    const range: CustomFieldFilter = current?.operator === "range"
+      ? { ...current }
+      : { operator: "range" };
+    if (value) range[bound] = value;
+    else delete range[bound];
+    setFieldFilter(fieldId, range.min || range.max ? range : null);
+  }
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -250,6 +299,119 @@ export function BoardToolbar() {
               />
               Только просроченные
             </label>
+            {board.tags.some((tag) => !tag.archived) ? (
+              <fieldset className="board-filters__group">
+                <legend>Теги</legend>
+                {board.tags.filter((tag) => !tag.archived).map((tag) => (
+                  <label className="board-filters__toggle" key={tag.id}>
+                    <input
+                      type="checkbox"
+                      checked={filters.tagIds.includes(tag.id)}
+                      onChange={(event) => setFilters({
+                        tagIds: event.target.checked
+                          ? [...filters.tagIds, tag.id]
+                          : filters.tagIds.filter((id) => id !== tag.id),
+                      })}
+                    />
+                    {tag.name}
+                  </label>
+                ))}
+                <span className="board-filters__hint">Подойдут карточки хотя бы с одним выбранным тегом.</span>
+              </fieldset>
+            ) : null}
+            {board.customFields.filter((field) => !field.archived).map((field) => {
+              const filter = filters.customFieldFilters[field.id];
+              const value = filter?.operator === "equals" ? filter.value ?? "" : "";
+              const options = field.type === "checkbox"
+                ? [
+                    { value: "", label: "Любое значение" },
+                    { value: "__empty__", label: "Не задано" },
+                    { value: "true", label: "Да" },
+                    { value: "false", label: "Нет" },
+                  ]
+                : [
+                    { value: "", label: "Любое значение" },
+                    { value: "__empty__", label: "Не задано" },
+                    ...field.options.map((option) => ({ value: option, label: option })),
+                  ];
+              return (
+                <div className="board-filters__field" key={field.id}>
+                  <span>{field.name}</span>
+                  {field.type === "select" || field.type === "checkbox" ? (
+                    <Select
+                      className="board-filters__select"
+                      aria-label={`Фильтр: ${field.name}`}
+                      value={filter?.operator === "empty" ? "__empty__" : value}
+                      onChange={(next) => setFieldFilter(
+                        field.id,
+                        next === "__empty__"
+                          ? { operator: "empty" }
+                          : next
+                            ? { operator: "equals", value: next }
+                            : null,
+                      )}
+                      options={options}
+                    />
+                  ) : field.type === "text" ? (
+                    <>
+                      <input
+                        className="input"
+                        type="text"
+                        value={filter?.operator === "contains" ? filter.value ?? "" : ""}
+                        disabled={filter?.operator === "empty"}
+                        placeholder="Содержит текст"
+                        aria-label={`Фильтр: ${field.name}`}
+                        onChange={(event) => setFieldFilter(
+                          field.id,
+                          event.target.value ? { operator: "contains", value: event.target.value } : null,
+                        )}
+                      />
+                      <label className="board-filters__toggle">
+                        <input
+                          type="checkbox"
+                          checked={filter?.operator === "empty"}
+                          onChange={(event) => setFieldFilter(field.id, event.target.checked ? { operator: "empty" } : null)}
+                        />
+                        Не задано
+                      </label>
+                    </>
+                  ) : (
+                    <>
+                      <div className="board-filters__range">
+                        <input
+                          className="input"
+                          type={field.type === "date" ? "date" : "number"}
+                          step={field.type === "number" ? "any" : undefined}
+                          value={filter?.operator === "range" ? filter.min ?? "" : ""}
+                          disabled={filter?.operator === "empty"}
+                          aria-label={`${field.name}: от`}
+                          placeholder={field.type === "date" ? undefined : "От"}
+                          onChange={(event) => setFieldRange(field.id, "min", event.target.value)}
+                        />
+                        <input
+                          className="input"
+                          type={field.type === "date" ? "date" : "number"}
+                          step={field.type === "number" ? "any" : undefined}
+                          value={filter?.operator === "range" ? filter.max ?? "" : ""}
+                          disabled={filter?.operator === "empty"}
+                          aria-label={`${field.name}: до`}
+                          placeholder={field.type === "date" ? undefined : "До"}
+                          onChange={(event) => setFieldRange(field.id, "max", event.target.value)}
+                        />
+                      </div>
+                      <label className="board-filters__toggle">
+                        <input
+                          type="checkbox"
+                          checked={filter?.operator === "empty"}
+                          onChange={(event) => setFieldFilter(field.id, event.target.checked ? { operator: "empty" } : null)}
+                        />
+                        Не задано
+                      </label>
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : null}
 
@@ -282,6 +444,9 @@ export function BoardToolbar() {
       </div>
 
       <div className="board-toolbar__actions" role="group" aria-label="Создать">
+        <button type="button" className="btn-ghost" onClick={() => setMetadataOpen(true)} aria-haspopup="dialog">
+          Теги и поля
+        </button>
         <button
           type="button"
           className="board-toolbar__icon-btn"
@@ -329,6 +494,7 @@ export function BoardToolbar() {
           <span className="muted board-toolbar__stats">{filterStats.total}</span>
         )}
       </div>
+      {metadataOpen ? <BoardMetadataModal onClose={closeMetadata} /> : null}
     </div>
   );
 }

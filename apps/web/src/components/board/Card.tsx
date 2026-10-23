@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { CardData } from "@/lib/tasks/types";
@@ -107,6 +107,27 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
                 {project.title}
               </span>
             ))}
+          </div>
+        ) : null}
+        {card.tags.length > 0 || Object.keys(card.customFieldValues).some((id) => card.customFieldValues[id]) ? (
+          <div className="board-card__metadata" aria-label="Теги и значения полей">
+            {card.tags.map((tag) => (
+              <span
+                key={tag.id}
+                className="board-chip board-metadata-chip"
+                style={{ "--tag-color": tag.color } as CSSProperties}
+              >
+                {tag.name}
+              </span>
+            ))}
+            {board.customFields
+              .filter((field) => card.customFieldValues[field.id] !== undefined && card.customFieldValues[field.id] !== "")
+              .slice(0, 2)
+              .map((field) => (
+                <span key={field.id} className="board-chip board-metadata-value">
+                  <span>{field.name}:</span> {card.customFieldValues[field.id]}
+                </span>
+              ))}
           </div>
         ) : null}
         <div className="board-card__meta">

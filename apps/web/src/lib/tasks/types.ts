@@ -36,6 +36,34 @@ export type ProjectData = {
   taskCount: number;
 };
 
+export type TagData = {
+  id: string;
+  boardId: string;
+  name: string;
+  color: string;
+  order: number;
+  archived: boolean;
+};
+
+export type CustomFieldType = "text" | "number" | "date" | "checkbox" | "select";
+
+export type CustomFieldData = {
+  id: string;
+  boardId: string;
+  name: string;
+  type: CustomFieldType;
+  options: string[];
+  order: number;
+  archived: boolean;
+};
+
+export type CustomFieldFilter = {
+  operator: "contains" | "equals" | "range" | "empty";
+  value?: string;
+  min?: string;
+  max?: string;
+};
+
 export type CardKind = "task" | "meeting";
 export type MeetingStatus = "scheduled" | "done" | "cancelled";
 
@@ -44,6 +72,8 @@ export type CardData = {
   columnId: string;
   projectId: string | null;
   projectIds: string[];
+  tags: TagData[];
+  customFieldValues: Record<string, string>;
   title: string;
   description: string | null;
   priority: Priority;
@@ -73,6 +103,8 @@ export type BoardData = {
   id: string;
   title: string;
   projects: ProjectData[];
+  tags: TagData[];
+  customFields: CustomFieldData[];
   columns: ColumnData[];
   users: Assignee[];
 };
@@ -83,6 +115,8 @@ export type Filters = {
   projectId: string | null;
   priority: Priority | null;
   overdueOnly: boolean;
+  tagIds: string[];
+  customFieldFilters: Record<string, CustomFieldFilter>;
 };
 
 export type CommentData = {
