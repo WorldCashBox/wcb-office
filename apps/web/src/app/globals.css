@@ -8347,3 +8347,71 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
   letter-spacing: -0.02em;
   text-wrap: balance;
 }
+
+/* —— Phone/tablet pass: topbar tabs move to their own full-width row —— */
+@media (max-width: 900px) {
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+
+  .topbar-title {
+    flex: 1 1 0;
+  }
+
+  .topbar-extra {
+    order: 3;
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .topbar-extra::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topbar-extra > * {
+    flex-shrink: 0;
+  }
+}
+
+/* —— Phone pass (≤720px): tap targets ≥40px, full-height sheets —— */
+@media (max-width: 720px) {
+  .topbar {
+    padding: 0.55rem 0.75rem;
+  }
+
+  .board-view-tabs {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .board-view-tabs button {
+    min-height: 2.5rem;
+  }
+
+  .board-toolbar__icon-btn,
+  .board-toolbar .btn-ghost,
+  .board-toolbar .btn {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+
+  .board-modal-backdrop:not(.board-modal-backdrop--center) {
+    align-items: stretch;
+  }
+
+  .board-modal:not(.board-modal--center) {
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    border-top: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .topbar-user__name {
+    display: none;
+  }
+}
