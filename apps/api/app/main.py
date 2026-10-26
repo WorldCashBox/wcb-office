@@ -20,6 +20,7 @@ from app.routers import (
     platform_entitlements,
     platform_sites,
     signup,
+    speech,
     users,
     yandex,
 )
@@ -74,6 +75,7 @@ app.include_router(signup.router, prefix="/api/v1")
 app.include_router(organizations.router, prefix="/api/v1")
 app.include_router(organizations.public_router, prefix="/api/v1")
 app.include_router(modules.router, prefix="/api/v1")
+app.include_router(speech.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(deals.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
