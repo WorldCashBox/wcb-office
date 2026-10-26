@@ -19,6 +19,7 @@ import {
 } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 import { CardMetadataFields } from "./CardMetadataFields";
+import { VoiceTextarea } from "./VoiceTextarea";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -305,11 +306,11 @@ export function CreateCardModal() {
 
           <label className="board-field">
             <span>Описание</span>
-            <textarea
+            <VoiceTextarea
               className="input"
               rows={3}
               value={desc}
-              onChange={(e) => setDesc(e.target.value)}
+              onChange={setDesc}
               placeholder={
                 isMeeting ? "Тема, ссылка на созвон…" : "Зачем задача и что мешает…"
               }
