@@ -14,8 +14,17 @@ type ColumnProps = {
 };
 
 export function Column({ column, columnHandleProps }: ColumnProps) {
-  const { board, visibleCardsByColumn, hasActiveFilters, resetFilters, addCard, renameColumn, deleteColumn, filters } =
-    useBoard();
+  const {
+    board,
+    visibleCardsByColumn,
+    hasActiveFilters,
+    resetFilters,
+    addCard,
+    renameColumn,
+    deleteColumn,
+    filters,
+    openCreate,
+  } = useBoard();
   const cards = visibleCardsByColumn(column.id);
   const totalInColumn = board.columns.find((c) => c.id === column.id)?.cards.length ?? 0;
   const filteredOut = hasActiveFilters && cards.length === 0 && totalInColumn > 0;
@@ -217,9 +226,18 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
               </div>
             </div>
           ) : (
-            <button type="button" className="board-add-card" onClick={() => setAdding(true)}>
-              + Добавить задачу
-            </button>
+            <div className="board-column__add">
+              <button
+                type="button"
+                className="board-add-card"
+                onClick={() => openCreate({ kind: "task", columnId: column.id })}
+              >
+                + Добавить задачу
+              </button>
+              <button type="button" className="btn-ghost" onClick={() => setAdding(true)}>
+                Быстро: только название
+              </button>
+            </div>
           )}
         </div>
       </div>

@@ -6486,6 +6486,17 @@ html[data-theme="dark"] .audit-pill--reveal {
   background: color-mix(in srgb, var(--surface) 80%, var(--page));
 }
 
+.board-column__add {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.board-column__add .btn-ghost {
+  align-self: center;
+  font-size: 0.8rem;
+}
+
 .board-inline-form {
   display: flex;
   flex-direction: column;

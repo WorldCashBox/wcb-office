@@ -185,6 +185,7 @@ export function CreateCardModal() {
         customFieldValues,
         assigneeIds,
         subtaskTitles: subtasks,
+        columnId: createIntent.columnId ?? undefined,
       });
       closeCreate();
       selectCard(id);

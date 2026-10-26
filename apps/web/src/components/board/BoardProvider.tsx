@@ -46,6 +46,8 @@ export type CreateIntent = {
   kind: CardKind;
   /** Предзаполненная дата (календарь / план). */
   dueDate?: string | null;
+  /** Колонка, в которую создаётся задача (кнопка внизу колонки). */
+  columnId?: string | null;
 };
 
 type CardPatch = Partial<
