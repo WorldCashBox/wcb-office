@@ -5,9 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.models import Organization, OrganizationMembership, User
+from app.models import User
 from app.roles import expand_allowed_roles, is_admin_user_role
 from app.security import access_cookie_name, decode_token
+from app.session_context import apply_session_context
 from app.sessions import load_active_session
 from app.tenant import maybe_log_dual_read
 from app.tenant_gates import modules_for_org
@@ -45,57 +46,40 @@ async def _enforce_access_session(
     user: User,
     payload: dict,
 ) -> None:
-    """When AUTH_ENFORCE_ACCESS_SESSION is on, bind access JWT to active Session.
+    """Bind the access JWT to its device session.
 
-    Rollout contract (documented in auth-contract.md):
+    With AUTH_SERVER_SESSIONS on, a token that carries an active sid takes its
+    org, role and modules from that session (see session_context). Rollout
+    contract (documented in auth-contract.md):
     - AUTH_SERVER_SESSIONS=false → no sid check (JWT-only / legacy refresh).
-    - AUTH_ENFORCE_ACCESS_SESSION=false → issuance may include sid, but consumers
-      still accept access until flag flip (this lane default).
+    - AUTH_ENFORCE_ACCESS_SESSION=false → a sid that is no longer active is
+      still accepted, on the user's row context.
     - enforce on + token has sid → sid must match active Session for this user,
       with matching org membership; revoked/expired/mismatched → 401.
     - enforce on + sid-less token → allowed only while AUTH_ALLOW_SIDLESS_ACCESS
       is true (migration grace); otherwise 401.
     """
-    if not settings.auth_server_sessions or not settings.auth_enforce_access_session:
+    if not settings.auth_server_sessions:
         return
 
     sid = payload.get("sid")
     if not isinstance(sid, str) or not sid.strip():
-        if settings.auth_allow_sidless_access:
-            return
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session required",
-        )
+        if settings.auth_enforce_access_session and not settings.auth_allow_sidless_access:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session required",
+            )
+        return
 
     session = await load_active_session(db, sid.strip(), user_id=user.id)
     if session is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session revoked",
-        )
-
-    slug = (user.org_id or "").strip()
-    org = (
-        await db.execute(select(Organization).where(Organization.slug == slug))
-    ).scalar_one_or_none() if slug else None
-    if org is None or org.status != "active" or org.id != session.organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session organization mismatch",
-        )
-
-    membership = await db.get(OrganizationMembership, session.membership_id)
-    if (
-        membership is None
-        or membership.status != "active"
-        or membership.user_id != user.id
-        or membership.organization_id != session.organization_id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session membership invalid",
-        )
+        if settings.auth_enforce_access_session:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session revoked",
+            )
+        return
+    await apply_session_context(db, user=user, session=session)
 
 
 async def resolve_user_from_access_token(

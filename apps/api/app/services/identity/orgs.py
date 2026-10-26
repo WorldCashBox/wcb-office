@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models import (
     Organization,
@@ -69,6 +70,7 @@ async def create_organization_for_user(
     user: User,
     name: str,
     device_meta: dict | None = None,
+    current_session_id: str | None = None,
 ) -> tuple[User, Organization, OrganizationMembership, Session | None, str | None]:
     """Create org + owner membership + default offering; switch user onto it."""
     from app.services.identity.offering import ensure_default_signup_offering, offering_module_keys
@@ -135,6 +137,7 @@ async def create_organization_for_user(
         user=user,
         organization_id=org.id,
         device_meta=device_meta,
+        current_session_id=current_session_id,
     )
 
 
@@ -144,12 +147,17 @@ async def switch_organization(
     user: User,
     organization_id: str,
     device_meta: dict | None = None,
+    current_session_id: str | None = None,
 ) -> tuple[User, Organization, OrganizationMembership, Session | None, str | None]:
     """Switch active org: set User.org_id slug; issue new session when sessions enabled.
 
     Returns (user, org, membership, new_session_or_none, raw_refresh_or_none).
     """
-    from app.services.entitlements.materialize import dual_write_user_modules
+    from app.services.entitlements.materialize import (
+        dual_write_user_modules,
+        entitled_module_keys,
+        modules_for_membership,
+    )
 
     membership = (
         await db.execute(
@@ -169,15 +177,31 @@ async def switch_organization(
 
     user.org_id = org.slug  # type: ignore[assignment]
     user.role = legacy_role_from_membership(membership.role)
+    user.modules = await modules_for_membership(
+        db,
+        entitled=await entitled_module_keys(db, org.id),
+        slug=org.slug,
+        membership=membership,
+        prev_modules=user.modules,
+    )
+    # This device may already carry the target org as a projection (session_context),
+    # which is not a pending change. Mark the default row dirty so it is written.
+    for key in ("org_id", "role", "modules"):
+        flag_modified(user, key)
 
-    # Revoke prior active sessions (org-scoped replacement)
+    # End only this device's previous session. Other devices keep their own
+    # org (Session.organization_id), so they stay signed in.
     now = datetime.now(UTC)
-    prior = (
+    current = (
         await db.execute(
-            select(Session).where(Session.user_id == user.id, Session.status == "active")
+            select(Session).where(
+                Session.id == current_session_id,
+                Session.user_id == user.id,
+                Session.status == "active",
+            )
         )
-    ).scalars().all()
-    for sess in prior:
+    ).scalars().all() if current_session_id else []
+    for sess in current:
         sess.status = "revoked"
         sess.revoked_at = now
         sess.revoke_reason = "org_switch"

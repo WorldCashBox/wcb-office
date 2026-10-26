@@ -17,6 +17,7 @@ from app.security import (
     access_cookie_name,
     create_access_token,
     create_refresh_token,
+    refresh_cookie_name,
 )
 from app.services import audit as audit_svc
 from app.services.identity.invitations import (
@@ -30,7 +31,7 @@ from app.services.identity.orgs import (
     list_user_organizations,
     switch_organization,
 )
-from app.sessions import assert_cookie_csrf, issue_session
+from app.sessions import assert_cookie_csrf, find_active_session_by_refresh, issue_session
 from app.user_out import user_out
 
 router = APIRouter(tags=["organizations"])
@@ -80,6 +81,17 @@ def _device_meta(request: Request) -> dict:
         "ua": (request.headers.get("user-agent") or "")[:500],
         "ip": audit_svc.client_ip(request) or "",
     }
+
+
+async def _current_session_id(request: Request, db: AsyncSession) -> str | None:
+    """Session row behind this device's refresh cookie, if sessions are on."""
+    if not settings.auth_server_sessions:
+        return None
+    raw = request.cookies.get(refresh_cookie_name())
+    if not raw:
+        return None
+    session = await find_active_session_by_refresh(db, raw)
+    return session.id if session else None
 
 
 async def _optional_user(request: Request, db: AsyncSession) -> User | None:
@@ -162,6 +174,7 @@ async def post_create_organization(
         user=user,
         name=payload.name,
         device_meta=_device_meta(request),
+        current_session_id=await _current_session_id(request, db),
     )
     if settings.auth_server_sessions and session is not None and raw_refresh:
         access = create_access_token(user, sid=session.id)
@@ -198,6 +211,7 @@ async def post_switch_org(
         user=user,
         organization_id=organization_id,
         device_meta=_device_meta(request),
+        current_session_id=await _current_session_id(request, db),
     )
     if settings.auth_server_sessions and session is not None and raw_refresh:
         access = create_access_token(user, sid=session.id)

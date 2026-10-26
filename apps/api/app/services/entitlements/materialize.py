@@ -144,21 +144,43 @@ async def dual_write_user_modules(db: AsyncSession, org: Organization) -> None:
         membership = by_user.get(user.id)
         if membership is None:
             continue
-        if is_org_admin_membership(membership.role):
-            raw = sorted(entitled)
-        else:
-            grants = await _membership_grant_keys(db, membership.id)
-            if grants:
-                raw = sorted(entitled & grants)
-            else:
-                # Soft grant ∩ entitled. Never re-hydrate WCB_ONLY from a prior
-                # wcb membership into an external org (modules_for_org also strips;
-                # CONTENT_PILOT_ORGS may keep content).
-                prev = {m for m in (user.modules or []) if isinstance(m, str) and m}
-                prev = {m for m in prev if not module_blocked_for_org(m, slug)}
-                raw = sorted(entitled & prev) if prev else []
-        user.modules = modules_for_org(raw, org_id=slug)
+        user.modules = await modules_for_membership(
+            db,
+            entitled=entitled,
+            slug=slug,
+            membership=membership,
+            prev_modules=user.modules,
+        )
     await db.flush()
+
+
+async def modules_for_membership(
+    db: AsyncSession,
+    *,
+    entitled: set[str],
+    slug: str,
+    membership: OrganizationMembership,
+    prev_modules: list | None,
+) -> list[str]:
+    """Module ids one membership gets in an org.
+
+    Admin: all entitled. Otherwise grants ∩ entitled; without grants, the
+    user's previous modules ∩ entitled (same org only).
+    """
+    if is_org_admin_membership(membership.role):
+        raw = sorted(entitled)
+    else:
+        grants = await _membership_grant_keys(db, membership.id)
+        if grants:
+            raw = sorted(entitled & grants)
+        else:
+            # Soft grant ∩ entitled. Never re-hydrate WCB_ONLY from a prior
+            # wcb membership into an external org (modules_for_org also strips;
+            # CONTENT_PILOT_ORGS may keep content).
+            prev = {m for m in (prev_modules or []) if isinstance(m, str) and m}
+            prev = {m for m in prev if not module_blocked_for_org(m, slug)}
+            raw = sorted(entitled & prev) if prev else []
+    return modules_for_org(raw, org_id=slug)
 
 
 async def bump_version(db: AsyncSession, org: Organization) -> int:

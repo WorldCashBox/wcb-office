@@ -70,8 +70,9 @@ Legacy module id `site` (worldcashbox.ru/admin) **retired**: grants must use `si
 
 - Refresh cookie — opaque random; в БД хранится только SHA-256 hash (`sessions.refresh_token_hash`).
 - Rotation атомарна (compare-and-update `active` → `rotated`); параллельный refresh с тем же opaque даёт ровно одну active replacement, второй запрос — 401.
-- `switch_org` / `logout-all` отзывают **все** active sessions пользователя (scope сохранён).
+- `logout-all` отзывает **все** active sessions пользователя. `switch_org` отзывает только сессию текущего устройства: другие устройства (телефон и компьютер) остаются в своей организации.
 - `logout` отзывает session по refresh cookie.
+- **Контекст устройства:** org, role и modules для запроса берутся из `sessions.organization_id` и membership этой сессии (`app/session_context.py`), а не из общей строки `users`. `User.org_id/role/modules` — организация по умолчанию для нового входа; при `sid` они подменяются на время запроса и в БД не пишутся. Sid-less access (grace) по-прежнему читает строку `users`.
 
 При `AUTH_SERVER_SESSIONS=false`: refresh остаётся JWT; таблица sessions не пишется (совместимый dev режим).
 

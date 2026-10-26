@@ -25,6 +25,7 @@ from app.services.identity.signup import (
     SIGNUP_EXPIRED,
     pending_signup_login_block,
 )
+from app.session_context import apply_session_context
 from app.sessions import (
     assert_cookie_csrf,
     find_active_session_by_refresh,
@@ -159,6 +160,7 @@ async def refresh(
         new_session, new_refresh = await rotate_session(
             db, session, device_meta=_device_meta(request)
         )
+        await apply_session_context(db, user=user, session=new_session)
         access = create_access_token(user, sid=new_session.id)
         _set_auth_cookies(response, access, new_refresh)
         await db.commit()
@@ -421,6 +423,9 @@ async def update_me(
     _set_auth_cookies(response, access, refresh)
     await db.commit()
     await db.refresh(user)
+    if settings.auth_server_sessions:
+        # refresh() reloads the shared row; put this device's org back.
+        await apply_session_context(db, user=user, session=session)
 
     return user_out(user)
 
