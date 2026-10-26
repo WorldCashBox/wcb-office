@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     # Daily finance day-log cron (GHA → POST /finance/cron/day-log)
     finance_cron_secret: str = ""
 
+    # Tasks service -> Office chat events (HMAC-signed POST /messages/events)
+    tasks_events_secret: str = ""
+
     # Identity lifecycle cron (GHA → POST /auth/cron/lifecycle)
     auth_cron_secret: str = ""
 

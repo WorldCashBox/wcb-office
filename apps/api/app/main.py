@@ -13,6 +13,7 @@ from app.routers import (
     finance,
     knowledge,
     mailings,
+    messages,
     modules,
     notifications,
     organizations,
@@ -86,6 +87,8 @@ app.include_router(yandex.router, prefix="/api/v1")
 app.include_router(mailings.router, prefix="/api/v1")
 app.include_router(mailings.public_router, prefix="/api/v1")
 app.include_router(audit.router, prefix="/api/v1")
+app.include_router(messages.router, prefix="/api/v1")
+app.include_router(messages.events_router, prefix="/api/v1")
 app.include_router(finance.router, prefix="/api/v1")
 app.include_router(platform_sites.router, prefix="/api/v1")
 app.include_router(platform_entitlements.client_router, prefix="/api/v1")

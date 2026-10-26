@@ -31,6 +31,7 @@ import {
   IconKnowledge,
   IconLeads,
   IconMailings,
+  IconMessages,
   IconOverview,
   IconPeople,
   IconPlatform,
@@ -57,6 +58,10 @@ function isDemoHost(): boolean {
 }
 
 type NavIcon = (props?: { size?: number; className?: string }) => React.ReactElement;
+
+const MESSAGES_POLL_MS = 8_000;
+/** Dispatched by the messages page after reading a thread so the badge updates at once. */
+export const MESSAGES_CHANGED_EVENT = "office:messages-changed";
 
 type NavItem = {
   id: string;
@@ -122,6 +127,14 @@ const NAV: NavItem[] = [
     icon: IconBoard,
     external: false,
     match: (p) => p.startsWith("/tasks") || p.startsWith("/board"),
+  },
+  {
+    id: "messages",
+    href: "/messages",
+    label: "Сообщения",
+    icon: IconMessages,
+    external: false,
+    match: (p) => p.startsWith("/messages"),
   },
   {
     id: "sites",
@@ -274,6 +287,7 @@ function ShellRoot({
   /** /me 503/network: keep cookies, offer retry (not login redirect). */
   const [authUnavailable, setAuthUnavailable] = useState(false);
   const [meRetryNonce, setMeRetryNonce] = useState(0);
+  const [messagesUnread, setMessagesUnread] = useState(0);
   const pageTitle = (effectiveTitle ?? titleFromPath(pathname, demoMode)).trim();
 
   useEffect(() => {
@@ -324,6 +338,30 @@ function ShellRoot({
     };
   }, [effectiveModules, effectiveRole, effectiveUserName, meRetryNonce]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = () => {
+      if (document.hidden) return;
+      api<{ count: number }>("/api/v1/messages/unread-count", { skipAuthRedirect: true })
+        .then((r) => {
+          if (!cancelled) setMessagesUnread(r.count);
+        })
+        .catch(() => {
+          /* keep last count */
+        });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, MESSAGES_POLL_MS);
+    window.addEventListener(MESSAGES_CHANGED_EVENT, refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener(MESSAGES_CHANGED_EVENT, refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
   async function logout() {
     try {
       await api("/api/v1/auth/logout", { method: "POST" });
@@ -368,6 +406,7 @@ function ShellRoot({
       external: item.external,
       active: !item.external && item.match ? item.match(pathname) : false,
       icon: <Icon size={18} />,
+      badge: item.id === "messages" && messagesUnread > 0 ? (messagesUnread > 99 ? "99+" : messagesUnread) : undefined,
       onSelect: () => {
         rememberRecent({
           id: item.id,

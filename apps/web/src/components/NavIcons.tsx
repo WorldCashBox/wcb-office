@@ -120,6 +120,20 @@ export function IconSite(props: IconProps = {}) {
   );
 }
 
+export function IconMessages(props: IconProps = {}) {
+  return (
+    <svg {...stroke(props)}>
+      <path
+        d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4H5.5A1.5 1.5 0 0 1 4 14.5z"
+        stroke="currentColor"
+        strokeWidth={sw}
+        strokeLinejoin="round"
+      />
+      <path d="M8 9h8M8 12h5" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function IconChat(props: IconProps = {}) {
   return (
     <svg {...stroke(props)}>

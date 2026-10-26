@@ -1,0 +1,582 @@
+"""Office chat: direct conversations, files, voice notes, and Tasks-service events."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import time
+from datetime import UTC, datetime
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.database import get_db
+from app.dependencies import get_current_user, require_org_slug
+from app.models import Conversation, ConversationMember, Message, StoredFile, User
+from app.services import files_storage as storage
+
+MAX_BODY_CHARS = 4000
+EVENT_MAX_SKEW_SEC = 300
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+INLINE_MIME_PREFIXES = ("image/", "audio/")
+
+router = APIRouter(prefix="/messages", tags=["messages"])
+# Signed machine-to-machine route: no user session, auth is the HMAC signature.
+events_router = APIRouter(prefix="/messages", tags=["messages"])
+
+
+class FileBrief(BaseModel):
+    id: str
+    name: str
+    mime_type: str
+    size: int
+
+
+class MessageOut(BaseModel):
+    id: str
+    author_id: str | None
+    author_name: str | None
+    mine: bool
+    kind: str
+    body: str
+    file: FileBrief | None = None
+    entity_url: str | None = None
+    entity_id: str | None = None
+    created_at: datetime
+
+
+class LastMessageOut(BaseModel):
+    kind: str
+    preview: str
+    created_at: datetime
+
+
+class ContactOut(BaseModel):
+    user_id: str
+    name: str
+    conversation_id: str | None
+    unread: int
+    last_message: LastMessageOut | None
+
+
+class ThreadOut(BaseModel):
+    conversation_id: str | None
+    messages: list[MessageOut]
+
+
+class UnreadOut(BaseModel):
+    count: int
+
+
+class SendIn(BaseModel):
+    body: str = Field(min_length=1, max_length=MAX_BODY_CHARS)
+
+
+class TaskEventIn(BaseModel):
+    event_id: str = Field(min_length=1, max_length=255)
+    type: str = Field(pattern="^(assigned|updated|commented|mentioned)$")
+    actor_email: str
+    recipient_email: str
+    card_id: str = Field(min_length=1, max_length=255)
+    card_title: str = Field(default="", max_length=300)
+    text: str = Field(default="", max_length=2000)
+
+
+def _direct_key(a: str, b: str) -> str:
+    lo, hi = sorted((a, b))
+    return f"{lo}:{hi}"
+
+
+def _preview(kind: str, body: str) -> str:
+    if kind == "voice":
+        return "Голосовое сообщение"
+    if kind == "file":
+        return body.strip() or "Файл"
+    return body.strip()[:120]
+
+
+async def _colleague(db: AsyncSession, me: User, user_id: str) -> User:
+    org_id = require_org_slug(me)
+    if user_id == me.id:
+        raise HTTPException(status_code=400, detail="Нельзя писать самому себе")
+    other = (
+        await db.execute(
+            select(User).where(
+                User.id == user_id,
+                User.deleted_at.is_(None),
+                User.org_id == org_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if other is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return other
+
+
+async def _find_direct(db: AsyncSession, a: str, b: str) -> Conversation | None:
+    return (
+        await db.execute(select(Conversation).where(Conversation.direct_key == _direct_key(a, b)))
+    ).scalar_one_or_none()
+
+
+async def _get_or_create_direct(db: AsyncSession, org_id: str, a: str, b: str) -> Conversation:
+    existing = await _find_direct(db, a, b)
+    if existing:
+        return existing
+    conv = Conversation(org_id=org_id, kind="direct", direct_key=_direct_key(a, b))
+    conv.members = [ConversationMember(user_id=a), ConversationMember(user_id=b)]
+    try:
+        async with db.begin_nested():
+            db.add(conv)
+            await db.flush()
+    except IntegrityError:
+        existing = await _find_direct(db, a, b)
+        if existing:
+            return existing
+        raise
+    return conv
+
+
+async def _message_out(
+    db: AsyncSession, rows: list[Message], me_id: str
+) -> list[MessageOut]:
+    author_ids = {m.author_id for m in rows if m.author_id}
+    file_ids = {m.file_id for m in rows if m.file_id}
+    names: dict[str, str] = {}
+    if author_ids:
+        names = {
+            uid: name
+            for uid, name in (
+                await db.execute(select(User.id, User.name).where(User.id.in_(author_ids)))
+            ).all()
+        }
+    files: dict[str, StoredFile] = {}
+    if file_ids:
+        files = {
+            f.id: f
+            for f in (
+                await db.execute(select(StoredFile).where(StoredFile.id.in_(file_ids)))
+            ).scalars()
+        }
+    out: list[MessageOut] = []
+    for m in rows:
+        f = files.get(m.file_id) if m.file_id else None
+        out.append(
+            MessageOut(
+                id=m.id,
+                author_id=m.author_id,
+                author_name=names.get(m.author_id) if m.author_id else None,
+                mine=m.author_id == me_id,
+                kind=m.kind,
+                body=m.body,
+                file=(
+                    FileBrief(id=f.id, name=f.original_name, mime_type=f.mime_type, size=f.size)
+                    if f and not f.deleted_at
+                    else None
+                ),
+                entity_url=m.entity_url,
+                entity_id=m.entity_id,
+                created_at=m.created_at,
+            )
+        )
+    return out
+
+
+async def _post(
+    db: AsyncSession,
+    conv: Conversation,
+    *,
+    author: User,
+    kind: str,
+    body: str,
+    file_id: str | None = None,
+) -> Message:
+    now = datetime.now(UTC)
+    msg = Message(
+        conversation_id=conv.id,
+        author_id=author.id,
+        kind=kind,
+        body=body,
+        file_id=file_id,
+        created_at=now,
+    )
+    db.add(msg)
+    conv.last_message_at = now
+    # Sending implies the author has read everything up to now.
+    await db.execute(
+        ConversationMember.__table__.update()
+        .where(
+            ConversationMember.conversation_id == conv.id,
+            ConversationMember.user_id == author.id,
+        )
+        .values(last_read_at=now)
+    )
+    await db.flush()
+    return msg
+
+
+def _unread_clause(me_id: str):
+    """Messages the user has not read: from others (or system) after last_read_at."""
+    return and_(
+        or_(Message.author_id.is_(None), Message.author_id != me_id),
+        Message.created_at > func.coalesce(ConversationMember.last_read_at, EPOCH),
+    )
+
+
+@router.get("/contacts", response_model=list[ContactOut])
+async def list_contacts(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ContactOut]:
+    org_id = require_org_slug(user)
+    colleagues = (
+        await db.execute(
+            select(User)
+            .where(User.org_id == org_id, User.deleted_at.is_(None), User.id != user.id)
+            .order_by(User.name.asc())
+        )
+    ).scalars().all()
+
+    convs = (
+        await db.execute(
+            select(Conversation)
+            .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
+            .where(
+                ConversationMember.user_id == user.id,
+                Conversation.kind == "direct",
+                Conversation.org_id == org_id,
+            )
+        )
+    ).scalars().all()
+    by_peer: dict[str, Conversation] = {}
+    for c in convs:
+        a, _, b = (c.direct_key or "").partition(":")
+        peer = b if a == user.id else a
+        by_peer[peer] = c
+
+    conv_ids = [c.id for c in convs]
+    unread: dict[str, int] = {}
+    last: dict[str, Message] = {}
+    if conv_ids:
+        unread = {
+            cid: n
+            for cid, n in (
+                await db.execute(
+                    select(Message.conversation_id, func.count())
+                    .join(
+                        ConversationMember,
+                        and_(
+                            ConversationMember.conversation_id == Message.conversation_id,
+                            ConversationMember.user_id == user.id,
+                        ),
+                    )
+                    .where(Message.conversation_id.in_(conv_ids), _unread_clause(user.id))
+                    .group_by(Message.conversation_id)
+                )
+            ).all()
+        }
+        last = {
+            m.conversation_id: m
+            for m in (
+                await db.execute(
+                    select(Message)
+                    .where(Message.conversation_id.in_(conv_ids))
+                    .distinct(Message.conversation_id)
+                    .order_by(Message.conversation_id, Message.created_at.desc())
+                )
+            ).scalars()
+        }
+
+    out: list[ContactOut] = []
+    for c in colleagues:
+        conv = by_peer.get(c.id)
+        lm = last.get(conv.id) if conv else None
+        out.append(
+            ContactOut(
+                user_id=c.id,
+                name=c.name,
+                conversation_id=conv.id if conv else None,
+                unread=unread.get(conv.id, 0) if conv else 0,
+                last_message=(
+                    LastMessageOut(
+                        kind=lm.kind,
+                        preview=_preview(lm.kind, lm.body),
+                        created_at=lm.created_at,
+                    )
+                    if lm
+                    else None
+                ),
+            )
+        )
+    # Active chats first (latest message on top), then the rest alphabetically.
+    out.sort(
+        key=lambda x: (
+            x.last_message is None,
+            -(x.last_message.created_at.timestamp()) if x.last_message else 0,
+            x.name.lower(),
+        )
+    )
+    return out
+
+
+@router.get("/unread-count", response_model=UnreadOut)
+async def unread_count(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UnreadOut:
+    total = await db.scalar(
+        select(func.count())
+        .select_from(Message)
+        .join(
+            ConversationMember,
+            and_(
+                ConversationMember.conversation_id == Message.conversation_id,
+                ConversationMember.user_id == user.id,
+            ),
+        )
+        .where(_unread_clause(user.id))
+    )
+    return UnreadOut(count=int(total or 0))
+
+
+@router.get("/dm/{user_id}", response_model=ThreadOut)
+async def get_thread(
+    user_id: str,
+    after: datetime | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ThreadOut:
+    await _colleague(db, user, user_id)
+    conv = await _find_direct(db, user.id, user_id)
+    if conv is None:
+        return ThreadOut(conversation_id=None, messages=[])
+    q = select(Message).where(Message.conversation_id == conv.id)
+    if after is not None:
+        rows = (
+            await db.execute(q.where(Message.created_at > after).order_by(Message.created_at.asc()).limit(200))
+        ).scalars().all()
+    else:
+        newest = (
+            await db.execute(q.order_by(Message.created_at.desc()).limit(limit))
+        ).scalars().all()
+        rows = list(reversed(newest))
+    return ThreadOut(conversation_id=conv.id, messages=await _message_out(db, list(rows), user.id))
+
+
+@router.post("/dm/{user_id}/read", response_model=UnreadOut)
+async def mark_thread_read(
+    user_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UnreadOut:
+    await _colleague(db, user, user_id)
+    conv = await _find_direct(db, user.id, user_id)
+    if conv is not None:
+        await db.execute(
+            ConversationMember.__table__.update()
+            .where(
+                ConversationMember.conversation_id == conv.id,
+                ConversationMember.user_id == user.id,
+            )
+            .values(last_read_at=datetime.now(UTC))
+        )
+        await db.commit()
+    return await unread_count(user=user, db=db)
+
+
+@router.post("/dm/{user_id}", response_model=MessageOut, status_code=201)
+async def send_text(
+    user_id: str,
+    payload: SendIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageOut:
+    await _colleague(db, user, user_id)
+    body = payload.body.strip()
+    if not body:
+        raise HTTPException(status_code=400, detail="Пустое сообщение")
+    conv = await _get_or_create_direct(db, require_org_slug(user), user.id, user_id)
+    msg = await _post(db, conv, author=user, kind="text", body=body)
+    await db.commit()
+    return (await _message_out(db, [msg], user.id))[0]
+
+
+@router.post("/dm/{user_id}/files", response_model=MessageOut, status_code=201)
+async def send_file(
+    user_id: str,
+    file: UploadFile = File(...),
+    kind: str = Form("file"),
+    body: str = Form(""),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageOut:
+    if kind not in ("file", "voice"):
+        raise HTTPException(status_code=400, detail="kind must be file|voice")
+    await _colleague(db, user, user_id)
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Пустой файл")
+    if len(raw) > storage.MAX_FILE_BYTES:
+        raise HTTPException(status_code=400, detail="Файл слишком большой (макс. 15 МБ)")
+    mime = (file.content_type or "").split(";")[0].strip() or "application/octet-stream"
+    if kind == "voice" and not mime.startswith("audio/") and mime != "video/webm":
+        raise HTTPException(status_code=400, detail="Голосовое должно быть аудио")
+
+    original = storage.sanitize_filename(file.filename or ("voice.webm" if kind == "voice" else "file"))
+    stored_name = storage.make_stored_name(original)
+    storage.write_bytes(stored_name, raw)
+    row = StoredFile(
+        original_name=original,
+        stored_name=stored_name,
+        mime_type=mime[:255],
+        size=len(raw),
+        sha256=storage.sha256_hex(raw),
+        uploaded_by=user.id,
+    )
+    db.add(row)
+    await db.flush()
+
+    conv = await _get_or_create_direct(db, require_org_slug(user), user.id, user_id)
+    msg = await _post(
+        db, conv, author=user, kind=kind, body=body.strip()[:MAX_BODY_CHARS], file_id=row.id
+    )
+    await db.commit()
+    return (await _message_out(db, [msg], user.id))[0]
+
+
+@router.get("/files/{file_id}/content")
+async def download_file(
+    file_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    allowed = await db.scalar(
+        select(func.count())
+        .select_from(Message)
+        .join(
+            ConversationMember,
+            and_(
+                ConversationMember.conversation_id == Message.conversation_id,
+                ConversationMember.user_id == user.id,
+            ),
+        )
+        .where(Message.file_id == file_id)
+    )
+    row = await db.get(StoredFile, file_id) if allowed else None
+    if row is None or row.deleted_at:
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        data = storage.read_bytes(row.stored_name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="File blob missing") from None
+    mime = row.mime_type or "application/octet-stream"
+    inline = mime.lower().startswith(INLINE_MIME_PREFIXES)
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={
+            "Content-Disposition": (
+                f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(row.original_name)}"
+            ),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+_EVENT_TEXT = {
+    "assigned": "Назначена задача",
+    "updated": "Изменена задача",
+    "commented": "Новый комментарий в задаче",
+    "mentioned": "Вас упомянули в задаче",
+}
+
+
+def _verify_signature(raw: bytes, timestamp: str | None, signature: str | None) -> None:
+    secret = settings.tasks_events_secret
+    if not secret:
+        raise HTTPException(status_code=503, detail="Task events are not configured")
+    try:
+        ts = int(timestamp or "")
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Bad timestamp") from None
+    if abs(time.time() - ts) > EVENT_MAX_SKEW_SEC:
+        raise HTTPException(status_code=401, detail="Stale timestamp")
+    expected = hmac.new(secret.encode(), f"{ts}.".encode() + raw, hashlib.sha256).hexdigest()
+    if not signature or not hmac.compare_digest(expected, signature):
+        raise HTTPException(status_code=401, detail="Bad signature")
+
+
+@events_router.post("/events")
+async def receive_task_event(
+    request: Request,
+    x_tasks_timestamp: str | None = Header(default=None),
+    x_tasks_signature: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    raw = await request.body()
+    _verify_signature(raw, x_tasks_timestamp, x_tasks_signature)
+    try:
+        event = TaskEventIn(**json.loads(raw))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid event") from exc
+
+    existing = (
+        await db.execute(select(Message).where(Message.event_id == event.event_id))
+    ).scalar_one_or_none()
+    if existing:
+        return {"id": existing.id, "created": False}
+
+    users = {
+        u.email.lower(): u
+        for u in (
+            await db.execute(
+                select(User).where(
+                    func.lower(User.email).in_(
+                        [event.actor_email.strip().lower(), event.recipient_email.strip().lower()]
+                    ),
+                    User.deleted_at.is_(None),
+                )
+            )
+        ).scalars()
+    }
+    actor = users.get(event.actor_email.strip().lower())
+    recipient = users.get(event.recipient_email.strip().lower())
+    if actor is None or recipient is None or actor.id == recipient.id or actor.org_id != recipient.org_id:
+        return {"id": None, "created": False, "ignored": True}
+
+    title = event.card_title.strip() or "без названия"
+    body = f"{_EVENT_TEXT[event.type]} «{title}»"
+    if event.text.strip():
+        body += f": {event.text.strip()}"
+
+    conv = await _get_or_create_direct(db, actor.org_id, actor.id, recipient.id)
+    now = datetime.now(UTC)
+    msg = Message(
+        conversation_id=conv.id,
+        author_id=actor.id,
+        kind="task_event",
+        body=body[:MAX_BODY_CHARS],
+        entity_namespace="tasks",
+        entity_type="card",
+        entity_id=event.card_id,
+        entity_url=f"/tasks?card={quote(event.card_id)}",
+        event_id=event.event_id,
+        created_at=now,
+    )
+    db.add(msg)
+    conv.last_message_at = now
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        return {"id": None, "created": False}
+    return {"id": msg.id, "created": True}
