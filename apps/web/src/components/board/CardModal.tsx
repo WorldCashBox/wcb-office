@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { useBoard } from "./BoardProvider";
 import { CardComments } from "./CardComments";
 import { CardMetadataFields } from "./CardMetadataFields";
+import { VoiceTextarea } from "./VoiceTextarea";
 import { Select } from "@/components/Select";
 import {
   DEFAULT_MEETING_DURATION_MIN,
@@ -449,11 +450,11 @@ export function CardModal() {
 
               <label className="board-field">
                 <span>Описание</span>
-                <textarea
+                <VoiceTextarea
                   className="input"
                   rows={4}
                   value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
+                  onChange={setDesc}
                   onBlur={() => {
                     const next = desc.trim() || null;
                     if (next !== (card.description ?? null)) {

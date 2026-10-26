@@ -7068,6 +7068,46 @@ html[data-theme="dark"] .audit-pill--reveal {
   color: var(--muted);
 }
 
+.voice-textarea {
+  position: relative;
+}
+
+.voice-textarea textarea {
+  width: 100%;
+  padding-right: 2.5rem;
+}
+
+.voice-textarea__mic {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.voice-textarea__mic:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.voice-textarea__mic.is-recording {
+  background: #e5484d;
+  color: #fff;
+}
+
+.voice-textarea__error {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: #e5484d;
+}
+
 .board-card-metadata {
   gap: 0.7rem;
 }
