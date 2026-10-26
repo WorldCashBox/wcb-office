@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 // Backed by the server-side Whisper service.
 const TRANSCRIBE_URL = "/api/v1/speech/transcribe";
 
-type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange"> & {
+type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> & {
   value: string;
   onChange: (value: string) => void;
 };
