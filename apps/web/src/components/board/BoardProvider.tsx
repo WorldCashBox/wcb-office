@@ -180,6 +180,9 @@ type BoardContextValue = {
     id: string,
     patch: { name?: string; archived?: boolean },
   ) => Promise<boolean>;
+  /** Drop a tag/field nobody uses (server refuses if it is still in use). */
+  discardUnusedTag: (id: string) => Promise<void>;
+  discardUnusedCustomField: (id: string) => Promise<void>;
 };
 
 const BoardContext = createContext<BoardContextValue | null>(null);
@@ -193,6 +196,37 @@ const EMPTY_FILTERS: Filters = {
   tagIds: [],
   customFieldFilters: {},
 };
+
+/**
+ * Tags and custom fields exist only while some card uses them; mirrors the
+ * server-side pruning so the board does not show dead entries until reload.
+ */
+function pruneUnusedMetadata(b: BoardData, tagIds: string[], fieldIds: string[]): BoardData {
+  if (!tagIds.length && !fieldIds.length) return b;
+  const cards = b.columns.flatMap((c) => c.cards);
+  const usedTags = new Set(cards.flatMap((c) => c.tags.map((t) => t.id)));
+  const usedFields = new Set(
+    cards.flatMap((c) =>
+      Object.entries(c.customFieldValues ?? {})
+        .filter(([, v]) => v !== "")
+        .map(([k]) => k),
+    ),
+  );
+  const dropTags = new Set(tagIds.filter((id) => !usedTags.has(id)));
+  const dropFields = new Set(fieldIds.filter((id) => !usedFields.has(id)));
+  if (!dropTags.size && !dropFields.size) return b;
+  return {
+    ...b,
+    tags: b.tags.filter((t) => !dropTags.has(t.id)),
+    customFields: b.customFields.filter((f) => !dropFields.has(f.id)),
+  };
+}
+
+function filledFieldIds(card: CardData): string[] {
+  return Object.entries(card.customFieldValues ?? {})
+    .filter(([, v]) => v !== "")
+    .map(([k]) => k);
+}
 
 function recountProjects(board: BoardData): BoardData {
   const counts = new Map<string, number>();
@@ -692,7 +726,17 @@ export function BoardProvider({
           }
         }
 
-        return recountProjects({ ...b, columns });
+        const before = b.columns.flatMap((c) => c.cards).find((card) => card.id === id);
+        const after = columns.flatMap((c) => c.cards).find((card) => card.id === id);
+        const droppedTags =
+          before && after && patch.tagIds !== undefined
+            ? before.tags.map((t) => t.id).filter((t) => !after.tags.some((x) => x.id === t))
+            : [];
+        const droppedFields =
+          before && after && patch.customFieldValues !== undefined
+            ? filledFieldIds(before).filter((f) => !filledFieldIds(after).includes(f))
+            : [];
+        return pruneUnusedMetadata(recountProjects({ ...b, columns }), droppedTags, droppedFields);
       });
       const res = await tasksFetch(`cards/${id}`, {
         method: "PATCH",
@@ -769,10 +813,16 @@ export function BoardProvider({
 
   const deleteCard = useCallback(async (id: string) => {
     const snapshot = boardRef.current;
-    replaceBoard((b) => ({
-      ...b,
-      columns: b.columns.map((c) => ({ ...c, cards: c.cards.filter((card) => card.id !== id) })),
-    }));
+    replaceBoard((b) => {
+      const gone = b.columns.flatMap((c) => c.cards).find((card) => card.id === id);
+      const next = {
+        ...b,
+        columns: b.columns.map((c) => ({ ...c, cards: c.cards.filter((card) => card.id !== id) })),
+      };
+      return gone
+        ? pruneUnusedMetadata(next, gone.tags.map((t) => t.id), filledFieldIds(gone))
+        : next;
+    });
     setSelectedCardId((cur) => (cur === id ? null : cur));
     const res = await tasksFetch(`cards/${id}`, { method: "DELETE" });
     if (!res.ok) {
@@ -1279,6 +1329,18 @@ export function BoardProvider({
     return true;
   }, [replaceBoard, apiError]);
 
+  const discardUnusedTag = useCallback(async (id: string) => {
+    const res = await tasksFetch(`tags/${id}`, { method: "DELETE" });
+    if (!res.ok) return;
+    replaceBoard((b) => ({ ...b, tags: b.tags.filter((tag) => tag.id !== id) }));
+  }, [replaceBoard]);
+
+  const discardUnusedCustomField = useCallback(async (id: string) => {
+    const res = await tasksFetch(`custom-fields/${id}`, { method: "DELETE" });
+    if (!res.ok) return;
+    replaceBoard((b) => ({ ...b, customFields: b.customFields.filter((f) => f.id !== id) }));
+  }, [replaceBoard]);
+
   const value = useMemo<BoardContextValue>(
     () => ({
       board,
@@ -1324,6 +1386,8 @@ export function BoardProvider({
       updateTag,
       createCustomField,
       updateCustomField,
+      discardUnusedTag,
+      discardUnusedCustomField,
     }),
     [
       board,
@@ -1369,6 +1433,8 @@ export function BoardProvider({
       updateTag,
       createCustomField,
       updateCustomField,
+      discardUnusedTag,
+      discardUnusedCustomField,
     ],
   );
 

@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { Select } from "@/components/Select";
 import { PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority } from "@/lib/tasks/types";
 import { projectFilterOptions } from "@/lib/tasks/utils";
-import { BoardMetadataModal } from "./BoardMetadataModal";
 
 function IconTask({ size = 18 }: { size?: number }) {
   return (
@@ -87,9 +86,7 @@ export function BoardToolbar() {
   } = useBoard();
 
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [metadataOpen, setMetadataOpen] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
-  const closeMetadata = useCallback(() => setMetadataOpen(false), []);
 
   const extraFilterCount = [
     filters.projectId,
@@ -444,9 +441,6 @@ export function BoardToolbar() {
       </div>
 
       <div className="board-toolbar__actions" role="group" aria-label="Создать">
-        <button type="button" className="btn-ghost" onClick={() => setMetadataOpen(true)} aria-haspopup="dialog">
-          Теги и поля
-        </button>
         <button
           type="button"
           className="board-toolbar__icon-btn"
@@ -494,7 +488,6 @@ export function BoardToolbar() {
           <span className="muted board-toolbar__stats">{filterStats.total}</span>
         )}
       </div>
-      {metadataOpen ? <BoardMetadataModal onClose={closeMetadata} /> : null}
     </div>
   );
 }
