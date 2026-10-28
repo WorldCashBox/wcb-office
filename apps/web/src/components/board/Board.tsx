@@ -69,6 +69,7 @@ const collisionDetection: CollisionDetection = (args) => {
 export function Board() {
   const { board, boardColumns, moveCard, moveColumn } = useBoard();
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -122,11 +123,13 @@ export function Board() {
   const columnsOrdered = boardColumns;
 
   function onDragStart(e: DragStartEvent) {
+    setDragging(true);
     const data = e.active.data.current;
     if (data?.type === "card") setActiveCardId(e.active.id as string);
   }
 
   function onDragEnd(e: DragEndEvent) {
+    setDragging(false);
     setActiveCardId(null);
     const { active, over } = e;
     if (!over) return;
@@ -176,9 +179,12 @@ export function Board() {
       autoScroll={AUTO_SCROLL}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      onDragCancel={() => setActiveCardId(null)}
+      onDragCancel={() => {
+        setDragging(false);
+        setActiveCardId(null);
+      }}
     >
-      <div ref={scrollRef} className="board-scroll">
+      <div ref={scrollRef} className={dragging ? "board-scroll is-dragging" : "board-scroll"}>
         <SortableContext
           items={columnsOrdered.map((c) => c.id)}
           strategy={horizontalListSortingStrategy}

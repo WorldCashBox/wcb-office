@@ -6376,6 +6376,11 @@ html[data-theme="dark"] .audit-pill--reveal {
   scroll-snap-type: x proximity;
 }
 
+/* Snap makes auto-scroll lurch from column to column while dragging. */
+.board-scroll.is-dragging {
+  scroll-snap-type: none;
+}
+
 .board-col-wrap {
   flex: 0 0 auto;
   height: 100%;
