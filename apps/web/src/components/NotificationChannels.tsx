@@ -227,12 +227,11 @@ export function NotificationChannels() {
                   className="notifset__row"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    if (!name.trim()) return;
                     void run(async () => {
                       setCreated(
                         await api<CreatedToken>("/api/v1/notifications/agent-tokens", {
                           method: "POST",
-                          body: JSON.stringify({ name: name.trim() }),
+                          body: JSON.stringify({ name: name.trim() || "Агент" }),
                         }),
                       );
                       setName("");
@@ -241,12 +240,12 @@ export function NotificationChannels() {
                 >
                   <input
                     className="input"
-                    placeholder="Название агента"
+                    placeholder="Название, например Claude"
                     value={name}
                     maxLength={100}
                     onChange={(e) => setName(e.target.value)}
                   />
-                  <button type="submit" className="btn" disabled={!name.trim()}>
+                  <button type="submit" className="btn">
                     Создать токен
                   </button>
                 </form>
