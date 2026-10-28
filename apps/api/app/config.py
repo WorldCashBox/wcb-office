@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     # Tasks service -> Office chat events (HMAC-signed POST /messages/events)
     tasks_events_secret: str = ""
 
+    # Notify service (private, loopback): forwards notifications for Telegram / agents
+    notify_url: str = ""
+    notify_producer_secret: str = ""
+
     # Identity lifecycle cron (GHA → POST /auth/cron/lifecycle)
     auth_cron_secret: str = ""
 

@@ -27,3 +27,19 @@ export type NotificationPrefs = {
   attention: AttentionPrefs;
   kinds: Record<string, KindPrefs>;
 };
+
+export type TelegramChannel = {
+  available?: boolean;
+  linked: boolean;
+  enabled: boolean;
+  min_priority: "low" | "normal" | "high";
+};
+
+export type AgentToken = {
+  id: string;
+  name: string;
+  min_priority: string;
+  kinds: string[];
+  webhook_url: string | null;
+  last_seen_at: string | null;
+};

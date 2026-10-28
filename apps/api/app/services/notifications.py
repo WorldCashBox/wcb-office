@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Notification, NotificationDelivery, User
 from app.roles import ADMIN_EQUIVALENT_USER_ROLES
+from app.services import notify_client
 from app.services.channels import ChannelRouter, render_message
 from app.services.notification_prefs import kind_config
 
@@ -38,6 +39,7 @@ async def create(
     entity_id: str | None = None,
     entity_url: str | None = None,
     idempotency_key: str | None = None,
+    kind: str | None = None,
 ) -> tuple[Notification, bool]:
     """Create notification + dispatch channels.
 
@@ -104,6 +106,18 @@ async def create(
             )
         )
     await db.flush()
+    recipient = await db.get(User, user_id)
+    if recipient is not None:
+        notify_client.forward_event(
+            org_id=org_id,
+            email=recipient.email,
+            kind=kind or f"office.{source or 'system'}",
+            body=body,
+            title=title,
+            priority=priority,
+            entity_url=entity_url,
+            idempotency_key=idempotency_key or row.id,
+        )
     return row, True
 
 
@@ -167,6 +181,7 @@ async def create_for_admins(
             entity_id=entity_id,
             entity_url=entity_url,
             idempotency_key=key,
+            kind=f"office.{kind}" if kind else None,
         )
         if was_created:
             created.append(row)

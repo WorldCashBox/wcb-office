@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { NotificationChannels } from "@/components/NotificationChannels";
 import { NotificationSettings } from "@/components/NotificationSettings";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
@@ -306,6 +307,7 @@ export default function ProfilePage() {
         </section>
 
         <NotificationSettings isAdmin={isAdminRole(me.role)} />
+        <NotificationChannels />
 
         <section className="profile__section" aria-labelledby="profile-password-title">
           <form className="profile__panel" onSubmit={onChangePassword}>

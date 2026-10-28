@@ -578,6 +578,7 @@ async def receive_task_event(
             entity_id=event.card_id,
             entity_url=entity_url,
             idempotency_key=f"task-event:{event.event_id}",
+            kind="tasks.overdue",
         )
         await db.commit()
         return {"id": row.id, "created": created}
@@ -622,6 +623,7 @@ async def receive_task_event(
             entity_id=event.card_id,
             entity_url=entity_url,
             idempotency_key=f"task-event:{event.event_id}",
+            kind=f"tasks.{event.type}",
         )
     try:
         await db.commit()
