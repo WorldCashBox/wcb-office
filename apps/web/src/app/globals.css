@@ -6763,6 +6763,25 @@ html[data-theme="dark"] .audit-pill--reveal {
   display: flex;
   flex-direction: column;
   box-shadow: -4px 0 16px color-mix(in srgb, var(--ink) 10%, transparent);
+  position: relative;
+}
+
+.board-modal.is-file-drag::after {
+  content: "Отпустите файл, чтобы прикрепить";
+  position: absolute;
+  inset: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1rem;
+  font-weight: 700;
+  color: var(--brand-600);
+  background: color-mix(in srgb, var(--page) 88%, transparent);
+  border: 2px dashed var(--brand-600);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+  z-index: 5;
 }
 
 .board-modal--center {

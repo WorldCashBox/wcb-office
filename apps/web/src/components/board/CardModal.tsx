@@ -60,6 +60,8 @@ export function CardModal() {
 
   const [title, setTitle] = useState("");
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const [fileDrag, setFileDrag] = useState(false);
+  const fileDragDepth = useRef(0);
   const [desc, setDesc] = useState("");
   const [priority, setPriority] = useState<Priority>(PRIORITY_DEFAULT);
   const [dueDate, setDueDate] = useState("");
@@ -249,11 +251,36 @@ export function CardModal() {
     <div className="board-modal-backdrop" onClick={close} role="presentation">
       <div
         ref={panelRef}
-        className="board-modal"
+        className={fileDrag ? "board-modal is-file-drag" : "board-modal"}
         role="dialog"
         aria-modal="true"
         aria-labelledby="board-card-title"
         onClick={(e) => e.stopPropagation()}
+        onDragEnter={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          fileDragDepth.current += 1;
+          setFileDrag(true);
+        }}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }}
+        onDragLeave={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          fileDragDepth.current = Math.max(0, fileDragDepth.current - 1);
+          if (fileDragDepth.current === 0) setFileDrag(false);
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          fileDragDepth.current = 0;
+          setFileDrag(false);
+          for (const file of Array.from(e.dataTransfer.files)) {
+            void uploadAttachment(card.id, file);
+          }
+        }}
         onPaste={(e) => {
           // Скриншот или файл из буфера уходит во вложения; обычный текст не трогаем.
           const files = Array.from(e.clipboardData?.files ?? []);
