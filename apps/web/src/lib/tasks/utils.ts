@@ -1,6 +1,7 @@
 import type {
   CardData,
   CardKind,
+  ColumnData,
   MeetingStatus,
   Priority,
   ProjectData,
@@ -465,6 +466,19 @@ export function sessionFromOfficeUser(user: {
     name: short || user.name || email,
     role: user.role === "admin" || user.role === "integrator" ? "admin" : "user",
   };
+}
+
+/** Открытые просроченные задачи пользователя (без встреч и закрытых колонок). */
+export function overdueCardsFor(columns: ColumnData[], userId: string): CardData[] {
+  const out: CardData[] = [];
+  for (const col of columns) {
+    if (columnKind(col.title) === "done") continue;
+    for (const card of col.cards) {
+      if (card.kind === "meeting" || dueState(card.dueDate) !== "overdue") continue;
+      if (card.assignees.some((a) => a.id === userId)) out.push(card);
+    }
+  }
+  return out.sort((x, y) => (x.dueDate ?? "").localeCompare(y.dueDate ?? ""));
 }
 
 /** Id «Мои» = Office UUID сессии. */

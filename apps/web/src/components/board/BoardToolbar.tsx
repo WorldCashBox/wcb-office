@@ -85,6 +85,8 @@ export function BoardToolbar() {
     openCreate,
   } = useBoard();
 
+  const myOverdueActive =
+    !!myBoardUserId && filters.assigneeId === myBoardUserId && filters.overdueOnly;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
 
@@ -436,6 +438,20 @@ export function BoardToolbar() {
             }
           >
             Мои
+          </button>
+        ) : null}
+        {myBoardUserId ? (
+          <button
+            type="button"
+            className={myOverdueActive ? "btn btn-primary" : "btn-ghost"}
+            aria-pressed={myOverdueActive}
+            onClick={() =>
+              myOverdueActive
+                ? setFilters({ assigneeId: null, overdueOnly: false })
+                : setFilters({ assigneeId: myBoardUserId, overdueOnly: true })
+            }
+          >
+            Мои просроченные
           </button>
         ) : null}
       </div>

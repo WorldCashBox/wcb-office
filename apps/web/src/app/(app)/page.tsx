@@ -4,6 +4,10 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, ModuleItem, User } from "@/lib/api";
+import { hasModule } from "@/lib/org-gates";
+import { tasksFetch } from "@/lib/tasks/api";
+import type { BoardData } from "@/lib/tasks/types";
+import { formatDueDate, overdueCardsFor } from "@/lib/tasks/utils";
 import { readRecent, rememberRecent, RecentItem } from "@/lib/recent";
 
 const LOCAL_MODULES: Record<string, string> = {
@@ -53,6 +57,7 @@ export default function HomePage() {
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [overdue, setOverdue] = useState<{ id: string; title: string; dueDate: string | null }[]>([]);
 
   useEffect(() => {
     Promise.all([api<User>("/api/v1/auth/me"), api<ModuleItem[]>("/api/v1/modules")])
@@ -66,6 +71,26 @@ export default function HomePage() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
+
+  // Просрочки текущего пользователя; недоступность Задач не должна ломать главную.
+  useEffect(() => {
+    if (!user || !hasModule(user, "board")) return;
+    let cancelled = false;
+    tasksFetch("boards/current")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as BoardData;
+        const columns = (data.columns ?? []).map((c) => ({
+          ...c,
+          cards: (c.cards ?? []).map((card) => ({ ...card, assignees: card.assignees ?? [] })),
+        }));
+        if (!cancelled) setOverdue(overdueCardsFor(columns, user.id));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const moduleIds = useMemo(() => new Set(modules.map((m) => m.id)), [modules]);
   const canUseKnowledge = moduleIds.has("knowledge");
@@ -132,6 +157,32 @@ export default function HomePage() {
         ) : null}
 
         {error ? <p className="error">{error}</p> : null}
+
+        {overdue.length > 0 ? (
+          <section className="dash-section" aria-labelledby="dash-overdue">
+            <h2 id="dash-overdue" className="section-title">
+              Просрочено: {overdue.length}
+            </h2>
+            <ul className="dash-list dash-list--compact">
+              {overdue.slice(0, 5).map((c) => (
+                <li key={c.id}>
+                  <a className="dash-row" href={`/tasks?view=board&card=${encodeURIComponent(c.id)}`}>
+                    <span className="dash-row__main">
+                      <span className="dash-row__title">{c.title}</span>
+                      <span className="dash-row__desc">срок {formatDueDate(c.dueDate) ?? "—"}</span>
+                    </span>
+                    <span className="dash-row__action">Открыть</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p className="empty-hint">
+              <a href="/tasks?view=board&filter=my-overdue">
+                {overdue.length > 5 ? `Все ${overdue.length} на доске` : "Открыть на доске"}
+              </a>
+            </p>
+          </section>
+        ) : null}
 
         <section className="dash-section" aria-labelledby="dash-modules">
           <h2 id="dash-modules" className="section-title">

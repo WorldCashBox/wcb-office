@@ -30,6 +30,7 @@ import {
   boardUserIdForSession,
   cardHasNoProjects,
   cardMatchesProjectFilter,
+  columnKind,
   dueState,
   getCardProjectIds,
   isMeetingsColumnTitle,
@@ -310,6 +311,11 @@ export function BoardProvider({
 
   const resetFilters = useCallback(() => setFiltersState(EMPTY_FILTERS), []);
 
+  const doneColumnIds = useMemo(
+    () => new Set(board.columns.filter((c) => columnKind(c.title) === "done").map((c) => c.id)),
+    [board.columns],
+  );
+
   const matchesFilters = useCallback(
     (card: CardData): boolean => {
       if (filters.search.trim()) {
@@ -352,10 +358,11 @@ export function BoardProvider({
       if (filters.overdueOnly) {
         if (card.kind === "meeting") return false;
         if (dueState(card.dueDate) !== "overdue") return false;
+        if (doneColumnIds.has(card.columnId)) return false;
       }
       return true;
     },
-    [filters, board.customFields],
+    [filters, board.customFields, doneColumnIds],
   );
 
   const myBoardUserId = useMemo(

@@ -20,9 +20,18 @@ export function BoardApp({
   deepCardId?: string | null;
   deepProjectId?: string | null;
 }) {
-  const { selectCard, selectProject, toast, clearToast } = useBoard();
+  const { selectCard, selectProject, toast, clearToast, setFilters, myBoardUserId } = useBoard();
   const searchParams = useSearchParams();
   const view = parseTasksView(searchParams.get("view"));
+  const presetMyOverdue = searchParams.get("filter") === "my-overdue";
+
+  // Ссылка с главной («Мои просроченные»): применяем пресет один раз при открытии.
+  useEffect(() => {
+    if (presetMyOverdue && myBoardUserId) {
+      setFilters({ assigneeId: myBoardUserId, overdueOnly: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetMyOverdue, myBoardUserId]);
 
   useEffect(() => {
     if (deepCardId) selectCard(deepCardId);
