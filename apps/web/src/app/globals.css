@@ -8686,3 +8686,10 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
     opacity: 0.3;
   }
 }
+
+.notifset__h { margin: 1rem 0 0.4rem; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.notifset__h:first-child { margin-top: 0; }
+.notifset__row { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; font-size: 0.95rem; }
+.notifset__threshold { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 0.35rem 1.65rem; color: var(--muted); font-size: 0.88rem; }
+.notifset__threshold input { width: 5.5rem; }
+.notifset__warn { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.85rem; }

@@ -21,6 +21,8 @@ from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug
 from app.models import Conversation, ConversationMember, Message, StoredFile, User
 from app.services import files_storage as storage
+from app.services import notification_prefs as prefs_svc
+from app.services import notifications as notif_svc
 
 MAX_BODY_CHARS = 4000
 EVENT_MAX_SKEW_SEC = 300
@@ -81,8 +83,8 @@ class SendIn(BaseModel):
 
 class TaskEventIn(BaseModel):
     event_id: str = Field(min_length=1, max_length=255)
-    type: str = Field(pattern="^(assigned|updated|commented|mentioned)$")
-    actor_email: str
+    type: str = Field(pattern="^(assigned|updated|commented|mentioned|overdue)$")
+    actor_email: str = ""
     recipient_email: str
     card_id: str = Field(min_length=1, max_length=255)
     card_title: str = Field(default="", max_length=300)
@@ -498,6 +500,7 @@ _EVENT_TEXT = {
     "updated": "Изменена задача",
     "commented": "Новый комментарий в задаче",
     "mentioned": "Вас упомянули в задаче",
+    "overdue": "Просрочена задача",
 }
 
 
@@ -530,34 +533,64 @@ async def receive_task_event(
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail="Invalid event") from exc
 
+    title = event.card_title.strip() or "без названия"
+    body = f"{_EVENT_TEXT[event.type]} «{title}»"
+    if event.text.strip():
+        body += f": {event.text.strip()}"
+    entity_url = f"/tasks?card={quote(event.card_id)}"
+
+    emails = [event.recipient_email.strip().lower()]
+    if event.type != "overdue":
+        emails.append(event.actor_email.strip().lower())
+    users = {
+        u.email.lower(): u
+        for u in (
+            await db.execute(
+                select(User).where(
+                    func.lower(User.email).in_(emails),
+                    User.deleted_at.is_(None),
+                )
+            )
+        ).scalars()
+    }
+    recipient = users.get(event.recipient_email.strip().lower())
+    if recipient is None:
+        return {"id": None, "created": False, "ignored": True}
+
+    kind = "task_overdue" if event.type == "overdue" else "task_events"
+    cfg = await prefs_svc.kind_config(db, recipient.id, recipient.org_id, kind)
+
+    if event.type == "overdue":
+        # System reminder, no actor: inbox only, never a chat message.
+        if cfg is None:
+            return {"id": None, "created": False}
+        row, created = await notif_svc.create(
+            db,
+            user_id=recipient.id,
+            title="Просрочена задача",
+            body=body,
+            priority="high",
+            source="tasks",
+            tags=["tasks", "overdue"],
+            org_id=recipient.org_id,
+            entity_namespace="tasks",
+            entity_type="card",
+            entity_id=event.card_id,
+            entity_url=entity_url,
+            idempotency_key=f"task-event:{event.event_id}",
+        )
+        await db.commit()
+        return {"id": row.id, "created": created}
+
     existing = (
         await db.execute(select(Message).where(Message.event_id == event.event_id))
     ).scalar_one_or_none()
     if existing:
         return {"id": existing.id, "created": False}
 
-    users = {
-        u.email.lower(): u
-        for u in (
-            await db.execute(
-                select(User).where(
-                    func.lower(User.email).in_(
-                        [event.actor_email.strip().lower(), event.recipient_email.strip().lower()]
-                    ),
-                    User.deleted_at.is_(None),
-                )
-            )
-        ).scalars()
-    }
     actor = users.get(event.actor_email.strip().lower())
-    recipient = users.get(event.recipient_email.strip().lower())
-    if actor is None or recipient is None or actor.id == recipient.id or actor.org_id != recipient.org_id:
+    if actor is None or actor.id == recipient.id or actor.org_id != recipient.org_id:
         return {"id": None, "created": False, "ignored": True}
-
-    title = event.card_title.strip() or "без названия"
-    body = f"{_EVENT_TEXT[event.type]} «{title}»"
-    if event.text.strip():
-        body += f": {event.text.strip()}"
 
     conv = await _get_or_create_direct(db, actor.org_id, actor.id, recipient.id)
     now = datetime.now(UTC)
@@ -569,12 +602,27 @@ async def receive_task_event(
         entity_namespace="tasks",
         entity_type="card",
         entity_id=event.card_id,
-        entity_url=f"/tasks?card={quote(event.card_id)}",
+        entity_url=entity_url,
         event_id=event.event_id,
         created_at=now,
     )
     db.add(msg)
     conv.last_message_at = now
+    if cfg is not None:
+        await notif_svc.create(
+            db,
+            user_id=recipient.id,
+            title=_EVENT_TEXT[event.type],
+            body=f"«{title}»" + (f": {event.text.strip()}" if event.text.strip() else ""),
+            source="tasks",
+            tags=["tasks", event.type],
+            org_id=recipient.org_id,
+            entity_namespace="tasks",
+            entity_type="card",
+            entity_id=event.card_id,
+            entity_url=entity_url,
+            idempotency_key=f"task-event:{event.event_id}",
+        )
     try:
         await db.commit()
     except IntegrityError:

@@ -18,3 +18,12 @@ export type OfficeNotification = {
 export type UnreadCount = {
   count: number;
 };
+
+export type AttentionPrefs = { sound: boolean; flash_title: boolean; desktop: boolean };
+
+export type KindPrefs = { enabled: boolean; days?: number; percent?: number; floor?: number };
+
+export type NotificationPrefs = {
+  attention: AttentionPrefs;
+  kinds: Record<string, KindPrefs>;
+};

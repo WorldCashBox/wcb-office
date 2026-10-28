@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import type { OfficeNotification, UnreadCount } from "@/lib/notifications";
+import { drawAttention } from "@/lib/attention";
+import type { NotificationPrefs, OfficeNotification, UnreadCount } from "@/lib/notifications";
 
-const POLL_MS = 45_000;
+const POLL_MS = 30_000;
 
 function formatWhen(iso: string | null): string {
   if (!iso) return "";
@@ -42,6 +43,7 @@ export function NotificationBell() {
   const [loading, setLoading] = useState(false);
   const [liveMessage, setLiveMessage] = useState("");
   const announcedCountRef = useRef<number | null>(null);
+  const attentionRef = useRef<NotificationPrefs["attention"] | null>(null);
 
   const refreshCount = useCallback(async () => {
     try {
@@ -49,6 +51,19 @@ export function NotificationBell() {
       const prev = announcedCountRef.current;
       announcedCountRef.current = data.count;
       setCount(data.count);
+      if (prev !== null && data.count > prev) {
+        try {
+          attentionRef.current ??= (
+            await api<NotificationPrefs>("/api/v1/notifications/preferences")
+          ).attention;
+          const fresh = await api<OfficeNotification[]>(
+            "/api/v1/notifications?limit=3&unread_only=true",
+          );
+          drawAttention(attentionRef.current, data.count, fresh);
+        } catch {
+          /* attention is best-effort */
+        }
+      }
       if (prev !== null && prev !== data.count) {
         setLiveMessage(
           data.count > 0
@@ -76,6 +91,14 @@ export function NotificationBell() {
   const closePanel = useCallback(() => {
     setOpen(false);
     queueMicrotask(() => triggerRef.current?.focus());
+  }, []);
+
+  useEffect(() => {
+    const reset = () => {
+      attentionRef.current = null;
+    };
+    window.addEventListener("office-notif-prefs", reset);
+    return () => window.removeEventListener("office-notif-prefs", reset);
   }, []);
 
   useEffect(() => {

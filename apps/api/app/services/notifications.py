@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Notification, NotificationDelivery, User
 from app.roles import ADMIN_EQUIVALENT_USER_ROLES
 from app.services.channels import ChannelRouter, render_message
+from app.services.notification_prefs import kind_config
 
 
 async def get_by_idempotency(db: AsyncSession, key: str) -> Notification | None:
@@ -120,8 +122,14 @@ async def create_for_admins(
     entity_id: str | None = None,
     entity_url: str | None = None,
     idempotency_key_prefix: str | None = None,
+    kind: str | None = None,
+    build: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> list[Notification]:
-    """Fan-out one alert to all active admin/integrator users (one row per user)."""
+    """Fan-out one alert to all active admin/integrator users (one row per user).
+
+    With `kind`, each admin's own settings apply: a disabled kind skips them, and
+    `build(cfg)` may return per-user overrides (title/body/priority) or None to skip.
+    """
     admins = (
         await db.execute(
             select(User).where(
@@ -134,12 +142,22 @@ async def create_for_admins(
     created: list[Notification] = []
     for admin in admins:
         key = f"{idempotency_key_prefix}:{admin.id}" if idempotency_key_prefix else None
+        fields = {"body": body, "title": title, "priority": priority}
+        if kind:
+            cfg = await kind_config(db, admin.id, org_id, kind)
+            if cfg is None:
+                continue
+            if build:
+                override = build(cfg)
+                if override is None:
+                    continue
+                fields.update(override)
         row, was_created = await create(
             db,
             user_id=admin.id,
-            body=body,
-            title=title,
-            priority=priority,
+            body=fields["body"],
+            title=fields["title"],
+            priority=fields["priority"],
             source=source,
             tags=tags,
             channels=channels,

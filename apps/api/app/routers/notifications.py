@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +13,7 @@ from app.schemas import (
     NotificationOut,
     NotificationUnreadOut,
 )
+from app.services import notification_prefs as prefs_svc
 from app.services import notifications as notif_svc
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -25,6 +28,25 @@ async def list_notifications(
 ) -> list[NotificationOut]:
     rows = await notif_svc.list_for_user(db, user.id, require_org_slug(user), limit=limit, unread_only=unread_only)
     return [NotificationOut(**notif_svc.to_out(r)) for r in rows]
+
+
+@router.get("/preferences")
+async def get_preferences(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await prefs_svc.get_prefs(db, user.id, require_org_slug(user))
+
+
+@router.put("/preferences")
+async def put_preferences(
+    patch: dict[str, Any],
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    prefs = await prefs_svc.put_prefs(db, user.id, require_org_slug(user), patch)
+    await db.commit()
+    return prefs
 
 
 @router.get("/unread-count", response_model=NotificationUnreadOut)

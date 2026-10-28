@@ -383,6 +383,19 @@ class NotificationDelivery(Base):
     notification: Mapped[Notification] = relationship(back_populates="deliveries")
 
 
+class NotificationPreference(Base):
+    """Per-user, per-organization notification settings (see services/notification_prefs)."""
+
+    __tablename__ = "notification_preferences"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    org_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    prefs: Mapped[dict] = mapped_column(JSONB, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Conversation(Base):
     """Chat thread. v1 is direct (two members); `kind` leaves room for groups."""
 
