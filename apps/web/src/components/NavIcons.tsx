@@ -168,6 +168,20 @@ export function IconPeople(props: IconProps = {}) {
   );
 }
 
+export function IconProfile(props: IconProps = {}) {
+  return (
+    <svg {...stroke(props)}>
+      <circle cx="12" cy="8.5" r="3.2" stroke="currentColor" strokeWidth={sw} />
+      <path
+        d="M5.5 19c.8-3.2 3.2-5 6.5-5s5.7 1.8 6.5 5"
+        stroke="currentColor"
+        strokeWidth={sw}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function IconLeads(props: IconProps = {}) {
   return (
     <svg {...stroke(props)}>

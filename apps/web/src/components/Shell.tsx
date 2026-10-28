@@ -35,6 +35,7 @@ import {
   IconOverview,
   IconPeople,
   IconPlatform,
+  IconProfile,
   IconSite,
 } from "@/components/NavIcons";
 import { rememberRecent } from "@/lib/recent";
@@ -200,6 +201,14 @@ const NAV: NavItem[] = [
     adminOnly: true,
     platformOnly: true,
     match: (p) => p.startsWith("/platform"),
+  },
+  {
+    id: "profile",
+    href: "/profile",
+    label: "Профиль",
+    icon: IconProfile,
+    external: false,
+    match: (p) => p.startsWith("/profile"),
   },
 ];
 

@@ -55,7 +55,6 @@ const ATTENTION: { id: keyof AttentionPrefs; label: string }[] = [
 export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     api<NotificationPrefs>("/api/v1/notifications/preferences")
@@ -65,7 +64,6 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
 
   async function save(patch: Record<string, unknown>) {
     setError("");
-    setNotice("");
     try {
       const next = await api<NotificationPrefs>("/api/v1/notifications/preferences", {
         method: "PUT",
@@ -73,7 +71,6 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
       });
       setPrefs(next);
       window.dispatchEvent(new Event("office-notif-prefs"));
-      setNotice("Сохранено");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось сохранить");
     }
@@ -106,23 +103,23 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
           <h2 id="profile-notif-title" className="profile__panel-title">
             Уведомления
           </h2>
-          <p className="profile__panel-lead">
-            Что присылать и как привлекать внимание. Настройки действуют только для вас в этой
-            организации.
-          </p>
         </div>
 
         <div className="notifset">
           <h3 className="notifset__h">Как привлекать внимание</h3>
           {ATTENTION.map((a) => (
-            <label key={a.id} className="notifset__row">
-              <input
-                type="checkbox"
-                checked={prefs.attention[a.id]}
-                onChange={(e) => void toggleAttention(a.id, e.target.checked)}
-              />
-              {a.label}
-            </label>
+            <div key={a.id} className="notifset__item">
+              <label className="notifset__row">
+                {a.label}
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="switch"
+                  checked={prefs.attention[a.id]}
+                  onChange={(e) => void toggleAttention(a.id, e.target.checked)}
+                />
+              </label>
+            </div>
           ))}
           {prefs.attention.desktop && desktopPermission() === "denied" ? (
             <p className="notifset__warn">Системные уведомления запрещены в браузере.</p>
@@ -136,18 +133,21 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
             return (
               <div key={k.id} className="notifset__item">
                 <label className="notifset__row">
+                  {k.label}
                   <input
                     type="checkbox"
+                    role="switch"
+                    className="switch"
                     checked={cfg.enabled}
                     onChange={(e) => void save({ kinds: { [k.id]: { enabled: e.target.checked } } })}
                   />
-                  {k.label}
                 </label>
                 {t && cfg.enabled ? (
                   <label className="notifset__threshold">
                     {t.label}
                     <input
                       type="number"
+                      className="input"
                       min={1}
                       defaultValue={cfg[t.key]}
                       key={`${k.id}:${cfg[t.key]}`}
@@ -167,11 +167,6 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
         </div>
 
         <div className="profile__actions">
-          {notice ? (
-            <p className="profile__ok" role="status">
-              {notice}
-            </p>
-          ) : null}
           {error ? (
             <p className="error" role="alert">
               {error}
