@@ -297,6 +297,24 @@ class IsolationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(emails_a, {"admin-a@example.com", "peer-a@example.com"})
             self.assertNotIn("admin-b@example.com", emails_a)
 
+            # Inbox is scoped to the session's org: A's notification never shows in B.
+            made = await client.post(
+                "/api/v1/notifications",
+                headers=headers_a,
+                json={"body": "only-a", "title": "a", "priority": "normal"},
+            )
+            self.assertEqual(made.status_code, 201, made.text)
+            list_a = await client.get("/api/v1/notifications", headers=headers_a)
+            self.assertIn("only-a", {n["body"] for n in list_a.json()})
+            list_b = await client.get("/api/v1/notifications", headers=headers_b)
+            self.assertNotIn("only-a", {n["body"] for n in list_b.json()})
+            count_b = await client.get("/api/v1/notifications/unread-count", headers=headers_b)
+            self.assertEqual(count_b.json()["count"], 0)
+            read_b = await client.post(
+                f"/api/v1/notifications/{made.json()['id']}/read", headers=headers_b
+            )
+            self.assertEqual(read_b.status_code, 404)
+
             # Empty org_id → 403 on org-scoped admin list
             token_e = await self._login(client, "empty@example.com", "password-e-12")
             empty_list = await client.get(

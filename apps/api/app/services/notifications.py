@@ -158,29 +158,38 @@ async def create_for_admins(
 async def list_for_user(
     db: AsyncSession,
     user_id: str,
+    org_id: str,
     *,
     limit: int = 30,
     unread_only: bool = False,
 ) -> list[Notification]:
-    q = select(Notification).where(Notification.user_id == user_id)
+    q = select(Notification).where(
+        Notification.user_id == user_id, Notification.org_id == org_id
+    )
     if unread_only:
         q = q.where(Notification.read_at.is_(None))
     q = q.order_by(Notification.created_at.desc()).limit(min(limit, 100))
     return list((await db.execute(q)).scalars().all())
 
 
-async def unread_count(db: AsyncSession, user_id: str) -> int:
+async def unread_count(db: AsyncSession, user_id: str, org_id: str) -> int:
     result = await db.execute(
         select(func.count())
         .select_from(Notification)
-        .where(Notification.user_id == user_id, Notification.read_at.is_(None))
+        .where(
+            Notification.user_id == user_id,
+            Notification.org_id == org_id,
+            Notification.read_at.is_(None),
+        )
     )
     return int(result.scalar_one() or 0)
 
 
-async def mark_read(db: AsyncSession, user_id: str, notification_id: str) -> Notification | None:
+async def mark_read(
+    db: AsyncSession, user_id: str, org_id: str, notification_id: str
+) -> Notification | None:
     row = await db.get(Notification, notification_id)
-    if not row or row.user_id != user_id:
+    if not row or row.user_id != user_id or row.org_id != org_id:
         return None
     if row.read_at is None:
         row.read_at = datetime.now(UTC)
@@ -188,11 +197,12 @@ async def mark_read(db: AsyncSession, user_id: str, notification_id: str) -> Not
     return row
 
 
-async def mark_all_read(db: AsyncSession, user_id: str) -> int:
+async def mark_all_read(db: AsyncSession, user_id: str, org_id: str) -> int:
     rows = (
         await db.execute(
             select(Notification).where(
                 Notification.user_id == user_id,
+                Notification.org_id == org_id,
                 Notification.read_at.is_(None),
             )
         )

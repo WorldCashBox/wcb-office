@@ -23,7 +23,7 @@ async def list_notifications(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[NotificationOut]:
-    rows = await notif_svc.list_for_user(db, user.id, limit=limit, unread_only=unread_only)
+    rows = await notif_svc.list_for_user(db, user.id, require_org_slug(user), limit=limit, unread_only=unread_only)
     return [NotificationOut(**notif_svc.to_out(r)) for r in rows]
 
 
@@ -32,7 +32,7 @@ async def get_unread_count(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationUnreadOut:
-    count = await notif_svc.unread_count(db, user.id)
+    count = await notif_svc.unread_count(db, user.id, require_org_slug(user))
     return NotificationUnreadOut(count=count)
 
 
@@ -41,7 +41,7 @@ async def read_all_notifications(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationMarkAllOut:
-    marked = await notif_svc.mark_all_read(db, user.id)
+    marked = await notif_svc.mark_all_read(db, user.id, require_org_slug(user))
     await db.commit()
     return NotificationMarkAllOut(marked=marked)
 
@@ -52,7 +52,7 @@ async def read_notification(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationOut:
-    row = await notif_svc.mark_read(db, user.id, notification_id)
+    row = await notif_svc.mark_read(db, user.id, require_org_slug(user), notification_id)
     if not row:
         raise HTTPException(status_code=404, detail="Not found")
     await db.commit()
