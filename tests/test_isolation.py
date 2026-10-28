@@ -255,7 +255,9 @@ class IsolationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             # Dogfood APIs stay closed even if DB modules were poisoned with WCB-only ids.
             for path in (
                 "/api/v1/knowledge/projects",
-                "/api/v1/files",
+                # Files are open to other orgs only for Tasks cards; KB entities stay wcb-only.
+                "/api/v1/files?entity_type=project&entity_id=00000000-0000-0000-0000-000000000000",
+                "/api/v1/files/catalog/projects",
                 "/api/v1/yandex/overview",
                 "/api/v1/mailings/sender",
             ):
