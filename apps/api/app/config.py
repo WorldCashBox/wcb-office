@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     # Notify service (private, loopback): forwards notifications for Telegram / agents
     notify_url: str = ""
     notify_producer_secret: str = ""
+    # Serve the bell (list, unread count, read marks) from Notify instead of Office tables.
+    notify_inbox: bool = False
 
     # Identity lifecycle cron (GHA → POST /auth/cron/lifecycle)
     auth_cron_secret: str = ""

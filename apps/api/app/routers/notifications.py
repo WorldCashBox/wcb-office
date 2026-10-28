@@ -22,6 +22,32 @@ from app.services import notifications as notif_svc
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 
+def _from_notify() -> bool:
+    return settings.notify_inbox and notify_client.configured()
+
+
+def _notify_out(n: dict[str, Any]) -> NotificationOut:
+    """Notify row → the shape the bell already renders."""
+    return NotificationOut(
+        id=n["id"],
+        title=n.get("title"),
+        body=n["body"],
+        priority=n.get("priority", "normal"),
+        source=n.get("producer"),
+        tags=[n["kind"]] if n.get("kind") else [],
+        channels=["web"],
+        entity_url=n.get("entity_url"),
+        created_at=n.get("created_at"),
+        read_at=n.get("read_at"),
+        unread=bool(n.get("unread", True)),
+    )
+
+
+async def _inbox_call(method: str, user: User, tail: str) -> Any:
+    path = notify_client.user_path(require_org_slug(user), user.email, tail)
+    return await notify_client.request(method, path)
+
+
 @router.get("", response_model=list[NotificationOut])
 async def list_notifications(
     limit: int = Query(30, ge=1, le=100),
@@ -29,6 +55,12 @@ async def list_notifications(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[NotificationOut]:
+    if _from_notify():
+        try:
+            tail = f"/notifications?limit={limit}&unread_only={'true' if unread_only else 'false'}"
+            return [_notify_out(n) for n in await _inbox_call("GET", user, tail)]
+        except httpx.HTTPError:
+            pass  # Notify down: fall back to Office's own copy rather than an empty bell
     rows = await notif_svc.list_for_user(db, user.id, require_org_slug(user), limit=limit, unread_only=unread_only)
     return [NotificationOut(**notif_svc.to_out(r)) for r in rows]
 
@@ -57,6 +89,11 @@ async def get_unread_count(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationUnreadOut:
+    if _from_notify():
+        try:
+            return NotificationUnreadOut(count=(await _inbox_call("GET", user, "/unread-count"))["count"])
+        except httpx.HTTPError:
+            pass
     count = await notif_svc.unread_count(db, user.id, require_org_slug(user))
     return NotificationUnreadOut(count=count)
 
@@ -66,6 +103,12 @@ async def read_all_notifications(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationMarkAllOut:
+    if _from_notify():
+        try:
+            result = await _inbox_call("POST", user, "/notifications/read-all")
+        except httpx.HTTPError:
+            raise HTTPException(status_code=502, detail="Notify is unavailable") from None
+        return NotificationMarkAllOut(marked=result["marked"])
     marked = await notif_svc.mark_all_read(db, user.id, require_org_slug(user))
     await db.commit()
     return NotificationMarkAllOut(marked=marked)
@@ -177,6 +220,15 @@ async def read_notification(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationOut:
+    if _from_notify():
+        try:
+            return _notify_out(await _inbox_call("POST", user, f"/notifications/{notification_id}/read"))
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                raise HTTPException(status_code=404, detail="Not found") from None
+            raise HTTPException(status_code=502, detail="Notify error") from None
+        except httpx.HTTPError:
+            raise HTTPException(status_code=502, detail="Notify is unavailable") from None
     row = await notif_svc.mark_read(db, user.id, require_org_slug(user), notification_id)
     if not row:
         raise HTTPException(status_code=404, detail="Not found")
