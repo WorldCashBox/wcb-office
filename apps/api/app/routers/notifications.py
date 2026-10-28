@@ -2,6 +2,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -276,5 +277,6 @@ async def create_notification(
         idempotency_key=payload.idempotency_key,
     )
     await db.commit()
-    await db.refresh(row)
+    if sa_inspect(row).persistent:  # Notify-owned rows are transient
+        await db.refresh(row)
     return NotificationOut(**notif_svc.to_out(row))

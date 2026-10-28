@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from collections.abc import Callable
 from typing import Any
@@ -11,11 +12,15 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models import Notification, NotificationDelivery, User
 from app.roles import ADMIN_EQUIVALENT_USER_ROLES
 from app.services import notify_client
 from app.services.channels import ChannelRouter, render_message
 from app.services.notification_prefs import kind_config
+
+
+log = logging.getLogger("office.notifications")
 
 
 async def get_by_idempotency(db: AsyncSession, key: str) -> Notification | None:
@@ -53,6 +58,48 @@ async def create(
     channel_list = list(channels) if channels else ["web"]
     if "web" not in channel_list:
         channel_list = ["web", *channel_list]
+
+    # Notify owns the inbox and every channel; a local row is written only as an outbox
+    # when Notify cannot be reached right now (re-sent by notify_outbox).
+    own = settings.notify_inbox and notify_client.configured()
+    if own:
+        recipient = await db.get(User, user_id)
+        if recipient is not None:
+            key = idempotency_key or str(uuid4())
+            try:
+                sent = await notify_client.send_event(
+                    {
+                        "org_id": org_id,
+                        "recipients": [recipient.email],
+                        "kind": kind or f"office.{source or 'system'}",
+                        "title": title,
+                        "body": body,
+                        "priority": priority if priority in ("low", "normal", "high") else "normal",
+                        "entity_url": entity_url,
+                        "idempotency_key": key,
+                    }
+                )
+                row = Notification(
+                    id=sent["id"],
+                    org_id=org_id,
+                    user_id=user_id,
+                    title=title,
+                    body=body,
+                    priority=priority,
+                    source=source,
+                    tags=list(tags or []),
+                    channels=channel_list,
+                    entity_namespace=entity_namespace,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    entity_url=entity_url,
+                    idempotency_key=idempotency_key,
+                    created_at=datetime.now(UTC),
+                )  # transient: not added to the session
+                return row, bool(sent["created"])
+            except Exception:  # noqa: BLE001 — keep the alert: fall through to the local outbox
+                log.warning("notify unavailable, keeping %s in the outbox", kind or source, exc_info=True)
+                idempotency_key = idempotency_key or key
 
     row = Notification(
         id=str(uuid4()),
@@ -107,7 +154,8 @@ async def create(
         )
     await db.flush()
     recipient = await db.get(User, user_id)
-    if recipient is not None:
+    if recipient is not None and not settings.notify_inbox:
+        # Transition mode: Office still owns the inbox, Notify gets a best-effort copy.
         notify_client.forward_event(
             org_id=org_id,
             email=recipient.email,

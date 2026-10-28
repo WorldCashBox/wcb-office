@@ -67,6 +67,12 @@ async def _send_event(payload: dict) -> None:
         log.warning("notify forward failed", exc_info=True)
 
 
+async def send_event(payload: dict) -> dict:
+    """Awaited delivery of one event; returns Notify's per-recipient result. Raises on failure."""
+    result = await request("POST", "/v1/events", payload)
+    return result["results"][0]
+
+
 def forward_event(
     *,
     org_id: str,
