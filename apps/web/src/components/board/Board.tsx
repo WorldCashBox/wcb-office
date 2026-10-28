@@ -10,6 +10,8 @@ import {
   useSensor,
   useSensors,
   closestCorners,
+  pointerWithin,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
@@ -24,6 +26,34 @@ import { Card } from "./Card";
 import { AddColumn } from "./AddColumn";
 import type { CardData, BoardData } from "@/lib/tasks/types";
 import { sortCardsByPriority } from "@/lib/tasks/utils";
+
+const COLUMN_DROP_PREFIX = "column-";
+
+/**
+ * Sortable column wrappers (id = column.id) are droppables too; when a card
+ * lands on one, onDragEnd finds no target and the drop silently does nothing.
+ * Cards may only target other cards or a column body (`column-<id>`); columns
+ * only target other columns.
+ */
+const collisionDetection: CollisionDetection = (args) => {
+  const isBody = (id: unknown) => String(id).startsWith(COLUMN_DROP_PREFIX);
+  if (args.active.data.current?.type === "column") {
+    return closestCorners({
+      ...args,
+      droppableContainers: args.droppableContainers.filter((c) => !isBody(c.id)),
+    });
+  }
+  const scoped = {
+    ...args,
+    droppableContainers: args.droppableContainers.filter(
+      (c) => c.data.current?.type === "card" || isBody(c.id),
+    ),
+  };
+  const hits = pointerWithin(scoped);
+  const pool = hits.length ? hits : closestCorners(scoped);
+  const card = pool.find((h) => !isBody(h.id));
+  return card ? [card] : pool.slice(0, 1);
+};
 
 export function Board() {
   const { board, boardColumns, moveCard, moveColumn } = useBoard();
@@ -131,7 +161,7 @@ export function Board() {
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={collisionDetection}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onDragCancel={() => setActiveCardId(null)}

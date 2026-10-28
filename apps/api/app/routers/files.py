@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_modules, require_roles, require_wcb_org_user
+from app.dependencies import (
+    assert_wcb_org,
+    get_current_user,
+    require_modules,
+    require_org_slug,
+    require_roles,
+)
 from app.models import Counterparty, FileLink, Project, Resource, StoredFile, User
 from app.schemas import FileLinkCreate, FileOut
 from app.services import audit as audit_svc
@@ -37,7 +43,6 @@ MODULE_GATE = Depends(require_modules("knowledge", "board"))
 router = APIRouter(
     prefix="/files",
     tags=["files"],
-    dependencies=[Depends(require_wcb_org_user)],
 )
 
 
@@ -79,6 +84,21 @@ def _normalize_write_entity_type(entity_type: str) -> str:
     if entity_type in TASK_ENTITY_TYPES:
         return TASK_ENTITY_TYPE
     return entity_type
+
+
+def _require_org_for_entity(user: User, entity_type: str) -> str:
+    """Return the caller's org slug. Only Tasks cards are open to non-wcb orgs;
+    KB entities (project/resource/counterparty) are global wcb data."""
+    slug = require_org_slug(user)
+    if not _is_task_entity(entity_type):
+        assert_wcb_org(user)
+    return slug
+
+
+def _require_file_in_org(row: StoredFile, org_slug: str) -> None:
+    """Blobs are tenant-scoped; hide other orgs' files behind a plain 404."""
+    if row.org_id != org_slug:
+        raise HTTPException(status_code=404, detail="File not found")
 
 
 def _require_write_for_entity(user: User, entity_type: str) -> None:
@@ -148,7 +168,7 @@ async def catalog_projects(
     db: AsyncSession = Depends(get_db),
 ) -> list[KbEntityBrief]:
     """Slim KB project list for Kanban «attach from tech card» picker."""
-    del user
+    assert_wcb_org(user)
     result = await db.execute(
         select(Project.id, Project.name)
         .where(Project.deleted_at.is_(None))
@@ -163,7 +183,7 @@ async def catalog_resources(
     db: AsyncSession = Depends(get_db),
 ) -> list[KbEntityBrief]:
     """Slim KB resource list for Kanban picker."""
-    del user
+    assert_wcb_org(user)
     result = await db.execute(
         select(Resource.id, Resource.name)
         .where(Resource.deleted_at.is_(None))
@@ -182,6 +202,7 @@ async def upload_file(
     db: AsyncSession = Depends(get_db),
 ) -> FileOut:
     entity_type = _normalize_write_entity_type(entity_type)
+    org_slug = _require_org_for_entity(user, entity_type)
     _require_write_for_entity(user, entity_type)
     await _require_entity(db, entity_type, entity_id)
     await _ensure_link_capacity(db, entity_type=entity_type, entity_id=entity_id)
@@ -205,6 +226,7 @@ async def upload_file(
         mime_type=mime[:255],
         size=len(raw),
         sha256=digest,
+        org_id=org_slug,
         uploaded_by=user.id,
     )
     db.add(row)
@@ -239,7 +261,7 @@ async def list_files(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[FileOut]:
-    del user  # auth via module gate
+    org_slug = _require_org_for_entity(user, entity_type)
     await _require_entity(db, entity_type, entity_id)
     types = list(TASK_ENTITY_TYPES) if _is_task_entity(entity_type) else [entity_type]
     result = await db.execute(
@@ -256,7 +278,7 @@ async def list_files(
     out: list[FileOut] = []
     for link in links:
         row = link.file
-        if not row or row.deleted_at:
+        if not row or row.deleted_at or row.org_id != org_slug:
             continue
         out.append(_file_out(link, row))
     return out
@@ -272,10 +294,12 @@ async def link_file(
 ) -> FileOut:
     """Attach an existing blob to another entity without re-uploading."""
     entity_type = _normalize_write_entity_type(body.entity_type)
+    org_slug = _require_org_for_entity(user, entity_type)
     _require_write_for_entity(user, entity_type)
     row = await db.get(StoredFile, file_id)
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="File not found")
+    _require_file_in_org(row, org_slug)
 
     await _require_entity(db, entity_type, body.entity_id)
 
@@ -325,10 +349,11 @@ async def download_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    del user
+    org_slug = require_org_slug(user)
     row = await db.get(StoredFile, file_id)
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="File not found")
+    _require_file_in_org(row, org_slug)
     return _blob_response(row, inline=_should_inline(row.mime_type))
 
 
@@ -341,6 +366,10 @@ async def unlink_file(
 ) -> Response:
     link = await db.get(FileLink, link_id)
     if not link or link.deleted_at:
+        raise HTTPException(status_code=404, detail="Link not found")
+    org_slug = _require_org_for_entity(user, link.entity_type)
+    file_row = await db.get(StoredFile, link.file_id)
+    if not file_row or file_row.org_id != org_slug:
         raise HTTPException(status_code=404, detail="Link not found")
     _require_write_for_entity(user, link.entity_type)
     link.deleted_at = datetime.now(UTC)
@@ -368,9 +397,11 @@ async def delete_file(
     user: User = Depends(require_roles(*WRITE_ROLES)),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
+    org_slug = require_org_slug(user)
     row = await db.get(StoredFile, file_id)
     if not row or row.deleted_at:
         raise HTTPException(status_code=404, detail="File not found")
+    _require_file_in_org(row, org_slug)
 
     now = datetime.now(UTC)
     row.deleted_at = now

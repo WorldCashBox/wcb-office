@@ -6612,6 +6612,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .board-card__prio {
   flex-shrink: 0;
+  white-space: nowrap;
   font-size: 0.7rem;
   font-weight: 700;
   font-variant-numeric: proportional-nums lining-nums;
@@ -6916,7 +6917,11 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board-modal__title {
+  display: block;
   width: 100%;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.25;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;

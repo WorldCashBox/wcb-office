@@ -439,6 +439,7 @@ async def send_file(
         mime_type=mime[:255],
         size=len(raw),
         sha256=storage.sha256_hex(raw),
+        org_id=require_org_slug(user),
         uploaded_by=user.id,
     )
     db.add(row)

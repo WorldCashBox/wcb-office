@@ -36,7 +36,7 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
   const wasDraggingRef = useRef(false);
   const due = dueState(card.dueDate);
   const dueLabel = formatDueDate(card.dueDate);
-  const showPrio = card.priority >= 4;
+  const priorityWord = priorityMeta.label.split(" — ")[1] ?? "";
 
   useEffect(() => {
     if (isDragging) wasDraggingRef.current = true;
@@ -86,15 +86,13 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
       <div className="board-card__body">
         <div className="board-card__top">
           <span className="board-card__title">{card.title}</span>
-          {showPrio ? (
-            <span
-              className="board-card__prio"
-              style={{ color: priorityMeta.color, background: priorityMeta.bg }}
-              title={priorityMeta.label}
-            >
-              {priorityMeta.short}
-            </span>
-          ) : null}
+          <span
+            className="board-card__prio"
+            style={{ color: priorityMeta.color, background: priorityMeta.bg }}
+            title={`Приоритет ${priorityMeta.label}`}
+          >
+            {priorityMeta.short} {priorityWord}
+          </span>
         </div>
         {cardProjects.length > 0 ? (
           <div className="board-card__projects">

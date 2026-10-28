@@ -314,6 +314,8 @@ class StoredFile(Base):
     mime_type: Mapped[str] = mapped_column(String(255), default="application/octet-stream")
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), default="")
+    # Owning org slug; existing blobs predate multi-tenant files and belong to wcb.
+    org_id: Mapped[str] = mapped_column(String(100), default="wcb", server_default="wcb", index=True)
     uploaded_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

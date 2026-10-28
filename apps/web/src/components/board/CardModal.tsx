@@ -59,6 +59,7 @@ export function CardModal() {
   }, [board.columns, selectedCardId]);
 
   const [title, setTitle] = useState("");
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const [desc, setDesc] = useState("");
   const [priority, setPriority] = useState<Priority>(PRIORITY_DEFAULT);
   const [dueDate, setDueDate] = useState("");
@@ -77,6 +78,14 @@ export function CardModal() {
   const [tab, setTab] = useState<CardTab>("details");
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+
+  // Заголовок растёт по тексту (field-sizing есть не во всех браузерах).
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  });
   const saveTimerRef = useRef<number | null>(null);
   const openedRef = useRef<string | null>(null);
 
@@ -245,17 +254,42 @@ export function CardModal() {
         aria-modal="true"
         aria-labelledby="board-card-title"
         onClick={(e) => e.stopPropagation()}
+        onPaste={(e) => {
+          // Скриншот или файл из буфера уходит во вложения; обычный текст не трогаем.
+          const files = Array.from(e.clipboardData?.files ?? []);
+          if (files.length === 0) return;
+          e.preventDefault();
+          for (const file of files) {
+            const generic = /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
+            const named = generic
+              ? new File(
+                  [file],
+                  `Скриншот ${new Date().toLocaleString("ru-RU").replace(/[/:,]/g, ".").replace(/\s+/g, " ")}.${file.type.split("/")[1] || "png"}`,
+                  { type: file.type },
+                )
+              : file;
+            void uploadAttachment(card.id, named);
+          }
+        }}
       >
         <header className="board-modal__head">
           <div className="board-modal__head-main">
             <p className="board-modal__column">
               {isMeeting ? "Встреча" : column.title}
             </p>
-            <input
+            <textarea
               id="board-card-title"
+              ref={titleRef}
               className="board-modal__title"
+              rows={1}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
               onBlur={() => {
                 const t = title.trim();
                 if (t && t !== card.title) void persist({ title: t });
