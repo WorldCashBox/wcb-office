@@ -35,9 +35,9 @@ const COLUMN_DROP_PREFIX = "column-";
  * zone and a gentler speed keep a drop onto a nearby column controllable.
  */
 const AUTO_SCROLL = {
-  acceleration: 3,
+  acceleration: 5,
   interval: 10,
-  threshold: { x: 0.08, y: 0.15 },
+  threshold: { x: 0.12, y: 0.15 },
 };
 
 /**
