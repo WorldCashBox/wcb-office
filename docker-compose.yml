@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: office
       POSTGRES_DB: wcb_office
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - office_pg:/var/lib/postgresql/data
 
