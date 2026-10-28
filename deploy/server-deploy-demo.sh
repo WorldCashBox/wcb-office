@@ -7,12 +7,19 @@ APP="${APP_DIR:-/opt/wcb-office-demo}"
 TASKS="${TASKS_DIR:-/opt/wcb-tasks-demo}"
 cd "$APP"
 
-# Create demo DB if missing (same Postgres docker as prod office on 5433)
+# Create demo DB if missing (same Postgres docker as prod office on 5433).
+# The role password is the prod Office one; it is never hardcoded.
+PROD_ENV="${PROD_ENV_FILE:-/opt/wcb-office/.env}"
+PGPW=$(sed -n 's#^DATABASE_URL=postgresql+asyncpg://office:\([^@]*\)@.*#\1#p' "$PROD_ENV" | head -1)
+if [[ -z "$PGPW" ]]; then
+  echo "Cannot read the Postgres password from $PROD_ENV" >&2
+  exit 1
+fi
 PG_CID=$(docker ps --filter name=wcb-office-postgres --format '{{.ID}}' | head -1 || true)
 if [[ -n "${PG_CID}" ]]; then
-  docker exec -e PGPASSWORD=office "$PG_CID" \
+  docker exec -e PGPASSWORD="$PGPW" "$PG_CID" \
     psql -U office -d postgres -tc "SELECT 1 FROM pg_database WHERE datname='wcb_office_demo'" | grep -q 1 \
-    || docker exec -e PGPASSWORD=office "$PG_CID" \
+    || docker exec -e PGPASSWORD="$PGPW" "$PG_CID" \
       psql -U office -d postgres -c "CREATE DATABASE wcb_office_demo OWNER office;"
 fi
 
@@ -25,7 +32,7 @@ DEMO_MODE=true
 SECRET_KEY=$(openssl rand -hex 32)
 OFFICE_JWT_SECRET=${JWT}
 ENCRYPTION_KEY=${ENC}
-DATABASE_URL=postgresql+asyncpg://office:office@127.0.0.1:5433/wcb_office_demo
+DATABASE_URL=postgresql+asyncpg://office:${PGPW}@127.0.0.1:5433/wcb_office_demo
 COOKIE_DOMAIN=
 COOKIE_SECURE=true
 PUBLIC_URL=https://office.demo.worldcashbox.ru
@@ -38,6 +45,7 @@ CORS_ORIGINS=https://office.demo.worldcashbox.ru
 FILES_UPLOAD_DIR=/var/lib/wcb-office-demo/uploads
 TASKS_API_URL=http://127.0.0.1:3003
 EOF
+  chmod 600 .env
   echo "Wrote demo .env — store OFFICE_JWT_SECRET from the file (not printed)."
 fi
 

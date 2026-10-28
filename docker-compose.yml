@@ -3,7 +3,8 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: office
-      POSTGRES_PASSWORD: office
+      # Dev default only; server-deploy.sh writes a random POSTGRES_PASSWORD into .env on first install.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-office}
       POSTGRES_DB: wcb_office
     ports:
       - "127.0.0.1:5433:5432"

@@ -13,6 +13,7 @@ fi
 
 # Generate secrets if missing
 if [[ ! -f .env ]]; then
+  PGPW=$(openssl rand -hex 24)
   JWT=$(openssl rand -hex 32)
   ENC=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
   cat > .env <<EOF
@@ -20,7 +21,8 @@ APP_ENV=production
 SECRET_KEY=$(openssl rand -hex 32)
 OFFICE_JWT_SECRET=${JWT}
 ENCRYPTION_KEY=${ENC}
-DATABASE_URL=postgresql+asyncpg://office:office@127.0.0.1:5433/wcb_office
+POSTGRES_PASSWORD=${PGPW}
+DATABASE_URL=postgresql+asyncpg://office:${PGPW}@127.0.0.1:5433/wcb_office
 COOKIE_DOMAIN=.worldcashbox.ru
 COOKIE_SECURE=true
 PUBLIC_URL=https://office.worldcashbox.ru
@@ -32,6 +34,7 @@ TENANT_MODULES_PATH=tenants/wcb/modules.yaml
 CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://tasks.worldcashbox.ru,https://chat.worldcashbox.ru
 FILES_UPLOAD_DIR=/var/lib/wcb-office/uploads
 EOF
+  chmod 600 .env
   echo "Wrote .env — store OFFICE_JWT_SECRET and SEED_ADMIN_PASSWORD from the file (not printed)."
 fi
 

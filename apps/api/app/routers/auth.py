@@ -40,6 +40,10 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 _LOGIN_LIMIT = 10
 _LOGIN_WINDOW_SEC = 60.0
+# Slow guessing stays under the per-minute cap, so cap the hour too.
+_LOGIN_HOUR_LIMIT_IP = 120
+_LOGIN_HOUR_LIMIT_EMAIL = 30
+_LOGIN_HOUR_WINDOW_SEC = 3600.0
 
 
 def _set_auth_cookies(response: Response, access: str, refresh: str) -> None:
@@ -87,6 +91,22 @@ async def login(
         f"login:{payload.email.lower()}",
         limit=_LOGIN_LIMIT,
         window_sec=_LOGIN_WINDOW_SEC,
+        request=request,
+        detail="Too many login attempts",
+    )
+    await enforce_rate_limit(
+        db,
+        f"login-h:{ip}",
+        limit=_LOGIN_HOUR_LIMIT_IP,
+        window_sec=_LOGIN_HOUR_WINDOW_SEC,
+        request=request,
+        detail="Too many login attempts",
+    )
+    await enforce_rate_limit(
+        db,
+        f"login-h:{payload.email.lower()}",
+        limit=_LOGIN_HOUR_LIMIT_EMAIL,
+        window_sec=_LOGIN_HOUR_WINDOW_SEC,
         request=request,
         detail="Too many login attempts",
     )
