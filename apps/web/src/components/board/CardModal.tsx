@@ -30,6 +30,10 @@ import {
 type SaveState = "idle" | "saving" | "saved" | "error";
 type CardTab = "details" | "discussion";
 
+function formatCreated(unixSec: number): string {
+  return new Date(unixSec * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+}
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -326,6 +330,11 @@ export function CardModal() {
               }}
               aria-label={isMeeting ? "Название встречи" : "Название задачи"}
             />
+            {card.author ? (
+              <p className="board-modal__author">
+                Автор: {card.author.name}, {formatCreated(card.author.createdAt)}
+              </p>
+            ) : null}
           </div>
           <div className="board-modal__head-actions">
             <span className="board-save" data-state={saveState} aria-live="polite">

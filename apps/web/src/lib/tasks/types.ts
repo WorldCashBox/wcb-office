@@ -85,6 +85,8 @@ export type CardData = {
   endsAt: string | null;
   meetingStatus: MeetingStatus | null;
   order: number;
+  /** Кто создал карточку; null у старых. */
+  author?: { name: string; createdAt: number } | null;
   assignees: Assignee[];
   subtasks: Subtask[];
   attachments: Attachment[];

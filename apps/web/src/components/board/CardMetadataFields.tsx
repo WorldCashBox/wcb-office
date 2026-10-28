@@ -200,10 +200,9 @@ export function CardMetadataFields({
   }
 
   return (
-    <section className="board-field board-card-metadata" aria-label="Теги и дополнительные поля">
-      <div className="board-card-metadata__group">
-        <span className="board-card-metadata__label">Теги</span>
-        <div className="board-card-metadata__tags">
+    <section className="board-card-metadata" aria-label="Теги и дополнительные поля">
+      <span className="board-card-metadata__label">Теги</span>
+      <div className="board-card-metadata__tags">
           {attachedTags.map((tag) => (
             <span
               key={tag.id}
@@ -238,9 +237,9 @@ export function CardMetadataFields({
               if (event.key === "Escape") setTagQuery("");
             }}
           />
-        </div>
-        {tagFocused && (suggestions.length > 0 || (query && !exactTag)) ? (
-          <ul className="board-metadata-pick" role="listbox" aria-label="Теги доски">
+      </div>
+      {tagFocused && (suggestions.length > 0 || (query && !exactTag)) ? (
+          <ul className="board-metadata-pick board-card-metadata__span" role="listbox" aria-label="Теги доски">
             {query && !exactTag ? (
               <li className="board-metadata-pick__row">
                 <button
@@ -263,7 +262,6 @@ export function CardMetadataFields({
             ))}
           </ul>
         ) : null}
-      </div>
 
       {shownFields.map((field) => {
         const value = values[field.id] ?? "";
@@ -292,8 +290,8 @@ export function CardMetadataFields({
                   ...field.options.map((option) => ({ value: option, label: option })),
                 ];
           return (
-            <div className="board-field board-card-metadata__field" key={field.id}>
-              <span>{field.name}</span>
+            <div className="board-card-metadata__field" key={field.id}>
+              <span className="board-card-metadata__label">{field.name}</span>
               <div className="board-card-metadata__control">
                 <Select
                   aria-label={field.name}
@@ -310,8 +308,8 @@ export function CardMetadataFields({
 
         const inputType = field.type === "number" ? "number" : field.type === "date" ? "date" : "text";
         return (
-          <div className="board-field board-card-metadata__field" key={field.id}>
-            <span>{field.name}</span>
+          <div className="board-card-metadata__field" key={field.id}>
+            <span className="board-card-metadata__label">{field.name}</span>
             <div className="board-card-metadata__control">
               <input
                 type={inputType}
@@ -328,17 +326,17 @@ export function CardMetadataFields({
         );
       })}
 
-      <div className="board-card-metadata__group">
-        <button
-          type="button"
-          className="btn-ghost board-card-metadata__add"
-          aria-expanded={fieldPanelOpen}
-          onClick={() => setFieldPanelOpen((open) => !open)}
-        >
-          + Поле
-        </button>
-        {fieldPanelOpen ? (
-          <div className="board-metadata-pick board-metadata-pick--panel">
+      <span className="board-card-metadata__label">{shownFields.length === 0 ? "Поля" : ""}</span>
+      <button
+        type="button"
+        className="board-card-metadata__add"
+        aria-expanded={fieldPanelOpen}
+        onClick={() => setFieldPanelOpen((open) => !open)}
+      >
+        + Поле
+      </button>
+      {fieldPanelOpen ? (
+          <div className="board-metadata-pick board-metadata-pick--panel board-card-metadata__span">
             {freeFields.length > 0 ? (
               <ul aria-label="Поля доски" className="board-metadata-pick__list">
                 {freeFields.map((field) => (
@@ -391,8 +389,7 @@ export function CardMetadataFields({
               </button>
             </form>
           </div>
-        ) : null}
-      </div>
+      ) : null}
     </section>
   );
 }
