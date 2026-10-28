@@ -47,6 +47,8 @@ export function CardModal() {
     deleteSubtask,
     uploadAttachment,
     deleteAttachment,
+    moveCard,
+    boardColumns,
   } = useBoard();
 
   const found = useMemo(() => {
@@ -393,6 +395,19 @@ export function CardModal() {
               className="board-modal__details"
             >
               <div className="board-meta-strip">
+                <label className="board-field">
+                  <span>Стадия</span>
+                  <Select
+                    aria-label="Стадия"
+                    value={column.id}
+                    onChange={(v) => {
+                      if (v === column.id) return;
+                      const target = board.columns.find((c) => c.id === v);
+                      void moveCard(card.id, v, target?.cards.length ?? 0);
+                    }}
+                    options={boardColumns.map((c) => ({ value: c.id, label: c.title }))}
+                  />
+                </label>
                 <label className="board-field">
                   <span>Тип</span>
                   <Select

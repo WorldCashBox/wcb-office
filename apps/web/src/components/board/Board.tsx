@@ -30,6 +30,17 @@ import { sortCardsByPriority } from "@/lib/tasks/utils";
 const COLUMN_DROP_PREFIX = "column-";
 
 /**
+ * Default dnd-kit auto-scroll (acceleration 10, 20% edge zone) flings the board
+ * to the last column as soon as the pointer nears the right edge. Narrower edge
+ * zone and a gentler speed keep a drop onto a nearby column controllable.
+ */
+const AUTO_SCROLL = {
+  acceleration: 3,
+  interval: 10,
+  threshold: { x: 0.08, y: 0.15 },
+};
+
+/**
  * Sortable column wrappers (id = column.id) are droppables too; when a card
  * lands on one, onDragEnd finds no target and the drop silently does nothing.
  * Cards may only target other cards or a column body (`column-<id>`); columns
@@ -162,6 +173,7 @@ export function Board() {
     <DndContext
       sensors={sensors}
       collisionDetection={collisionDetection}
+      autoScroll={AUTO_SCROLL}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
       onDragCancel={() => setActiveCardId(null)}
