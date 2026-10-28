@@ -115,6 +115,16 @@ async def telegram_link(user: User = Depends(get_current_user)) -> Any:
     return await _notify("POST", user, "/telegram/link-code")
 
 
+@router.get("/telegram/claim/{code}")
+async def telegram_claim_preview(code: str, user: User = Depends(get_current_user)) -> Any:
+    return await _notify("GET", user, f"/telegram/claim/{code}")
+
+
+@router.post("/telegram/claim/{code}")
+async def telegram_claim(code: str, user: User = Depends(get_current_user)) -> Any:
+    return await _notify("POST", user, f"/telegram/claim/{code}")
+
+
 @router.get("/agent-tokens")
 async def list_agent_tokens(user: User = Depends(get_current_user)) -> Any:
     if not notify_client.configured():

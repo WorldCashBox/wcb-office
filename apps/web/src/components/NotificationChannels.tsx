@@ -20,6 +20,8 @@ export function NotificationChannels() {
   const [name, setName] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
+  // Opened from the bot: /profile?tg=<code> asks to confirm which Telegram gets connected.
+  const [claim, setClaim] = useState<{ code: string; display: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -36,6 +38,15 @@ export function NotificationChannels() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("tg");
+    if (!code) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    api<{ display: string }>(`/api/v1/notifications/telegram/claim/${encodeURIComponent(code)}`)
+      .then((r) => setClaim({ code, display: r.display }))
+      .catch(() => setError("Ссылка из бота устарела. Нажмите /start в боте ещё раз."));
+  }, []);
 
   // After the Telegram link is opened, wait for the bot to confirm it.
   useEffect(() => {
@@ -75,6 +86,15 @@ export function NotificationChannels() {
     }
   }
 
+  async function confirmClaim() {
+    if (!claim) return;
+    const code = claim.code;
+    setClaim(null);
+    await run(() =>
+      api(`/api/v1/notifications/telegram/claim/${encodeURIComponent(code)}`, { method: "POST" }),
+    );
+  }
+
   const putTelegram = (patch: Record<string, unknown>) =>
     run(() =>
       api("/api/v1/notifications/channels/telegram", {
@@ -94,6 +114,23 @@ export function NotificationChannels() {
             Куда присылать
           </h2>
         </div>
+
+        {claim ? (
+          <div className="notifset__token" role="alertdialog" aria-label="Подключение Telegram">
+            <p>
+              Подключить Telegram <strong>{claim.display}</strong> к вашему аккаунту? Уведомления
+              будут приходить в этот чат.
+            </p>
+            <div className="profile__actions">
+              <button type="button" className="btn btn-primary" onClick={() => void confirmClaim()}>
+                Подключить
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setClaim(null)}>
+                Отмена
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         <div className="notifset">
           <h3 className="notifset__h">Telegram</h3>
