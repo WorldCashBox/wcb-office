@@ -45,6 +45,16 @@ function SoftLink({ href, className, children, onClick, ...rest }: AppShellLinkP
   return (
     <Link href={href} className={className} onClick={onClick} {...rest}>
       {children}
+      {href === "/sbis-msa" ? (
+        <span className="side-nav__external" title="Открыть модуль в этой вкладке" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M14 5h5v5M19 5l-9 9M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V14"
+              stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      ) : null}
     </Link>
   );
 }

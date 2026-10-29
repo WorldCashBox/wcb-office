@@ -31,7 +31,12 @@ async def report(
     back = (
         '<a class="nav" href="/" target="_top" '
         'style="text-decoration:none" aria-label="В офис">'
-        '<svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>'
+        # Lucide building icon (ISC); see docs/third-party/lucide-LICENSE.
+        '<svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" '
+        'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M12 10h.01M12 14h.01M12 6h.01M16 10h.01M16 14h.01M16 6h.01'
+        'M8 10h.01M8 14h.01M8 6h.01M9 22v-3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/>'
+        '<rect x="4" y="2" width="16" height="20" rx="2"/></svg>'
         'В офис</a>'
     )
     html = html.replace(marker, marker + back)
