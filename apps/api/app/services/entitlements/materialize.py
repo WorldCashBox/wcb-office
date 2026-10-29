@@ -178,6 +178,8 @@ async def modules_for_membership(
             # wcb membership into an external org (modules_for_org also strips;
             # CONTENT_PILOT_ORGS may keep content).
             prev = {m for m in (prev_modules or []) if isinstance(m, str) and m}
+            # Revoking the final grant must not revive the private report.
+            prev.discard("sbis-msa")
             prev = {m for m in prev if not module_blocked_for_org(m, slug)}
             raw = sorted(entitled & prev) if prev else []
     return modules_for_org(raw, org_id=slug)

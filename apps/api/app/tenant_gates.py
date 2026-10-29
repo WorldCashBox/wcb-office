@@ -39,6 +39,8 @@ def module_blocked_for_org(module: str, org_id: str | None) -> bool:
     """True if this module must not appear on the given org."""
     mid = (module or "").strip()
     slug = (org_id or "").strip()
+    if mid == "sbis-msa":
+        return slug != "msa-auto"
     if not mid or mid not in WCB_ONLY_MODULES:
         return False
     if slug == "wcb":
@@ -58,6 +60,4 @@ def modules_for_org(modules: list[str] | None, *, org_id: str | None) -> list[st
     slug = (org_id or "").strip()
     if not slug:
         return []
-    if slug == "wcb":
-        return list(raw)
     return [m for m in raw if not module_blocked_for_org(m, slug)]

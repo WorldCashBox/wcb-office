@@ -104,6 +104,15 @@ const NAV: NavItem[] = [
     match: (p) => p.startsWith("/analytics"),
   },
   {
+    id: "sbis-msa",
+    moduleId: "sbis-msa",
+    href: "/sbis-msa",
+    label: "СБИС МСА Авто",
+    icon: IconAnalytics,
+    external: false,
+    match: (p) => p.startsWith("/sbis-msa"),
+  },
+  {
     id: "mailings",
     moduleId: "mailings",
     href: "/mailings",
