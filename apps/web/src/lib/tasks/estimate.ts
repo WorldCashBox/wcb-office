@@ -61,3 +61,12 @@ export function formatEstimate(minutes: number): string {
   }
   return parts.join(" ") || "0м";
 }
+
+/** Подсказка под полем: как сервис понял ввод. */
+export function describeEstimate(raw: string): { ok: boolean; text: string } | null {
+  const parsed = parseEstimate(raw);
+  if (parsed === null) return null;
+  if (parsed === undefined) return { ok: false, text: "Не понял. Примеры: 3д, 2ч 30м, 45м, 1н" };
+  const hours = Math.round((parsed / MIN_PER_HOUR) * 10) / 10;
+  return { ok: true, text: `Понял: ${formatEstimate(parsed)} (${hours} ч работы, день = 8 ч). Дедлайн ставится отдельно в «Срок»` };
+}

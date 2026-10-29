@@ -1,6 +1,6 @@
 "use client";
 
-import { formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
+import { describeEstimate, formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Select } from "@/components/Select";
 import {
@@ -269,6 +269,14 @@ export function CreateCardModal() {
                   aria-invalid={parsedEstimate === undefined}
                   autoComplete="off"
                 />
+                {(() => {
+                  const hint = describeEstimate(estimateText);
+                  return hint ? (
+                    <small className={hint.ok ? "board-muted" : "board-field__error"} role="status">
+                      {hint.text}
+                    </small>
+                  ) : null;
+                    })()}
               </label>
             ) : null}
             {!isMeeting ? (

@@ -6682,6 +6682,9 @@ html[data-theme="dark"] .audit-pill--reveal {
   min-width: 0;
 }
 
+.board-field small { display: block; margin-top: 4px; font-size: 12px; line-height: 1.3; }
+.board-field__error { color: var(--danger, #c0392b); }
+
 .board-muted {
   font-size: 0.72rem;
   color: var(--muted);
