@@ -1,5 +1,6 @@
 "use client";
 
+import { formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useBoard } from "./BoardProvider";
 import { CardComments } from "./CardComments";
@@ -71,6 +72,7 @@ export function CardModal() {
   const [desc, setDesc] = useState("");
   const [priority, setPriority] = useState<Priority>(PRIORITY_DEFAULT);
   const [dueDate, setDueDate] = useState("");
+  const [estimateText, setEstimateText] = useState("");
   const [kind, setKind] = useState<CardKind>("task");
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("11:00");
@@ -112,6 +114,7 @@ export function CardModal() {
     setDesc(found.card.description ?? "");
     setPriority(found.card.priority);
     setDueDate(found.card.dueDate ?? "");
+    setEstimateText(found.card.estimateMin ? formatEstimate(found.card.estimateMin) : "");
     setKind(found.card.kind ?? "task");
     const fromUtc = found.card.startsAt ? utcIsoToLocalParts(found.card.startsAt) : null;
     const endUtc = found.card.endsAt ? utcIsoToLocalParts(found.card.endsAt) : null;
@@ -205,6 +208,18 @@ export function CardModal() {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
     setTab((prev) => (prev === "details" ? "discussion" : "details"));
+  }
+
+  function saveEstimate() {
+    if (!found) return;
+    const next = parseEstimate(estimateText);
+    if (next === undefined) {
+      // не разобрали — вернуть сохранённое значение
+      setEstimateText(found.card.estimateMin ? formatEstimate(found.card.estimateMin) : "");
+      return;
+    }
+    setEstimateText(next ? formatEstimate(next) : "");
+    if (next !== (found.card.estimateMin ?? null)) void persist({ estimateMin: next });
   }
 
   function meetingPatch(nextDue: string, nextStart: string, nextEnd: string) {
@@ -497,6 +512,23 @@ export function CardModal() {
                     }}
                   />
                 </label>
+                {!isMeeting && (
+                  <label className="board-field">
+                    <span>Оценка</span>
+                    <input
+                      className="input"
+                      value={estimateText}
+                      onChange={(e) => setEstimateText(e.target.value)}
+                      onBlur={saveEstimate}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                      }}
+                      placeholder="3д, 2ч 30м, 45м"
+                      aria-invalid={parseEstimate(estimateText) === undefined}
+                      autoComplete="off"
+                    />
+                  </label>
+                )}
               </div>
 
               {isMeeting ? (

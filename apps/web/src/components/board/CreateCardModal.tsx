@@ -1,5 +1,6 @@
 "use client";
 
+import { formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Select } from "@/components/Select";
 import {
@@ -41,6 +42,9 @@ export function CreateCardModal() {
   const [title, setTitle] = useState("");
   const [desc, setDesc] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [estimateText, setEstimateText] = useState("");
+  const parsedEstimate = parseEstimate(estimateText);
+  const estimate = parsedEstimate ?? null;
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("11:00");
   const [durationMin, setDurationMin] = useState(String(DEFAULT_MEETING_DURATION_MIN));
@@ -62,6 +66,7 @@ export function CreateCardModal() {
 
     setTitle("");
     setDesc("");
+    setEstimateText("");
     setDueDate(createIntent.dueDate ?? (createIntent.kind === "meeting" ? toIsoDate(new Date()) : ""));
     setStartTime("10:00");
     const end = endFromStartAndDuration("10:00", DEFAULT_MEETING_DURATION_MIN) ?? "11:00";
@@ -175,6 +180,7 @@ export function CreateCardModal() {
         title: t,
         description: desc.trim() || null,
         dueDate: dueDate || null,
+        estimateMin: isMeeting ? null : estimate,
         startTime: isMeeting ? startTime : null,
         endTime: isMeeting ? endTime : null,
         startsAt: isMeeting && dueDate ? localPartsToUtcIso(dueDate, startTime) : null,
@@ -252,6 +258,19 @@ export function CreateCardModal() {
                 required={isMeeting}
               />
             </label>
+            {!isMeeting ? (
+              <label className="board-field">
+                <span>Оценка</span>
+                <input
+                  className="input"
+                  value={estimateText}
+                  onChange={(e) => setEstimateText(e.target.value)}
+                  placeholder="3д, 2ч 30м, 45м"
+                  aria-invalid={parsedEstimate === undefined}
+                  autoComplete="off"
+                />
+              </label>
+            ) : null}
             {!isMeeting ? (
               <label className="board-field">
                 <span>Приоритет</span>

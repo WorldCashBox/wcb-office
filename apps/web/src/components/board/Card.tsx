@@ -1,5 +1,6 @@
 "use client";
 
+import { formatEstimate } from "@/lib/tasks/estimate";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -132,6 +133,11 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
           <div className="board-card__meta-left">
             {dueLabel ? (
               <span className={cn("board-due", due && `is-${due}`)}>{dueLabel}</span>
+            ) : null}
+            {card.estimateMin ? (
+              <span className="board-muted" title="Оценка">
+                {formatEstimate(card.estimateMin)}
+              </span>
             ) : null}
             {total > 0 ? (
               <span className="board-muted">

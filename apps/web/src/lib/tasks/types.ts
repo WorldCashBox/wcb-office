@@ -78,6 +78,8 @@ export type CardData = {
   description: string | null;
   priority: Priority;
   dueDate: string | null;
+  /** Оценка в минутах (ввод «3д 2ч», день = 8 ч) */
+  estimateMin: number | null;
   kind: CardKind;
   startTime: string | null;
   endTime: string | null;

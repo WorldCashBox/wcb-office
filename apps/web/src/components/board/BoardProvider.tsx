@@ -58,6 +58,7 @@ type CardPatch = Partial<
     | "description"
     | "priority"
     | "dueDate"
+    | "estimateMin"
     | "projectId"
     | "projectIds"
     | "kind"
@@ -79,6 +80,7 @@ export type CreateCardInput = {
   title: string;
   description?: string | null;
   dueDate?: string | null;
+  estimateMin?: number | null;
   startTime?: string | null;
   endTime?: string | null;
   startsAt?: string | null;
@@ -1013,6 +1015,7 @@ export function BoardProvider({
         const patch: CardPatch = {};
         if (input.description !== undefined) patch.description = input.description;
         if (input.dueDate !== undefined) patch.dueDate = input.dueDate;
+        if (input.estimateMin !== undefined) patch.estimateMin = input.estimateMin;
         if (input.priority !== undefined) patch.priority = input.priority;
         if (input.tagIds !== undefined) patch.tagIds = input.tagIds;
         if (input.customFieldValues !== undefined) patch.customFieldValues = input.customFieldValues;
