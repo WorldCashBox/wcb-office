@@ -19,11 +19,11 @@ export default function SbisMsaPage() {
         allowed === null ? <p role="status">Проверяем доступ…</p> :
           !allowed ? <p>Нет доступа к аналитике МСА Авто.</p> :
             <iframe
+              className="sbis-report-frame"
               title="Аналитика продаж МСА Авто"
               src="/api/v1/sbis-msa/report"
               sandbox="allow-scripts allow-downloads"
               referrerPolicy="no-referrer"
-              style={{ width: "100%", height: "calc(100dvh - 130px)", minHeight: 480, border: 0 }}
             />}
     </Shell>
   );

@@ -67,6 +67,39 @@ html[data-theme="dark"] {
 /* Shared shell/topbar/sidebar/brand-lockup: @wcb/ui shell.css */
 
 /* Domain content width overrides (Office screens) */
+.shell:has(.sbis-report-frame) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.shell:has(.sbis-report-frame) .shell-body {
+  height: 100dvh;
+  min-height: 0;
+}
+
+.shell:has(.sbis-report-frame) .topbar {
+  flex-shrink: 0;
+}
+
+.main:has(.sbis-report-frame) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sbis-report-frame {
+  display: block;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border: 0;
+}
+
 .main:has(.an) {
   width: 100%;
   max-width: none;
