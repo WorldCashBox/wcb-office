@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug, require_roles
 from app.fio import apply_fio, format_fio
-from app.models import Organization, OrganizationMembership, User, UserRole
+from app.models import Organization, OrganizationMembership, Session, User, UserRole
 from app.roles import ASSIGNABLE_ROLES, is_admin_user_role
 from app.schemas import UserOut
 from app.security import hash_password
@@ -426,7 +426,32 @@ async def delete_user(
     user = await _user_in_org(db, user_id, org_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    user.deleted_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    user.deleted_at = now
+    # Удалённый не должен оставаться участником организации и держать сессии.
+    org = await _org_by_slug(db, org_id)
+    if org is not None:
+        memberships = (
+            await db.execute(
+                select(OrganizationMembership).where(
+                    OrganizationMembership.organization_id == org.id,
+                    OrganizationMembership.user_id == user.id,
+                    OrganizationMembership.status == "active",
+                )
+            )
+        ).scalars().all()
+        for membership in memberships:
+            membership.status = "revoked"
+            membership.revoked_at = now
+    sessions = (
+        await db.execute(
+            select(Session).where(Session.user_id == user.id, Session.status == "active")
+        )
+    ).scalars().all()
+    for sess in sessions:
+        sess.status = "revoked"
+        sess.revoked_at = now
+        sess.revoke_reason = "account deleted"
     await audit_svc.record(
         db,
         action="delete",
