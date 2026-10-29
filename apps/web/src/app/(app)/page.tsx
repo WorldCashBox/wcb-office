@@ -15,6 +15,7 @@ const LOCAL_MODULES: Record<string, string> = {
   analytics: "/analytics",
   mailings: "/mailings",
   board: "/tasks",
+  "sbis-msa": "/sbis-msa",
 };
 
 /** Nav/ops paths that must not surface for non-wcb orgs (even via «Недавнее»). */

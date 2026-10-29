@@ -20,7 +20,7 @@ from app.tenant_gates import modules_for_org
 
 def test_report_live_access_and_revocation(tmp_path):
     report = tmp_path / "index.html"
-    report.write_text("<!doctype html><title>Private report</title>", encoding="utf-8")
+    report.write_text('<!doctype html><title>Private report</title><nav id="nav"></nav>', encoding="utf-8")
     app = FastAPI()
     app.include_router(router)
     client = TestClient(app)
@@ -41,6 +41,8 @@ def test_report_live_access_and_revocation(tmp_path):
         response = client.get("/sbis-msa/report")
         assert response.status_code == 200
         assert "no-store" in response.headers["cache-control"]
+        assert 'href="/" target="_top"' in response.text
+        assert 'target="_blank"' not in response.text
         # Same session, last grant removed: stale modules must not restore access.
         grants_result.scalars.return_value.all.return_value = []
         assert client.get("/sbis-msa/report").status_code == 403
@@ -59,6 +61,8 @@ def test_report_live_access_and_revocation(tmp_path):
         membership_result.one_or_none.return_value = None
         assert client.get("/sbis-msa/report").status_code == 403
         membership_result.one_or_none.return_value = (org, member)
+        report.write_text("<html>Changed report structure</html>", encoding="utf-8")
+        assert client.get("/sbis-msa/report").status_code == 503
         report.unlink()
         assert client.get("/sbis-msa/report").status_code == 503
 

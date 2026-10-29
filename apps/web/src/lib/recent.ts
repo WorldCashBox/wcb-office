@@ -24,7 +24,11 @@ export function readRecent(): RecentItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as RecentItem[];
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((r) => r && typeof r.href === "string" && typeof r.label === "string");
+    return parsed
+      .filter((r) => r && typeof r.href === "string" && typeof r.label === "string")
+      .map((r) => r.id === "sbis-msa"
+        ? { ...r, label: "Аналитика СБИС", href: "/sbis-msa", external: false }
+        : r);
   } catch {
     return [];
   }

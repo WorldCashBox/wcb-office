@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -23,9 +23,21 @@ async def report(
     path = Path(settings.sbis_msa_report_path)
     if not settings.sbis_msa_report_path or not path.is_file():
         raise HTTPException(status_code=503, detail="Report unavailable")
-    return FileResponse(
-        path,
-        media_type="text/html",
+    # Add Office navigation at delivery time so scheduled report rebuilds keep it.
+    html = path.read_text(encoding="utf-8")
+    marker = '<nav id="nav"></nav>'
+    if html.count(marker) != 1:
+        raise HTTPException(status_code=503, detail="Report navigation unavailable")
+    back = (
+        '<a class="nav" href="/" target="_top" '
+        'style="text-decoration:none" aria-label="В офис">'
+        '<svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg>'
+        'В офис</a>'
+    )
+    html = html.replace(marker, marker + back)
+    html = html.replace("<title>Аналитика воронки продаж</title>", "<title>Аналитика СБИС</title>")
+    return HTMLResponse(
+        html,
         headers={
             "Cache-Control": "no-store, private",
             "X-Robots-Tag": "noindex, nofollow",
