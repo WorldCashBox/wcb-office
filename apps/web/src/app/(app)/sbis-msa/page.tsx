@@ -14,7 +14,7 @@ export default function SbisMsaPage() {
   }, []);
 
   return (
-    <Shell title="СБИС МСА Авто">
+    <Shell title="Аналитика СБИС">
       {failed ? <p role="alert">Не удалось проверить доступ. Обновите страницу.</p> :
         allowed === null ? <p role="status">Проверяем доступ…</p> :
           !allowed ? <p>Нет доступа к аналитике МСА Авто.</p> :

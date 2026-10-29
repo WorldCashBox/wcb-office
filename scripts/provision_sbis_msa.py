@@ -39,7 +39,7 @@ async def run():
         if user.org_id == org.slug:
             user.role = "admin"
         if await db.get(Capability, "sbis-msa") is None:
-            db.add(Capability(key="sbis-msa", kind="module", title="СБИС МСА Авто", description="Аналитика продаж МСА Авто", meta={}))
+            db.add(Capability(key="sbis-msa", kind="module", title="Аналитика СБИС", description="Аналитика продаж МСА Авто", meta={}))
         await db.flush()
         await put_override(db, org.id, "sbis-msa", value_json={"enabled": True})
         await dual_write_user_modules(db, org)

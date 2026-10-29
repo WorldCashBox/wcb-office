@@ -1,6 +1,6 @@
 modules:
   - id: sbis-msa
-    name: СБИС МСА Авто
+    name: Аналитика СБИС
     sku: internal
     base_url: https://office.worldcashbox.ru/sbis-msa
     menu_path: /sbis-msa

@@ -37,7 +37,7 @@ MODULE_LABELS = {
     "sites": "Sites",
     "chat": "Чаты с сайта",
     "deals": "Сделки",
-    "sbis-msa": "СБИС МСА Авто",
+    "sbis-msa": "Аналитика СБИС",
 }
 
 
