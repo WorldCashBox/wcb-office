@@ -135,7 +135,7 @@ const NAV: NavItem[] = [
     id: "content",
     moduleId: "content",
     href: "https://hub.worldcashbox.ru",
-    label: "Pulse",
+    label: "Пульс",
     icon: IconContent,
     external: true,
   },
