@@ -30,11 +30,11 @@ modules:
     menu_path: /tasks
     description: Задачи команды — план, доска, итог
   - id: content
-    name: Контент
+    name: Pulse
     sku: internal_only
     base_url: https://hub.worldcashbox.ru
     menu_path: /
-    description: Content Hub — конвейер публикаций
+    description: WCB Pulse — создание и публикация контента
   - id: sites
     name: Sites
     sku: sellable

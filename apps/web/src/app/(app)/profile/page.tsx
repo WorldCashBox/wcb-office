@@ -12,7 +12,7 @@ const MODULE_LABEL: Record<string, string> = {
   analytics: "Аналитика",
   mailings: "Рассылки",
   board: "Задачи",
-  content: "Контент",
+  content: "Pulse",
   sites: "Sites",
   chat: "Чаты с сайта",
   deals: "Сделки",
