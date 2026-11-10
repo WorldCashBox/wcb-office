@@ -1,103 +1,76 @@
 #!/usr/bin/env bash
+# Installs a prebuilt Office release on the production server (Timeweb).
+# Called by .github/workflows/deploy.yml after the release tarball is uploaded.
+# The web build happens in GitHub Actions, not here: npm/Google Fonts are unreliable from this server.
+#
+# First install (manual): create /opt/wcb-office/.env (mode 600) with random secrets, then run this script.
 set -euo pipefail
+
 APP="${APP_DIR:-/opt/wcb-office}"
+RELEASE="${RELEASE_TARBALL:-/root/office-release.tgz}"
+BACKUPS=/root/backups/office
+
 cd "$APP"
+[[ -f .env ]] || { echo ".env missing in $APP" >&2; exit 1; }
+[[ -f "$RELEASE" ]] || { echo "release tarball $RELEASE missing" >&2; exit 1; }
 
-export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -i /root/.ssh/github_office -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new}"
+set -a
+# shellcheck disable=SC1091
+. ./.env
+set +a
 
-if [[ -d .git ]]; then
-  echo "==> Pull latest"
-  git fetch origin main
-  git reset --hard origin/main
-fi
-
-# Generate secrets if missing
-if [[ ! -f .env ]]; then
-  PGPW=$(openssl rand -hex 24)
-  JWT=$(openssl rand -hex 32)
-  ENC=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-  cat > .env <<EOF
-APP_ENV=production
-SECRET_KEY=$(openssl rand -hex 32)
-OFFICE_JWT_SECRET=${JWT}
-ENCRYPTION_KEY=${ENC}
-POSTGRES_PASSWORD=${PGPW}
-DATABASE_URL=postgresql+asyncpg://office:${PGPW}@127.0.0.1:5433/wcb_office
-COOKIE_DOMAIN=.worldcashbox.ru
-COOKIE_SECURE=true
-PUBLIC_URL=https://office.worldcashbox.ru
-ACCESS_TOKEN_EXPIRE_MINUTES=60
-REFRESH_TOKEN_EXPIRE_DAYS=7
-SEED_ADMIN_EMAIL=admin@worldcashbox.ru
-SEED_ADMIN_PASSWORD=$(openssl rand -hex 12)
-TENANT_MODULES_PATH=tenants/wcb/modules.yaml
-CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://tasks.worldcashbox.ru,https://chat.worldcashbox.ru
-FILES_UPLOAD_DIR=/var/lib/wcb-office/uploads
-EOF
-  chmod 600 .env
-  echo "Wrote .env — store OFFICE_JWT_SECRET and SEED_ADMIN_PASSWORD from the file (not printed)."
-fi
-
-# Durable upload dir for KB file blobs (outside git reset --hard)
-UPLOAD_DIR="${FILES_UPLOAD_DIR:-/var/lib/wcb-office/uploads}"
-mkdir -p "$UPLOAD_DIR"
-if ! grep -q '^FILES_UPLOAD_DIR=' .env 2>/dev/null; then
-  echo "FILES_UPLOAD_DIR=${UPLOAD_DIR}" >> .env
-fi
-
+echo "==> Database up"
 docker compose up -d postgres
-sleep 3
+for _ in $(seq 1 30); do
+  docker compose exec -T postgres pg_isready -U office -d wcb_office >/dev/null 2>&1 && break
+  sleep 2
+done
 
-python3 -m venv .venv
+echo "==> Backup before change (same disk: protects from a bad release, not from losing the server)"
+mkdir -p "$BACKUPS"
+chmod 700 "$BACKUPS"
+docker compose exec -T postgres pg_dump -U office -Fc wcb_office > "$BACKUPS/wcb_office-$(date +%Y%m%dT%H%M%S).dump"
+find "$BACKUPS" -name '*.dump' -type f | sort | head -n -14 | xargs -r rm -f
+
+echo "==> Unpack release"
+tar -xzf "$RELEASE" -C "$APP"
+
+echo "==> Python dependencies"
+[[ -d .venv ]] || python3 -m venv .venv
 # shellcheck disable=SC1091
 . .venv/bin/activate
 pip install -q -r requirements.txt
 export PYTHONPATH=apps/api
 
-# Schema via Alembic only. Refuses unversioned non-empty DB (stamp after backup first).
 echo "==> Alembic upgrade"
 python scripts/migrations.py upgrade
-
 echo "==> Seed (data only)"
 python scripts/seed.py
-
 echo "==> Control-plane backfill"
 python scripts/backfill_control_plane.py
 
-# Restart API only after successful migration+seed so a failed migration keeps the old process.
-pm2 delete wcb-office-api 2>/dev/null || true
-pm2 start /opt/wcb-office/.venv/bin/uvicorn --name wcb-office-api --cwd /opt/wcb-office --interpreter none -- \
-  app.main:app --host 0.0.0.0 --port 8020
+echo "==> Web runtime dependencies"
+(cd apps/web && npm ci --omit=dev --no-audit --no-fund)
 
-# Web (port 3030 — 3010 CRM, 3011 excel-alina, 3020 folio-one)
-cd apps/web
-npm ci || npm install
-npm run build
-pm2 delete wcb-office-web 2>/dev/null || true
-pm2 start npm --name wcb-office-web --cwd /opt/wcb-office/apps/web -- start
-cd "$APP"
-pm2 save
-echo "Office deployed (api :8020, web :3030) @ $(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
+echo "==> Restart"
+pm2 describe wcb-office-api >/dev/null 2>&1 && pm2 delete wcb-office-api
+pm2 start "$APP/.venv/bin/uvicorn" --name wcb-office-api --cwd "$APP" --interpreter none -- \
+  app.main:app --host 127.0.0.1 --port 8020 --app-dir apps/api
+pm2 describe wcb-office-web >/dev/null 2>&1 && pm2 delete wcb-office-web
+pm2 start apps/web/node_modules/.bin/next --name wcb-office-web --cwd "$APP/apps/web" --interpreter none -- \
+  start -p 3030 -H 127.0.0.1
+pm2 save >/dev/null
 
-# Bitrix partner-leads claimer (optional — needs credentials.local.json + storage_state)
-BOT_DIR="$APP/bots/bitrix-partner-leads"
-if [[ -f "$BOT_DIR/credentials.local.json" ]]; then
-  echo "==> Partner-leads claimer"
-  python3 -m venv "$BOT_DIR/.venv"
-  # shellcheck disable=SC1091
-  . "$BOT_DIR/.venv/bin/activate"
-  pip install -q -r "$BOT_DIR/requirements.txt"
-  python -m playwright install --with-deps chromium || python -m playwright install chromium
-  deactivate || true
-  cp "$BOT_DIR/wcb-bitrix-partner-claimer.service" /etc/systemd/system/wcb-bitrix-partner-claimer.service
-  systemctl daemon-reload
-  if [[ -f "$BOT_DIR/storage_state.local.json" ]]; then
-    systemctl enable wcb-bitrix-partner-claimer
-    systemctl restart wcb-bitrix-partner-claimer
-    echo "Claimer restarted"
-  else
-    echo "Claimer: credentials ok, but no storage_state.local.json — run login_save.py then systemctl start wcb-bitrix-partner-claimer"
+echo "==> Health"
+for _ in $(seq 1 30); do
+  if curl -fsS http://127.0.0.1:8020/api/v1/health >/dev/null 2>&1 \
+     && curl -fsS -o /dev/null http://127.0.0.1:3030/login; then
+    echo "Office deployed: api :8020, web :3030"
+    rm -f "$RELEASE"
+    exit 0
   fi
-else
-  echo "Claimer skipped (no $BOT_DIR/credentials.local.json)"
-fi
+  sleep 2
+done
+echo "Office did not become healthy; previous DB dump is in $BACKUPS" >&2
+pm2 logs wcb-office-api --lines 30 --nostream >&2 || true
+exit 1

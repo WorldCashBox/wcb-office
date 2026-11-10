@@ -7,25 +7,58 @@ on:
 
 concurrency:
   group: deploy-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.2.0
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
         with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          script_stop: true
-          command_timeout: 20m
-          script: |
-            set -euo pipefail
-            export APP_DIR=/opt/wcb-office
-            export GIT_SSH_COMMAND='ssh -i /root/.ssh/github_office -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'
-            cd "$APP_DIR"
-            git fetch origin main
-            git reset --hard origin/main
-            bash "$APP_DIR/deploy/server-deploy.sh"
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      # The server cannot reach npm/Google Fonts reliably, so the web is built here.
+      - name: Build web
+        working-directory: apps/web
+        env:
+          OFFICE_API_URL: http://127.0.0.1:8020
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package release
+        run: |
+          tar --exclude=.git --exclude=apps/web/node_modules --exclude='__pycache__' \
+            -czf "$RUNNER_TEMP/office-release.tgz" .
+
+      - name: Upload and install on server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          OPTS="-i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o ConnectTimeout=30"
+          scp $OPTS "$RUNNER_TEMP/office-release.tgz" "$DEPLOY_USER@$DEPLOY_HOST:/root/office-release.tgz"
+          ssh $OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
+            'tar -xzf /root/office-release.tgz -C /opt/wcb-office deploy/server-deploy.sh && bash /opt/wcb-office/deploy/server-deploy.sh'
+
+      - name: Check from outside
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 10); do
+            if curl -fsS https://office.worldcashbox.ru/api/v1/health | grep -q '"ok":true'; then
+              echo "Office answers"; exit 0
+            fi
+            sleep 6
+          done
+          echo "Office does not answer after deploy" >&2
+          exit 1
