@@ -33,7 +33,7 @@ docker compose exec -T postgres pg_dump -U office -Fc wcb_office > "$BACKUPS/wcb
 find "$BACKUPS" -name '*.dump' -type f | sort | head -n -14 | xargs -r rm -f
 
 echo "==> Unpack release"
-tar -xzf "$RELEASE" -C "$APP"
+tar -xzf "$RELEASE" --no-same-owner -C "$APP"
 
 echo "==> Python dependencies"
 [[ -d .venv ]] || python3 -m venv .venv

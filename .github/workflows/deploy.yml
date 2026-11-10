@@ -49,7 +49,7 @@ jobs:
           OPTS="-i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o ConnectTimeout=30"
           scp $OPTS "$RUNNER_TEMP/office-release.tgz" "$DEPLOY_USER@$DEPLOY_HOST:/root/office-release.tgz"
           ssh $OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-            'tar -xzf /root/office-release.tgz -C /opt/wcb-office deploy/server-deploy.sh && bash /opt/wcb-office/deploy/server-deploy.sh'
+            'tar -xzf /root/office-release.tgz --no-same-owner -C /opt/wcb-office ./deploy/server-deploy.sh && bash /opt/wcb-office/deploy/server-deploy.sh'
 
       - name: Check from outside
         run: |
