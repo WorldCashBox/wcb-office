@@ -10,6 +10,16 @@ APP="${APP_DIR:-/opt/wcb-office}"
 RELEASE="${RELEASE_TARBALL:-/root/office-release.tgz}"
 BACKUPS=/root/backups/office
 
+# The deploy itself runs as root (Docker, DB dump, migrations). The application does not:
+# api and web run in the PM2 of a separate system user that can read the code and .env
+# but can write only to uploads and the Next cache.
+RUN_USER="${OFFICE_RUN_USER:-wcb-office}"
+PM2_BASE="/var/lib/wcb-pm2/$RUN_USER"
+app_pm2() {
+  # cd /: the user has no access to /root, PM2 fails there with "spawn EACCES".
+  (cd / && runuser -u "$RUN_USER" -- env HOME="$PM2_BASE" PM2_HOME="$PM2_BASE/.pm2"     PATH=/usr/local/bin:/usr/bin:/bin pm2 "$@")
+}
+
 cd "$APP"
 [[ -f .env ]] || { echo ".env missing in $APP" >&2; exit 1; }
 [[ -f "$RELEASE" ]] || { echo "release tarball $RELEASE missing" >&2; exit 1; }
@@ -52,14 +62,24 @@ python scripts/backfill_control_plane.py
 echo "==> Web runtime dependencies"
 (cd apps/web && npm ci --omit=dev --no-audit --no-fund)
 
-echo "==> Restart"
-pm2 describe wcb-office-api >/dev/null 2>&1 && pm2 delete wcb-office-api
-pm2 start "$APP/.venv/bin/uvicorn" --name wcb-office-api --cwd "$APP" --interpreter none -- \
-  app.main:app --host 127.0.0.1 --port 8020 --app-dir apps/api
-pm2 describe wcb-office-web >/dev/null 2>&1 && pm2 delete wcb-office-web
-pm2 start apps/web/node_modules/.bin/next --name wcb-office-web --cwd "$APP/apps/web" --interpreter none -- \
-  start -p 3030 -H 127.0.0.1
-pm2 save >/dev/null
+echo "==> Runtime user and permissions"
+id "$RUN_USER" >/dev/null 2>&1 || useradd --system --home-dir "$PM2_BASE" --shell /usr/sbin/nologin "$RUN_USER"
+install -d -m 700 -o "$RUN_USER" -g "$RUN_USER" "$PM2_BASE"
+UPLOADS="${FILES_UPLOAD_DIR:-$APP/data/uploads}"
+[[ "$UPLOADS" == /* ]] || UPLOADS="$APP/$UPLOADS"
+mkdir -p "$UPLOADS" "$APP/apps/web/.next/cache"
+chown -R "$RUN_USER:$RUN_USER" "$UPLOADS" "$APP/apps/web/.next/cache"
+chown "root:$RUN_USER" "$APP/.env"
+chmod 640 "$APP/.env"
+
+echo "==> Restart (as $RUN_USER)"
+# The environment exported from .env above is passed through to the processes.
+app_pm2 describe wcb-office-api >/dev/null 2>&1 && app_pm2 delete wcb-office-api >/dev/null
+app_pm2 start "$APP/.venv/bin/uvicorn" --name wcb-office-api --cwd "$APP" --interpreter none --   app.main:app --host 127.0.0.1 --port 8020 --app-dir apps/api >/dev/null
+app_pm2 describe wcb-office-web >/dev/null 2>&1 && app_pm2 delete wcb-office-web >/dev/null
+app_pm2 start "$APP/apps/web/node_modules/.bin/next" --name wcb-office-web --cwd "$APP/apps/web" --interpreter none --   start -p 3030 -H 127.0.0.1 >/dev/null
+app_pm2 save >/dev/null
+systemctl is-enabled "pm2-$RUN_USER" >/dev/null 2>&1   || echo "WARNING: systemd unit pm2-$RUN_USER is not enabled; Office will not start after a reboot" >&2
 
 echo "==> Health"
 for _ in $(seq 1 30); do
@@ -72,5 +92,5 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 echo "Office did not become healthy; previous DB dump is in $BACKUPS" >&2
-pm2 logs wcb-office-api --lines 30 --nostream >&2 || true
+app_pm2 logs wcb-office-api --lines 30 --nostream >&2 || true
 exit 1
