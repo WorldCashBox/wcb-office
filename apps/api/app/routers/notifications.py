@@ -280,3 +280,12 @@ async def create_notification(
     if sa_inspect(row).persistent:  # Notify-owned rows are transient
         await db.refresh(row)
     return NotificationOut(**notif_svc.to_out(row))
+
+
+from fastapi import Request
+from app.services.hub_notifications import receive_hub_event
+
+
+@router.post("/hub-events")
+async def hub_events(request: Request, db: AsyncSession = Depends(get_db)):
+    return await receive_hub_event(request, db)

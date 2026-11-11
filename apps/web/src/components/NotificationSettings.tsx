@@ -10,6 +10,8 @@ type Threshold = { key: ThresholdKey; label: string; unit: string };
 type KindMeta = { id: string; label: string; admin?: boolean; threshold?: Threshold };
 
 const KINDS: KindMeta[] = [
+  { id: "hub_connections", label: "Pulse: ошибки подключения и восстановление связи" },
+  { id: "hub_service", label: "Pulse: сбои сервиса и задержки" },
   { id: "task_overdue", label: "Просроченные задачи" },
   { id: "task_events", label: "Назначения, комментарии и упоминания в задачах" },
   {
@@ -55,6 +57,8 @@ const ATTENTION: { id: keyof AttentionPrefs; label: string }[] = [
 export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [savedMessage, setSavedMessage] = useState("");
 
   useEffect(() => {
     api<NotificationPrefs>("/api/v1/notifications/preferences")
@@ -64,21 +68,24 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
 
   async function save(patch: Record<string, unknown>) {
     setError("");
+    setSaving(true);
+    setSavedMessage("");
     try {
       const next = await api<NotificationPrefs>("/api/v1/notifications/preferences", {
         method: "PUT",
         body: JSON.stringify(patch),
       });
       setPrefs(next);
+      setSavedMessage("Настройки сохранены");
       window.dispatchEvent(new Event("office-notif-prefs"));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось сохранить");
-    }
+      setError("Не удалось сохранить настройки. Изменение не применено. Попробуйте ещё раз.");
+    } finally { setSaving(false); }
   }
 
   async function toggleAttention(id: keyof AttentionPrefs, value: boolean) {
     if (id === "desktop" && value && !(await requestDesktopPermission())) {
-      setError("Браузер не разрешил системные уведомления — включите их в настройках сайта.");
+      setError("Браузер не разрешил системные уведомления. Включите их в настройках сайта.");
       return;
     }
     void save({ attention: { [id]: value } });
@@ -105,13 +112,15 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
           </h2>
         </div>
 
-        <div className="notifset">
+        <div className="notifset" aria-busy={saving}>
+          {(saving || savedMessage) && <p role="status">{saving ? "Сохраняем…" : savedMessage}</p>}
           <h3 className="notifset__h">Как привлекать внимание</h3>
           {ATTENTION.map((a) => (
             <div key={a.id} className="notifset__item">
               <label className="notifset__row">
                 {a.label}
                 <input
+                  disabled={saving}
                   type="checkbox"
                   role="switch"
                   className="switch"
@@ -135,18 +144,22 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
                 <label className="notifset__row">
                   {k.label}
                   <input
-                    type="checkbox"
+                    disabled={saving}
+                  type="checkbox"
                     role="switch"
                     className="switch"
                     checked={cfg.enabled}
                     onChange={(e) => void save({ kinds: { [k.id]: { enabled: e.target.checked } } })}
                   />
                 </label>
+                {k.id === "hub_connections" && <p className="empty-hint">Для организаций, где у вас есть доступ к Pulse. Уведомления придут в Office и подключённые вами каналы, например Telegram.</p>}
+                {k.id === "hub_service" && <p className="empty-hint">Сбои сервиса, задержки ваших публикаций и восстановление проверок. Доставка в Office и подключённые вами каналы.</p>}
                 {t && cfg.enabled ? (
                   <label className="notifset__threshold">
                     {t.label}
                     <input
-                      type="number"
+                      disabled={saving}
+                    type="number"
                       className="input"
                       min={1}
                       defaultValue={cfg[t.key]}
