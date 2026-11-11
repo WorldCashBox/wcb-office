@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: office
       # Dev default only; server-deploy.sh writes a random POSTGRES_PASSWORD into .env on first install.
