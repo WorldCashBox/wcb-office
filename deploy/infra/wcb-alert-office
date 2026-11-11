@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""wcb-alert-office — доставщик тревог сервера в Office (модуль «Состояние сервера»).
+
+Только стандартная библиотека. Подписывает запрос секретом INFRA_EVENTS_SECRET
+(HMAC-SHA256, producer "infra") и шлёт на Office. Секрет не печатается.
+
+Режимы:
+    wcb-alert-office                    событие wcb-alert (JSON на stdin) -> POST /events
+    wcb-alert-office report [ФАЙЛ]      снимок wcb-watch (по умолчанию
+                                        /var/lib/wcb-watch/report.json) -> POST /report
+
+Настройки читаются из файла окружения /etc/wcb/alert.env (строки KEY=VALUE):
+    INFRA_EVENTS_SECRET   обязателен; тот же, что в .env Office
+    INFRA_URL             необязателен; по умолчанию http://127.0.0.1:8020/api/v1/infra
+Путь к файлу можно переопределить переменной WCB_ALERT_ENV (для проверок).
+
+Код возврата: 0 — Office принял (повтор того же события тоже успех), 1 — ошибка
+(нет секрета, сеть, таймаут, отказ Office), 2 — неверный вызов или ввод.
+"""
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ENV_FILE = os.environ.get("WCB_ALERT_ENV", "/etc/wcb/alert.env")
+DEFAULT_URL = "http://127.0.0.1:8020/api/v1/infra"
+DEFAULT_REPORT = "/var/lib/wcb-watch/report.json"
+TIMEOUT = 5
+MAX_EVENT = 16 * 1024
+MAX_REPORT = 256 * 1024
+
+
+def fail(msg, code=1):
+    print("wcb-alert-office: " + msg, file=sys.stderr)
+    return code
+
+
+def read_env(path):
+    out = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            out[k.strip()] = v
+    return out
+
+
+def sign(secret, timestamp, path, body):
+    msg = ("%s.POST.%s." % (timestamp, path)).encode() + body
+    return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def build_request(base_url, endpoint, secret, body, now=None):
+    url = base_url.rstrip("/") + "/" + endpoint
+    ts = str(int(now if now is not None else time.time()))
+    headers = {
+        "Content-Type": "application/json",
+        "X-Notify-Producer": "infra",
+        "X-Notify-Timestamp": ts,
+        "X-Notify-Signature": sign(secret, ts, urllib.parse.urlparse(url).path, body),
+    }
+    return urllib.request.Request(url, data=body, headers=headers, method="POST")
+
+
+def post(base_url, endpoint, secret, body):
+    req = build_request(base_url, endpoint, secret, body)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            resp.read(4096)
+        return 0
+    except urllib.error.HTTPError as e:
+        return fail("Office ответил HTTP %d" % e.code)
+    except (urllib.error.URLError, OSError) as e:
+        return fail("нет связи с Office: %s" % type(e).__name__)
+
+
+def main(argv):
+    mode = "event"
+    path = DEFAULT_REPORT
+    if argv:
+        if argv[0] == "report" and len(argv) <= 2:
+            mode = "report"
+            if len(argv) == 2:
+                path = argv[1]
+        else:
+            return fail("usage: wcb-alert-office [report [файл]]", 2)
+    try:
+        env = read_env(ENV_FILE)
+    except OSError as e:
+        return fail("не прочитан %s: %s" % (ENV_FILE, type(e).__name__))
+    secret = env.get("INFRA_EVENTS_SECRET", "")
+    if not secret:
+        return fail("в %s нет INFRA_EVENTS_SECRET" % ENV_FILE)
+    limit = MAX_REPORT if mode == "report" else MAX_EVENT
+    try:
+        if mode == "report":
+            with open(path, "rb") as f:
+                body = f.read(limit + 1)
+        else:
+            body = sys.stdin.buffer.read(limit + 1)
+    except OSError as e:
+        return fail("не прочитан ввод: %s" % type(e).__name__)
+    if len(body) > limit:
+        return fail("ввод больше %d байт" % limit, 2)
+    try:
+        if not isinstance(json.loads(body.decode("utf-8")), dict):
+            raise ValueError
+    except ValueError:
+        return fail("ввод не JSON-объект", 2)
+    return post(env.get("INFRA_URL") or DEFAULT_URL, "report" if mode == "report" else "events", secret, body)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
