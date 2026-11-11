@@ -32,10 +32,13 @@ jobs:
 
       - name: Package release
         run: |
-          tar --exclude=.git --exclude=apps/web/node_modules --exclude='__pycache__' \
+          tar --exclude=.git --exclude=apps/web/node_modules --exclude=apps/web/.next/cache --exclude='__pycache__' \
             -czf "$RUNNER_TEMP/office-release.tgz" .
 
-      - name: Upload and install on server
+      # The deploy key has no shell on the server. It is bound to a forced command (deploy/server-deploy-gate.sh)
+      # that takes the release on stdin and starts the installer kept on the server (deploy/server-install.sh).
+      # DEPLOY_USER is wcb-deploy. Nothing from this tarball runs as root.
+      - name: Send release to server and install
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -46,10 +49,9 @@ jobs:
           umask 077
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
-          OPTS="-i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o ConnectTimeout=30"
-          scp $OPTS "$RUNNER_TEMP/office-release.tgz" "$DEPLOY_USER@$DEPLOY_HOST:/root/office-release.tgz"
-          ssh $OPTS "$DEPLOY_USER@$DEPLOY_HOST" \
-            'tar -xzf /root/office-release.tgz --no-same-owner -C /opt/wcb-office ./deploy/server-deploy.sh && bash /opt/wcb-office/deploy/server-deploy.sh'
+          OPTS="-i $RUNNER_TEMP/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=10"
+          ls -l "$RUNNER_TEMP/office-release.tgz"
+          ssh -T $OPTS "$DEPLOY_USER@$DEPLOY_HOST" < "$RUNNER_TEMP/office-release.tgz"
 
       - name: Check from outside
         run: |

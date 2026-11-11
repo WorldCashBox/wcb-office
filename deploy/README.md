@@ -1,27 +1,47 @@
-# Office deploy (ИИ VPS)
+# Office deploy
 
-Host: `155.212.132.213` · `office.worldcashbox.ru`
+Host: `177.203.59.240` (Timeweb) · `office.worldcashbox.ru`
 
 ## Автодеплой (по умолчанию для ship)
 
-Push в `main` → GitHub Actions → SSH → `deploy/server-deploy.sh`  
-(git fetch/reset + venv/pip + **alembic upgrade** + seed + pm2 api/web).
+Push в `main` → GitHub Actions собирает веб → `ssh wcb-deploy@host < office-release.tgz`.
+
+Ключ деплоя на сервере не имеет шелла и не root:
+
+1. Пользователь `wcb-deploy`, ключ в `authorized_keys` с `restrict,command="/usr/local/sbin/wcb-office-deploy-gate"`.
+2. Gate (`deploy/server-deploy-gate.sh`) принимает архив со stdin, проверяет размер и состав, вызывает через `sudo` одну команду без аргументов.
+3. Установщик `/usr/local/sbin/wcb-office-install` (`deploy/server-install.sh`) лежит на сервере и из архива не берётся: дамп базы, копирование кода, зависимости от `wcb-office-build`, миграции/seed/backfill и приложение от `wcb-office`. От root код из архива не выполняется.
+
+Журналы установок: `/var/log/wcb-office-install/`. Дампы перед релизом: `/root/backups/office/`.
+
+### Обновление gate и установщика
+
+Правка `deploy/server-install.sh` или `deploy/server-deploy-gate.sh` в репозитории сервер **не меняет** — деплой печатает WARNING, пока копии расходятся. Администратор (root) обновляет вручную, по процедуре хаба (копия → изменение → проверка → changelog):
+
+```bash
+# на сервере, файлы положить в /root/wcb-office-deploy-src/
+bash /root/wcb-office-deploy-src/office-deploy-setup.sh update
+```
+
+Скрипт настройки: хаб `.worldcash/infra/tools/server/office-deploy-setup.sh`.
+
+`docker-compose.yml` базы установщик не трогает; после его правки: `cd /opt/wcb-office && docker compose up -d postgres` от root.
 
 Политика хаба: `.worldcash/deploy-policy.json` — **ship** (готовая задача → main) vs **park** (уборка/WIP → `wip/…`, не main).
 
 Перед первым деплоем с Alembic на уже живой БД: backup → `scripts/migrations.py check` → `stamp --confirm`. См. [docs/migrations.md](../docs/migrations.md).
 
-Секреты репо `WorldCashBox/wcb-office`: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`.
-
-На VPS для `git pull`: `/root/.ssh/github_office` (deploy key read-only на репо).
+Секреты репо `WorldCashBox/wcb-office`: `DEPLOY_HOST`, `DEPLOY_USER` (= `wcb-deploy`), `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`.
 
 Opt-out ship: «без деплоя» / «не пушить».
 
 ## Ручной fallback
 
+Собрать архив так же, как workflow (шаги Build web и Package release), затем от root на сервере:
+
 ```bash
-ssh -F "…/internal/platform/content-hub/deploy/ssh-config" wcb-hub
-bash /opt/wcb-office/deploy/server-deploy.sh
+install -m 600 -o wcb-deploy office-release.tgz /var/lib/wcb-deploy/incoming/office-release.tgz
+/usr/local/sbin/wcb-office-install
 ```
 
 ## Checklist (первый раз)
