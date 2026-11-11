@@ -306,7 +306,7 @@ export default function ProfilePage() {
           </form>
         </section>
 
-        <NotificationSettings isAdmin={isAdminRole(me.role)} />
+        <NotificationSettings isAdmin={isAdminRole(me.role)} infraAccess={isAdminRole(me.role) && me.org_id === "wcb"} />
         <NotificationChannels />
 
         <section className="profile__section" aria-labelledby="profile-password-title">

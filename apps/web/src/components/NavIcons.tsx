@@ -214,6 +214,16 @@ export function IconAudit(props: IconProps = {}) {
   );
 }
 
+export function IconServer(props: IconProps = {}) {
+  return (
+    <svg {...stroke(props)}>
+      <rect x="4" y="4" width="16" height="6.5" rx="1.8" stroke="currentColor" strokeWidth={sw} />
+      <rect x="4" y="13.5" width="16" height="6.5" rx="1.8" stroke="currentColor" strokeWidth={sw} />
+      <path d="M7.5 7.25h.01M7.5 16.75h.01M11 7.25h5.5M11 16.75h5.5" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function IconFinance(props: IconProps = {}) {
   return (
     <svg {...stroke(props)}>

@@ -7,11 +7,13 @@ import type { AttentionPrefs, KindPrefs, NotificationPrefs } from "@/lib/notific
 
 type ThresholdKey = "days" | "percent" | "floor";
 type Threshold = { key: ThresholdKey; label: string; unit: string };
-type KindMeta = { id: string; label: string; admin?: boolean; threshold?: Threshold };
+type KindMeta = { id: string; label: string; admin?: boolean; infra?: boolean; threshold?: Threshold };
 
 const KINDS: KindMeta[] = [
   { id: "hub_connections", label: "Pulse: ошибки подключения и восстановление связи" },
   { id: "hub_service", label: "Pulse: сбои сервиса и задержки" },
+  { id: "infra_alerts", label: "Сервер: проблемы и восстановление", infra: true },
+  { id: "infra_digest", label: "Сервер: суточная сводка", infra: true },
   { id: "task_overdue", label: "Просроченные задачи" },
   { id: "task_events", label: "Назначения, комментарии и упоминания в задачах" },
   {
@@ -54,7 +56,7 @@ const ATTENTION: { id: keyof AttentionPrefs; label: string }[] = [
   { id: "desktop", label: "Системное уведомление браузера (когда вкладка в фоне)" },
 ];
 
-export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
+export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin: boolean; infraAccess?: boolean }) {
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -101,7 +103,7 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
     );
   }
 
-  const kinds = KINDS.filter((k) => isAdmin || !k.admin);
+  const kinds = KINDS.filter((k) => (isAdmin || !k.admin) && (infraAccess || !k.infra));
 
   return (
     <section className="profile__section" aria-labelledby="profile-notif-title">
@@ -154,6 +156,8 @@ export function NotificationSettings({ isAdmin }: { isAdmin: boolean }) {
                 </label>
                 {k.id === "hub_connections" && <p className="empty-hint">Для организаций, где у вас есть доступ к Pulse. Уведомления придут в Office и подключённые вами каналы, например Telegram.</p>}
                 {k.id === "hub_service" && <p className="empty-hint">Сбои сервиса, задержки ваших публикаций и восстановление проверок. Доставка в Office и подключённые вами каналы.</p>}
+                {k.id === "infra_alerts" && <p className="empty-hint">Предупреждения, критические сбои сервера и их устранение. Приходят в Office и подключённые вами каналы, например Telegram.</p>}
+                {k.id === "infra_digest" && <p className="empty-hint">Раз в сутки: что сервер проверил и что изменилось. По умолчанию выключено.</p>}
                 {t && cfg.enabled ? (
                   <label className="notifset__threshold">
                     {t.label}
