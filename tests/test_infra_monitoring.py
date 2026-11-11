@@ -418,3 +418,42 @@ def test_personal_switch_and_digest_default(env):
 def test_report_does_not_notify(env):
     post(env, REPORT, report())
     assert count(env, Notification) == 0
+
+
+# --- Notify inbox mode (production: NOTIFY_INBOX=true) ------------------------------------
+
+
+def _notify_mode(monkeypatch, send):
+    from app.services import notify_client
+
+    monkeypatch.setattr(settings, "notify_url", "http://127.0.0.1:8060")
+    monkeypatch.setattr(settings, "notify_producer_secret", "s")
+    monkeypatch.setattr(settings, "notify_inbox", True)
+    monkeypatch.setattr(notify_client, "send_event", send)
+
+
+def test_notify_inbox_mode_sends_to_notify_without_local_rows(env, monkeypatch):
+    """Admins with no preference rows get the alert; it lives in Notify, not Office's table."""
+    from unittest.mock import AsyncMock
+
+    send = AsyncMock(return_value={"id": "n1", "created": True})
+    _notify_mode(monkeypatch, send)
+    assert post(env, EVENTS, event(level="crit")).status_code == 200
+    assert count(env, NotificationPreference) == 0
+    assert send.await_count == 3
+    payloads = [c.args[0] for c in send.await_args_list]
+    assert {p["recipients"][0] for p in payloads} == {
+        f"infra-test-{n}@example.com" for n in ("admin", "integrator", "admin2")
+    }
+    p = payloads[0]
+    assert (p["kind"], p["org_id"], p["priority"], p["entity_url"]) == ("office.infra_alerts", "wcb", "high", "/infra")
+    assert count(env, Notification) == 0  # expected: the inbox is owned by Notify
+
+
+def test_notify_failure_keeps_alert_in_office_outbox(env, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    _notify_mode(monkeypatch, AsyncMock(side_effect=RuntimeError("notify down")))
+    assert post(env, EVENTS, event(level="warn")).status_code == 200
+    rows = notifications(env)
+    assert len(rows) == 3 and all(r.forwarded_at is None for r in rows)  # notify_outbox re-sends them
