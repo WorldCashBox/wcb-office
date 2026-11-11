@@ -878,3 +878,34 @@ class OrganizationInvitation(Base):
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class InfraEvent(Base):
+    """Server monitoring fact (wcb-alert). `event_id` is the idempotency key."""
+
+    __tablename__ = "infra_events"
+    __table_args__ = (Index("ix_infra_events_host_ts", "host", "event_ts"),)
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    event_id: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    host: Mapped[str] = mapped_column(String(100), nullable=False)
+    level: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    key: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    event_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class InfraSnapshot(Base):
+    """wcb-watch report.json: latest per host plus bounded history."""
+
+    __tablename__ = "infra_snapshots"
+    __table_args__ = (Index("ix_infra_snapshots_host_received", "host", "received_at"),)
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    host: Mapped[str] = mapped_column(String(100), nullable=False)
+    worst: Mapped[str] = mapped_column(String(10), nullable=False, default="ok")
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    report: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)

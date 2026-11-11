@@ -15,6 +15,9 @@ DEFAULTS: dict[str, Any] = {
     "kinds": {
         "hub_connections": {"enabled": False},
         "hub_service": {"enabled": False},
+        # Server monitoring (WCB admins only): problems/recoveries on, daily digest off.
+        "infra_alerts": {"enabled": True},
+        "infra_digest": {"enabled": False},
         # Beget: only when the balance runs out within N days at the monthly rate.
         "beget_balance": {"enabled": True, "days": 7},
         "beget_quota": {"enabled": True, "percent": 90},

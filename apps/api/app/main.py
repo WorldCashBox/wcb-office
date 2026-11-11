@@ -11,6 +11,7 @@ from app.routers import (
     deals,
     files,
     finance,
+    infra,
     knowledge,
     mailings,
     messages,
@@ -95,6 +96,7 @@ app.include_router(yandex.router, prefix="/api/v1")
 app.include_router(mailings.router, prefix="/api/v1")
 app.include_router(mailings.public_router, prefix="/api/v1")
 app.include_router(audit.router, prefix="/api/v1")
+app.include_router(infra.router, prefix="/api/v1")
 app.include_router(messages.router, prefix="/api/v1")
 app.include_router(messages.events_router, prefix="/api/v1")
 app.include_router(finance.router, prefix="/api/v1")

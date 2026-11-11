@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     # Tasks service -> Office chat events (HMAC-signed POST /messages/events)
     tasks_events_secret: str = ""
     hub_events_secret: str = ""
+    # Server monitoring (wcb-alert deliverer) -> POST /infra/events|report. Empty = intake off.
+    infra_events_secret: str = ""
 
     # Notify service (private, loopback): forwards notifications for Telegram / agents
     notify_url: str = ""
