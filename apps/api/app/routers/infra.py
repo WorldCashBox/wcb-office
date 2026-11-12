@@ -30,6 +30,8 @@ class InfraEventOut(BaseModel):
     key: str
     title: str
     text: str
+    host_label: str | None = None
+    hint: str | None = None
     event_ts: datetime
     received_at: datetime | None = None
 

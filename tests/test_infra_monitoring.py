@@ -74,6 +74,12 @@ def db_url():
     async def create():
         engine = create_async_engine(DISPOSABLE_URL, poolclass=NullPool)
         async with engine.begin() as conn:
+            # a reused disposable DB may hold an older shape of the infra tables
+            await conn.run_sync(
+                lambda c: Base.metadata.drop_all(
+                    c, tables=[InfraEvent.__table__, InfraSnapshot.__table__]
+                )
+            )
             await conn.run_sync(Base.metadata.create_all)
         await engine.dispose()
 
@@ -387,9 +393,9 @@ def test_defaults_infra_alerts_on_digest_off():
 
 
 @pytest.mark.parametrize("level,priority,title", [
-    ("warn", "normal", "Сервер: предупреждение"),
-    ("crit", "high", "Сервер: критично"),
-    ("ok", "normal", "Сервер: восстановлено"),
+    ("warn", "normal", "Сервер: требует внимания"),
+    ("crit", "high", "Сервер: проблема"),
+    ("ok", "normal", "Сервер: снова в порядке"),
 ])
 def test_alert_levels_reach_wcb_admins(env, level, priority, title):
     post(env, EVENTS, event(level=level))
@@ -397,7 +403,7 @@ def test_alert_levels_reach_wcb_admins(env, level, priority, title):
     assert {r.user_id for r in rows} == {env.users["admin"], env.users["integrator"], env.users["admin2"]}
     r = rows[0]
     assert (r.priority, r.title, r.source, r.entity_url, r.org_id) == (priority, title, "infra", "/infra", "wcb")
-    assert r.body.startswith("wcb-1: Диск / заполнен")
+    assert r.body == "Диск / заполнен на 86%"  # no hostname, no raw details
 
 
 def test_personal_switch_and_digest_default(env):
@@ -457,3 +463,43 @@ def test_notify_failure_keeps_alert_in_office_outbox(env, monkeypatch):
     assert post(env, EVENTS, event(level="warn")).status_code == 200
     rows = notifications(env)
     assert len(rows) == 3 and all(r.forwarded_at is None for r in rows)  # notify_outbox re-sends them
+
+
+# --- human fields: host_label, hint, check groups --------------------------------------------
+
+
+def test_new_event_fields_are_stored_and_shape_the_notification(env):
+    ev = event(level="crit", host_label="Сервер WCB", hint="Проверьте бэкап до вечера")
+    assert post(env, EVENTS, ev).status_code == 200
+    env.as_user("admin")
+    item = env.client.get("/api/v1/infra/events").json()["items"][0]
+    assert (item["host_label"], item["hint"]) == ("Сервер WCB", "Проверьте бэкап до вечера")
+    n = notifications(env)[0]
+    assert n.title == "Сервер WCB: проблема"
+    assert n.body == "Диск / заполнен на 86%\nПроверьте бэкап до вечера"
+    assert "wcb-1" not in n.title + n.body
+
+
+def test_old_event_format_still_works(env):
+    assert post(env, EVENTS, event()).status_code == 200
+    env.as_user("admin")
+    item = env.client.get("/api/v1/infra/events").json()["items"][0]
+    assert item["host_label"] is None and item["hint"] is None
+    assert notifications(env)[0].title == "Сервер: требует внимания"
+
+
+def test_report_keeps_group_hint_and_host_label(env):
+    checks = [
+        {"key": "a", "name": "A", "status": "ok", "group": "sites", "hint": "ничего"},
+        {"key": "b", "name": "B", "status": "warn", "group": "backup", "hint": "<b>сделать</b>\x00"},
+        {"key": "c", "name": "C", "status": "ok"},  # old format: no group, no hint
+    ]
+    assert post(env, REPORT, report(host_label="Сервер WCB", checks=checks)).status_code == 200
+    env.as_user("admin")
+    host = env.client.get("/api/v1/infra/status").json()["hosts"][0]
+    assert host["host_label"] == "Сервер WCB"
+    by = {c["key"]: c for c in host["checks"]}
+    assert (by["a"]["group"], by["b"]["hint"]) == ("sites", "<b>сделать</b>")
+    assert by["c"].get("group") is None and by["c"].get("hint") is None
+    assert post(env, REPORT, report(checks=[{"key": "x", "status": "ok", "hint": "h" * 501}])).status_code == 422
+    assert post(env, EVENTS, event(id="h1", hint="h" * 501)).status_code == 422

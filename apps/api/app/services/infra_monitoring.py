@@ -57,6 +57,8 @@ class InfraEventIn(BaseModel):
     key: str = Field(min_length=1, max_length=120)
     title: str = Field(max_length=300)
     text: str = Field(default="", max_length=4000)
+    host_label: str | None = Field(default=None, max_length=200)  # human server name
+    hint: str | None = Field(default=None, max_length=500)  # "what to do"
     # Optional fields wcb-alert may add; accepted, not stored.
     prev_level: str | None = Field(default=None, max_length=10)
     since: str | None = Field(default=None, max_length=40)
@@ -86,6 +88,8 @@ class InfraCheckIn(BaseModel):
     value: str | int | float | None = None
     title: str = Field(default="", max_length=500)
     ts: datetime | None = None
+    group: str | None = Field(default=None, max_length=30)  # sites|services|resources|security|certs|backup|changes
+    hint: str | None = Field(default=None, max_length=500)
 
     @field_validator("value")
     @classmethod
@@ -98,6 +102,7 @@ class InfraCheckIn(BaseModel):
 class InfraReportIn(BaseModel):
     version: int = Field(default=1, ge=1, le=100)
     host: str = Field(min_length=1, max_length=100)
+    host_label: str | None = Field(default=None, max_length=200)
     updated: datetime
     runs: dict[str, Any] | None = None
     summary: dict[str, Any] | None = None
@@ -139,17 +144,23 @@ async def read_signed_body(request: Request, *, max_bytes: int) -> bytes:
 
 
 def notification_for(event: InfraEventIn) -> dict[str, Any]:
-    if event.level == "info":
-        title = "Сервер: сводка"
-    elif event.level == "ok":
-        title = "Сервер: восстановлено"
-    elif event.level == "crit":
-        title = "Сервер: критично"
+    status = {
+        "info": "сводка",
+        "ok": "снова в порядке",
+        "crit": "проблема",
+        "warn": "требует внимания",
+    }[event.level]
+    label = _plain(event.host_label or "").strip()
+    if not label:
+        title = f"Сервер: {status}"
+    elif label.lower().startswith("сервер"):
+        title = f"{label}: {status}"
     else:
-        title = "Сервер: предупреждение"
-    body = f"{event.host}: {_plain(event.title)}"
-    if event.text.strip():
-        body += "\n" + _plain(event.text).strip()[:1000]
+        title = f"Сервер {label}: {status}"
+    body = _plain(event.title).strip()
+    hint = _plain(event.hint or "").strip()
+    if hint:
+        body += "\n" + hint
     return {
         "kind": "infra_digest" if event.level == "info" else "infra_alerts",
         "title": title,
@@ -167,6 +178,8 @@ async def store_event(db: AsyncSession, event: InfraEventIn) -> bool:
         key=event.key,
         title=_plain(event.title),
         text=_plain(event.text),
+        host_label=(_plain(event.host_label).strip() or None) if event.host_label else None,
+        hint=(_plain(event.hint).strip() or None) if event.hint else None,
         event_ts=_aware(event.ts),
     )
     try:
@@ -224,6 +237,10 @@ async def store_report(db: AsyncSession, report: InfraReportIn) -> InfraSnapshot
     for c in data["checks"]:
         c["name"] = _plain(c["name"])
         c["title"] = _plain(c["title"])
+        if c.get("hint"):
+            c["hint"] = _plain(c["hint"])
+    if data.get("host_label"):
+        data["host_label"] = _plain(data["host_label"]).strip()
         if c["value"] is not None:
             c["value"] = _plain(str(c["value"]))
     row = InfraSnapshot(
@@ -274,6 +291,7 @@ def host_status(row: InfraSnapshot, *, now: datetime | None = None) -> dict[str,
     reported = _aware(row.reported_at)
     return {
         "host": row.host,
+        "host_label": report.get("host_label") or None,
         "worst": row.worst,
         "reported_at": reported,
         "received_at": _aware(row.received_at) if row.received_at else None,

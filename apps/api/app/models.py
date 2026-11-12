@@ -893,6 +893,8 @@ class InfraEvent(Base):
     key: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    host_label: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    hint: Mapped[str | None] = mapped_column(String(500), nullable=True)
     event_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
