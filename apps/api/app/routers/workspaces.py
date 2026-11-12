@@ -41,6 +41,24 @@ def validate_configuration(config, slug, members):
             raise HTTPException(400, "Проверьте сотрудников и назначенные роли")
 
 
+async def assign_user_workspaces(db, *, slug, user_id, roles, actor):
+    """Save with the People transaction; never commit independently."""
+    org = (await db.execute(select(Organization).where(Organization.slug == slug).with_for_update())).scalar_one_or_none()
+    if org is None:
+        raise HTTPException(404, "Организация не найдена")
+    row, config = await configuration(db, slug)
+    if user_id not in await member_ids(db, slug) or not set(roles).issubset({r.key for r in config.roles}):
+        raise HTTPException(400, "Проверьте сотрудника и рабочие места")
+    config.assignments[user_id] = list(dict.fromkeys(roles))
+    config.version += 1
+    if row is None:
+        row = OrgSetting(org_id=slug, key=KEY)
+        db.add(row)
+    row.value = config.model_dump(mode="json")
+    row.updated_by = actor.id
+    await audit.record(db, actor=actor, action="update", entity_type="workspace_assignment", entity_id=user_id, meta={"roles": roles})
+
+
 @router.get("/configuration")
 async def get_configuration(user: User = Depends(require_roles("admin")), db: AsyncSession = Depends(get_db)):
     slug = require_org_slug(user)

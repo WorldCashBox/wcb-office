@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 import { ASSIGNABLE_ROLES, isAdminRole, roleLabel } from "@/lib/roles";
+import { WorkspaceChoices } from "@/components/WorkspaceChoices";
+import type { WorkspaceConfiguration } from "@/lib/workspaces";
 
 type ModuleOption = { id: string; label: string };
 
@@ -23,6 +25,7 @@ type Draft = {
   role: string;
   modules: string[];
   password: string;
+  workspace_roles: string[];
 };
 
 type Notice = {
@@ -41,6 +44,7 @@ const emptyDraft = (modules: string[] = []): Draft => ({
   role: "manager",
   modules,
   password: "",
+  workspace_roles: [],
 });
 
 /** Retired Office module ids — never show or assign in People UI. */
@@ -77,6 +81,7 @@ export default function UsersPage() {
   const [me, setMe] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [moduleOptions, setModuleOptions] = useState<ModuleOption[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceConfiguration | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loading, setLoading] = useState(true);
@@ -94,12 +99,14 @@ export default function UsersPage() {
   async function load() {
     setError("");
     try {
-      const [u, list, assignable] = await Promise.all([
+      const [u, list, assignable, workspaceData] = await Promise.all([
         api<User>("/api/v1/auth/me"),
         api<User[]>("/api/v1/users"),
         api<{ modules: ModuleOption[] }>("/api/v1/users/assignable-modules"),
+        api<{ configuration: WorkspaceConfiguration }>("/api/v1/workspaces/configuration"),
       ]);
       setMe(u);
+      setWorkspaces(workspaceData.configuration);
       setUsers(list);
       const opts = (Array.isArray(assignable.modules) ? assignable.modules : []).filter(
         (m) => !RETIRED_MODULES.has(m.id),
@@ -180,6 +187,7 @@ export default function UsersPage() {
         phone: draft.phone.trim(),
         role: draft.role,
         modules: draft.modules,
+        workspace_roles: draft.workspace_roles,
       };
       if (draft.password.trim()) body.password = draft.password.trim();
       const created = await api<UserCreateOut>("/api/v1/users", {
@@ -187,6 +195,7 @@ export default function UsersPage() {
         body: JSON.stringify(body),
       });
       setDraft(emptyDraft());
+      window.dispatchEvent(new Event("office:workspace-changed"));
       setAdding(false);
       if (created.temporary_password) {
         setNotice({
@@ -220,6 +229,7 @@ export default function UsersPage() {
         moduleOptions.some((m) => m.id === id),
       ),
       password: "",
+      workspace_roles: workspaces?.assignments[u.id] || [],
     });
     setNotice(null);
   }
@@ -241,6 +251,7 @@ export default function UsersPage() {
         middle_name: editDraft.middle_name.trim(),
         phone: editDraft.phone.trim(),
         modules: editDraft.modules,
+        workspace_roles: editDraft.workspace_roles,
       };
       // Integrator is ops-only; do not round-trip it through assignable-role validation.
       if (editDraft.role !== "integrator") {
@@ -253,6 +264,7 @@ export default function UsersPage() {
       });
       setEditingId(null);
       setNotice({ kind: "ok", text: "Сохранено" });
+      window.dispatchEvent(new Event("office:workspace-changed"));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось сохранить");
@@ -433,7 +445,7 @@ export default function UsersPage() {
                 />
               </label>
               <label className="field">
-                Роль
+                Доступ
                 <select
                   value={draft.role}
                   onChange={(e) => setDraft({ ...draft, role: e.target.value })}
@@ -466,6 +478,8 @@ export default function UsersPage() {
                 />
               </label>
             </div>
+            {workspaces && <WorkspaceChoices roles={workspaces.roles} selected={draft.workspace_roles} disabled={busy}
+              onChange={workspace_roles => setDraft({ ...draft, workspace_roles })} />}
             <fieldset className="people-modules">
               <legend>Модули (по тарифу)</legend>
               {moduleOptions.length === 0 ? (
@@ -605,7 +619,7 @@ export default function UsersPage() {
                           <input value={editDraft.email} disabled readOnly />
                         </label>
                         <label className="field">
-                          Роль
+                          Доступ
                           {roleLocked ? (
                             <input value={roleLabel(editDraft.role)} disabled readOnly />
                           ) : (
@@ -649,6 +663,8 @@ export default function UsersPage() {
                           />
                         </label>
                       </div>
+                      {workspaces && <WorkspaceChoices roles={workspaces.roles} selected={editDraft.workspace_roles} disabled={busy}
+                        onChange={workspace_roles => setEditDraft({ ...editDraft, workspace_roles })} />}
                       <fieldset className="people-modules">
                         <legend>Модули (по тарифу)</legend>
                         {moduleOptions.length === 0 ? (
@@ -704,6 +720,9 @@ export default function UsersPage() {
                           </span>
                         </div>
                         <p className="people-row__email">{u.email}</p>
+                        {workspaces?.assignments[u.id]?.length ? <p className="people-row__email">
+                          {workspaces.roles.filter(r => workspaces.assignments[u.id].includes(r.key)).map(r => r.title).join(", ")}
+                        </p> : null}
                         {u.phone ? (
                           <p className="people-row__phone">
                             <a className="people-row__tel" href={`tel:${u.phone.replace(/\s/g, "")}`}>

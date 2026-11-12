@@ -90,7 +90,6 @@ type NavItem = {
 };
 
 const NAV: NavItem[] = [
-  { id: "roles", href: "/roles", label: "Рабочие места", icon: IconPeople, external: false, adminOnly: true, match: p => p.startsWith("/roles") },
   {
     id: "office",
     href: "/",

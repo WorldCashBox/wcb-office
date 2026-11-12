@@ -27,6 +27,26 @@ class ConfigurationTests(unittest.TestCase):
 
 
 class SelectionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_people_assignment_joins_callers_transaction(self):
+        db = AsyncMock()
+        db.execute.return_value = SimpleNamespace(scalar_one_or_none=lambda: SimpleNamespace(id="org"))
+        row = SimpleNamespace(value=None, updated_by=None)
+        config = api.Configuration(version=4, roles=default_workspace_roles("wcb"), assignments={"u2": ["manager"]})
+        with patch.object(api, "configuration", AsyncMock(return_value=(row, config))), patch.object(api, "member_ids", AsyncMock(return_value={"u1", "u2"})), patch.object(api.audit, "record", AsyncMock()):
+            await api.assign_user_workspaces(db, slug="wcb", user_id="u1", roles=["leader", "leader"], actor=SimpleNamespace(id="admin"))
+        self.assertEqual(row.value["assignments"], {"u1": ["leader"], "u2": ["manager"]})
+        self.assertEqual(row.value["version"], 5)
+        db.commit.assert_not_awaited()
+
+    async def test_people_assignment_rejects_foreign_member(self):
+        db = AsyncMock()
+        db.execute.return_value = SimpleNamespace(scalar_one_or_none=lambda: SimpleNamespace(id="org"))
+        config = api.Configuration(roles=default_workspace_roles("wcb"))
+        with patch.object(api, "configuration", AsyncMock(return_value=(None, config))), patch.object(api, "member_ids", AsyncMock(return_value={"u1"})):
+            with self.assertRaises(HTTPException):
+                await api.assign_user_workspaces(db, slug="wcb", user_id="outsider", roles=["leader"], actor=SimpleNamespace(id="admin"))
+        db.commit.assert_not_awaited()
+
     async def test_unassigned_workspace_cannot_be_selected(self):
         db = AsyncMock()
         policy = SimpleNamespace(roles=[SimpleNamespace(key="developer")])

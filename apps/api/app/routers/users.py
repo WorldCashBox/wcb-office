@@ -19,6 +19,7 @@ from app.services.entitlements import materialize as mat_svc
 from app.services.modules import load_modules
 from app.tenant_gates import RETIRED_MODULES, modules_for_org
 from app.user_out import user_out
+from app.routers.workspaces import assign_user_workspaces
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -58,6 +59,7 @@ class AssignableModulesOut(BaseModel):
 
 
 class UserCreateIn(BaseModel):
+    workspace_roles: list[str] | None = Field(default=None, max_length=100)
     email: EmailStr
     last_name: str = Field(default="", max_length=100)
     first_name: str = Field(min_length=1, max_length=100)
@@ -69,6 +71,7 @@ class UserCreateIn(BaseModel):
 
 
 class UserUpdateIn(BaseModel):
+    workspace_roles: list[str] | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     first_name: str | None = Field(default=None, max_length=100)
     middle_name: str | None = Field(default=None, max_length=100)
@@ -301,6 +304,8 @@ async def create_user(
     db.add(user)
     await db.flush()
     await _ensure_membership_and_grants(db, user=user, org_slug=org_id, modules=modules)
+    if payload.workspace_roles is not None:
+        await assign_user_workspaces(db, slug=org_id, user_id=user.id, roles=payload.workspace_roles, actor=current)
     await audit_svc.record(
         db,
         action="create",
@@ -369,6 +374,8 @@ async def update_user(
     await _ensure_membership_and_grants(
         db, user=user, org_slug=org_id, modules=list(user.modules or [])
     )
+    if payload.workspace_roles is not None:
+        await assign_user_workspaces(db, slug=org_id, user_id=user.id, roles=payload.workspace_roles, actor=current)
 
     await audit_svc.record(
         db,
