@@ -5,21 +5,19 @@ import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 import { isWcbOrg } from "@/lib/org-gates";
 import { isAdminRole } from "@/lib/roles";
-
-type Status = "ok" | "warn" | "crit" | "unknown";
-type Level = "info" | "warn" | "crit" | "ok";
-
-type Check = {
-  key: string;
-  name?: string;
-  status: Status;
-  value?: string | number | null;
-  title?: string;
-  ts?: string | null;
-};
+import {
+  GROUP_LABELS,
+  attentionChecks,
+  eventTitle,
+  groupChecks,
+  type Check,
+  type Level,
+  type Status,
+} from "./model";
 
 type HostState = {
   host: string;
+  host_label?: string | null;
   worst: Status;
   reported_at: string;
   stale: boolean;
@@ -37,10 +35,12 @@ type StatusResponse = {
 type InfraEvent = {
   id: string;
   host: string;
+  host_label?: string | null;
   level: Level;
   key: string;
   title: string;
   text: string;
+  hint?: string | null;
   event_ts: string;
 };
 
@@ -53,9 +53,8 @@ const STATUS_LABEL: Record<Status, string> = {
   crit: "Сбой",
   unknown: "Нет данных",
 };
-const STATUS_ORDER: Record<Status, number> = { crit: 0, warn: 1, unknown: 2, ok: 3 };
 const LEVEL_LABEL: Record<Level, string> = {
-  crit: "Критично",
+  crit: "Проблема",
   warn: "Внимание",
   ok: "Восстановлено",
   info: "Сводка",
@@ -88,6 +87,80 @@ function ago(iso: string | null | undefined): string {
   const h = Math.floor(min / 60);
   if (h < 48) return `${h} ч назад`;
   return `${Math.floor(h / 24)} дн назад`;
+}
+
+function CheckDetails({ check, reportedAt }: { check: Check; reportedAt: string }) {
+  return (
+    <dl className="infra-facts">
+      {check.title ? (
+        <>
+          <dt>Что показала проверка</dt>
+          <dd>{check.title}</dd>
+        </>
+      ) : null}
+      <dt>Значение</dt>
+      <dd>{check.value ?? "—"}</dd>
+      <dt>Проверено</dt>
+      <dd>
+        {formatWhen(check.ts ?? reportedAt)} ({ago(check.ts ?? reportedAt)})
+      </dd>
+    </dl>
+  );
+}
+
+function HostBlock({ host }: { host: HostState }) {
+  const attention = attentionChecks(host.checks);
+  const groups = groupChecks(host.checks);
+  return (
+    <section className="infra-host" aria-label={host.host_label || host.host}>
+      <h2 className="infra-host__title">{host.host_label || host.host}</h2>
+
+      {attention.length > 0 ? (
+        <div className="infra-attn" role="list" aria-label="Требует внимания">
+          <h3 className="infra-section__title">Требует внимания</h3>
+          {attention.map((c) => (
+            <div key={c.key} role="listitem" className={`infra-card infra-card--${c.status}`}>
+              <div className="infra-card__top">
+                <span className={`infra-pill infra-pill--${c.status}`}>{STATUS_LABEL[c.status]}</span>
+                <span className="infra-card__name">{c.name || c.key}</span>
+                {c.value !== null && c.value !== undefined && c.value !== "" ? (
+                  <span className="infra-card__value">{c.value}</span>
+                ) : null}
+              </div>
+              {c.hint ? <p className="infra-card__hint">{c.hint}</p> : null}
+              <details className="infra-more">
+                <summary>Подробности</summary>
+                <CheckDetails check={c} reportedAt={host.reported_at} />
+              </details>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="infra-groups">
+        {groups.map((g) => (
+          <details key={g.id} className="infra-group">
+            <summary className="infra-group__head">
+              <span className="infra-group__name">{GROUP_LABELS[g.id] ?? g.id}</span>
+              <span className="infra-group__count">
+                {g.ok} в норме
+                {g.problems ? ` · требуют внимания: ${g.problems}` : ""}
+              </span>
+            </summary>
+            <ul className="infra-group__list">
+              {g.checks.map((c) => (
+                <li key={c.key} className="infra-row">
+                  <span className="infra-row__name">{c.name || c.key}</span>
+                  <span className="infra-row__value">{c.value ?? "—"}</span>
+                  <span className={`infra-pill infra-pill--${c.status}`}>{STATUS_LABEL[c.status]}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export default function InfraPage() {
@@ -160,20 +233,16 @@ export default function InfraPage() {
   const stale = !!state?.stale;
   const worst = state?.worst ?? null;
   const headStatus: Status | "stale" | "none" = !state?.has_data ? "none" : stale ? "stale" : (worst as Status);
-  const headLabel =
-    !state
-      ? "Загрузка…"
-      : headStatus === "none"
+  const attentionTotal = (state?.hosts ?? []).reduce((n, h) => n + attentionChecks(h.checks).length, 0);
+  const headLabel = !state
+    ? "Загрузка…"
+    : headStatus === "none"
       ? "Данных ещё нет"
       : headStatus === "stale"
         ? "Данные устарели"
-        : worst === "ok"
+        : attentionTotal === 0
           ? "Всё в порядке"
-          : worst === "crit"
-            ? "Есть сбои"
-            : worst === "warn"
-              ? "Есть предупреждения"
-              : "Часть проверок без данных";
+          : `Требует внимания: ${attentionTotal}`;
   const latest = state?.hosts.reduce<string | null>(
     (acc, h) => (!acc || h.reported_at > acc ? h.reported_at : acc),
     null,
@@ -221,56 +290,7 @@ export default function InfraPage() {
           </div>
         ) : null}
 
-        {state?.hosts.map((h) => {
-          const checks = [...h.checks].sort(
-            (a, b) =>
-              STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
-              (a.name || a.key).localeCompare(b.name || b.key, "ru"),
-          );
-          return (
-            <section key={h.host} className="infra-section" aria-label={`Проверки ${h.host}`}>
-              <h2 className="infra-section__title">
-                {h.host}
-                <span className="infra-section__sub">
-                  {h.counts.crit ? `сбоев: ${h.counts.crit} · ` : ""}
-                  {h.counts.warn ? `предупреждений: ${h.counts.warn} · ` : ""}
-                  проверок: {h.checks.length}
-                </span>
-              </h2>
-              {checks.length === 0 ? (
-                <p className="muted">В снимке нет проверок.</p>
-              ) : (
-                <div className="audit-table-wrap">
-                  <table className="audit-table infra-table">
-                    <thead>
-                      <tr>
-                        <th>Проверка</th>
-                        <th>Статус</th>
-                        <th>Значение</th>
-                        <th className="infra-table__when-h">Проверено</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {checks.map((c) => (
-                        <tr key={c.key}>
-                          <td>
-                            <div className="infra-table__name">{c.name || c.key}</div>
-                            {c.title ? <div className="infra-table__note">{c.title}</div> : null}
-                          </td>
-                          <td>
-                            <span className={`infra-pill infra-pill--${c.status}`}>{STATUS_LABEL[c.status]}</span>
-                          </td>
-                          <td className="infra-table__value">{c.value ?? "—"}</td>
-                          <td className="audit-table__when infra-table__when">{ago(c.ts ?? h.reported_at)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          );
-        })}
+        {state?.hosts.map((h) => <HostBlock key={h.host} host={h} />)}
 
         <section className="infra-section" aria-label="События">
           <h2 className="infra-section__title">События</h2>
@@ -293,13 +313,30 @@ export default function InfraPage() {
             <ul className="infra-events">
               {events.map((ev) => (
                 <li key={ev.id} className={`infra-event infra-event--${ev.level}`}>
-                  <div className="infra-event__top">
-                    <span className={`infra-pill infra-pill--lvl-${ev.level}`}>{LEVEL_LABEL[ev.level]}</span>
-                    <span className="infra-event__when">{formatWhen(ev.event_ts)}</span>
-                    <code className="audit-table__id">{ev.key}</code>
-                  </div>
-                  <p className="infra-event__title">{ev.title}</p>
-                  {ev.text ? <p className="infra-event__text">{ev.text}</p> : null}
+                  <details className="infra-more infra-more--event">
+                    <summary>
+                      <span className="infra-event__top">
+                        <span className={`infra-pill infra-pill--lvl-${ev.level}`}>{LEVEL_LABEL[ev.level]}</span>
+                        <span className="infra-event__when">{formatWhen(ev.event_ts)}</span>
+                      </span>
+                      <span className="infra-event__title">{eventTitle(ev)}</span>
+                      {ev.hint ? <span className="infra-event__hint">{ev.hint}</span> : null}
+                    </summary>
+                    <dl className="infra-facts">
+                      <dt>Проверка</dt>
+                      <dd>
+                        <code className="audit-table__id">{ev.key}</code>
+                      </dd>
+                      <dt>Сервер</dt>
+                      <dd>{ev.host_label || ev.host}</dd>
+                      {ev.text ? (
+                        <>
+                          <dt>Подробности</dt>
+                          <dd className="infra-event__text">{ev.text}</dd>
+                        </>
+                      ) : null}
+                    </dl>
+                  </details>
                 </li>
               ))}
             </ul>
