@@ -8,6 +8,7 @@ import { cn, parseTasksView } from "@/lib/tasks/utils";
 const VIEWS: { id: TasksView; label: string }[] = [
   { id: "plan", label: "План" },
   { id: "board", label: "Доска" },
+  { id: "table", label: "Таблица" },
   { id: "calendar", label: "Календарь" },
   { id: "digest", label: "Итог" },
 ];

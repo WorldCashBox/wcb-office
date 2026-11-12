@@ -11,6 +11,7 @@ import { CardModal } from "./CardModal";
 import { CreateCardModal } from "./CreateCardModal";
 import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
+import { TableView } from "./TableView";
 import { ProjectModal } from "./ProjectModal";
 
 export function BoardApp({
@@ -58,6 +59,7 @@ export function BoardApp({
         aria-labelledby={`tasks-tab-${view}`}
       >
         {view === "plan" ? <PlanView /> : null}
+        {view === "table" ? <TableView /> : null}
         {view === "board" ? <Board /> : null}
         {view === "calendar" ? <CalendarView /> : null}
         {view === "digest" ? <DigestView /> : null}

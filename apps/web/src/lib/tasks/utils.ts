@@ -444,7 +444,7 @@ export function sortMeetingsByTime<
 }
 
 export function parseTasksView(raw: string | null): TasksView {
-  if (raw === "board" || raw === "digest" || raw === "plan" || raw === "calendar") {
+  if (raw === "board" || raw === "digest" || raw === "plan" || raw === "calendar" || raw === "table") {
     return raw;
   }
   return "plan";

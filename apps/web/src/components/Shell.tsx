@@ -41,6 +41,8 @@ import {
 } from "@/components/NavIcons";
 import { rememberRecent } from "@/lib/recent";
 import { isAdminRole } from "@/lib/roles";
+import type { Workspace } from "@/lib/workspaces";
+import { Select } from "@/components/Select";
 
 function SoftLink({ href, className, children, onClick, ...rest }: AppShellLinkProps) {
   return (
@@ -88,6 +90,7 @@ type NavItem = {
 };
 
 const NAV: NavItem[] = [
+  { id: "roles", href: "/roles", label: "Рабочие места", icon: IconPeople, external: false, adminOnly: true, match: p => p.startsWith("/roles") },
   {
     id: "office",
     href: "/",
@@ -327,6 +330,35 @@ function ShellRoot({
   const [authUnavailable, setAuthUnavailable] = useState(false);
   const [meRetryNonce, setMeRetryNonce] = useState(0);
   const [messagesUnread, setMessagesUnread] = useState(0);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = () => api<Workspace>("/api/v1/workspaces/current").then(w => {
+      if (!cancelled) setWorkspace(w);
+    }).catch(() => { if (!cancelled) setWorkspaceError("Не удалось загрузить рабочее место"); });
+    refresh(); window.addEventListener("office:workspace-changed", refresh);
+    return () => { cancelled = true; window.removeEventListener("office:workspace-changed", refresh); };
+  }, [orgId]);
+  async function selectWorkspace(key: string) {
+    setWorkspaceBusy(true); setWorkspaceError("");
+    try {
+      const next = await api<Workspace>("/api/v1/workspaces/current", { method: "PUT", body: JSON.stringify({ role: key }) });
+      setWorkspace(next);
+      const target = new URL(next.defaults.home, window.location.origin);
+      if (target.pathname === "/tasks") target.searchParams.set("view", next.defaults.tasks_view);
+      router.push(target.pathname + target.search);
+    } catch (e) { setWorkspaceError(e instanceof Error ? e.message : "Не удалось сменить рабочее место"); }
+    finally { setWorkspaceBusy(false); }
+  }
+  useEffect(() => {
+    if (pathname !== "/tasks" || !workspace?.active_role) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("view")) return;
+    params.set("view", workspace.defaults.tasks_view);
+    router.replace(`/tasks?${params}`, { scroll: false });
+  }, [pathname, workspace, router]);
   const pageTitle = (effectiveTitle ?? titleFromPath(pathname, demoMode)).trim();
 
   useEffect(() => {
@@ -419,6 +451,7 @@ function ShellRoot({
   const allowed = modules ?? null;
   const visibleNav = NAV.filter((item) => {
     if (item.adminOnly) {
+      if (workspace?.active_role && !workspace.roles.find(r => r.key === workspace.active_role)?.full_access) return false;
       if (!isAdminRole(role)) return false;
       if (demoMode && !DEMO_ADMIN_NAV.has(item.id)) return false;
     }
@@ -426,6 +459,7 @@ function ShellRoot({
       if (orgId !== "wcb") return false;
     }
     if (!item.moduleId) return true;
+    if (workspace?.active_role && !workspace.visible_modules.includes(item.moduleId)) return false;
     if (!allowed) return false;
     return allowed.includes(item.moduleId);
   });
@@ -495,7 +529,15 @@ function ShellRoot({
                 </span>
               ) : null
             }
-            extra={<NotificationBell />}
+            extra={<>
+              {workspace && workspace.roles.length > 0 && <Select
+                aria-label="Рабочее место" value={workspace.active_role || ""}
+                options={workspace.roles.map(r => ({ value: r.key, label: r.title, disabled: workspaceBusy }))}
+                onChange={key => { if (!workspaceBusy) void selectWorkspace(key); }}
+              />}
+              {workspaceError && <span role="alert">{workspaceError}</span>}
+              <NotificationBell />
+            </>}
           />
         }
       >

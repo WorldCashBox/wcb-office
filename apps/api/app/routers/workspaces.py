@@ -1,0 +1,113 @@
+"""Persisted, tenant-scoped workspace presentation. Existing access grants remain authoritative."""
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import get_current_user, require_org_slug, require_roles
+from app.models import Organization, OrganizationMembership, OrgSetting, User
+from app.services import audit
+from app.workspace_policy import WorkspaceRole, default_workspace_roles, resolve_workspace_policy
+
+router = APIRouter(prefix="/workspaces", tags=["workspaces"])
+KEY = "workspace.configuration"
+
+
+class Configuration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(default=0, ge=0)
+    roles: list[WorkspaceRole] = Field(max_length=100)
+    assignments: dict[str, list[str]] = Field(default_factory=dict)
+
+
+async def configuration(db, slug):
+    row = (await db.execute(select(OrgSetting).where(OrgSetting.org_id == slug, OrgSetting.key == KEY))).scalar_one_or_none()
+    return row, Configuration.model_validate(row.value) if row else Configuration(roles=default_workspace_roles(slug))
+
+
+async def member_ids(db, slug):
+    return set((await db.execute(select(OrganizationMembership.user_id).join(
+        Organization, Organization.id == OrganizationMembership.organization_id
+    ).where(Organization.slug == slug, OrganizationMembership.status == "active"))).scalars().all())
+
+
+def validate_configuration(config, slug, members):
+    keys = [role.key for role in config.roles]
+    if len(keys) != len(set(keys)) or any(role.organization != slug for role in config.roles):
+        raise HTTPException(400, "Роли должны принадлежать организации и иметь разные ключи")
+    for user_id, roles in config.assignments.items():
+        if user_id not in members or not set(roles).issubset(keys):
+            raise HTTPException(400, "Проверьте сотрудников и назначенные роли")
+
+
+@router.get("/configuration")
+async def get_configuration(user: User = Depends(require_roles("admin")), db: AsyncSession = Depends(get_db)):
+    slug = require_org_slug(user)
+    _, config = await configuration(db, slug)
+    members = await member_ids(db, slug)
+    users = (await db.execute(select(User).where(User.id.in_(members), User.deleted_at.is_(None)).order_by(User.name))).scalars().all()
+    return {"configuration": config, "people": [{"id": u.id, "name": u.name, "email": u.email} for u in users]}
+
+
+@router.put("/configuration")
+async def put_configuration(payload: Configuration, user: User = Depends(require_roles("admin")), db: AsyncSession = Depends(get_db)):
+    slug = require_org_slug(user)
+    # Serialize creation and updates using the existing organization row.
+    org = (await db.execute(select(Organization).where(Organization.slug == slug).with_for_update())).scalar_one_or_none()
+    if org is None:
+        raise HTTPException(404, "Организация не найдена")
+    row, previous = await configuration(db, slug)
+    if payload.version != previous.version:
+        raise HTTPException(409, "Настройки уже изменились. Обновите страницу и повторите сохранение")
+    validate_configuration(payload, slug, await member_ids(db, slug))
+    payload.version += 1
+    if row is None:
+        row = OrgSetting(org_id=slug, key=KEY)
+        db.add(row)
+    row.value = payload.model_dump(mode="json")
+    row.updated_by = user.id
+    await audit.record(db, actor=user, action="update", entity_type="workspace_configuration", meta={"version": payload.version})
+    await db.commit()
+    return payload
+
+
+async def current_workspace(db, user):
+    slug = require_org_slug(user)
+    _, config = await configuration(db, slug)
+    # Assignment is authoritative only while membership remains active.
+    assigned = config.assignments.get(user.id, []) if user.id in await member_ids(db, slug) else []
+    pref = (await db.execute(select(OrgSetting).where(OrgSetting.org_id == slug, OrgSetting.key == f"workspace.active.{user.id}"))).scalar_one_or_none()
+    active = (pref.value or {}).get("role") if pref else None
+    if active not in assigned:
+        active = None
+    return resolve_workspace_policy(organization=slug, catalog=config.roles, assigned=assigned,
+                                    entitled_modules=set(user.modules or []), active_role=active)
+
+
+@router.get("/current")
+async def get_current_workspace(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await current_workspace(db, user)
+
+
+class Selection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: str
+
+
+@router.put("/current")
+async def select_workspace(payload: Selection, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    slug = require_org_slug(user)
+    await db.execute(select(Organization).where(Organization.slug == slug).with_for_update())
+    policy = await current_workspace(db, user)
+    if payload.role not in {r.key for r in policy.roles}:
+        raise HTTPException(403, "Это рабочее место вам не назначено")
+    key = f"workspace.active.{user.id}"
+    row = (await db.execute(select(OrgSetting).where(OrgSetting.org_id == slug, OrgSetting.key == key))).scalar_one_or_none()
+    if row is None:
+        row = OrgSetting(org_id=slug, key=key)
+        db.add(row)
+    row.value = {"role": payload.role}
+    row.updated_by = user.id
+    await db.commit()
+    return await current_workspace(db, user)
