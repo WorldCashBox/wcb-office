@@ -12,6 +12,7 @@ from app.routers import (
     deals,
     files,
     finance,
+    feedback,
     infra,
     knowledge,
     mailings,
@@ -104,6 +105,7 @@ app.include_router(infra.router, prefix="/api/v1")
 app.include_router(messages.router, prefix="/api/v1")
 app.include_router(messages.events_router, prefix="/api/v1")
 app.include_router(finance.router, prefix="/api/v1")
+app.include_router(feedback.router, prefix="/api/v1")
 app.include_router(platform_sites.router, prefix="/api/v1")
 app.include_router(platform_entitlements.client_router, prefix="/api/v1")
 app.include_router(platform_entitlements.platform_router, prefix="/api/v1")

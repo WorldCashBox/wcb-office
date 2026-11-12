@@ -21,6 +21,7 @@ import {
 } from "@/components/wcb-shell";
 import { BrandLockup } from "@/components/BrandLockup";
 import { NotificationBell } from "@/components/NotificationBell";
+import { FeedbackWidget } from "@/components/FeedbackWidget";
 import {
   IconAnalytics,
   IconAudit,
@@ -552,6 +553,7 @@ function ShellRoot({
       >
         {children}
       </AppShell>
+      <FeedbackWidget />
     </ShellChromeContext.Provider>
   );
 }
