@@ -75,3 +75,20 @@ class ModulesFromWorkspacesTests(unittest.IsolatedAsyncioTestCase):
              patch.object(users, "_plan_module_ids", AsyncMock(return_value={"board", "deals", "sites"})):
             modules = await users._modules_from_workspaces(AsyncMock(), org_id="wcb", roles=["manager"])
         self.assertEqual(modules, ["board", "deals"])
+
+
+class TasksContextTests(unittest.TestCase):
+    def decode(self, token):
+        from jose import jwt
+        from app.config import settings
+        return jwt.decode(token, settings.office_jwt_secret, algorithms=["HS256"], audience="tasks-workspace")
+
+    def test_only_leadership_may_pick_department(self):
+        from app.security import create_tasks_workspace_token as sign
+        self.assertEqual(self.decode(sign("u1", "leader", "marketing"))["department"], "marketing")
+        self.assertIsNone(self.decode(sign("u1", "engineer", "marketing"))["department"])
+        self.assertIsNone(self.decode(sign("u1", "leader", "unknown"))["department"])
+
+    def test_context_is_bound_to_user(self):
+        from app.security import create_tasks_workspace_token as sign
+        self.assertEqual(self.decode(sign("u1", "engineer", None))["sub"], "u1")

@@ -403,6 +403,11 @@ export function CardModal() {
         </div>
 
         <div className="board-modal__body">
+          {card.foreign ? (
+            <p className="board-muted">
+              Задачу ведёт «{card.foreign.departmentTitle}», сейчас: {card.foreign.statusTitle}. Здесь можно следить за ходом и писать в обсуждении.
+            </p>
+          ) : null}
           {tab === "discussion" ? (
             <div
               role="tabpanel"
@@ -417,6 +422,7 @@ export function CardModal() {
               id="board-panel-details"
               aria-labelledby="board-tab-details"
               className="board-modal__details"
+              {...(card.foreign ? ({ inert: "" } as Record<string, unknown>) : {})}
             >
               <div className="board-meta-strip">
                 <label className="board-field">

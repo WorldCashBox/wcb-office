@@ -7,6 +7,25 @@ export const dynamic = "force-dynamic";
 const DEFAULT_TASKS =
   process.env.TASKS_API_URL || "https://tasks.worldcashbox.ru";
 
+const OFFICE_API = (process.env.OFFICE_API_URL || "http://127.0.0.1:8010").replace(/\/$/, "");
+const DEPARTMENTS = new Set(["all", "development", "engineering", "managers", "marketing"]);
+
+/** Подписанное рабочее место из Office API. Без него Tasks открывает только доску разработки. */
+async function workspaceContext(authorization: string, department: string | null): Promise<string | null> {
+  try {
+    const qs = department && DEPARTMENTS.has(department) ? `?department=${department}` : "";
+    const res = await fetch(`${OFFICE_API}/api/v1/workspaces/tasks-context${qs}`, {
+      headers: { authorization },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { token?: string };
+    return json.token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function upstreamBase() {
   return DEFAULT_TASKS.replace(/\/$/, "");
 }
@@ -61,6 +80,9 @@ async function proxy(req: NextRequest, pathParts: string[]) {
 
   const headers = new Headers();
   headers.set("authorization", authorization);
+  // Клиентский заголовок отдела не пробрасываем: Tasks доверяет только подписанному контексту.
+  const context = await workspaceContext(authorization, req.headers.get("x-tasks-department"));
+  if (context) headers.set("x-workspace-context", context);
   const contentType = req.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
   const accept = req.headers.get("accept");

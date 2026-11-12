@@ -10,9 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
-import { ENGINEERING_PROJECT, inRoleScope } from "@/lib/tasks/department";
 import type {
   Assignee,
   Attachment,
@@ -98,6 +96,16 @@ export type CreateCardInput = {
   customFieldValues?: Record<string, string>;
 };
 
+export type SubmitToDepartmentInput = {
+  department: string;
+  departmentTitle: string;
+  title: string;
+  description?: string | null;
+  dueDate?: string | null;
+  estimateMin?: number | null;
+  priority?: CardData["priority"];
+};
+
 type BoardContextValue = {
   board: BoardData;
   filters: Filters;
@@ -146,6 +154,8 @@ type BoardContextValue = {
     priority?: CardData["priority"];
   }) => Promise<string>;
   createCard: (input: CreateCardInput) => Promise<string>;
+  /** Подать задачу в другой отдел: она живёт на его доске, здесь не появляется. */
+  submitToDepartment: (input: SubmitToDepartmentInput) => Promise<void>;
   updateCard: (id: string, patch: CardPatch) => Promise<boolean>;
   deleteCard: (id: string) => Promise<void>;
   moveCard: (cardId: string, toColumnId: string, toIndex: number) => Promise<void>;
@@ -260,16 +270,6 @@ export function BoardProvider({
 }) {
   const [board, setBoard] = useState<BoardData>(initialBoard);
   const [filters, setFiltersState] = useState<Filters>(EMPTY_FILTERS);
-  const [activeRole, setActiveRole] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    const load = () => api<{ active_role: string | null }>("/api/v1/workspaces/current")
-      .then((w) => { if (!cancelled) setActiveRole(w.active_role); })
-      .catch(() => {});
-    load();
-    window.addEventListener("office:workspace-changed", load);
-    return () => { cancelled = true; window.removeEventListener("office:workspace-changed", load); };
-  }, []);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [createIntent, setCreateIntent] = useState<CreateIntent | null>(null);
@@ -331,14 +331,8 @@ export function BoardProvider({
     [board.columns],
   );
 
-  const engineeringProjectId = useMemo(
-    () => board.projects.find((p) => p.title === ENGINEERING_PROJECT)?.id,
-    [board.projects],
-  );
-
   const matchesFilters = useCallback(
     (card: CardData): boolean => {
-      if (!inRoleScope(activeRole, engineeringProjectId, getCardProjectIds(card))) return false;
       if (filters.search.trim()) {
         const q = filters.search.toLowerCase();
         const hay = (card.title + " " + (card.description ?? "")).toLowerCase();
@@ -383,7 +377,7 @@ export function BoardProvider({
       }
       return true;
     },
-    [filters, board.customFields, doneColumnIds, activeRole, engineeringProjectId],
+    [filters, board.customFields, doneColumnIds],
   );
 
   const myBoardUserId = useMemo(
@@ -999,11 +993,28 @@ export function BoardProvider({
     }));
   }, [replaceBoard, apiError]);
 
+  const submitToDepartment = useCallback(
+    async (input: SubmitToDepartmentInput) => {
+      const res = await tasksFetch("cards", {
+        method: "POST",
+        body: JSON.stringify({
+          department: input.department,
+          title: input.title,
+          description: input.description ?? null,
+          dueDate: input.dueDate ?? null,
+          estimateMin: input.estimateMin ?? null,
+          priority: input.priority,
+        }),
+      });
+      if (!res.ok) throw new Error("Не удалось отправить задачу в отдел");
+      apiSuccess(`Задача отправлена в отдел «${input.departmentTitle}»`);
+    },
+    [apiSuccess],
+  );
+
   const createCard = useCallback(
     async (input: CreateCardInput) => {
-      const projectIds = input.projectIds?.length
-        ? input.projectIds
-        : activeRole === "engineer" && engineeringProjectId ? [engineeringProjectId] : [];
+      const projectIds = input.projectIds?.length ? input.projectIds : [];
       let id: string;
 
       if (input.kind === "meeting") {
@@ -1063,7 +1074,7 @@ export function BoardProvider({
       }
       return id;
     },
-    [addMeeting, addCard, updateCard, addAssignee, addSubtask, activeRole, engineeringProjectId],
+    [addMeeting, addCard, updateCard, addAssignee, addSubtask],
   );
 
   const updateSubtask = useCallback(
@@ -1400,6 +1411,7 @@ export function BoardProvider({
       addCard,
       addMeeting,
       createCard,
+      submitToDepartment,
       updateCard,
       deleteCard,
       moveCard,
@@ -1447,6 +1459,7 @@ export function BoardProvider({
       addCard,
       addMeeting,
       createCard,
+      submitToDepartment,
       updateCard,
       deleteCard,
       moveCard,

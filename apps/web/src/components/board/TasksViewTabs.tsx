@@ -4,6 +4,8 @@ import { useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { TasksView } from "@/lib/tasks/types";
 import { cn, parseTasksView } from "@/lib/tasks/utils";
+import { DepartmentSwitcher } from "./DepartmentSwitcher";
+import { useTasksAccess } from "./useTasksAccess";
 
 const VIEWS: { id: TasksView; label: string }[] = [
   { id: "plan", label: "План" },
@@ -17,7 +19,11 @@ export function TasksViewTabs() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const view = parseTasksView(searchParams.get("view"));
+  const access = useTasksAccess();
+  // «Итог» только руководителю. Пока права не загружены, вкладку не показываем.
+  const views = VIEWS.filter((v) => v.id !== "digest" || access?.canSeeDigest);
+  const requested = parseTasksView(searchParams.get("view"));
+  const view = views.some((v) => v.id === requested) ? requested : "plan";
 
   const setView = useCallback(
     (next: TasksView) => {
@@ -31,8 +37,10 @@ export function TasksViewTabs() {
   );
 
   return (
+    <>
+    <DepartmentSwitcher access={access} />
     <div className="board-view-tabs" role="tablist" aria-label="Вид задач">
-      {VIEWS.map((v) => {
+      {views.map((v) => {
         const selected = view === v.id;
         return (
           <button
@@ -48,9 +56,9 @@ export function TasksViewTabs() {
             onKeyDown={(e) => {
               if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
               e.preventDefault();
-              const idx = VIEWS.findIndex((x) => x.id === view);
+              const idx = views.findIndex((x) => x.id === view);
               const delta = e.key === "ArrowRight" ? 1 : -1;
-              const next = VIEWS[(idx + delta + VIEWS.length) % VIEWS.length]!;
+              const next = views[(idx + delta + views.length) % views.length]!;
               setView(next.id);
             }}
           >
@@ -59,5 +67,6 @@ export function TasksViewTabs() {
         );
       })}
     </div>
+    </>
   );
 }

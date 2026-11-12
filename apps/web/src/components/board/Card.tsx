@@ -20,7 +20,7 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
     data: { type: "card", card },
-    disabled: overlay,
+    disabled: overlay || !!card.foreign,
   });
 
   const style = {
@@ -87,6 +87,11 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
       <div className="board-card__body">
         <div className="board-card__top">
           <span className="board-card__title">{card.title}</span>
+          {card.foreign ? (
+            <span className="board-chip" title="Задачу ведёт другой отдел">
+              {card.foreign.departmentTitle} · {card.foreign.statusTitle}
+            </span>
+          ) : null}
           <span
             className="board-card__prio"
             style={{ color: priorityMeta.color, background: priorityMeta.bg }}

@@ -73,7 +73,7 @@ export function DigestView() {
     setError("");
     const { since, until } = dayBoundsUnix(target);
     const params = new URLSearchParams({
-      boardId: board.id,
+      boardId: board.scope === "all" ? "all" : board.id,
       since: String(since),
       until: String(until),
       limit: "200",
@@ -91,7 +91,7 @@ export function DigestView() {
     } finally {
       setLoading(false);
     }
-  }, [board.id]);
+  }, [board.id, board.scope]);
 
   useEffect(() => {
     void load(day);

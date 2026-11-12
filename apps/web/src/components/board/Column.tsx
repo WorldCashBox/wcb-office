@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import type { ColumnData } from "@/lib/tasks/types";
+import { isSentColumnId, type ColumnData } from "@/lib/tasks/types";
 import { useBoard } from "./BoardProvider";
 import { Card } from "./Card";
 import { cn } from "@/lib/tasks/utils";
@@ -41,7 +41,9 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
+  const isSent = isSentColumnId(column.id);
   const { setNodeRef, isOver } = useDroppable({
+    disabled: isSent,
     id: `column-${column.id}`,
     data: { type: "column", columnId: column.id },
   });
@@ -121,6 +123,8 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
                 }
               }}
             />
+          ) : isSent ? (
+            <h3 className="board-column__title">{column.title}</h3>
           ) : (
             <>
               <h3
@@ -147,7 +151,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
             </>
           )}
           <span className="board-column__count">{countLabel}</span>
-          {confirmDelete ? (
+          {isSent ? null : confirmDelete ? (
             <button
               type="button"
               className="board-icon-btn is-danger"
@@ -225,7 +229,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
                 </button>
               </div>
             </div>
-          ) : (
+          ) : isSent ? null : (
             <div className="board-column__add">
               <button
                 type="button"

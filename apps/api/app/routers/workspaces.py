@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug, require_roles
 from app.models import Organization, OrganizationMembership, OrgSetting, User
+from app.security import create_tasks_workspace_token
 from app.services import audit
 from app.workspace_policy import WorkspaceRole, default_workspace_roles, resolve_workspace_policy
 
@@ -106,6 +107,16 @@ async def current_workspace(db, user):
 @router.get("/current")
 async def get_current_workspace(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     return await current_workspace(db, user)
+
+
+@router.get("/tasks-context")
+async def tasks_context(department: str | None = None, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Подписанное рабочее место для Tasks: по нему Tasks выбирает доску отдела и открывает «Итог»."""
+    policy = await current_workspace(db, user)
+    role = policy.active_role
+    if role is None and user.role == "admin":
+        role = "administrator"  # администратор без назначенного рабочего места видит всё, как раньше
+    return {"token": create_tasks_workspace_token(user.id, role, department), "role": role}
 
 
 class Selection(BaseModel):

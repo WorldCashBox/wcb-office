@@ -13,6 +13,7 @@ import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
 import { TableView } from "./TableView";
 import { ProjectModal } from "./ProjectModal";
+import { useTasksAccess } from "./useTasksAccess";
 
 export function BoardApp({
   deepCardId,
@@ -23,7 +24,10 @@ export function BoardApp({
 }) {
   const { selectCard, selectProject, toast, clearToast, setFilters, myBoardUserId } = useBoard();
   const searchParams = useSearchParams();
-  const view = parseTasksView(searchParams.get("view"));
+  const access = useTasksAccess();
+  const requestedView = parseTasksView(searchParams.get("view"));
+  // «Итог» — только руководителю (Tasks всё равно не отдаст ленту доски остальным).
+  const view = requestedView === "digest" && !access?.canSeeDigest ? "plan" : requestedView;
   const presetMyOverdue = searchParams.get("filter") === "my-overdue";
 
   // Ссылка с главной («Мои просроченные»): применяем пресет один раз при открытии.

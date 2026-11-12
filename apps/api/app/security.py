@@ -71,6 +71,28 @@ def create_access_token(user: Any, *, sid: str | None = None) -> str:
     )
 
 
+TASKS_WORKSPACE_AUDIENCE = "tasks-workspace"
+TASKS_DEPARTMENTS = ("all", "development", "engineering", "managers", "marketing")
+TASKS_OVERSEER_ROLES = ("leader", "administrator")
+
+
+def create_tasks_workspace_token(user_id: str, role: str | None, department: str | None) -> str:
+    """Короткоживущий подписанный контекст рабочего места для Tasks (отдел и права читает Tasks)."""
+    now = datetime.now(UTC)
+    return jwt.encode(
+        {
+            "sub": user_id,
+            "aud": TASKS_WORKSPACE_AUDIENCE,
+            "role": role,
+            "department": department if role in TASKS_OVERSEER_ROLES and department in TASKS_DEPARTMENTS else None,
+            "iat": int(now.timestamp()),
+            "exp": now + timedelta(seconds=60),
+        },
+        settings.office_jwt_secret,
+        algorithm=ALGORITHM,
+    )
+
+
 def create_refresh_token(user: Any) -> str:
     return jwt.encode(
         _base_claims(user, "refresh", days=settings.refresh_token_expire_days),

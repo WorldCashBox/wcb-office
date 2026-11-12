@@ -46,6 +46,11 @@ export function PlanTaskRow({
       onClick={() => onSelect(row.id)}
     >
       <span className="board-plan__row-title">{row.title}</span>
+      {row.foreign ? (
+        <span className="board-chip" title="Задачу ведёт другой отдел">
+          {row.foreign.departmentTitle} · {row.foreign.statusTitle}
+        </span>
+      ) : null}
       <span className="board-plan__row-meta">
         {showAssignee ? (
           assignee ? (

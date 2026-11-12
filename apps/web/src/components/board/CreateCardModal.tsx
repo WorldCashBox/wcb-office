@@ -19,6 +19,7 @@ import {
   visibleProjects,
 } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
+import { useTasksAccess } from "./useTasksAccess";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
 
@@ -32,8 +33,13 @@ export function CreateCardModal() {
     createIntent,
     closeCreate,
     createCard,
+    submitToDepartment,
     selectCard,
   } = useBoard();
+  const access = useTasksAccess();
+  // В режиме «все отделы» руководитель сам выбирает колонку нужной доски, отдельный выбор отдела не нужен.
+  const submitTargets = access && access.current !== "all" ? access.submitTo : [];
+  const [targetDept, setTargetDept] = useState("");
 
   const isMeeting = createIntent?.kind === "meeting";
   const panelRef = useRef<HTMLDivElement>(null);
@@ -66,6 +72,7 @@ export function CreateCardModal() {
 
     setTitle("");
     setDesc("");
+    setTargetDept("");
     setEstimateText("");
     setDueDate(createIntent.dueDate ?? (createIntent.kind === "meeting" ? toIsoDate(new Date()) : ""));
     setStartTime("10:00");
@@ -175,6 +182,20 @@ export function CreateCardModal() {
     setSubmitting(true);
     setError("");
     try {
+      const target = !isMeeting ? submitTargets.find((d) => d.key === targetDept) : undefined;
+      if (target) {
+        await submitToDepartment({
+          department: target.key,
+          departmentTitle: target.title,
+          title: t,
+          description: desc.trim() || null,
+          dueDate: dueDate || null,
+          estimateMin: estimate,
+          priority,
+        });
+        closeCreate();
+        return;
+      }
       const id = await createCard({
         kind: createIntent.kind,
         title: t,
@@ -422,6 +443,21 @@ export function CreateCardModal() {
                 ) : null}
               </div>
             </div>
+          ) : null}
+
+          {!isMeeting && submitTargets.length > 0 ? (
+            <label className="board-field">
+              <span>Отдел</span>
+              <Select
+                aria-label="Отдел"
+                value={targetDept}
+                onChange={setTargetDept}
+                options={[
+                  { value: "", label: "Мой отдел" },
+                  ...submitTargets.map((d) => ({ value: d.key, label: `Подать в отдел: ${d.title}` })),
+                ]}
+              />
+            </label>
           ) : null}
 
           <CardMetadataFields

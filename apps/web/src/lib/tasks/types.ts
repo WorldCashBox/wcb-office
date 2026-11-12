@@ -92,7 +92,12 @@ export type CardData = {
   assignees: Assignee[];
   subtasks: Subtask[];
   attachments: Attachment[];
+  /** Задача подана нашим отделом в другой: живёт на его доске, здесь только отслеживание. */
+  foreign?: { department: string; departmentTitle: string; statusTitle: string; submittedBy: string | null };
 };
+
+/** Колонка «Отправлено в другие отделы» (только чтение). */
+export const isSentColumnId = (id: string) => id.startsWith("sent:");
 
 export type ColumnData = {
   id: string;
@@ -106,6 +111,8 @@ export type ColumnData = {
 export type BoardData = {
   id: string;
   title: string;
+  /** all — сводка всех отделов (руководство). */
+  scope?: "all";
   projects: ProjectData[];
   tags: TagData[];
   customFields: CustomFieldData[];
