@@ -224,7 +224,7 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await engine.dispose()
 
-        self.assertEqual(version, "0010_clients")
+        self.assertEqual(version, "0011_feedback")
         for name in (
             "organizations",
             "organization_memberships",
