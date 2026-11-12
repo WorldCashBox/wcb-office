@@ -8,6 +8,7 @@ from app.config import settings
 from app.routers import (
     audit,
     auth,
+    clients,
     deals,
     files,
     finance,
@@ -90,6 +91,7 @@ app.include_router(sbis_msa.router, prefix="/api/v1")
 app.include_router(speech.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(deals.router, prefix="/api/v1")
+app.include_router(clients.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(partner_leads.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")

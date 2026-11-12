@@ -64,6 +64,8 @@ class Settings(BaseSettings):
 
     # Tasks service -> Office chat events (HMAC-signed POST /messages/events)
     tasks_events_secret: str = ""
+    # Tasks service: confirms a task-to-client link for the engineer view.
+    tasks_api_url: str = "https://tasks.worldcashbox.ru"
     hub_events_secret: str = ""
     # Server monitoring (wcb-alert deliverer) -> POST /infra/events|report. Empty = intake off.
     infra_events_secret: str = ""

@@ -911,3 +911,189 @@ class InfraSnapshot(Base):
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     report: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+
+# --- Clients module (CRM for managers) ---
+
+
+def _uuid_pk() -> Mapped[str]:
+    return mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+
+
+class Client(Base):
+    """Legal entity or sole proprietor. `custom` holds values of client_field_defs."""
+
+    __tablename__ = "clients"
+    __table_args__ = (
+        Index("ix_clients_org_inn", "org_id", "inn"),
+        Index(
+            "uq_clients_org_source_external",
+            "org_id",
+            "source",
+            "external_id",
+            unique=True,
+            postgresql_where=text("external_id IS NOT NULL"),
+            sqlite_where=text("external_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # legal | ip
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="legal")
+    inn: Mapped[str] = mapped_column(String(12), nullable=False, default="")
+    # lead | active | paused | lost
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", index=True)
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    parent_client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id"), nullable=True)
+    # manual | sbis | bitrix
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    custom: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ClientContact(Base):
+    __tablename__ = "client_contacts"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    position: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ClientContactChannel(Base):
+    """Contact, channel and external id (for future telephony and messengers)."""
+
+    __tablename__ = "client_contact_channels"
+
+    id: Mapped[str] = _uuid_pk()
+    contact_id: Mapped[str] = mapped_column(ForeignKey("client_contacts.id"), nullable=False, index=True)
+    # phone | email | whatsapp | telegram | max | other
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    value: Mapped[str] = mapped_column(String(255), nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class ClientDeal(Base):
+    """Deal or product sold to a client. Separate from the legacy `deals` mini-CRM."""
+
+    __tablename__ = "client_deals"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    product: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    # new_product | renewal
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="new_product")
+    amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    # open | won | lost
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="open", index=True)
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ClientInteraction(Base):
+    """Unified timeline: events from any source (manual, system, later telephony and messengers)."""
+
+    __tablename__ = "client_interactions"
+    __table_args__ = (
+        Index(
+            "uq_client_interactions_source_external",
+            "org_id",
+            "source",
+            "external_id",
+            unique=True,
+            postgresql_where=text("external_id IS NOT NULL"),
+            sqlite_where=text("external_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    # note | call | message | email | meeting | system
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="note")
+    source: Mapped[str] = mapped_column(String(30), nullable=False, default="manual")
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    author_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    contact_id: Mapped[str | None] = mapped_column(ForeignKey("client_contacts.id"), nullable=True)
+    channel_id: Mapped[str | None] = mapped_column(ForeignKey("client_contact_channels.id"), nullable=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+
+class ClientEquipment(Base):
+    __tablename__ = "client_equipment"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    model: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    serial_number: Mapped[str] = mapped_column(String(100), nullable=False, default="", index=True)
+    # in_use | repair | decommissioned
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="in_use")
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ClientFieldDef(Base):
+    __tablename__ = "client_field_defs"
+    __table_args__ = (UniqueConstraint("org_id", "key", name="uq_client_field_defs_org_key"),)
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    key: Mapped[str] = mapped_column(String(50), nullable=False)
+    label: Mapped[str] = mapped_column(String(100), nullable=False)
+    # text | number | date | bool | select
+    type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    section: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    options: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    engineer_visible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ClientAccessGrant(Base):
+    __tablename__ = "client_access_grants"
+    __table_args__ = (UniqueConstraint("client_id", "user_id", name="uq_client_access_grant"),)
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    # read | write
+    level: Mapped[str] = mapped_column(String(10), nullable=False, default="read")
+    granted_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClientSavedView(Base):
+    __tablename__ = "client_saved_views"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    filters: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

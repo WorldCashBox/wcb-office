@@ -25,7 +25,7 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 ALLOWED_ROLES = ASSIGNABLE_ROLES
 ALL_MODULE_IDS = frozenset(
-    {"knowledge", "board", "content", "analytics", "mailings", "sites", "chat", "deals"}
+    {"knowledge", "board", "content", "analytics", "mailings", "sites", "chat", "deals", "clients"}
 )
 DIRECTORY_SKIP_EMAILS = frozenset({"admin@worldcashbox.ru"})
 
@@ -38,6 +38,7 @@ MODULE_LABELS = {
     "sites": "Sites",
     "chat": "Чаты с сайта",
     "deals": "Сделки",
+    "clients": "Клиенты",
     "sbis-msa": "Аналитика СБИС",
 }
 

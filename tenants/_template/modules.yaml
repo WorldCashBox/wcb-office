@@ -1,4 +1,4 @@
-﻿# Шаблон модулей для клиентского тенанта (без internal_only).
+# Шаблон модулей для клиентского тенанта (без internal_only).
 # content/chat пока не sellable: нет tenant isolation.
 modules:
   - id: sites
@@ -13,4 +13,9 @@ modules:
     base_url: https://office.worldcashbox.ru
     menu_path: /tasks
     description: Канбан-доска организации
-  # CRM core modules добавляются позже (contacts, deals)
+  - id: clients
+    name: Клиенты
+    sku: sellable
+    base_url: https://office.example.com/clients
+    menu_path: /clients
+    description: CRM менеджеров — клиенты, контакты, сделки, лента

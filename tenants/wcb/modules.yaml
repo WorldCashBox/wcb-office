@@ -47,3 +47,9 @@ modules:
     base_url: https://chat.worldcashbox.ru/
     menu_path: /
     description: Site Chat — виджет и inbox
+  - id: clients
+    name: Клиенты
+    sku: sellable
+    base_url: https://office.worldcashbox.ru/clients
+    menu_path: /clients
+    description: CRM менеджеров — клиенты, контакты, сделки, лента

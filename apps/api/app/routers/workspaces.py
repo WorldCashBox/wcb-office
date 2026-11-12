@@ -109,14 +109,20 @@ async def get_current_workspace(user: User = Depends(get_current_user), db: Asyn
     return await current_workspace(db, user)
 
 
-@router.get("/tasks-context")
-async def tasks_context(department: str | None = None, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """Подписанное рабочее место для Tasks: по нему Tasks выбирает доску отдела и открывает «Итог»."""
+async def tasks_workspace_token(db, user, department: str | None = None) -> tuple[str, str | None]:
+    """Signed workspace context for Tasks plus the role it carries (also used for server-to-server calls)."""
     policy = await current_workspace(db, user)
     role = policy.active_role
     if role is None and user.role == "admin":
         role = "administrator"  # администратор без назначенного рабочего места видит всё, как раньше
-    return {"token": create_tasks_workspace_token(user.id, role, department), "role": role}
+    return create_tasks_workspace_token(user.id, role, department), role
+
+
+@router.get("/tasks-context")
+async def tasks_context(department: str | None = None, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Подписанное рабочее место для Tasks: по нему Tasks выбирает доску отдела и открывает «Итог»."""
+    token, role = await tasks_workspace_token(db, user, department)
+    return {"token": token, "role": role}
 
 
 class Selection(BaseModel):
