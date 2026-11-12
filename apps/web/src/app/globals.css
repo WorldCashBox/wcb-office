@@ -9316,3 +9316,6 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 .cm-more__body { display: flex; flex-direction: column; gap: 0.85rem; padding: 0 1rem 1rem; }
 .ic-option--danger { color: var(--danger); }
 @media (max-width: 720px) { .cm-row { grid-template-columns: 1fr; gap: 0.2rem; } }
+
+.cm-item-text { display: flex; flex-direction: column; min-width: 0; }
+.cm-item-mark { font-size: 0.78rem; color: var(--muted); }

@@ -7,6 +7,7 @@ import { CardComments } from "./CardComments";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
 import { Anchored } from "./InlineCells";
+import { tasksFetch } from "@/lib/tasks/api";
 import { CHECKLIST_TEMPLATES } from "@/lib/tasks/checklist-templates";
 import { CLIENT_FIELD, OBJECT_FIELD } from "@/lib/tasks/department";
 import { Select } from "@/components/Select";
@@ -32,6 +33,28 @@ import {
 } from "@/lib/tasks/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
+type Mark = { who: string; at: number };
+type LogItem = { action: string; actorName: string; createdAt: number; meta: Record<string, unknown> | null };
+
+/** Кто и когда отметил пункт: по журналу действий карточки, от старых событий к новым. */
+function marksFromLog(items: LogItem[]): Record<string, Mark> {
+  const marks: Record<string, Mark> = {};
+  for (const it of [...items].sort((a, b) => a.createdAt - b.createdAt)) {
+    const title = typeof it.meta?.subtaskTitle === "string" ? it.meta.subtaskTitle : null;
+    if (!title) continue;
+    if (it.action === "subtask_done") marks[title] = { who: it.actorName, at: it.createdAt };
+    else if (it.action === "subtask_undone") delete marks[title];
+  }
+  return marks;
+}
+
+function formatMark(m: Mark): string {
+  const ms = m.at > 1e12 ? m.at : m.at * 1000;
+  const d = new Date(ms);
+  const date = d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+  const time = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  return `${m.who}, ${date}, ${time}`;
+}
 
 function formatCreated(unixSec: number): string {
   return new Date(unixSec * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
@@ -146,6 +169,21 @@ export function CardModal() {
       restoreFocusRef.current = document.activeElement as HTMLElement | null;
     }
   }, [found?.card.id]);
+
+  const [marks, setMarks] = useState<Record<string, Mark>>({});
+  const loadMarks = useCallback(async (cardId: string) => {
+    try {
+      const res = await tasksFetch(`activity?cardId=${encodeURIComponent(cardId)}&limit=200`);
+      if (!res.ok) return;
+      setMarks(marksFromLog((await res.json()) as LogItem[]));
+    } catch {
+      /* без журнала пункты просто остаются без подписи */
+    }
+  }, []);
+  useEffect(() => {
+    setMarks({});
+    if (found?.card.id) void loadMarks(found.card.id);
+  }, [found?.card.id, loadMarks]);
 
   useEffect(() => {
     if (!confirmDelete) return;
@@ -645,9 +683,12 @@ export function CardModal() {
                       <input
                         type="checkbox"
                         checked={s.done}
-                        onChange={(e) => void updateSubtask(s.id, { done: e.target.checked })}
+                        onChange={(e) => void updateSubtask(s.id, { done: e.target.checked }).then(() => loadMarks(card.id))}
                       />
-                      <span className={s.done ? "is-done" : undefined}>{s.title}</span>
+                      <span className="cm-item-text">
+                        <span className={s.done ? "is-done" : undefined}>{s.title}</span>
+                        {s.done && marks[s.title] ? <small className="cm-item-mark">{formatMark(marks[s.title]!)}</small> : null}
+                      </span>
                     </label>
                     <button type="button" className="board-icon-btn" aria-label="Удалить пункт" onClick={() => void deleteSubtask(s.id)}>
                       ×
