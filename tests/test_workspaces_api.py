@@ -65,3 +65,13 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
                 await api.put_configuration(api.Configuration(version=2, roles=[]), SimpleNamespace(id="u1", org_id="wcb"), db)
         self.assertEqual(error.exception.status_code, 409)
         db.commit.assert_not_awaited()
+
+
+class ModulesFromWorkspacesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_modules_come_from_assigned_workspaces_within_plan(self):
+        from app.routers import users
+        config = api.Configuration(roles=default_workspace_roles("wcb"))
+        with patch.object(users, "workspace_configuration", AsyncMock(return_value=(None, config))), \
+             patch.object(users, "_plan_module_ids", AsyncMock(return_value={"board", "deals", "sites"})):
+            modules = await users._modules_from_workspaces(AsyncMock(), org_id="wcb", roles=["manager"])
+        self.assertEqual(modules, ["board", "deals"])

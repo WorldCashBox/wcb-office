@@ -186,7 +186,6 @@ export default function UsersPage() {
         email: draft.email.trim(),
         phone: draft.phone.trim(),
         role: draft.role,
-        modules: draft.modules,
         workspace_roles: draft.workspace_roles,
       };
       if (draft.password.trim()) body.password = draft.password.trim();
@@ -250,7 +249,6 @@ export default function UsersPage() {
         first_name: editDraft.first_name.trim(),
         middle_name: editDraft.middle_name.trim(),
         phone: editDraft.phone.trim(),
-        modules: editDraft.modules,
         workspace_roles: editDraft.workspace_roles,
       };
       // Integrator is ops-only; do not round-trip it through assignable-role validation.
@@ -480,30 +478,6 @@ export default function UsersPage() {
             </div>
             {workspaces && <WorkspaceChoices roles={workspaces.roles} selected={draft.workspace_roles} disabled={busy}
               onChange={workspace_roles => setDraft({ ...draft, workspace_roles })} />}
-            <fieldset className="people-modules">
-              <legend>Модули (по тарифу)</legend>
-              {moduleOptions.length === 0 ? (
-                <p className="muted people-modules__empty">В тарифе организации пока нет модулей.</p>
-              ) : (
-                <div className="people-modules__list">
-                  {moduleOptions.map((m) => {
-                    const on = draft.modules.includes(m.id);
-                    return (
-                      <label key={m.id} className={`people-mod${on ? " is-on" : ""}`}>
-                        <input
-                          type="checkbox"
-                          checked={on}
-                          onChange={() =>
-                            setDraft({ ...draft, modules: toggleModule(draft.modules, m.id) })
-                          }
-                        />
-                        {m.label}
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-            </fieldset>
             <div className="people-form__actions">
               <button className="btn btn-primary" type="submit" disabled={busy}>
                 {busy ? "Создаём…" : "Создать"}
@@ -665,33 +639,6 @@ export default function UsersPage() {
                       </div>
                       {workspaces && <WorkspaceChoices roles={workspaces.roles} selected={editDraft.workspace_roles} disabled={busy}
                         onChange={workspace_roles => setEditDraft({ ...editDraft, workspace_roles })} />}
-                      <fieldset className="people-modules">
-                        <legend>Модули (по тарифу)</legend>
-                        {moduleOptions.length === 0 ? (
-                          <p className="muted people-modules__empty">В тарифе организации пока нет модулей.</p>
-                        ) : (
-                          <div className="people-modules__list">
-                            {moduleOptions.map((m) => {
-                              const on = editDraft.modules.includes(m.id);
-                              return (
-                                <label key={m.id} className={`people-mod${on ? " is-on" : ""}`}>
-                                  <input
-                                    type="checkbox"
-                                    checked={on}
-                                    onChange={() =>
-                                      setEditDraft({
-                                        ...editDraft,
-                                        modules: toggleModule(editDraft.modules, m.id),
-                                      })
-                                    }
-                                  />
-                                  {m.label}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </fieldset>
                       <div className="people-form__actions">
                         <button className="btn btn-primary" type="submit" disabled={busy}>
                           {busy ? "Сохраняем…" : "Сохранить"}
@@ -720,9 +667,6 @@ export default function UsersPage() {
                           </span>
                         </div>
                         <p className="people-row__email">{u.email}</p>
-                        {workspaces?.assignments[u.id]?.length ? <p className="people-row__email">
-                          {workspaces.roles.filter(r => workspaces.assignments[u.id].includes(r.key)).map(r => r.title).join(", ")}
-                        </p> : null}
                         {u.phone ? (
                           <p className="people-row__phone">
                             <a className="people-row__tel" href={`tel:${u.phone.replace(/\s/g, "")}`}>
@@ -730,16 +674,10 @@ export default function UsersPage() {
                             </a>
                           </p>
                         ) : null}
-                        <ul className="people-chips" aria-label="Модули">
-                          {visibleModules(u.modules).length ? (
-                            visibleModules(u.modules).map((m) => (
-                              <li key={m} className="people-chip">
-                                {moduleLabel(m, moduleOptions)}
-                              </li>
-                            ))
-                          ) : (
-                            <li className="people-chip people-chip--empty">нет модулей</li>
-                          )}
+                        <ul className="people-chips" aria-label="Рабочие места">
+                          {(workspaces?.roles.filter((r) => workspaces.assignments[u.id]?.includes(r.key)) ?? []).map((r) => (
+                            <li key={r.key} className="people-chip">{r.title}</li>
+                          ))}
                         </ul>
                       </div>
                       <div className="people-row__actions">

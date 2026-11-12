@@ -19,7 +19,7 @@ from app.services.entitlements import materialize as mat_svc
 from app.services.modules import load_modules
 from app.tenant_gates import RETIRED_MODULES, modules_for_org
 from app.user_out import user_out
-from app.routers.workspaces import assign_user_workspaces
+from app.routers.workspaces import assign_user_workspaces, configuration as workspace_configuration
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -152,6 +152,14 @@ async def _validate_modules_for_plan(
                 detail=f"Модуль «{MODULE_LABELS.get(mid, mid)}» не входит в тариф организации",
             )
     return _validate_modules(modules, org_id=org_id)
+
+
+async def _modules_from_workspaces(db: AsyncSession, *, org_id: str, roles: list[str]) -> list[str]:
+    """Modules of the assigned workspaces, limited to the org plan."""
+    _, config = await workspace_configuration(db, org_id)
+    wanted = {m for r in config.roles if r.key in roles for m in r.defaults.modules}
+    plan = await _plan_module_ids(db, org_id=org_id)
+    return sorted(m for m in wanted if m in plan and modules_for_org([m], org_id=org_id))
 
 
 def _membership_role_for_user_role(user_role: str) -> str:
@@ -306,6 +314,8 @@ async def create_user(
     await _ensure_membership_and_grants(db, user=user, org_slug=org_id, modules=modules)
     if payload.workspace_roles is not None:
         await assign_user_workspaces(db, slug=org_id, user_id=user.id, roles=payload.workspace_roles, actor=current)
+        user.modules = await _modules_from_workspaces(db, org_id=org_id, roles=payload.workspace_roles)
+        await _ensure_membership_and_grants(db, user=user, org_slug=org_id, modules=list(user.modules))
     await audit_svc.record(
         db,
         action="create",
@@ -376,6 +386,8 @@ async def update_user(
     )
     if payload.workspace_roles is not None:
         await assign_user_workspaces(db, slug=org_id, user_id=user.id, roles=payload.workspace_roles, actor=current)
+        user.modules = await _modules_from_workspaces(db, org_id=org_id, roles=payload.workspace_roles)
+        await _ensure_membership_and_grants(db, user=user, org_slug=org_id, modules=list(user.modules))
 
     await audit_svc.record(
         db,
