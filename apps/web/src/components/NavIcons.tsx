@@ -264,3 +264,12 @@ export function IconExternal(props: IconProps = {}) {
     </svg>
   );
 }
+
+export function IconClients(props: IconProps = {}) {
+  return (
+    <svg {...stroke(props)}>
+      <rect x="4" y="4.5" width="16" height="15" rx="2" stroke="currentColor" strokeWidth={sw} />
+      <path d="M8 9h8M8 12.5h8M8 16h4.5" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+    </svg>
+  );
+}
