@@ -17,7 +17,6 @@ from fastapi import HTTPException  # noqa: E402
 from app.dependencies import require_modules  # noqa: E402
 from app.security import create_access_token, decode_token  # noqa: E402
 from app.tenant_gates import (  # noqa: E402
-    CONTENT_PILOT_ORGS,
     WCB_ONLY_MODULES,
     module_blocked_for_org,
     modules_for_org,
@@ -28,27 +27,22 @@ class TenantGatesTests(unittest.TestCase):
     def test_modules_for_org_strips_unsafe_for_external(self) -> None:
         mods = ["board", "content", "sites", "knowledge"]
         self.assertEqual(modules_for_org(mods, org_id="wcb"), mods)
-        self.assertEqual(modules_for_org(mods, org_id="partner"), ["board", "sites"])
+        self.assertEqual(
+            modules_for_org(mods, org_id="partner"), ["board", "content", "sites"]
+        )
         self.assertEqual(modules_for_org(mods, org_id=""), [])
         self.assertNotIn("board", WCB_ONLY_MODULES)
+        self.assertNotIn("content", WCB_ONLY_MODULES)
         self.assertIn("knowledge", WCB_ONLY_MODULES)
 
-    def test_content_pilot_org_keeps_content(self) -> None:
-        self.assertIn("msa-auto", CONTENT_PILOT_ORGS)
-        self.assertIn("org", CONTENT_PILOT_ORGS)
+    def test_content_granted_to_any_org(self) -> None:
         mods = ["board", "content", "sites", "knowledge"]
-        self.assertEqual(
-            modules_for_org(mods, org_id="msa-auto"),
-            ["board", "content", "sites"],
-        )
-        self.assertEqual(
-            modules_for_org(mods, org_id="org"),
-            ["board", "content", "sites"],
-        )
-        self.assertFalse(module_blocked_for_org("content", "msa-auto"))
-        self.assertFalse(module_blocked_for_org("content", "org"))
+        for slug in ("msa-auto", "org", "partner", "brand-new-test-org"):
+            self.assertEqual(
+                modules_for_org(mods, org_id=slug), ["board", "content", "sites"]
+            )
+            self.assertFalse(module_blocked_for_org("content", slug))
         self.assertTrue(module_blocked_for_org("knowledge", "msa-auto"))
-        self.assertTrue(module_blocked_for_org("content", "partner"))
 
     def test_access_token_keeps_board_for_external_org(self) -> None:
         user = SimpleNamespace(
@@ -104,6 +98,7 @@ class TenantGatesTests(unittest.TestCase):
 
         content_dep = require_modules("content")
         asyncio.run(content_dep(SimpleNamespace(org_id="msa-auto", modules=["content"])))  # type: ignore[arg-type]
+        asyncio.run(content_dep(SimpleNamespace(org_id="partner", modules=["content"])))  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

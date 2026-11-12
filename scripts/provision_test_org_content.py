@@ -23,16 +23,12 @@ from sqlalchemy import select  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.models import Capability, Organization, OrganizationMembership, User  # noqa: E402
 from app.services.entitlements.materialize import dual_write_user_modules, put_override  # noqa: E402
-from app.tenant_gates import CONTENT_PILOT_ORGS  # noqa: E402
 
 ORG_SLUG = "org"
 MY_EMAIL = "laumetsdima@mail.ru"
 
 
 async def main() -> None:
-    if ORG_SLUG not in CONTENT_PILOT_ORGS:
-        raise SystemExit(f"{ORG_SLUG} not in CONTENT_PILOT_ORGS — update tenant_gates.py first")
-
     async with SessionLocal() as db:
         org = (
             await db.execute(select(Organization).where(Organization.slug == ORG_SLUG))

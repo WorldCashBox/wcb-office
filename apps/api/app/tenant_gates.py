@@ -1,21 +1,21 @@
 """Temporary gates until modules prove cross-tenant isolation.
 
-Content Hub, Knowledge, Chat and several WCB ops modules still share global
-data or credentials. External orgs must not receive them in JWT / User.modules
-until tenant contracts land. Sites CMS and Tasks (board) are excluded — they
-have isolation tests / per-org boards.
+Knowledge, Chat and several WCB ops modules still share global data or
+credentials. External orgs must not receive them in JWT / User.modules until
+tenant contracts land. Sites CMS, Tasks (board) and Content Hub (Pulse) are
+excluded — they are tenant-scoped (Hub keys data by organization_id and
+provisions its organization from the Office JWT org_id).
 
-Exception: Content Hub pilot orgs in CONTENT_PILOT_ORGS may receive `content`
-while Max/TG user sessions remain global (ops restores WCB session after demos).
+Whatever an admin grants in People for a non-gated module is honored.
 """
 
 from __future__ import annotations
 
-# Dogfood-only until Hub/Knowledge tenant contracts + cross-tenant E2E.
+# Dogfood-only until Knowledge/Chat tenant contracts + cross-tenant E2E.
 # board removed: Tasks is per-org (board-{orgId} / board-main for wcb).
+# content removed: Hub is tenant-scoped; Office grant is the single source of truth.
 WCB_ONLY_MODULES: frozenset[str] = frozenset(
     {
-        "content",
         "knowledge",
         "chat",
         "analytics",
@@ -23,12 +23,6 @@ WCB_ONLY_MODULES: frozenset[str] = frozenset(
         "finance",
     }
 )
-
-# Closed beta: Content Hub design partners (slug == organizations.slug / JWT org_id).
-CONTENT_PILOT_ORGS: frozenset[str] = frozenset({"msa-auto", "org"})
-
-# Modules that pilot orgs may keep despite being in WCB_ONLY_MODULES.
-_PILOT_ALLOWED_MODULES: frozenset[str] = frozenset({"content"})
 
 # Retired module ids — strip from JWT / grants / People UI forever.
 # Legacy worldcashbox.ru/admin used `site`; Sites CMS is `sites` only.
@@ -44,8 +38,6 @@ def module_blocked_for_org(module: str, org_id: str | None) -> bool:
     if not mid or mid not in WCB_ONLY_MODULES:
         return False
     if slug == "wcb":
-        return False
-    if mid in _PILOT_ALLOWED_MODULES and slug in CONTENT_PILOT_ORGS:
         return False
     return True
 

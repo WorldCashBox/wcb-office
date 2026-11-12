@@ -54,7 +54,7 @@ class IsolationUnitTests(unittest.TestCase):
         self.assertIn("board", wcb_ids)
         self.assertNotIn("knowledge", other_ids)
         self.assertIn("board", other_ids)
-        self.assertNotIn("content", other_ids)
+        self.assertIn("content", other_ids)  # Pulse is tenant-scoped, granted by Office
         self.assertIn("sites", other_ids)
 
 

@@ -129,12 +129,13 @@ class ContentCatalogPilotTests(unittest.TestCase):
         self.assertIn("board", ids)
         self.assertNotIn("knowledge", ids)
 
-    def test_other_external_org_hides_content(self) -> None:
+    def test_any_external_org_sees_granted_content(self) -> None:
         from app.services.modules import modules_for_user
 
-        ids = {m.id for m in modules_for_user(["content", "board"], org_id="partner")}
-        self.assertNotIn("content", ids)
+        ids = {m.id for m in modules_for_user(["content", "board", "knowledge"], org_id="partner")}
+        self.assertIn("content", ids)
         self.assertIn("board", ids)
+        self.assertNotIn("knowledge", ids)
 
     def test_empty_grant_fail_closed(self) -> None:
         from app.services.modules import modules_for_user

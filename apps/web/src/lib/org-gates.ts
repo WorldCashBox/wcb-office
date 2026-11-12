@@ -1,13 +1,7 @@
 /** Client-side WCB org / module gates (must match API tenant_gates). */
 
-export const CONTENT_PILOT_ORGS = new Set(["msa-auto", "org"]);
-
 export function isWcbOrg(orgId: string | null | undefined): boolean {
   return (orgId || "").trim() === "wcb";
-}
-
-export function isContentPilotOrg(orgId: string | null | undefined): boolean {
-  return CONTENT_PILOT_ORGS.has((orgId || "").trim());
 }
 
 export type MeLike = {
@@ -39,10 +33,8 @@ export function canAccessDogfoodModule(me: MeLike | null | undefined, moduleId: 
 }
 
 /**
- * Content Hub visibility — same rule as dashboard modules API + sidebar JWT grant:
- * wcb or CONTENT_PILOT_ORGS with explicit content grant.
+ * Content Hub (Pulse) visibility — the Office grant is authoritative for any org.
  */
 export function canAccessContent(me: MeLike | null | undefined): boolean {
-  if (!hasModule(me, "content")) return false;
-  return isWcbOrg(me?.org_id) || isContentPilotOrg(me?.org_id);
+  return hasModule(me, "content");
 }

@@ -153,7 +153,6 @@ async def _rematerialize_orgs_on_offering(db: AsyncSession, offering: Offering) 
 async def _strip_wcb_only_entitlements_from_external_orgs(db: AsyncSession) -> None:
     """Remove dogfood module entitlements from every non-wcb org (offering + override).
 
-    Pilot orgs in CONTENT_PILOT_ORGS may keep allowed modules (e.g. content).
     """
     from app.models import Organization, OrganizationEntitlement
     from app.services.entitlements.materialize import dual_write_user_modules

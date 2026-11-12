@@ -38,16 +38,12 @@ from app.services.entitlements.materialize import (  # noqa: E402
     put_override,
 )
 from app.services.identity.offering import ensure_default_signup_offering  # noqa: E402
-from app.tenant_gates import CONTENT_PILOT_ORGS  # noqa: E402
 
 ORG_SLUG = "msa-auto"
 ORG_NAME = "МСА-Авто"
 
 
 async def ensure_org(db) -> Organization:
-    if ORG_SLUG not in CONTENT_PILOT_ORGS:
-        raise SystemExit(f"{ORG_SLUG} is not in CONTENT_PILOT_ORGS — update tenant_gates.py first")
-
     org = (
         await db.execute(select(Organization).where(Organization.slug == ORG_SLUG))
     ).scalar_one_or_none()
