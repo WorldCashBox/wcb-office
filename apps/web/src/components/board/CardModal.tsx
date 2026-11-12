@@ -1,11 +1,14 @@
 "use client";
 
 import { describeEstimate, formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { CardComments } from "./CardComments";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
+import { Anchored } from "./InlineCells";
+import { CHECKLIST_TEMPLATES } from "@/lib/tasks/checklist-templates";
+import { CLIENT_FIELD, OBJECT_FIELD } from "@/lib/tasks/department";
 import { Select } from "@/components/Select";
 import {
   DEFAULT_MEETING_DURATION_MIN,
@@ -29,7 +32,6 @@ import {
 } from "@/lib/tasks/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
-type CardTab = "details" | "discussion";
 
 function formatCreated(unixSec: number): string {
   return new Date(unixSec * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
@@ -54,6 +56,7 @@ export function CardModal() {
     deleteAttachment,
     moveCard,
     boardColumns,
+    createCard,
   } = useBoard();
 
   const found = useMemo(() => {
@@ -85,7 +88,6 @@ export function CardModal() {
   const [assigneeError, setAssigneeError] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [tab, setTab] = useState<CardTab>("details");
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
@@ -140,7 +142,6 @@ export function CardModal() {
     setAssigneeError("");
     setSaveState("idle");
     setConfirmDelete(false);
-    setTab("details");
     if (isNew) {
       restoreFocusRef.current = document.activeElement as HTMLElement | null;
     }
@@ -204,12 +205,6 @@ export function CardModal() {
     markSaved(ok);
   }
 
-  function onTabKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    setTab((prev) => (prev === "details" ? "discussion" : "details"));
-  }
-
   function saveEstimate() {
     if (!found) return;
     const next = parseEstimate(estimateText);
@@ -268,6 +263,26 @@ export function CardModal() {
   );
   const canAddAssignee = availableAssignees.length > 0;
 
+  const clientField = board.customFields.find((f) => f.name === CLIENT_FIELD && !f.archived);
+  const objectField = board.customFields.find((f) => f.name === OBJECT_FIELD && !f.archived);
+  const otherFields = board.customFields.filter((f) => f.id !== clientField?.id && f.id !== objectField?.id);
+  const doneCount = card.subtasks.filter((x) => x.done).length;
+
+  function knownValues(fieldId: string): string[] {
+    const set = new Set<string>();
+    for (const col of board.columns) for (const c of col.cards) {
+      const v = c.customFieldValues?.[fieldId];
+      if (v) set.add(v);
+    }
+    return [...set].sort((x, y) => x.localeCompare(y, "ru"));
+  }
+
+  function commitField(fieldId: string, value: string) {
+    const next = { ...customFieldValues, [fieldId]: value };
+    setCustomFieldValues(next);
+    if ((card.customFieldValues?.[fieldId] ?? "") !== value) void persist({ customFieldValues: next });
+  }
+
   return (
     <div className="board-modal-backdrop" onClick={close} role="presentation">
       <div
@@ -320,11 +335,8 @@ export function CardModal() {
           }
         }}
       >
-        <header className="board-modal__head">
-          <div className="board-modal__head-main">
-            <p className="board-modal__column">
-              {isMeeting ? "Встреча" : column.title}
-            </p>
+        <header className="cm-head">
+          <div className="cm-head__main">
             <textarea
               id="board-card-title"
               ref={titleRef}
@@ -346,12 +358,12 @@ export function CardModal() {
               aria-label={isMeeting ? "Название встречи" : "Название задачи"}
             />
             {card.author ? (
-              <p className="board-modal__author">
-                Автор: {card.author.name}, {formatCreated(card.author.createdAt)}
+              <p className="cm-head__meta">
+                {card.author.name}, {formatCreated(card.author.createdAt)}
               </p>
             ) : null}
           </div>
-          <div className="board-modal__head-actions">
+          <div className="cm-head__actions">
             <span className="board-save" data-state={saveState} aria-live="polite">
               {saveState === "saving"
                 ? "Сохранение…"
@@ -361,46 +373,56 @@ export function CardModal() {
                     ? "Ошибка"
                     : ""}
             </span>
-            <button
-              type="button"
-              className="board-modal__close"
-              onClick={close}
-              aria-label="Закрыть"
+            <Anchored
+              label="Действия"
+              trigger={(t) => (
+                <button type="button" className="btn-ghost cm-actions-btn" aria-expanded={t.open} aria-haspopup="menu" onClick={t.onClick}>
+                  Действия
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              )}
             >
+              {(closeMenu) => (
+                <div className="ic-list" role="menu" aria-label="Действия">
+                  <button type="button" role="menuitem" className="ic-option" onClick={() => {
+                    void navigator.clipboard?.writeText(`${window.location.origin}/tasks/?card=${card.id}`);
+                    closeMenu();
+                  }}>Копировать ссылку</button>
+                  <button type="button" role="menuitem" className="ic-option" onClick={() => {
+                    closeMenu();
+                    void createCard({
+                      kind: card.kind ?? "task",
+                      title: `${card.title} (копия)`,
+                      description: card.description,
+                      dueDate: card.dueDate,
+                      priority: card.priority,
+                      estimateMin: card.estimateMin,
+                      projectIds: getCardProjectIds(card),
+                      assigneeIds: card.assignees.map((a) => a.id),
+                      tagIds: card.tags.map((tg) => tg.id),
+                      customFieldValues: card.customFieldValues,
+                      subtaskTitles: card.subtasks.map((s) => s.title),
+                      columnId: column.id,
+                    }).then((id) => selectCard(id));
+                  }}>Клонировать</button>
+                  <button type="button" role="menuitem" className="ic-option ic-option--danger" onClick={() => {
+                    if (!confirmDelete) { setConfirmDelete(true); return; }
+                    void deleteCard(card.id);
+                    closeMenu();
+                    close();
+                  }}>
+                    {confirmDelete ? (isMeeting ? "Точно удалить встречу?" : "Точно удалить задачу?") : (isMeeting ? "Удалить встречу" : "Удалить задачу")}
+                  </button>
+                </div>
+              )}
+            </Anchored>
+            <button type="button" className="board-modal__close" onClick={close} aria-label="Закрыть">
               ×
             </button>
           </div>
         </header>
-
-        <div
-          className="board-modal__tabs"
-          role="tablist"
-          aria-label="Разделы карточки"
-          onKeyDown={onTabKeyDown}
-        >
-          <button
-            type="button"
-            role="tab"
-            id="board-tab-details"
-            aria-selected={tab === "details"}
-            aria-controls="board-panel-details"
-            className={tab === "details" ? "is-active" : undefined}
-            onClick={() => setTab("details")}
-          >
-            Детали
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="board-tab-discussion"
-            aria-selected={tab === "discussion"}
-            aria-controls="board-panel-discussion"
-            className={tab === "discussion" ? "is-active" : undefined}
-            onClick={() => setTab("discussion")}
-          >
-            Обсуждение
-          </button>
-        </div>
 
         <div className="board-modal__body">
           {card.foreign ? (
@@ -408,36 +430,263 @@ export function CardModal() {
               Задачу ведёт «{card.foreign.departmentTitle}», сейчас: {card.foreign.statusTitle}. Здесь можно следить за ходом и писать в обсуждении.
             </p>
           ) : null}
-          {tab === "discussion" ? (
-            <div
-              role="tabpanel"
-              id="board-panel-discussion"
-              aria-labelledby="board-tab-discussion"
-            >
-              <CardComments cardId={card.id} />
-            </div>
-          ) : (
-            <div
-              role="tabpanel"
-              id="board-panel-details"
-              aria-labelledby="board-tab-details"
-              className="board-modal__details"
-              {...(card.foreign ? ({ inert: "" } as Record<string, unknown>) : {})}
-            >
-              <div className="board-meta-strip">
-                <label className="board-field">
-                  <span>Стадия</span>
-                  <Select
-                    aria-label="Стадия"
-                    value={column.id}
-                    onChange={(v) => {
-                      if (v === column.id) return;
-                      const target = board.columns.find((c) => c.id === v);
-                      void moveCard(card.id, v, target?.cards.length ?? 0);
+          <div
+            className="cm-main"
+            {...(card.foreign ? ({ inert: "" } as Record<string, unknown>) : {})}
+          >
+            <section className="cm-card cm-props" aria-label="Основное">
+              <div className="cm-row">
+                <span className="cm-row__label">Статус</span>
+                <div className="cm-row__value">
+                  {isMeeting ? (
+                    <Select
+                      aria-label="Статус встречи"
+                      value={meetingStatus}
+                      onChange={(v) => {
+                        const s = v as MeetingStatus;
+                        setMeetingStatus(s);
+                        void persist({ meetingStatus: s });
+                      }}
+                      options={(Object.keys(MEETING_STATUS_LABEL) as MeetingStatus[]).map((s) => ({
+                        value: s,
+                        label: MEETING_STATUS_LABEL[s],
+                      }))}
+                    />
+                  ) : (
+                    <Select
+                      aria-label="Стадия"
+                      value={column.id}
+                      onChange={(v) => {
+                        if (v === column.id) return;
+                        const target = board.columns.find((c) => c.id === v);
+                        void moveCard(card.id, v, target?.cards.length ?? 0);
+                      }}
+                      options={boardColumns.map((c) => ({ value: c.id, label: c.title }))}
+                    />
+                  )}
+                </div>
+              </div>
+
+              {clientField ? (
+                <div className="cm-row">
+                  <span className="cm-row__label">{clientField.name}</span>
+                  <div className="cm-row__value">
+                    <input
+                      className="input"
+                      list="cm-clients"
+                      value={customFieldValues[clientField.id] ?? ""}
+                      placeholder="Не указан"
+                      aria-label={clientField.name}
+                      onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [clientField.id]: e.target.value }))}
+                      onBlur={(e) => commitField(clientField.id, e.target.value.trim())}
+                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                    />
+                    <datalist id="cm-clients">{knownValues(clientField.id).map((v) => <option key={v} value={v} />)}</datalist>
+                  </div>
+                </div>
+              ) : null}
+
+              {objectField ? (
+                <div className="cm-row">
+                  <span className="cm-row__label">{objectField.name}</span>
+                  <div className="cm-row__value">
+                    <input
+                      className="input"
+                      list="cm-objects"
+                      value={customFieldValues[objectField.id] ?? ""}
+                      placeholder="Не указан"
+                      aria-label={objectField.name}
+                      onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [objectField.id]: e.target.value }))}
+                      onBlur={(e) => commitField(objectField.id, e.target.value.trim())}
+                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                    />
+                    <datalist id="cm-objects">{knownValues(objectField.id).map((v) => <option key={v} value={v} />)}</datalist>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="cm-row">
+                <span className="cm-row__label">{isMeeting ? "Участники" : "Ответственные"}</span>
+                <div className="cm-row__value">
+                  <div className="board-assignees">
+                    {card.assignees.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        className="board-assignee"
+                        onClick={() => void removeAssignee(card.id, a.id)}
+                        aria-label={`Снять ${a.name}`}
+                      >
+                        <span className="board-avatar" style={{ background: a.avatarColor }}>
+                          {initials(a.name)}
+                        </span>
+                        <span>{a.name}</span>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    ))}
+                    {canAddAssignee ? (
+                      <Select
+                        className="board-assignee-select"
+                        aria-label={isMeeting ? "Добавить участника" : "Добавить ответственного"}
+                        value=""
+                        placeholder={card.assignees.length ? "Добавить" : "Не назначен"}
+                        clearAfterSelect
+                        onChange={async (id) => {
+                          if (!id) return;
+                          const ok = await addAssignee(card.id, id);
+                          setAssigneeError(ok ? "" : "Не удалось добавить");
+                        }}
+                        options={availableAssignees.map((u) => ({ value: u.id, label: u.name }))}
+                      />
+                    ) : null}
+                  </div>
+                  {assigneeError ? <p className="error">{assigneeError}</p> : null}
+                </div>
+              </div>
+
+              <div className="cm-row">
+                <span className="cm-row__label">{isMeeting ? "Дата" : "Срок"}</span>
+                <div className="cm-row__value">
+                  <input
+                    type="date"
+                    className="input"
+                    value={dueDate}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDueDate(next);
+                      if (isMeeting && next) void persist(meetingPatch(next, startTime, endTime));
+                      else void persist({ dueDate: next || null });
                     }}
-                    options={boardColumns.map((c) => ({ value: c.id, label: c.title }))}
                   />
-                </label>
+                </div>
+              </div>
+
+              {isMeeting ? (
+                <div className="cm-row">
+                  <span className="cm-row__label">Время</span>
+                  <div className="cm-row__value cm-row__value--inline">
+                    <input type="time" className="input" aria-label="Начало" value={startTime} onChange={(e) => applyStart(e.target.value)} />
+                    <input type="time" className="input" aria-label="Конец" value={endTime} onChange={(e) => applyEnd(e.target.value)} />
+                    <input type="number" className="input" aria-label="Длительность, мин" min={15} step={15} value={durationMin} onChange={(e) => applyDuration(e.target.value)} />
+                  </div>
+                </div>
+              ) : (
+                <div className="cm-row">
+                  <span className="cm-row__label">Приоритет</span>
+                  <div className="cm-row__value">
+                    <Select
+                      aria-label="Приоритет"
+                      value={String(priority)}
+                      onChange={(v) => {
+                        const p = Number(v) as Priority;
+                        setPriority(p);
+                        void persist({ priority: p });
+                      }}
+                      options={PRIORITY_LEVELS.map((p) => ({ value: String(p), label: PRIORITIES[p].label }))}
+                    />
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="cm-card" aria-label="Описание">
+              <h3 className="cm-title">Описание</h3>
+              <VoiceTextarea
+                className="input"
+                rows={3}
+                value={desc}
+                onChange={setDesc}
+                onBlur={() => {
+                  const next = desc.trim() || null;
+                  if (next !== (card.description ?? null)) void persist({ description: next });
+                }}
+                placeholder={isMeeting ? "Тема, ссылка на созвон, заметки" : "Что нужно сделать и что известно"}
+              />
+            </section>
+
+            <section className="cm-card" aria-label="Чек-лист">
+              <div className="cm-check-head">
+                <h3 className="cm-title">Чек-лист</h3>
+                {card.subtasks.length ? (
+                  <span className="cm-check-count">{doneCount} из {card.subtasks.length}</span>
+                ) : null}
+                <Anchored
+                  label="Шаблоны чек-листов"
+                  trigger={(t) => (
+                    <button type="button" className="btn-ghost cm-template-btn" aria-expanded={t.open} onClick={t.onClick}>
+                      Из шаблона
+                    </button>
+                  )}
+                >
+                  {(closeMenu) => (
+                    <div className="ic-list" role="menu" aria-label="Шаблоны чек-листов">
+                      {CHECKLIST_TEMPLATES.map((tpl) => (
+                        <button key={tpl.id} type="button" role="menuitem" className="ic-option" onClick={async () => {
+                          closeMenu();
+                          for (const item of tpl.items) await addSubtask(card.id, item);
+                        }}>
+                          {tpl.title}
+                          <span className="cm-tpl-count">{tpl.items.length} пунктов</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </Anchored>
+              </div>
+              {card.subtasks.length ? (
+                <div className="cm-progress" role="progressbar" aria-valuemin={0} aria-valuemax={card.subtasks.length} aria-valuenow={doneCount} aria-label="Выполнено пунктов">
+                  <span style={{ width: `${(doneCount / card.subtasks.length) * 100}%` }} />
+                </div>
+              ) : null}
+              <ul className="cm-items">
+                {card.subtasks.map((s) => (
+                  <li key={s.id}>
+                    <label className="board-check">
+                      <input
+                        type="checkbox"
+                        checked={s.done}
+                        onChange={(e) => void updateSubtask(s.id, { done: e.target.checked })}
+                      />
+                      <span className={s.done ? "is-done" : undefined}>{s.title}</span>
+                    </label>
+                    <button type="button" className="board-icon-btn" aria-label="Удалить пункт" onClick={() => void deleteSubtask(s.id)}>
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="board-inline-actions">
+                <input
+                  className="input"
+                  value={subtaskInput}
+                  onChange={(e) => setSubtaskInput(e.target.value)}
+                  placeholder="Новый пункт"
+                  aria-label="Новый пункт чек-листа"
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    const t = subtaskInput.trim();
+                    if (!t) return;
+                    void addSubtask(card.id, t).then(() => setSubtaskInput(""));
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const t = subtaskInput.trim();
+                    if (!t) return;
+                    void addSubtask(card.id, t).then(() => setSubtaskInput(""));
+                  }}
+                >
+                  Добавить
+                </button>
+              </div>
+            </section>
+
+            <details className="cm-more">
+              <summary>Дополнительно</summary>
+              <div className="cm-more__body">
                 <label className="board-field">
                   <span>Тип</span>
                   <Select
@@ -449,11 +698,7 @@ export function CardModal() {
                       if (next === "meeting") {
                         const due = dueDate || new Date().toISOString().slice(0, 10);
                         if (!dueDate) setDueDate(due);
-                        void persist({
-                          kind: "meeting",
-                          meetingStatus,
-                          ...meetingPatch(due, startTime, endTime),
-                        });
+                        void persist({ kind: "meeting", meetingStatus, ...meetingPatch(due, startTime, endTime) });
                       } else {
                         void persist({ kind: "task" });
                       }
@@ -464,60 +709,7 @@ export function CardModal() {
                     ]}
                   />
                 </label>
-                {isMeeting ? (
-                  <label className="board-field">
-                    <span>Статус</span>
-                    <Select
-                      aria-label="Статус встречи"
-                      value={meetingStatus}
-                      onChange={(v) => {
-                        const s = v as MeetingStatus;
-                        setMeetingStatus(s);
-                        void persist({ meetingStatus: s });
-                      }}
-                      options={(Object.keys(MEETING_STATUS_LABEL) as MeetingStatus[]).map(
-                        (s) => ({
-                          value: s,
-                          label: MEETING_STATUS_LABEL[s],
-                        }),
-                      )}
-                    />
-                  </label>
-                ) : (
-                  <label className="board-field">
-                    <span>Приоритет</span>
-                    <Select
-                      aria-label="Приоритет"
-                      value={String(priority)}
-                      onChange={(v) => {
-                        const p = Number(v) as Priority;
-                        setPriority(p);
-                        void persist({ priority: p });
-                      }}
-                      options={PRIORITY_LEVELS.map((p) => ({
-                        value: String(p),
-                        label: PRIORITIES[p].label,
-                      }))}
-                    />
-                  </label>
-                )}
-                <label className="board-field">
-                  <span>{isMeeting ? "Дата" : "Срок"}</span>
-                  <input
-                    type="date"
-                    className="input"
-                    value={dueDate}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setDueDate(next);
-                      if (isMeeting && next) {
-                        void persist(meetingPatch(next, startTime, endTime));
-                      } else {
-                        void persist({ dueDate: next || null });
-                      }
-                    }}
-                  />
-                </label>
+
                 {!isMeeting && (
                   <label className="board-field">
                     <span>Оценка</span>
@@ -526,9 +718,7 @@ export function CardModal() {
                       value={estimateText}
                       onChange={(e) => setEstimateText(e.target.value)}
                       onBlur={saveEstimate}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") e.currentTarget.blur();
-                      }}
+                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                       placeholder="3д, 2ч 30м, 45м"
                       aria-invalid={parseEstimate(estimateText) === undefined}
                       autoComplete="off"
@@ -543,301 +733,112 @@ export function CardModal() {
                     })()}
                   </label>
                 )}
-              </div>
 
-              {isMeeting ? (
-                <div className="board-meta-strip board-meta-strip--times">
-                  <label className="board-field">
-                    <span>Начало</span>
-                    <input
-                      type="time"
-                      className="input"
-                      value={startTime}
-                      onChange={(e) => applyStart(e.target.value)}
-                    />
-                  </label>
-                  <label className="board-field">
-                    <span>Конец</span>
-                    <input
-                      type="time"
-                      className="input"
-                      value={endTime}
-                      onChange={(e) => applyEnd(e.target.value)}
-                    />
-                  </label>
-                  <label className="board-field">
-                    <span>Длительность, мин</span>
-                    <input
-                      type="number"
-                      className="input"
-                      min={15}
-                      step={15}
-                      value={durationMin}
-                      onChange={(e) => applyDuration(e.target.value)}
-                    />
-                  </label>
-                </div>
-              ) : null}
-
-              <label className="board-field">
-                <span>Описание</span>
-                <VoiceTextarea
-                  className="input"
-                  rows={4}
-                  value={desc}
-                  onChange={setDesc}
-                  onBlur={() => {
-                    const next = desc.trim() || null;
-                    if (next !== (card.description ?? null)) {
-                      void persist({ description: next });
-                    }
-                  }}
-                  placeholder={
-                    isMeeting
-                      ? "Тема, ссылка на созвон, заметки…"
-                      : "Зачем задача и что мешает…"
-                  }
-                />
-              </label>
-
-              <div className="board-field">
-                <span>{isMeeting ? "Участники" : "Ответственные"}</span>
-                <div className="board-assignees">
-                  {card.assignees.map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      className="board-assignee"
-                      onClick={() => void removeAssignee(card.id, a.id)}
-                      aria-label={`Снять ${a.name}`}
-                    >
-                      <span className="board-avatar" style={{ background: a.avatarColor }}>
-                        {initials(a.name)}
-                      </span>
-                      <span>{a.name}</span>
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  ))}
-                  {canAddAssignee ? (
-                    <Select
-                      className="board-assignee-select"
-                      aria-label={isMeeting ? "Добавить участника" : "Добавить ответственного"}
-                      value=""
-                      placeholder="Добавить…"
-                      clearAfterSelect
-                      onChange={async (id) => {
-                        if (!id) return;
-                        const ok = await addAssignee(card.id, id);
-                        setAssigneeError(ok ? "" : "Не удалось добавить");
-                      }}
-                      options={availableAssignees.map((u) => ({
-                        value: u.id,
-                        label: u.name,
-                      }))}
-                    />
-                  ) : null}
-                </div>
-                {assigneeError ? <p className="error">{assigneeError}</p> : null}
-              </div>
-
-              {board.projects.length > 0 ? (
-                <div className="board-field">
-                  <span>Проекты</span>
-                  <div className="board-projects">
-                    {projectIds.map((id) => {
-                      const p = board.projects.find((x) => x.id === id);
-                      if (!p) return null;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          className="board-project-tag"
-                          style={{ backgroundColor: `${p.color}22`, color: p.color }}
-                          onClick={() => {
-                            const next = projectIds.filter((pid) => pid !== p.id);
+                {board.projects.length > 0 ? (
+                  <div className="board-field">
+                    <span>Проекты</span>
+                    <div className="board-projects">
+                      {projectIds.map((id) => {
+                        const p = board.projects.find((x) => x.id === id);
+                        if (!p) return null;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className="board-project-tag"
+                            style={{ backgroundColor: `${p.color}22`, color: p.color }}
+                            onClick={() => {
+                              const next = projectIds.filter((pid) => pid !== p.id);
+                              setProjectIds(next);
+                              void persist({ projectIds: next });
+                            }}
+                            aria-label={`Убрать проект «${p.title}»`}
+                          >
+                            <span>
+                              {p.title}
+                              {isProjectArchived(p.status) ? " (архив)" : ""}
+                            </span>
+                            <span aria-hidden="true">×</span>
+                          </button>
+                        );
+                      })}
+                      {visibleProjects(board.projects).some((p) => !projectIds.includes(p.id)) ? (
+                        <Select
+                          className="board-assignee-select"
+                          aria-label="Добавить проект"
+                          value=""
+                          placeholder={projectIds.length === 0 ? "Выбрать проект" : "Добавить"}
+                          clearAfterSelect
+                          onChange={(id) => {
+                            if (!id) return;
+                            const next = [...projectIds, id];
                             setProjectIds(next);
                             void persist({ projectIds: next });
                           }}
-                          aria-label={`Убрать проект «${p.title}»`}
-                        >
-                          <span>
-                            {p.title}
-                            {isProjectArchived(p.status) ? " (архив)" : ""}
-                          </span>
-                          <span aria-hidden="true">×</span>
-                        </button>
-                      );
-                    })}
-                    {visibleProjects(board.projects).some((p) => !projectIds.includes(p.id)) ? (
-                      <Select
-                        className="board-assignee-select"
-                        aria-label="Добавить проект"
-                        value=""
-                        placeholder={projectIds.length === 0 ? "Выбрать проект…" : "Добавить…"}
-                        clearAfterSelect
-                        onChange={(id) => {
-                          if (!id) return;
-                          const next = [...projectIds, id];
-                          setProjectIds(next);
-                          void persist({ projectIds: next });
-                        }}
-                        options={visibleProjects(board.projects)
-                          .filter((p) => !projectIds.includes(p.id))
-                          .map((p) => ({
-                            value: p.id,
-                            label: p.title,
-                            color: p.color,
-                          }))}
-                      />
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-
-              <CardMetadataFields
-                tags={board.tags}
-                fields={board.customFields}
-                tagIds={tagIds}
-                values={customFieldValues}
-                onTagsChange={(ids) => {
-                  setTagIds(ids);
-                  void persist({ tagIds: ids });
-                }}
-                onValueChange={(fieldId, value) =>
-                  setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))
-                }
-                onValueCommit={(fieldId, value) => {
-                  const next = { ...customFieldValues, [fieldId]: value };
-                  setCustomFieldValues(next);
-                  void persist({ customFieldValues: next });
-                }}
-              />
-
-              <div className="board-field">
-                <span>Подзадачи</span>
-                <ul className="board-subtasks">
-                  {card.subtasks.map((s) => (
-                    <li key={s.id}>
-                      <label className="board-check">
-                        <input
-                          type="checkbox"
-                          checked={s.done}
-                          onChange={(e) => void updateSubtask(s.id, { done: e.target.checked })}
+                          options={visibleProjects(board.projects)
+                            .filter((p) => !projectIds.includes(p.id))
+                            .map((p) => ({ value: p.id, label: p.title, color: p.color }))}
                         />
-                        <span className={s.done ? "is-done" : undefined}>{s.title}</span>
-                      </label>
-                      <button
-                        type="button"
-                        className="board-icon-btn"
-                        aria-label="Удалить подзадачу"
-                        onClick={() => void deleteSubtask(s.id)}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <div className="board-inline-actions">
-                  <input
-                    className="input"
-                    value={subtaskInput}
-                    onChange={(e) => setSubtaskInput(e.target.value)}
-                    placeholder="Новая подзадача…"
-                    aria-label="Новая подзадача"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        const t = subtaskInput.trim();
-                        if (!t) return;
-                        void addSubtask(card.id, t).then(() => setSubtaskInput(""));
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      const t = subtaskInput.trim();
-                      if (!t) return;
-                      void addSubtask(card.id, t).then(() => setSubtaskInput(""));
-                    }}
-                  >
-                    Добавить
-                  </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+
+                <CardMetadataFields
+                  tags={board.tags}
+                  fields={otherFields}
+                  tagIds={tagIds}
+                  values={customFieldValues}
+                  onTagsChange={(ids) => {
+                    setTagIds(ids);
+                    void persist({ tagIds: ids });
+                  }}
+                  onValueChange={(fieldId, value) =>
+                    setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))
+                  }
+                  onValueCommit={(fieldId, value) => commitField(fieldId, value)}
+                />
+
+                <div className="board-field">
+                  <span>Файлы</span>
+                  <ul className="board-files">
+                    {card.attachments.map((a) => (
+                      <li key={a.id}>
+                        <a href={`/api/tasks/attachments/${a.id}`} target="_blank" rel="noreferrer">
+                          {a.originalName}
+                        </a>
+                        <button
+                          type="button"
+                          className="board-icon-btn"
+                          aria-label={`Удалить файл «${a.originalName}»`}
+                          onClick={() => void deleteAttachment(a.id)}
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <label className="board-file-input">
+                    <span className="btn-ghost">Прикрепить файл</span>
+                    <input
+                      type="file"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void uploadAttachment(card.id, file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
                 </div>
               </div>
+            </details>
+          </div>
 
-              <div className="board-field">
-                <span>Файлы</span>
-                <ul className="board-files">
-                  {card.attachments.map((a) => (
-                    <li key={a.id}>
-                      <a
-                        href={`/api/tasks/attachments/${a.id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {a.originalName}
-                      </a>
-                      <button
-                        type="button"
-                        className="board-icon-btn"
-                        aria-label={`Удалить файл «${a.originalName}»`}
-                        onClick={() => void deleteAttachment(a.id)}
-                      >
-                        ×
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <label className="board-file-input">
-                  <span className="btn-ghost">Прикрепить файл</span>
-                  <input
-                    type="file"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) void uploadAttachment(card.id, file);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-              </div>
-            </div>
-          )}
+          <section className="cm-card cm-comments" aria-label="Комментарии">
+            <h3 className="cm-title">Комментарии</h3>
+            <CardComments cardId={card.id} />
+          </section>
         </div>
-
-        <footer className="board-modal__foot">
-          {confirmDelete ? (
-            <button
-              type="button"
-              className="btn btn-danger-solid"
-              onClick={() => {
-                void deleteCard(card.id);
-                close();
-              }}
-            >
-              {isMeeting ? "Удалить встречу?" : "Удалить задачу?"}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="board-icon-btn is-danger board-modal__delete"
-              onClick={() => setConfirmDelete(true)}
-              aria-label={isMeeting ? "Удалить встречу" : "Удалить задачу"}
-              title={isMeeting ? "Удалить встречу" : "Удалить задачу"}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m2 0v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7h12zM10 11v6M14 11v6"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          )}
-        </footer>
       </div>
     </div>
   );
