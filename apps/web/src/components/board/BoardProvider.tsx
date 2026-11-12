@@ -4,12 +4,15 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
+import { api } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
+import { ENGINEERING_PROJECT, inRoleScope } from "@/lib/tasks/department";
 import type {
   Assignee,
   Attachment,
@@ -257,6 +260,16 @@ export function BoardProvider({
 }) {
   const [board, setBoard] = useState<BoardData>(initialBoard);
   const [filters, setFiltersState] = useState<Filters>(EMPTY_FILTERS);
+  const [activeRole, setActiveRole] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => api<{ active_role: string | null }>("/api/v1/workspaces/current")
+      .then((w) => { if (!cancelled) setActiveRole(w.active_role); })
+      .catch(() => {});
+    load();
+    window.addEventListener("office:workspace-changed", load);
+    return () => { cancelled = true; window.removeEventListener("office:workspace-changed", load); };
+  }, []);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [createIntent, setCreateIntent] = useState<CreateIntent | null>(null);
@@ -318,8 +331,14 @@ export function BoardProvider({
     [board.columns],
   );
 
+  const engineeringProjectId = useMemo(
+    () => board.projects.find((p) => p.title === ENGINEERING_PROJECT)?.id,
+    [board.projects],
+  );
+
   const matchesFilters = useCallback(
     (card: CardData): boolean => {
+      if (!inRoleScope(activeRole, engineeringProjectId, getCardProjectIds(card))) return false;
       if (filters.search.trim()) {
         const q = filters.search.toLowerCase();
         const hay = (card.title + " " + (card.description ?? "")).toLowerCase();
@@ -364,7 +383,7 @@ export function BoardProvider({
       }
       return true;
     },
-    [filters, board.customFields, doneColumnIds],
+    [filters, board.customFields, doneColumnIds, activeRole, engineeringProjectId],
   );
 
   const myBoardUserId = useMemo(
@@ -982,7 +1001,9 @@ export function BoardProvider({
 
   const createCard = useCallback(
     async (input: CreateCardInput) => {
-      const projectIds = input.projectIds?.length ? input.projectIds : [];
+      const projectIds = input.projectIds?.length
+        ? input.projectIds
+        : activeRole === "engineer" && engineeringProjectId ? [engineeringProjectId] : [];
       let id: string;
 
       if (input.kind === "meeting") {
@@ -1042,7 +1063,7 @@ export function BoardProvider({
       }
       return id;
     },
-    [addMeeting, addCard, updateCard, addAssignee, addSubtask],
+    [addMeeting, addCard, updateCard, addAssignee, addSubtask, activeRole, engineeringProjectId],
   );
 
   const updateSubtask = useCallback(

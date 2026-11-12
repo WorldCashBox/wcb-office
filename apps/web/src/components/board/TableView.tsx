@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CardData } from "@/lib/tasks/types";
 import { columnKind, dueState } from "@/lib/tasks/utils";
+import { CLIENT_FIELD, OBJECT_FIELD } from "@/lib/tasks/department";
 import { useBoard } from "./BoardProvider";
 
 type ColKey = "title" | "client" | "assignee" | "object" | "due" | "status";
@@ -71,23 +72,26 @@ function Funnel({ label, options, selected, onChange }: {
 }
 
 export function TableView() {
-  const { board, matchesFilters, selectCard } = useBoard();
+  const { board, matchesFilters, selectCard, openCreate, hasActiveFilters, resetFilters } = useBoard();
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
   const [colFilters, setColFilters] = useState<Partial<Record<ColKey, Set<string>>>>({});
+
+  const fieldId = (name: string) => board.customFields.find((f) => f.name === name && !f.archived)?.id;
+  const clientId = fieldId(CLIENT_FIELD);
+  const objectId = fieldId(OBJECT_FIELD);
 
   const all = useMemo<Row[]>(() => board.columns.flatMap((column) =>
     column.cards.filter(matchesFilters).map((card) => ({
       card, status: column.title, kind: columnKind(column.title),
       values: {
         title: card.title,
-        // Заглушки: отдельных полей «клиент» и «объект обслуживания» в модели заявки пока нет.
-        client: card.projectIds.map((id) => board.projects.find((p) => p.id === id)?.title).filter(Boolean).join(", "),
+        client: (clientId && card.customFieldValues[clientId]) || "",
         assignee: card.assignees.map((a) => a.name).join(", "),
-        object: "",
+        object: (objectId && card.customFieldValues[objectId]) || "",
         due: formatDue(card.dueDate),
         status: column.title,
       },
-    }))), [board.columns, board.projects, matchesFilters]);
+    }))), [board.columns, matchesFilters, clientId, objectId]);
 
   const options = useMemo(() => {
     const out = {} as Record<ColKey, string[]>;
@@ -147,7 +151,17 @@ export function TableView() {
             </tbody>
           </table>
         </div>
-        {!rows.length ? <p className="empty-hint">Заявок по выбранным фильтрам нет.</p> : null}
+        {!rows.length ? (
+          <div className="tv-empty">
+            <p className="tv-empty__title">{hasActiveFilters || Object.keys(colFilters).length ? "Под эти фильтры ничего не попало" : "Заявок пока нет"}</p>
+            <div className="tv-empty__actions">
+              {hasActiveFilters || Object.keys(colFilters).length ? (
+                <button type="button" className="btn-ghost" onClick={() => { resetFilters(); setColFilters({}); }}>Сбросить фильтры</button>
+              ) : null}
+              <button type="button" className="board-toolbar__new" onClick={() => openCreate({ kind: "task" })}><span aria-hidden="true">+</span> Новая задача</button>
+            </div>
+          </div>
+        ) : null}
       </div>
       {rows.length ? <p className="tv-total">Всего: {rows.length}</p> : null}
     </div>
