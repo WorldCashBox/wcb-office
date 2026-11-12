@@ -80,13 +80,10 @@ export function BoardToolbar() {
     resetFilters,
     hasActiveFilters,
     filterStats,
-    myBoardUserId,
     selectProject,
     openCreate,
   } = useBoard();
 
-  const myOverdueActive =
-    !!myBoardUserId && filters.assigneeId === myBoardUserId && filters.overdueOnly;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
 
@@ -426,45 +423,16 @@ export function BoardToolbar() {
             <span aria-hidden="true">×</span>
           </button>
         ))}
-
-        {myBoardUserId ? (
-          <button
-            type="button"
-            className={filters.assigneeId === myBoardUserId ? "btn btn-primary" : "btn-ghost"}
-            onClick={() =>
-              setFilters({
-                assigneeId: filters.assigneeId === myBoardUserId ? null : myBoardUserId,
-              })
-            }
-          >
-            Мои
-          </button>
-        ) : null}
-        {myBoardUserId ? (
-          <button
-            type="button"
-            className={myOverdueActive ? "btn btn-primary" : "btn-ghost"}
-            aria-pressed={myOverdueActive}
-            onClick={() =>
-              myOverdueActive
-                ? setFilters({ assigneeId: null, overdueOnly: false })
-                : setFilters({ assigneeId: myBoardUserId, overdueOnly: true })
-            }
-          >
-            Мои просроченные
-          </button>
-        ) : null}
       </div>
 
       <div className="board-toolbar__actions" role="group" aria-label="Создать">
         <button
           type="button"
-          className="board-toolbar__icon-btn"
+          className="board-toolbar__new"
           onClick={() => openCreate({ kind: "task" })}
           aria-label="Новая задача"
-          title="Новая задача"
         >
-          <IconTask />
+          <span aria-hidden="true">+</span> Новая задача
         </button>
         <button
           type="button"
@@ -500,9 +468,7 @@ export function BoardToolbar() {
               {filterStats.visible}/{filterStats.total}
             </span>
           </button>
-        ) : (
-          <span className="muted board-toolbar__stats">{filterStats.total}</span>
-        )}
+        ) : null}
       </div>
     </div>
   );

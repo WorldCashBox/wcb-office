@@ -1,12 +1,155 @@
 "use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CardData } from "@/lib/tasks/types";
+import { columnKind, dueState } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
+
+type ColKey = "title" | "client" | "assignee" | "object" | "due" | "status";
+type Row = { card: CardData; status: string; kind: string; values: Record<ColKey, string> };
+
+const COLS: { key: ColKey; label: string; width?: string }[] = [
+  { key: "title", label: "Тема" },
+  { key: "client", label: "Клиент", width: "16rem" },
+  { key: "assignee", label: "Ответственный", width: "13rem" },
+  { key: "object", label: "Объект обслуживания", width: "14rem" },
+  { key: "due", label: "Срок", width: "9rem" },
+  { key: "status", label: "Статус", width: "10rem" },
+];
+const EMPTY = "(Пусто)";
+const DUE_LABEL: Record<string, string> = { overdue: "просрочена", today: "сегодня", soon: "скоро" };
+
+function formatDue(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso + "T00:00:00");
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("ru-RU");
+}
+
+function Funnel({ label, options, selected, onChange }: {
+  label: string; options: string[]; selected: Set<string> | undefined; onChange: (next: Set<string> | undefined) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    window.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDoc); window.removeEventListener("keydown", onKey); };
+  }, [open]);
+  const shown = options.filter((o) => o.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (o: string) => {
+    const cur = new Set(selected ?? options);
+    if (cur.has(o)) cur.delete(o); else cur.add(o);
+    onChange(cur.size === options.length ? undefined : cur);
+  };
+  return (
+    <span className="tv-funnel" ref={ref}>
+      <button type="button" className={`tv-funnel__btn${selected ? " is-on" : ""}`} aria-label={`Фильтр: ${label}`} aria-expanded={open}
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}>
+        <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l-7 8.5V20l-4-2v-5.5L3 4z" fill="currentColor" /></svg>
+      </button>
+      {open ? (
+        <div className="tv-funnel__menu" role="group" aria-label={`Фильтр: ${label}`} onClick={(e) => e.stopPropagation()}>
+          <input className="input tv-funnel__search" placeholder="Поиск" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+          <div className="tv-funnel__list">
+            {shown.map((o) => (
+              <label key={o} className="tv-funnel__item">
+                <input type="checkbox" checked={!selected || selected.has(o)} onChange={() => toggle(o)} /> <span>{o}</span>
+              </label>
+            ))}
+            {!shown.length ? <span className="tv-muted">Ничего не найдено</span> : null}
+          </div>
+          <div className="tv-funnel__foot">
+            <button type="button" className="btn-ghost" onClick={() => { onChange(undefined); setOpen(false); }}>Сбросить</button>
+          </div>
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
 export function TableView() {
   const { board, matchesFilters, selectCard } = useBoard();
-  const rows = board.columns.flatMap(column => column.cards.filter(matchesFilters).map(card => ({ card, status: column.title })));
-  return <div style={{ overflowX: "auto" }}><table className="table"><caption>Задачи</caption><thead><tr>
-    <th scope="col">Задача</th><th scope="col">Статус</th><th scope="col">Исполнитель</th><th scope="col">Срок</th>
-  </tr></thead><tbody>{rows.map(({ card, status }) => <tr key={card.id}>
-    <td><button className="btn btn-ghost" onClick={() => selectCard(card.id)}>{card.title}</button></td>
-    <td>{status}</td><td>{card.assignees.map(a => a.name).join(", ") || "Не назначен"}</td><td>{card.dueDate || "Без срока"}</td>
-  </tr>)}</tbody></table>{!rows.length && <p className="empty-hint">Нет задач по выбранным фильтрам.</p>}</div>;
+  const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
+  const [colFilters, setColFilters] = useState<Partial<Record<ColKey, Set<string>>>>({});
+
+  const all = useMemo<Row[]>(() => board.columns.flatMap((column) =>
+    column.cards.filter(matchesFilters).map((card) => ({
+      card, status: column.title, kind: columnKind(column.title),
+      values: {
+        title: card.title,
+        // Заглушки: отдельных полей «клиент» и «объект обслуживания» в модели заявки пока нет.
+        client: card.projectIds.map((id) => board.projects.find((p) => p.id === id)?.title).filter(Boolean).join(", "),
+        assignee: card.assignees.map((a) => a.name).join(", "),
+        object: "",
+        due: formatDue(card.dueDate),
+        status: column.title,
+      },
+    }))), [board.columns, board.projects, matchesFilters]);
+
+  const options = useMemo(() => {
+    const out = {} as Record<ColKey, string[]>;
+    for (const c of COLS) out[c.key] = [...new Set(all.map((r) => r.values[c.key] || EMPTY))].sort((a, b) => a.localeCompare(b, "ru"));
+    return out;
+  }, [all]);
+
+  const rows = useMemo(() => {
+    const list = all.filter((r) => COLS.every((c) => {
+      const sel = colFilters[c.key];
+      return !sel || sel.has(r.values[c.key] || EMPTY);
+    }));
+    const val = (r: Row) => sort.key === "due" ? r.card.dueDate || "9999-99-99" : r.values[sort.key].toLowerCase();
+    return list.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir; });
+  }, [all, colFilters, sort]);
+
+  return (
+    <div className="tv">
+      <div className="tv-card">
+        <div className="tv-scroll">
+          <table className="tv-table">
+            <thead>
+              <tr>
+                <th className="tv-stripe-col" aria-hidden />
+                {COLS.map((c) => (
+                  <th key={c.key} scope="col" style={c.width ? { width: c.width } : undefined}
+                    aria-sort={sort.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
+                    <span className="tv-th">
+                      <button type="button" className="tv-sort"
+                        onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? (s.dir === 1 ? -1 : 1) : 1 }))}>
+                        {c.label}{sort.key === c.key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
+                      </button>
+                      <Funnel label={c.label} options={options[c.key]} selected={colFilters[c.key]}
+                        onChange={(next) => setColFilters((f) => { const n = { ...f }; if (next) n[c.key] = next; else delete n[c.key]; return n; })} />
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ card, status, kind, values }) => {
+                const done = kind === "done";
+                const due = done ? null : dueState(card.dueDate);
+                return (
+                  <tr key={card.id} className={`tv-row${due === "overdue" ? " is-overdue" : ""}${done ? " is-done" : ""}`} onClick={() => selectCard(card.id)}>
+                    <td className={`tv-stripe tv-stripe-${due ?? (done ? "done" : "none")}`} aria-hidden />
+                    <td className="tv-cell tv-title"><button type="button" className="tv-open" title={card.title}
+                      onClick={(e) => { e.stopPropagation(); selectCard(card.id); }}>{card.title}</button></td>
+                    <td className="tv-cell" title={values.client}>{values.client || <span className="tv-muted">Не указан</span>}</td>
+                    <td className="tv-cell" title={values.assignee}>{values.assignee || <span className="tv-muted">Не назначен</span>}</td>
+                    <td className="tv-cell" title={values.object}>{values.object || <span className="tv-muted">Не указан</span>}</td>
+                    <td className={`tv-cell ${due ? `tv-due is-${due}` : "tv-muted"}`} title={due ? DUE_LABEL[due] : undefined}>{values.due || "Без срока"}</td>
+                    <td className="tv-cell"><span className={`tv-status is-${kind}`}>{status}</span></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!rows.length ? <p className="empty-hint">Заявок по выбранным фильтрам нет.</p> : null}
+      </div>
+      {rows.length ? <p className="tv-total">Всего: {rows.length}</p> : null}
+    </div>
+  );
 }
