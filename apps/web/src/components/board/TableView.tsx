@@ -4,6 +4,7 @@ import type { CardData } from "@/lib/tasks/types";
 import { columnKind, dueState } from "@/lib/tasks/utils";
 import { CLIENT_FIELD, OBJECT_FIELD } from "@/lib/tasks/department";
 import { useBoard } from "./BoardProvider";
+import { Anchored, EditButton, MultiPicker, SinglePicker } from "./InlineCells";
 
 type ColKey = "title" | "client" | "assignee" | "object" | "due" | "status";
 type Row = { card: CardData; status: string; kind: string; values: Record<ColKey, string> };
@@ -72,7 +73,7 @@ function Funnel({ label, options, selected, onChange }: {
 }
 
 export function TableView() {
-  const { board, matchesFilters, selectCard, openCreate, hasActiveFilters, resetFilters } = useBoard();
+  const { board, boardColumns, matchesFilters, selectCard, openCreate, hasActiveFilters, resetFilters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
   const [colFilters, setColFilters] = useState<Partial<Record<ColKey, Set<string>>>>({});
 
@@ -92,6 +93,37 @@ export function TableView() {
         status: column.title,
       },
     }))), [board.columns, matchesFilters, clientId, objectId]);
+
+  const clientOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of all) if (r.values.client) set.add(r.values.client);
+    return [...set].sort((a, b) => a.localeCompare(b, "ru")).map((v) => ({ value: v, label: v }));
+  }, [all]);
+
+  /** Объекты, уже указанные у этого клиента. Появятся из справочника клиентов, когда он будет подключён. */
+  const objectOptionsFor = (client: string) => {
+    const set = new Set<string>();
+    for (const r of all) if (r.values.object && (!client || r.values.client === client)) set.add(r.values.object);
+    return [...set].sort((a, b) => a.localeCompare(b, "ru")).map((v) => ({ value: v, label: v }));
+  };
+
+  const setFieldValue = (card: CardData, patch: Record<string, string>) => {
+    void updateCard(card.id, { customFieldValues: { ...card.customFieldValues, ...patch } });
+  };
+
+  const pickClient = (card: CardData, client: string) => {
+    if (!clientId) return;
+    const patch: Record<string, string> = { [clientId]: client };
+    if (objectId) {
+      const objs = objectOptionsFor(client);
+      const current = card.customFieldValues[objectId] || "";
+      if (objs.length === 1) patch[objectId] = objs[0]!.value;
+      else if (current && !objs.some((o) => o.value === current)) patch[objectId] = "";
+    }
+    setFieldValue(card, patch);
+  };
+
+  const statusOptions = boardColumns.map((c) => ({ value: c.id, label: c.title }));
 
   const options = useMemo(() => {
     const out = {} as Record<ColKey, string[]>;
@@ -140,11 +172,56 @@ export function TableView() {
                     <td className={`tv-stripe tv-stripe-${due ?? (done ? "done" : "none")}`} aria-hidden />
                     <td className="tv-cell tv-title"><button type="button" className="tv-open" title={card.title}
                       onClick={(e) => { e.stopPropagation(); selectCard(card.id); }}>{card.title}</button></td>
-                    <td className="tv-cell" title={values.client}>{values.client || <span className="tv-muted">Не указан</span>}</td>
-                    <td className="tv-cell" title={values.assignee}>{values.assignee || <span className="tv-muted">Не назначен</span>}</td>
-                    <td className="tv-cell" title={values.object}>{values.object || <span className="tv-muted">Не указан</span>}</td>
+                    <td className="tv-cell" title={values.client}>
+                      <span className="tv-edit">
+                        <span className="tv-edit__text">{values.client || <span className="tv-muted">Не указан</span>}</span>
+                        {clientId ? (
+                          <Anchored label="Клиент" trigger={(t) => <EditButton label="Изменить клиента" {...t} />}>
+                            {(close) => <SinglePicker label="Клиент" options={clientOptions} value={values.client} close={close}
+                              onPick={(v) => pickClient(card, v)} onCreate={(v) => pickClient(card, v)} />}
+                          </Anchored>
+                        ) : null}
+                      </span>
+                    </td>
+                    <td className="tv-cell" title={values.assignee}>
+                      <span className="tv-edit">
+                        <span className="tv-edit__text">
+                          {card.assignees.length ? card.assignees.map((a, i) => (
+                            <span key={a.id}>{i ? ", " : ""}<button type="button" className="tv-person" title={`Показать заявки: ${a.name}`}
+                              onClick={(e) => { e.stopPropagation(); setFilters({ assigneeId: a.id }); }}>{a.name}</button></span>
+                          )) : <span className="tv-muted">Не назначен</span>}
+                        </span>
+                        <Anchored label="Ответственные" trigger={(t) => <EditButton label="Изменить ответственных" {...t} />}>
+                          {() => <MultiPicker label="Ответственные" options={board.users.map((u) => ({ value: u.id, label: u.name }))}
+                            selected={new Set(card.assignees.map((a) => a.id))}
+                            onToggle={(id, on) => { if (on) void addAssignee(card.id, id); else void removeAssignee(card.id, id); }} />}
+                        </Anchored>
+                      </span>
+                    </td>
+                    <td className="tv-cell" title={values.object}>
+                      <span className="tv-edit">
+                        <span className="tv-edit__text">{values.object || <span className="tv-muted">Не указан</span>}</span>
+                        {objectId ? (
+                          <Anchored label="Объект обслуживания" trigger={(t) => <EditButton label="Изменить объект обслуживания" {...t} />}>
+                            {(close) => <SinglePicker label="Объект обслуживания" options={objectOptionsFor(values.client)} value={values.object} close={close}
+                              onPick={(v) => setFieldValue(card, { [objectId]: v })} onCreate={(v) => setFieldValue(card, { [objectId]: v })} />}
+                          </Anchored>
+                        ) : null}
+                      </span>
+                    </td>
                     <td className={`tv-cell ${due ? `tv-due is-${due}` : "tv-muted"}`} title={due ? DUE_LABEL[due] : undefined}>{values.due || "Без срока"}</td>
-                    <td className="tv-cell"><span className={`tv-status is-${kind}`}>{status}</span></td>
+                    <td className="tv-cell">
+                      <Anchored label="Статус" trigger={(t) => (
+                        <button type="button" className={`tv-status tv-status--btn is-${kind}`} aria-expanded={t.open} onClick={t.onClick}>{status}</button>
+                      )}>
+                        {(close) => <SinglePicker label="Статус" options={statusOptions} value={card.columnId} close={close}
+                          onPick={(colId) => {
+                            if (colId === card.columnId) return;
+                            const target = boardColumns.find((c) => c.id === colId);
+                            void moveCard(card.id, colId, target ? target.cards.length : 0);
+                          }} />}
+                      </Anchored>
+                    </td>
                   </tr>
                 );
               })}

@@ -9254,3 +9254,26 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 .tv-empty { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 2.5rem 1.5rem; }
 .tv-empty__title { margin: 0; font-size: 1rem; color: var(--muted); line-height: 1.5; }
 .tv-empty__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+
+/* Правка прямо в таблице */
+.tv-edit { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; min-width: 0; }
+.tv-edit__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ic-anchor { display: inline-flex; }
+.ic-edit { display: inline-flex; padding: 0.2rem; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; }
+.tv-row:hover .ic-edit, .ic-edit:focus-visible, .ic-edit[aria-expanded="true"] { opacity: 1; }
+.ic-edit:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+@media (hover: none) { .ic-edit { opacity: 1; } }
+.tv-person { all: unset; cursor: pointer; }
+.tv-person:hover, .tv-person:focus-visible { text-decoration: underline; }
+.tv-status--btn { cursor: pointer; font: inherit; font-size: 0.82rem; }
+.tv-status--btn:hover, .tv-status--btn[aria-expanded="true"] { filter: brightness(0.96); }
+.ic-menu { position: fixed; z-index: 60; width: 16rem; padding: 0.5rem; background: var(--surface, #fff); color: var(--ink); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 12px -6px rgba(20,40,30,0.35); }
+.ic-search { width: 100%; height: 1.9rem; min-height: 0; font-size: 0.85rem; margin-bottom: 0.4rem; }
+.ic-list { display: flex; flex-direction: column; gap: 0.1rem; max-height: 14rem; overflow: auto; }
+.ic-option { all: unset; box-sizing: border-box; cursor: pointer; padding: 0.35rem 0.5rem; border-radius: 4px; font-size: 0.88rem; }
+.ic-option:hover, .ic-option:focus-visible { background: var(--surface-muted); }
+.ic-option.is-selected { font-weight: 600; color: #1b6b3a; }
+.ic-option--create { color: #1b6b3a; }
+.ic-check { display: flex; gap: 0.5rem; align-items: center; padding: 0.3rem 0.5rem; font-size: 0.88rem; cursor: pointer; border-radius: 4px; }
+.ic-check:hover { background: var(--surface-muted); }
+.ic-none { padding: 0.35rem 0.5rem; font-size: 0.85rem; }
