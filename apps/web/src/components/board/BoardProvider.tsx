@@ -1098,7 +1098,15 @@ export function BoardProvider({
       if (!res.ok) {
         restoreBoard(snapshot);
         apiError();
+        return;
       }
+      const saved = (await res.json()) as Subtask;
+      replaceBoard((b) => ({
+        ...b,
+        columns: b.columns.map((c) => ({ ...c, cards: c.cards.map((card) => ({
+          ...card, subtasks: card.subtasks.map((s) => s.id === id ? { ...s, ...saved } : s),
+        })) })),
+      }));
     },
     [replaceBoard, restoreBoard, apiError],
   );

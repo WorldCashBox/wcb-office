@@ -8,6 +8,9 @@ export type Assignee = {
 };
 
 export type Subtask = {
+  completedAt: number | null;
+  completedById: string | null;
+  completedByName: string | null;
   id: string;
   title: string;
   done: boolean;
