@@ -83,6 +83,8 @@ export type CardData = {
   dueDate: string | null;
   /** Оценка в минутах (ввод «3д 2ч», день = 8 ч) */
   estimateMin: number | null;
+  /** Клиент из модуля «Клиенты» (id в Office); null, если не привязан. */
+  clientId?: string | null;
   kind: CardKind;
   startTime: string | null;
   endTime: string | null;

@@ -21,6 +21,7 @@ import {
 import { useBoard } from "./BoardProvider";
 import { useTasksAccess } from "./useTasksAccess";
 import { CardMetadataFields } from "./CardMetadataFields";
+import { ClientSelect, useClientOptions } from "./ClientLink";
 import { VoiceTextarea } from "./VoiceTextarea";
 
 const FOCUSABLE =
@@ -40,6 +41,8 @@ export function CreateCardModal() {
   // В режиме «все отделы» руководитель сам выбирает колонку нужной доски, отдельный выбор отдела не нужен.
   const submitTargets = access && access.current !== "all" ? access.submitTo : [];
   const [targetDept, setTargetDept] = useState("");
+  const clientOptions = useClientOptions();
+  const [clientId, setClientId] = useState<string | null>(null);
 
   const isMeeting = createIntent?.kind === "meeting";
   const panelRef = useRef<HTMLDivElement>(null);
@@ -73,6 +76,7 @@ export function CreateCardModal() {
     setTitle("");
     setDesc("");
     setTargetDept("");
+    setClientId(null);
     setEstimateText("");
     setDueDate(createIntent.dueDate ?? (createIntent.kind === "meeting" ? toIsoDate(new Date()) : ""));
     setStartTime("10:00");
@@ -191,6 +195,7 @@ export function CreateCardModal() {
           description: desc.trim() || null,
           dueDate: dueDate || null,
           estimateMin: estimate,
+          clientId,
           priority,
         });
         closeCreate();
@@ -202,6 +207,7 @@ export function CreateCardModal() {
         description: desc.trim() || null,
         dueDate: dueDate || null,
         estimateMin: isMeeting ? null : estimate,
+        clientId: isMeeting ? null : clientId,
         startTime: isMeeting ? startTime : null,
         endTime: isMeeting ? endTime : null,
         startsAt: isMeeting && dueDate ? localPartsToUtcIso(dueDate, startTime) : null,
@@ -457,6 +463,13 @@ export function CreateCardModal() {
                   ...submitTargets.map((d) => ({ value: d.key, label: `Подать в отдел: ${d.title}` })),
                 ]}
               />
+            </label>
+          ) : null}
+
+          {!isMeeting && clientOptions ? (
+            <label className="board-field">
+              <span>Клиент из базы</span>
+              <ClientSelect options={clientOptions} value={clientId} onChange={setClientId} />
             </label>
           ) : null}
 

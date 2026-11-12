@@ -6,6 +6,7 @@ import { useBoard } from "./BoardProvider";
 import { CardComments } from "./CardComments";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
+import { ClientSelect, EngineerClientCard, useClientOptions } from "./ClientLink";
 import { Anchored } from "./InlineCells";
 import { tasksFetch } from "@/lib/tasks/api";
 import { CHECKLIST_TEMPLATES } from "@/lib/tasks/checklist-templates";
@@ -67,6 +68,7 @@ export function CardModal() {
     boardColumns,
     createCard,
   } = useBoard();
+  const clientOptions = useClientOptions();
 
   const found = useMemo(() => {
     if (!selectedCardId) return null;
@@ -476,6 +478,19 @@ export function CardModal() {
                 </div>
               </div>
 
+              {clientOptions ? (
+                <div className="cm-row">
+                  <span className="cm-row__label">Клиент из базы</span>
+                  <div className="cm-row__value">
+                    <ClientSelect
+                      options={clientOptions}
+                      value={card.clientId ?? null}
+                      onChange={(id) => void persist({ clientId: id })}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
               {clientField ? (
                 <div className="cm-row">
                   <span className="cm-row__label">{clientField.name}</span>
@@ -597,6 +612,10 @@ export function CardModal() {
                 </div>
               )}
             </section>
+
+            {!clientOptions && card.clientId ? (
+              <EngineerClientCard cardId={card.id} clientId={card.clientId} />
+            ) : null}
 
             <section className="cm-card" aria-label="Описание">
               <h3 className="cm-title">Описание</h3>
