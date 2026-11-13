@@ -7,20 +7,17 @@
   const host = document.createElement('wcb-feedback');
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
-    :host{font:14px/1.5 system-ui,sans-serif;color:#202820;--surface:#fff;--ink:#202820;--line:#b9c3b7}
-    @media(prefers-color-scheme:dark){:host{--surface:#222b23;--ink:#edf2eb;--line:#748171}}
-    :host([data-theme=light]){--surface:#fff;--ink:#202820;--line:#b9c3b7}
-    :host([data-theme=dark]){--surface:#222b23;--ink:#edf2eb;--line:#748171}
+    :host{font:14px/1.5 var(--font,system-ui,sans-serif);color:var(--ink,#1e293b);--line:var(--input-border,#cbd5c0)}
     *{box-sizing:border-box}button,input,textarea{font:inherit}button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer}
-    button:hover{filter:brightness(.94)}button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #658d47;outline-offset:2px}button:disabled{opacity:.6;cursor:wait}
-    .launcher{position:fixed;bottom:18px;right:18px;z-index:1000;box-shadow:0 2px 8px #0002;width:48px;height:48px;padding:11px;display:grid;place-items:center}
-    dialog{font:14px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:22px;width:min(620px,calc(100vw - 24px));max-height:90dvh;overflow:auto}dialog::backdrop{background:#0006}
+    button:hover{background:var(--nav-hover)}button:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--brand-600,#65a30d);outline-offset:2px}button:disabled{opacity:.6;cursor:wait}
+    dialog{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius,10px);padding:24px;width:min(620px,calc(100vw - 24px));max-height:90dvh;overflow:auto}dialog::backdrop{background:#0006}
     h2{font-size:20px;margin:0}p{margin:12px 0}.head,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.actions{margin-top:16px;justify-content:flex-start}
     textarea{display:block;width:100%;min-height:110px;resize:vertical;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:6px}
-    blockquote{margin:12px 0;padding:8px 12px;border-left:3px solid #658d47;max-height:100px;overflow:auto;white-space:pre-wrap}canvas{display:block;width:100%;height:auto;touch-action:none;border:1px solid var(--line);margin-top:12px;cursor:crosshair}
-    .primary{background:#365b29;color:#fff;border-color:#365b29}small{display:block;overflow-wrap:anywhere}a{color:inherit}[hidden]{display:none!important}
+    blockquote{margin:12px 0;padding:8px 12px;border-left:3px solid var(--brand-600);max-height:100px;overflow:auto;white-space:pre-wrap}canvas{display:block;width:100%;height:auto;touch-action:none;border:1px solid var(--line);margin-top:12px;cursor:crosshair}
+    .primary{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}.primary:hover{background:var(--btn-primary-bg-hover)}small{display:block;color:var(--muted);overflow-wrap:anywhere}a{color:inherit}[hidden]{display:none!important}
+    .capture-ready{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:1000;padding:16px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);width:min(460px,calc(100vw - 24px))}
   </style>
-  <button class="launcher" type="button" aria-label="Дать комментарий" title="Дать комментарий"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H8l-5 3V7.5A4.5 4.5 0 0 1 7.5 3h8A4.5 4.5 0 0 1 20 7.5z"/><path d="M7 8h9M7 12h6"/></svg></button>
+  <div class="capture-ready" hidden><p>Когда окно выбора закроется, нажмите «Снять снимок».</p><div class="actions"><button type="button" class="take primary">Снять снимок</button><button type="button" class="cancel-capture">Отмена</button></div></div>
   <dialog aria-labelledby="feedback-title"><form>
     <div class="head"><h2 id="feedback-title">Дать комментарий</h2><button type="button" class="close" aria-label="Закрыть">✕</button></div>
     <p>Что не так или что хочется улучшить?</p>
@@ -50,8 +47,23 @@
     $('blockquote').hidden = !selection;
     status(''); dialog.showModal(); $('textarea').focus();
   };
-  $('.launcher').onclick = open;
-  $('.launcher').onmousedown = event => event.preventDefault();
+  // Mount inside the shared navigation, including drawers created after load.
+  const mountLaunchers = () => {
+    document.querySelectorAll('.sidebar__foot, .sidebar-drawer').forEach(slot => {
+      if (slot.querySelector('[data-feedback-launcher]')) return;
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'side-nav__link';
+      button.dataset.feedbackLauncher = 'true';
+      button.style.cssText = 'min-height:44px;flex-shrink:0;margin-bottom:8px';
+      button.innerHTML = '<span class="side-nav__icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 4 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14z"/><path d="M4 20h16"/></svg></span><span class="side-nav__label">Оставить комментарий</span>';
+      button.onmousedown = event => event.preventDefault();
+      button.onclick = open;
+      if (slot.matches('.sidebar__foot')) slot.prepend(button);
+      else { button.style.marginTop = 'auto'; slot.append(button); }
+    });
+  };
+  mountLaunchers();
+  new MutationObserver(mountLaunchers).observe(document.body, {childList:true,subtree:true});
   $('.close').onclick = () => { if (!busy) dialog.close(); };
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   async function loadImage(src) {
@@ -72,17 +84,32 @@
   };
   $('.capture').hidden = !navigator.mediaDevices?.getDisplayMedia;
   $('.capture').onclick = async () => {
-    dialog.close(); $('.launcher').hidden = true;
+    dialog.close();
     try {
       captureStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
       const video = document.createElement('video'); video.srcObject = captureStream; video.muted = true; await video.play();
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // Explicit confirmation comes AFTER the native picker closes. Never use
+      // its first video frame, which can still contain the OS picker animation.
+      $('.capture-ready').hidden = false;
+      $('.take').focus();
+      await new Promise((resolve, reject) => {
+        const cleanup = () => { $('.take').onclick = null; $('.cancel-capture').onclick = null; captureStream?.getVideoTracks().forEach(track => { track.onended = null; }); };
+        $('.take').onclick = () => { cleanup(); resolve(); };
+        $('.cancel-capture').onclick = () => { cleanup(); reject(new Error('cancelled')); };
+        captureStream.getVideoTracks().forEach(track => { track.onended = () => { cleanup(); reject(new Error('ended')); }; });
+      });
+      $('.capture-ready').hidden = true;
+      await new Promise(resolve => setTimeout(resolve, 350));
+      if (video.requestVideoFrameCallback) await new Promise(resolve => {
+        const timeout = setTimeout(resolve, 1000);
+        video.requestVideoFrameCallback(() => { clearTimeout(timeout); resolve(); });
+      });
       const buffer = document.createElement('canvas'); buffer.width = video.videoWidth; buffer.height = video.videoHeight;
       buffer.getContext('2d').drawImage(video,0,0);
       await loadImage(buffer.toDataURL('image/png'));
       video.srcObject = null; status('Проверьте снимок перед отправкой.');
     } catch { status('Снимок не сделан. Можно прикрепить файл или отправить только текст.'); }
-    finally { captureStream?.getTracks().forEach(track => track.stop()); captureStream = null; $('.launcher').hidden = false; dialog.showModal(); }
+    finally { $('.capture-ready').hidden = true; captureStream?.getTracks().forEach(track => track.stop()); captureStream = null; dialog.showModal(); }
   };
   const point = event => { const r = canvas.getBoundingClientRect(); return [(event.clientX-r.left)*canvas.width/r.width,(event.clientY-r.top)*canvas.height/r.height]; };
   canvas.onpointerdown = event => { drawing = true; canvas.setPointerCapture(event.pointerId); ctx.beginPath(); ctx.moveTo(...point(event)); };
