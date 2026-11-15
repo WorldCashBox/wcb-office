@@ -1,0 +1,140 @@
+"""Exercise chat routes against an isolated in-memory database, never production."""
+
+from __future__ import annotations
+
+import sys
+import os
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps" / "api"))
+
+from fastapi import HTTPException
+from sqlalchemy import JSON, MetaData, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.models import (
+    Conversation, ConversationMember, Message, Organization,
+    OrganizationMembership, StoredFile, User,
+)
+from app.routers import messages
+from app.session_context import project_device_context
+
+
+class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        db_url = os.environ.get("TEST_MESSAGES_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+        self.schema = None
+        kwargs = {}
+        if not db_url.startswith("sqlite"):
+            from tests.support.disposable_db import assert_disposable_database_url
+            assert_disposable_database_url(db_url)
+            self.schema = "messages_test_" + uuid4().hex
+            kwargs = {"connect_args": {"server_settings": {"search_path": self.schema}}}
+        self.engine = create_async_engine(db_url, **kwargs)
+        metadata = MetaData()
+        for model in (User, Organization, OrganizationMembership, StoredFile,
+                      Conversation, ConversationMember, Message):
+            table = model.__table__.to_metadata(metadata)
+            for column in table.columns:
+                if not self.schema and isinstance(column.type, JSONB):
+                    column.type = JSON()
+        async with self.engine.begin() as conn:
+            if self.schema:
+                await conn.execute(text(f'CREATE SCHEMA "{self.schema}"'))
+            await conn.run_sync(metadata.create_all)
+        self.db = async_sessionmaker(self.engine, expire_on_commit=False)()
+        self.addAsyncCleanup(self.cleanup_database)
+        self.me = User(id=str(uuid4()), email="me@test.invalid", password_hash="x", name="Me", org_id="a")
+        self.peer = User(id=str(uuid4()), email="peer@test.invalid", password_hash="x", name="Peer", org_id="a")
+        self.outsider = User(id=str(uuid4()), email="other@test.invalid", password_hash="x", name="Other", org_id="a")
+        self.db.add_all([self.me, self.peer, self.outsider])
+        await self.db.flush()
+        for slug in ("a", "b"):
+            org = Organization(id=str(uuid4()), name=slug, slug=slug, status="active")
+            self.db.add(org)
+            await self.db.flush()
+            for user in (self.me, self.peer):
+                self.db.add(OrganizationMembership(organization_id=org.id, user_id=user.id, status="active"))
+        await self.db.flush()
+        self.a = await messages._get_or_create_direct(self.db, "a", self.me.id, self.peer.id)
+        self.b = await messages._get_or_create_direct(self.db, "b", self.me.id, self.peer.id)
+        self.file = StoredFile(id=str(uuid4()), original_name="test.txt", stored_name="test.txt",
+                               mime_type="text/plain", size=4, org_id="a")
+        self.db.add(self.file)
+        await self.db.flush()
+        for conv, count in ((self.a, 2), (self.b, 1)):
+            for i in range(count):
+                self.db.add(Message(conversation_id=conv.id, author_id=self.peer.id, kind="text",
+                                    body=f"{conv.org_id}-{i}", created_at=datetime.now(UTC),
+                                    file_id=self.file.id if conv is self.a else None))
+        await self.db.commit()
+
+    async def cleanup_database(self):
+        await self.db.close()
+        if self.schema:
+            async with self.engine.begin() as conn:
+                await conn.execute(text(f'DROP SCHEMA "{self.schema}" CASCADE'))
+        await self.engine.dispose()
+
+    def switch(self, slug):
+        project_device_context(self.me, org_slug=slug, role="manager", modules=[])
+
+    async def test_counts_and_read_receipts_are_independent(self):
+        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 2)
+        self.switch("b")
+        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 1)
+        await messages.mark_thread_read(self.peer.id, user=self.me, db=self.db)
+        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 0)
+        self.switch("a")
+        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 2)
+
+    async def test_history_and_send_use_separate_threads(self):
+        self.assertNotEqual(self.a.id, self.b.id)
+        self.switch("b")
+        thread = await messages.get_thread(self.peer.id, limit=50, user=self.me, db=self.db)
+        self.assertEqual([m.body for m in thread.messages], ["b-0"])
+        sent = await messages.send_text(self.peer.id, messages.SendIn(body="new-b"), user=self.me, db=self.db)
+        stored = await self.db.get(Message, sent.id)
+        self.assertEqual(stored.conversation_id, self.b.id)
+        self.switch("a")
+        thread = await messages.get_thread(self.peer.id, limit=50, user=self.me, db=self.db)
+        self.assertEqual([m.body for m in thread.messages], ["a-0", "a-1"])
+
+    async def test_contacts_require_membership_not_legacy_user_org(self):
+        self.switch("b")
+        self.assertEqual((await messages._colleague(self.db, self.me, self.peer.id)).id, self.peer.id)
+        with self.assertRaises(HTTPException) as ctx:
+            await messages._colleague(self.db, self.me, self.outsider.id)
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    async def test_contact_list_and_previews_are_scoped(self):
+        self.switch("b")
+        contacts = await messages.list_contacts(user=self.me, db=self.db)
+        self.assertEqual([c.user_id for c in contacts], [self.peer.id])
+        self.assertEqual(contacts[0].unread, 1)
+        self.assertEqual(contacts[0].last_message.preview, "b-0")
+        self.assertEqual(contacts[0].conversation_id, self.b.id)
+
+    async def test_attachment_requires_current_org(self):
+        self.switch("b")
+        with patch.object(messages.storage, "read_bytes") as read:
+            with self.assertRaises(HTTPException) as ctx:
+                await messages.download_file(self.file.id, user=self.me, db=self.db)
+            self.assertEqual(ctx.exception.status_code, 404)
+            read.assert_not_called()
+        self.switch("a")
+        with patch.object(messages.storage, "read_bytes", return_value=b"test"):
+            response = await messages.download_file(self.file.id, user=self.me, db=self.db)
+            self.assertEqual(response.body, b"test")
+
+    async def test_missing_org_fails_closed(self):
+        self.switch("")
+        with self.assertRaises(HTTPException) as ctx:
+            await messages.unread_count(user=self.me, db=self.db)
+        self.assertEqual(ctx.exception.status_code, 403)

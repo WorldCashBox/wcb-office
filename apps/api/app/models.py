@@ -418,12 +418,13 @@ class Conversation(Base):
     """Chat thread. v1 is direct (two members); `kind` leaves room for groups."""
 
     __tablename__ = "conversations"
+    __table_args__ = (UniqueConstraint("org_id", "direct_key", name="uq_conversations_org_direct"),)
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String(20), default="direct")
-    # "<smaller user id>:<larger user id>" — one direct thread per pair.
-    direct_key: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
+    # One direct thread per pair within each organization.
+    direct_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

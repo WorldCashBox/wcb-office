@@ -19,7 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug
-from app.models import Conversation, ConversationMember, Message, StoredFile, User
+from app.models import (
+    Conversation, ConversationMember, Message, Organization,
+    OrganizationMembership, StoredFile, User,
+)
 from app.services import files_storage as storage
 from app.services import notification_prefs as prefs_svc
 from app.services import notifications as notif_svc
@@ -113,7 +116,7 @@ async def _colleague(db: AsyncSession, me: User, user_id: str) -> User:
             select(User).where(
                 User.id == user_id,
                 User.deleted_at.is_(None),
-                User.org_id == org_id,
+                _active_colleague_clause(org_id),
             )
         )
     ).scalar_one_or_none()
@@ -122,14 +125,32 @@ async def _colleague(db: AsyncSession, me: User, user_id: str) -> User:
     return other
 
 
-async def _find_direct(db: AsyncSession, a: str, b: str) -> Conversation | None:
+def _active_colleague_clause(org_id: str):
     return (
-        await db.execute(select(Conversation).where(Conversation.direct_key == _direct_key(a, b)))
+        select(OrganizationMembership.id)
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .where(
+            OrganizationMembership.user_id == User.id,
+            OrganizationMembership.status == "active",
+            Organization.slug == org_id,
+            Organization.status == "active",
+        )
+        .exists()
+    )
+
+
+async def _find_direct(db: AsyncSession, org_id: str, a: str, b: str) -> Conversation | None:
+    return (
+        await db.execute(select(Conversation).where(
+            Conversation.org_id == org_id,
+            Conversation.kind == "direct",
+            Conversation.direct_key == _direct_key(a, b),
+        ))
     ).scalar_one_or_none()
 
 
 async def _get_or_create_direct(db: AsyncSession, org_id: str, a: str, b: str) -> Conversation:
-    existing = await _find_direct(db, a, b)
+    existing = await _find_direct(db, org_id, a, b)
     if existing:
         return existing
     conv = Conversation(org_id=org_id, kind="direct", direct_key=_direct_key(a, b))
@@ -139,7 +160,7 @@ async def _get_or_create_direct(db: AsyncSession, org_id: str, a: str, b: str) -
             db.add(conv)
             await db.flush()
     except IntegrityError:
-        existing = await _find_direct(db, a, b)
+        existing = await _find_direct(db, org_id, a, b)
         if existing:
             return existing
         raise
@@ -241,7 +262,7 @@ async def list_contacts(
     colleagues = (
         await db.execute(
             select(User)
-            .where(User.org_id == org_id, User.deleted_at.is_(None), User.id != user.id)
+            .where(_active_colleague_clause(org_id), User.deleted_at.is_(None), User.id != user.id)
             .order_by(User.name.asc())
         )
     ).scalars().all()
@@ -333,6 +354,7 @@ async def unread_count(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UnreadOut:
+    org_id = require_org_slug(user)
     total = await db.scalar(
         select(func.count())
         .select_from(Message)
@@ -343,7 +365,8 @@ async def unread_count(
                 ConversationMember.user_id == user.id,
             ),
         )
-        .where(_unread_clause(user.id))
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Conversation.org_id == org_id, _unread_clause(user.id))
     )
     return UnreadOut(count=int(total or 0))
 
@@ -357,7 +380,7 @@ async def get_thread(
     db: AsyncSession = Depends(get_db),
 ) -> ThreadOut:
     await _colleague(db, user, user_id)
-    conv = await _find_direct(db, user.id, user_id)
+    conv = await _find_direct(db, require_org_slug(user), user.id, user_id)
     if conv is None:
         return ThreadOut(conversation_id=None, messages=[])
     q = select(Message).where(Message.conversation_id == conv.id)
@@ -380,7 +403,7 @@ async def mark_thread_read(
     db: AsyncSession = Depends(get_db),
 ) -> UnreadOut:
     await _colleague(db, user, user_id)
-    conv = await _find_direct(db, user.id, user_id)
+    conv = await _find_direct(db, require_org_slug(user), user.id, user_id)
     if conv is not None:
         await db.execute(
             ConversationMember.__table__.update()
@@ -461,6 +484,7 @@ async def download_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
+    org_id = require_org_slug(user)
     allowed = await db.scalar(
         select(func.count())
         .select_from(Message)
@@ -471,10 +495,11 @@ async def download_file(
                 ConversationMember.user_id == user.id,
             ),
         )
-        .where(Message.file_id == file_id)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Message.file_id == file_id, Conversation.org_id == org_id)
     )
     row = await db.get(StoredFile, file_id) if allowed else None
-    if row is None or row.deleted_at:
+    if row is None or row.deleted_at or row.org_id != org_id:
         raise HTTPException(status_code=404, detail="Not found")
     try:
         data = storage.read_bytes(row.stored_name)
