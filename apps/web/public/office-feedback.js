@@ -17,15 +17,15 @@
     .primary{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}.primary:hover{background:var(--btn-primary-bg-hover)}small{display:block;color:var(--muted);overflow-wrap:anywhere}a{color:inherit}[hidden]{display:none!important}
     .capture-ready{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:1000;padding:16px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);width:min(460px,calc(100vw - 24px))}
   </style>
-  <div class="capture-ready" hidden><p>Когда окно выбора закроется, нажмите «Снять снимок».</p><div class="actions"><button type="button" class="take primary">Снять снимок</button><button type="button" class="cancel-capture">Отмена</button></div></div>
+  <div class="capture-ready" hidden><p>Когда окно выбора закроется, нажмите «Сделать снимок».</p><div class="actions"><button type="button" class="take primary">Сделать снимок</button><button type="button" class="cancel-capture">Отмена</button></div></div>
   <dialog aria-labelledby="feedback-title"><form>
-    <div class="head"><h2 id="feedback-title">Дать комментарий</h2><button type="button" class="close" aria-label="Закрыть">✕</button></div>
-    <p>Что не так или что хочется улучшить?</p>
+    <div class="head"><h2 id="feedback-title">Оставить комментарий</h2><button type="button" class="close" aria-label="Закрыть">✕</button></div>
+    <p>Что стоит исправить или изменить?</p>
     <small class="context"></small><blockquote hidden></blockquote>
     <label>Комментарий<textarea required maxlength="5000"></textarea></label>
-    <div class="actions"><button type="button" class="capture">Сделать снимок</button><button type="button" class="upload">Прикрепить снимок</button></div>
+    <div class="actions"><button type="button" class="capture">Снимок экрана</button><button type="button" class="upload">Прикрепить снимок</button></div>
     <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
-    <section hidden class="image"><p>Обведите нужное место пальцем или мышью.</p><canvas aria-label="Снимок: нарисуйте пометку" role="img"></canvas>
+    <section hidden class="image"><p>Обведите на снимке то, о чём пишете.</p><canvas aria-label="Снимок с возможностью рисовать пометки" role="img"></canvas>
     <div class="actions"><button type="button" class="undo">Убрать пометки</button><button type="button" class="remove">Удалить снимок</button></div></section>
     <p role="status" aria-live="polite" class="status"></p>
     <div class="actions"><button class="primary" type="submit">Отправить комментарий</button><a class="inbox">Мои комментарии</a></div>
@@ -123,15 +123,18 @@
     event.preventDefault(); if (busy) return;
     const message = $('textarea').value.trim(); if (!message) { status('Напишите комментарий.'); return; }
     const screenshot = image ? canvas.toDataURL('image/png') : null;
-    if (screenshot && screenshot.length > 2_666_690) { status('Снимок слишком большой. Прикрепите меньший файл или удалите его.'); return; }
+    if (screenshot && screenshot.length > 2_666_690) { status('Снимок больше 2 МБ. Уменьшите его или отправьте комментарий без снимка.'); return; }
     busy = true; $('.primary').disabled = true; status('Отправляем…');
     try {
       const sourceModule = module === 'office' ? (new URL(page).pathname.split('/')[1] || 'office') : module;
       const response = await fetch(endpoint, {method:'POST',credentials:'include',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/json'},body:JSON.stringify({message,page_url:page,module:sourceModule,selection,screenshot})});
-      if (!response.ok) throw new Error(response.status === 401 ? 'Войдите в офис, затем отправьте комментарий ещё раз.' : 'Не удалось отправить. Текст сохранён в форме, попробуйте ещё раз.');
+      if (!response.ok) {
+        status(response.status === 401 ? 'Войдите в офис и отправьте комментарий ещё раз.' : 'Не удалось отправить комментарий. Текст остался в форме. Попробуйте ещё раз.');
+        return;
+      }
       $('textarea').value = ''; image = null; $('.image').hidden = true;
-      status('Комментарий отправлен. Он доступен в разделе «Мои комментарии».');
-    } catch (error) { status(error.message || 'Не удалось отправить. Попробуйте ещё раз.'); }
+      status('Комментарий отправлен.');
+    } catch { status('Не удалось отправить комментарий. Текст остался в форме. Попробуйте ещё раз.'); }
     finally { busy = false; $('.primary').disabled = false; }
   };
 })();

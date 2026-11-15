@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import { Shell } from "@/components/Shell";
 
 type Comment = { id: string; author_name: string; message: string; page_url: string; module: string; selection: string; screenshot: string | null; status: string; created_at: string };
-const statuses: Record<string, string> = { new: "Новый", reviewing: "На разборе", done: "Решён" };
+const statuses: Record<string, string> = { new: "Новый", reviewing: "На рассмотрении", done: "Закрыт" };
 
 export default function FeedbackPage() {
   const [rows, setRows] = useState<Comment[]>([]);
@@ -32,10 +32,10 @@ export default function FeedbackPage() {
   return <Shell title="Комментарии к офису">
     <div style={{ maxWidth: 900, margin: "0 auto", padding: 20 }}>
       <h1>{admin ? "Комментарии к офису" : "Мои комментарии"}</h1>
-      <p>{admin ? "Последние 30 комментариев вашей организации из всех модулей." : "Последние 30 ваших комментариев. Статус показывает, что уже взяли на разбор."}</p>
+      <p>{admin ? "Последние 30 комментариев из всех модулей вашей организации." : "Здесь ваши последние 30 комментариев и их статусы."}</p>
       <button className="btn" onClick={load} disabled={loading}>Обновить</button>
       {error && <p role="alert">{error}</p>}
-      {loading ? <p role="status">Загружаем…</p> : !error && !rows.length ? <p>Комментариев пока нет. Нажмите «Дать комментарий» на нужной странице.</p> : null}
+      {loading ? <p role="status">Загружаем комментарии…</p> : !error && !rows.length ? <p>Комментариев пока нет. Чтобы оставить комментарий к странице, нажмите на карандаш внизу меню.</p> : null}
       {rows.map(row => <article key={row.id} style={{ borderBottom: "1px solid var(--border)", padding: "24px 0" }}>
         <div>{row.author_name} / {row.module} / {new Date(row.created_at).toLocaleString("ru-RU")}</div>
         <a href={row.page_url} target="_blank" rel="noreferrer">{row.page_url}</a>
