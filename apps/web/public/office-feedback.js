@@ -52,10 +52,12 @@
     document.querySelectorAll('.sidebar__foot, .sidebar-drawer').forEach(slot => {
       if (slot.querySelector('[data-feedback-launcher]')) return;
       const button = document.createElement('button');
-      button.type = 'button'; button.className = 'side-nav__link';
+      button.type = 'button'; button.className = 'sidebar-mode';
+      button.title = 'Оставить комментарий';
+      button.setAttribute('aria-label', 'Оставить комментарий');
       button.dataset.feedbackLauncher = 'true';
-      button.style.cssText = 'min-height:44px;flex-shrink:0;margin-bottom:8px';
-      button.innerHTML = '<span class="side-nav__icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 4 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14z"/><path d="M4 20h16"/></svg></span><span class="side-nav__label">Оставить комментарий</span>';
+      button.style.cssText = 'width:36px;height:36px;min-height:36px;padding:0;display:grid;place-items:center;align-self:flex-start;flex-shrink:0;margin-bottom:4px';
+      button.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 4 5 5M4 20l5-1L20 8a2 2 0 0 0-5-5L4 14z"/><path d="M4 20h16"/></svg>';
       button.onmousedown = event => event.preventDefault();
       button.onclick = open;
       if (slot.matches('.sidebar__foot')) slot.prepend(button);
