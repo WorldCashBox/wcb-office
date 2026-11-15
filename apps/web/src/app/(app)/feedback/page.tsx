@@ -41,7 +41,7 @@ export default function FeedbackPage() {
         <a href={row.page_url} target="_blank" rel="noreferrer">{row.page_url}</a>
         <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{row.message}</p>
         {row.selection && <blockquote style={{ whiteSpace: "pre-wrap" }}>{row.selection}</blockquote>}
-        {row.screenshot && <a href={row.screenshot} download="feedback.png"><img src={row.screenshot} alt="Снимок с пометками автора" style={{ maxWidth: "100%", maxHeight: 420, objectFit: "contain" }} /></a>}
+        {row.screenshot && <a href={row.screenshot} download="feedback.png"><img src={row.screenshot} alt="Скриншот с пометками автора" style={{ maxWidth: "100%", maxHeight: 420, objectFit: "contain" }} /></a>}
         <div>{admin ? <label>Статус <select value={row.status} disabled={busy === row.id} onChange={event => update(row.id, event.target.value)}>{Object.entries(statuses).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label> : statuses[row.status]}</div>
       </article>)}
     </div>

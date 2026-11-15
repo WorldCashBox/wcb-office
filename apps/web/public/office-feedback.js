@@ -16,17 +16,19 @@
     blockquote{margin:12px 0;padding:8px 12px;border-left:3px solid var(--brand-600);max-height:100px;overflow:auto;white-space:pre-wrap}canvas{display:block;width:100%;height:auto;touch-action:none;border:1px solid var(--line);margin-top:12px;cursor:crosshair}
     .primary{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}.primary:hover{background:var(--btn-primary-bg-hover)}small{display:block;color:var(--muted);overflow-wrap:anywhere}a{color:inherit}[hidden]{display:none!important}
     .capture-ready{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:1000;padding:16px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);width:min(460px,calc(100vw - 24px))}
+    dialog.is-dragging{outline:3px solid var(--brand-600);outline-offset:-4px}
   </style>
-  <div class="capture-ready" hidden><p>Когда окно выбора закроется, нажмите «Сделать снимок».</p><div class="actions"><button type="button" class="take primary">Сделать снимок</button><button type="button" class="cancel-capture">Отмена</button></div></div>
+  <div class="capture-ready" hidden><p>Когда окно выбора закроется, нажмите «Сделать скриншот».</p><div class="actions"><button type="button" class="take primary">Сделать скриншот</button><button type="button" class="cancel-capture">Отмена</button></div></div>
   <dialog aria-labelledby="feedback-title"><form>
     <div class="head"><h2 id="feedback-title">Оставить комментарий</h2><button type="button" class="close" aria-label="Закрыть">✕</button></div>
     <p>Что стоит исправить или изменить?</p>
     <small class="context"></small><blockquote hidden></blockquote>
     <label>Комментарий<textarea required maxlength="5000"></textarea></label>
-    <div class="actions"><button type="button" class="capture">Снимок экрана</button><button type="button" class="upload">Прикрепить снимок</button></div>
+    <div class="actions"><button type="button" class="capture">Сделать скриншот</button><button type="button" class="upload">Прикрепить скриншот</button></div>
     <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
-    <section hidden class="image"><p>Обведите на снимке то, о чём пишете.</p><canvas aria-label="Снимок с возможностью рисовать пометки" role="img"></canvas>
-    <div class="actions"><button type="button" class="undo">Убрать пометки</button><button type="button" class="remove">Удалить снимок</button></div></section>
+    <small>Перетащите сюда скриншот или вставьте его из буфера: Ctrl+V (⌘V на Mac). PNG, JPEG или WebP до 10 МБ.</small>
+    <section hidden class="image"><p>Обведите на скриншоте то, о чём пишете.</p><canvas aria-label="Скриншот с возможностью рисовать пометки" role="img"></canvas>
+    <div class="actions"><button type="button" class="undo">Убрать пометки</button><button type="button" class="remove">Удалить скриншот</button></div></section>
     <p role="status" aria-live="polite" class="status"></p>
     <div class="actions"><button class="primary" type="submit">Отправить комментарий</button><a class="inbox">Мои комментарии</a></div>
   </form></dialog>`;
@@ -37,7 +39,7 @@
   const $ = s => root.querySelector(s);
   const dialog = $('dialog'), canvas = $('canvas'), ctx = canvas.getContext('2d');
   $('.inbox').href = new URL('/feedback', script.src).href;
-  let selection = '', page = '', image = null, drawing = false, busy = false, captureStream = null;
+  let selection = '', page = '', image = null, drawing = false, busy = false, attachmentBusy = false, captureStream = null;
   const status = text => { $('.status').textContent = text; };
   const open = () => {
     selection = String(window.getSelection() || '').slice(0, 2000);
@@ -77,15 +79,43 @@
     $('.image').hidden = false;
   }
   $('.upload').onclick = () => $('input').click();
-  $('input').onchange = async event => {
-    const file = event.target.files[0]; if (!file) return;
+  async function attachFile(file) {
+    if (!file || busy) return;
+    if (attachmentBusy) { status('Дождитесь загрузки скриншота.'); return; }
     if (file.size > 10_000_000 || !['image/png','image/jpeg','image/webp'].includes(file.type)) { status('Выберите PNG, JPEG или WebP до 10 МБ.'); return; }
+    attachmentBusy = true;
     const url = URL.createObjectURL(file);
-    try { await loadImage(url); status(''); } catch { status('Не удалось открыть снимок. Выберите другой файл.'); }
-    finally { URL.revokeObjectURL(url); $('input').value = ''; }
+    try { await loadImage(url); status(''); } catch { status('Не удалось открыть скриншот. Выберите другой файл.'); }
+    finally { URL.revokeObjectURL(url); attachmentBusy = false; }
+  }
+  $('input').onchange = async event => {
+    const file = event.target.files[0];
+    await attachFile(file); $('input').value = '';
   };
+  dialog.addEventListener('paste', event => {
+    const file = Array.from(event.clipboardData?.files || []).find(file => file.type.startsWith('image/'));
+    if (!file) return; // Ordinary text paste keeps its native behavior.
+    event.preventDefault(); void attachFile(file);
+  });
+  document.addEventListener('dragover', event => {
+    if (!dialog.open || !Array.from(event.dataTransfer?.types || []).includes('Files')) return;
+    event.preventDefault();
+    const inside = event.composedPath().includes(dialog);
+    event.dataTransfer.dropEffect = inside && !busy ? 'copy' : 'none';
+    dialog.classList.toggle('is-dragging', inside);
+  });
+  dialog.addEventListener('dragleave', event => {
+    if (!dialog.contains(event.relatedTarget)) dialog.classList.remove('is-dragging');
+  });
+  document.addEventListener('drop', event => {
+    if (!dialog.open || !event.dataTransfer?.files.length) return;
+    event.preventDefault(); dialog.classList.remove('is-dragging');
+    if (event.composedPath().includes(dialog)) void attachFile(event.dataTransfer.files[0]);
+  });
+  dialog.addEventListener('close', () => dialog.classList.remove('is-dragging'));
   $('.capture').hidden = !navigator.mediaDevices?.getDisplayMedia;
   $('.capture').onclick = async () => {
+    if (busy || attachmentBusy) return;
     dialog.close();
     try {
       captureStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
@@ -109,8 +139,8 @@
       const buffer = document.createElement('canvas'); buffer.width = video.videoWidth; buffer.height = video.videoHeight;
       buffer.getContext('2d').drawImage(video,0,0);
       await loadImage(buffer.toDataURL('image/png'));
-      video.srcObject = null; status('Проверьте снимок перед отправкой.');
-    } catch { status('Снимок не сделан. Можно прикрепить файл или отправить только текст.'); }
+      video.srcObject = null; status('Проверьте скриншот перед отправкой.');
+    } catch { status('Скриншот не сделан. Можно прикрепить файл или отправить только текст.'); }
     finally { $('.capture-ready').hidden = true; captureStream?.getTracks().forEach(track => track.stop()); captureStream = null; dialog.showModal(); }
   };
   const point = event => { const r = canvas.getBoundingClientRect(); return [(event.clientX-r.left)*canvas.width/r.width,(event.clientY-r.top)*canvas.height/r.height]; };
@@ -121,10 +151,11 @@
   $('.remove').onclick = () => { image = null; $('.image').hidden = true; };
   $('form').onsubmit = async event => {
     event.preventDefault(); if (busy) return;
+    if (attachmentBusy) { status('Дождитесь загрузки скриншота.'); return; }
     const message = $('textarea').value.trim(); if (!message) { status('Напишите комментарий.'); return; }
     const screenshot = image ? canvas.toDataURL('image/png') : null;
-    if (screenshot && screenshot.length > 2_666_690) { status('Снимок больше 2 МБ. Уменьшите его или отправьте комментарий без снимка.'); return; }
-    busy = true; $('.primary').disabled = true; status('Отправляем…');
+    if (screenshot && screenshot.length > 2_666_690) { status('Скриншот больше 2 МБ. Уменьшите его или отправьте комментарий без скриншота.'); return; }
+    busy = true; $('button[type=submit]').disabled = true; status('Отправляем…');
     try {
       const sourceModule = module === 'office' ? (new URL(page).pathname.split('/')[1] || 'office') : module;
       const response = await fetch(endpoint, {method:'POST',credentials:'include',signal:AbortSignal.timeout(20000),headers:{'Content-Type':'application/json'},body:JSON.stringify({message,page_url:page,module:sourceModule,selection,screenshot})});
@@ -135,6 +166,6 @@
       $('textarea').value = ''; image = null; $('.image').hidden = true;
       status('Комментарий отправлен.');
     } catch { status('Не удалось отправить комментарий. Текст остался в форме. Попробуйте ещё раз.'); }
-    finally { busy = false; $('.primary').disabled = false; }
+    finally { busy = false; $('button[type=submit]').disabled = false; }
   };
 })();
