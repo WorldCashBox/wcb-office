@@ -13,6 +13,7 @@ const VIEWS: { id: TasksView; label: string }[] = [
   { id: "table", label: "Таблица" },
   { id: "calendar", label: "Календарь" },
   { id: "digest", label: "Итог" },
+  { id: "analytics", label: "Аналитика" },
 ];
 
 export function TasksViewTabs() {
@@ -21,7 +22,7 @@ export function TasksViewTabs() {
   const pathname = usePathname();
   const access = useTasksAccess();
   // «Итог» только руководителю. Пока права не загружены, вкладку не показываем.
-  const views = VIEWS.filter((v) => v.id !== "digest" || access?.canSeeDigest);
+  const views = VIEWS.filter((v) => !["digest", "analytics"].includes(v.id) || access?.canSeeDigest);
   const requested = parseTasksView(searchParams.get("view"));
   const view = views.some((v) => v.id === requested) ? requested : "plan";
 
