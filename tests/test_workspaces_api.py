@@ -11,6 +11,20 @@ from app.workspace_policy import default_workspace_roles
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_non_admin_developer_cannot_manage_workspace_configuration(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.dependencies import get_current_user
+
+        app = FastAPI()
+        app.include_router(api.router)
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id="developer", org_id="worldcashfit", role="manager", modules=["board", "sites"]
+        )
+        with TestClient(app) as client:
+            self.assertEqual(client.get("/workspaces/configuration").status_code, 403)
+            self.assertEqual(client.put("/workspaces/configuration", json={"roles": []}).status_code, 403)
+
     def test_cross_organization_role_rejected(self):
         with self.assertRaises(HTTPException):
             api.validate_configuration(api.Configuration(roles=default_workspace_roles("other")), "wcb", set())
@@ -68,6 +82,14 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ModulesFromWorkspacesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_external_developer_grants_only_tasks_and_sites(self):
+        from app.routers import users
+        config = api.Configuration(roles=default_workspace_roles("worldcashfit"))
+        with patch.object(users, "workspace_configuration", AsyncMock(return_value=(None, config))), \
+             patch.object(users, "_plan_module_ids", AsyncMock(return_value={"board", "sites", "content", "clients"})):
+            modules = await users._modules_from_workspaces(AsyncMock(), org_id="worldcashfit", roles=["developer"])
+        self.assertEqual(modules, ["board", "sites"])
+
     async def test_modules_come_from_assigned_workspaces_within_plan(self):
         from app.routers import users
         config = api.Configuration(roles=default_workspace_roles("wcb"))

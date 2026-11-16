@@ -141,7 +141,9 @@ def default_workspace_roles(organization: str) -> list[WorkspaceRole]:
         role("manager", "Менеджер", ("board", "deals", "clients")),
     ]
     if organization != "wcb":
-        return common
+        return common + [
+            role("developer", "Разработчик", ("board", "sites"), view="board"),
+        ]
     all_modules = ("board", "knowledge", "deals", "clients", "chat", "sites", "content", "analytics", "mailings", "finance")
     common[0] = role("administrator", "Администратор", all_modules, full=True)
     common[1] = role("manager", "Менеджер", ("board", "deals", "clients", "knowledge", "chat"), chat_send=True)

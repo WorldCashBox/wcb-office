@@ -73,9 +73,22 @@ class WorkspacePolicyTests(unittest.TestCase):
                                      assigned=["leader"], entitled_modules={"knowledge"})
 
     def test_external_org_gets_no_wcb_presets_or_internal_modules(self):
-        self.assertEqual([r.key for r in default_workspace_roles("other")], ["administrator", "manager"])
+        self.assertEqual([r.key for r in default_workspace_roles("other")], ["administrator", "manager", "developer"])
         policy = self.resolve(["administrator"], org="other", entitled={"knowledge", "chat", "board", "sites"})
         self.assertEqual(set(policy.modules), {"board", "sites"})
+
+    def test_external_developer_is_limited_to_entitled_work_modules(self):
+        policy = self.resolve(["developer"], org="worldcashfit",
+                              entitled={"board", "sites", "content", "clients", "knowledge", "chat"})
+        self.assertEqual(set(policy.modules), {"board", "sites"})
+        self.assertEqual(policy.defaults.tasks_view, "board")
+        self.assertTrue(policy.allows("sites", "write"))
+        self.assertFalse(policy.allows("sites", "manage"))
+        self.assertFalse(policy.allows("sites", "secrets"))
+        self.assertFalse(policy.allows_organization("manage_members"))
+        self.assertFalse(policy.allows_organization("manage_roles"))
+        limited = self.resolve(["developer"], org="worldcashfit", entitled={"board"})
+        self.assertEqual(limited.modules, ("board",))
 
     def test_duplicate_keys_rejected(self):
         role = default_workspace_roles("wcb")[0]
