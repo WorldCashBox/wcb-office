@@ -224,7 +224,7 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await engine.dispose()
 
-        self.assertEqual(version, "0011_feedback")
+        self.assertEqual(version, "0013_client_maintenance")
         for name in (
             "organizations",
             "organization_memberships",
@@ -426,7 +426,7 @@ class MigrationCliSafetyUnitTests(unittest.TestCase):
         from scripts.migrations import describe_database_url_safe
 
         desc = describe_database_url_safe(
-            "postgresql+asyncpg://office:s3cret@127.0.0.1:5435/wcb_office_test"
+            "postgresql+asyncpg://office:s3cret@127.0.0.1:5435/wcb_office_test"  # secret-scan:allow disposable loopback test credentials
         )
         self.assertNotIn("s3cret", desc)
         self.assertNotIn("office:", desc)

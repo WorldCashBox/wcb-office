@@ -1114,3 +1114,39 @@ class ClientSavedView(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     filters: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClientMaintenancePlan(Base):
+    __tablename__ = "client_maintenance_plans"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    equipment_id: Mapped[str | None] = mapped_column(ForeignKey("client_equipment.id"), nullable=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    next_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    interval_months: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    anchor_day: Mapped[int] = mapped_column(Integer, nullable=False)
+    prepare_days: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    responsible_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    checklist: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClientMaintenanceCompletion(Base):
+    __tablename__ = "client_maintenance_completions"
+    __table_args__ = (UniqueConstraint("plan_id", "scheduled_date", name="uq_maintenance_completion_date"),)
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    plan_id: Mapped[str] = mapped_column(ForeignKey("client_maintenance_plans.id"), nullable=False, index=True)
+    scheduled_date: Mapped[date] = mapped_column(Date, nullable=False)
+    completed_date: Mapped[date] = mapped_column(Date, nullable=False)
+    recorded_by: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

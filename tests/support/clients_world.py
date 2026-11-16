@@ -53,6 +53,8 @@ TABLES = [
     models.ClientFieldDef,
     models.ClientAccessGrant,
     models.ClientSavedView,
+    models.ClientMaintenancePlan,
+    models.ClientMaintenanceCompletion,
 ]
 
 
@@ -81,9 +83,11 @@ class World:
                 lambda c: models.Base.metadata.create_all(c, tables=[t.__table__ for t in TABLES])
             )
         from app.routers import clients as clients_router
+        from app.routers import client_maintenance
 
         app = self.app = FastAPI()
         app.include_router(clients_router.router, prefix="/api/v1")
+        app.include_router(client_maintenance.router, prefix="/api/v1")
 
         async def _db():
             async with self.sessions() as session:
