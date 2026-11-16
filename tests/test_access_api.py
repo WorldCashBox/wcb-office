@@ -194,3 +194,18 @@ class AccessApiTests(unittest.IsolatedAsyncioTestCase):
         developer["defaults"]["modules"] = ["board"]
         await self.call(self.owner, "PUT", "/workspaces/configuration", json=config)
         self.assertEqual(set((await self.call(self.developer, "GET", "/auth/me"))["modules"]), {"board", "content"})
+
+    async def test_legacy_member_without_grants_recovers_after_suspension(self):
+        async with self.sessions() as db:
+            config = (await db.execute(select(m.OrgSetting).where(m.OrgSetting.org_id == "external"))).scalar_one()
+            value = dict(config.value)
+            value["assignments"] = {self.owner.id: ["administrator"]}
+            config.value = value
+            developer = await db.get(m.User, self.developer.id)
+            developer.modules = ["board", "sites"]
+            await db.commit()
+        for status in ("suspended", "active"):
+            await self.call(self.admin, "PUT", self.org_path + "/subscription",
+                            json={"offering_id": self.tariff.id, "status": status})
+            expected = set() if status == "suspended" else {"board", "sites"}
+            self.assertEqual(set((await self.call(self.developer, "GET", "/auth/me"))["modules"]), expected)

@@ -143,6 +143,13 @@ async def dual_write_user_modules(db: AsyncSession, org: Organization) -> None:
         membership = by_user.get(user.id)
         if membership is None:
             continue
+        # Preserve legacy explicit assignments before suspension clears the projection.
+        if not is_org_admin_membership(membership.role) and user.modules:
+            if not await _membership_grant_keys(db, membership.id) and await workspace_grant_keys(
+                db, slug=slug, user_id=user.id, entitled=entitled
+            ) is None:
+                await sync_membership_module_grants(db, membership.id,
+                    modules_for_org(list(user.modules), org_id=slug))
         user.modules = await modules_for_membership(
             db,
             entitled=entitled,
