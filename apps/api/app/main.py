@@ -9,6 +9,7 @@ from app.routers import (
     audit,
     auth,
     clients,
+    client_maintenance,
     deals,
     files,
     finance,
@@ -93,6 +94,7 @@ app.include_router(speech.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(deals.router, prefix="/api/v1")
 app.include_router(clients.router, prefix="/api/v1")
+app.include_router(client_maintenance.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(partner_leads.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")

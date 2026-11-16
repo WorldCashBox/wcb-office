@@ -6,6 +6,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Shell } from "@/components/Shell";
 import { Select } from "@/components/Select";
 import { AccessPanel } from "@/components/clients/AccessPanel";
+import { MaintenancePlans } from "@/components/clients/MaintenancePlans";
 import { CustomFieldInput } from "@/components/clients/CustomFieldInput";
 import { DealsTab, EquipmentTab, TimelineTab } from "@/components/clients/ClientTabs";
 import { api, User } from "@/lib/api";
@@ -22,11 +23,12 @@ import {
   formatMoney,
 } from "@/lib/clients";
 
-type Tab = "timeline" | "deals" | "equipment";
+type Tab = "timeline" | "deals" | "equipment" | "maintenance";
 const TABS: { id: Tab; label: string }[] = [
   { id: "timeline", label: "Лента" },
   { id: "deals", label: "Сделки" },
   { id: "equipment", label: "Оборудование" },
+  { id: "maintenance", label: "Плановые работы" },
 ];
 
 export default function ClientCardPage() {
@@ -235,6 +237,7 @@ export default function ClientCardPage() {
               {tab === "timeline" ? <TimelineTab clientId={client.id} canEdit={client.can_edit} onChanged={load} /> : null}
               {tab === "deals" ? <DealsTab clientId={client.id} canEdit={client.can_edit} onChanged={load} /> : null}
               {tab === "equipment" ? <EquipmentTab clientId={client.id} canEdit={client.can_edit} onChanged={load} /> : null}
+              {tab === "maintenance" ? <MaintenancePlans clientId={client.id} clientName={client.name} canCreate={client.can_edit} onChanged={load} /> : null}
             </div>
           </>
         ) : null}

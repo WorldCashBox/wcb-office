@@ -9379,6 +9379,34 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
   .clients-table td[data-label="Клиент"] { text-align: left; }
   .client-card__head { flex-direction: column; }
 }
+.maintenance-list { list-style: none; margin: 0; padding: 0; }
+.maintenance-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(10rem, 15rem); gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--border); align-items: start; }
+.maintenance-row__date, .maintenance-row__work, .maintenance-row__owner { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; overflow-wrap: anywhere; }
+.maintenance-row__date { font-variant-numeric: tabular-nums; }
+.maintenance-row .muted { font-size: 0.85rem; }
+.maintenance-title { background: none; border: 0; padding: 0; min-height: 2.75rem; text-align: left; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.maintenance-title:hover { color: var(--brand-600); }
+.maintenance-title:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 3px; }
+.maintenance-details { padding: 1rem 0; border-top: 1px solid var(--border); }
+.maintenance-details:focus { outline: none; }
+.maintenance-details p { margin-block: 0.6rem; }
+.maintenance-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.maintenance-fieldset { display: flex; flex-direction: column; gap: 0.75rem; border: 0; padding: 0; margin: 0; min-width: 0; }
+.maintenance-fieldset label { display: flex; flex-direction: column; gap: 0.4rem; }
+.maintenance-fieldset .clients-check { flex-direction: row; align-items: start; min-height: 2.75rem; }
+.maintenance-fieldset .clients-check input { margin-top: 0.2rem; flex: none; }
+.maintenance-history { padding-left: 1.25rem; }
+.maintenance-history > li { padding-block: 0.7rem; border-bottom: 1px solid var(--border); }
+.maintenance-actions { flex-wrap: wrap; margin-block: 0.75rem; }
+.maintenance-notice:empty { display: none; }
+.maintenance .clients-form h3, .maintenance .clients-form h4 { margin: 0; }
+@media (max-width: 720px) {
+  .maintenance-row { grid-template-columns: 1fr; gap: 0.5rem; }
+  .maintenance-row__date { flex-direction: row; justify-content: space-between; gap: 1rem; }
+  .maintenance-row__owner { font-size: 0.85rem; }
+  .maintenance .clients-form__grid { grid-template-columns: minmax(0, 1fr); }
+  .maintenance .clients-form__actions { flex-wrap: wrap; }
+}
 .clients-table__phone { white-space: nowrap; }
 .client-card__head .btn { align-self: flex-start; }
 .client-card__contacts .muted { margin-left: 0.4rem; }

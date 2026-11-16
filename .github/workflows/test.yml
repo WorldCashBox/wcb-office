@@ -32,13 +32,17 @@ jobs:
         run: |
           python -m unittest tests.test_access_resolution tests.test_access_api tests.test_workspace_policy tests.test_workspaces_api tests.test_session_device_context -v
 
+      - name: Clients and maintenance contracts
+        run: |
+          python -m unittest tests.test_clients tests.test_client_maintenance -v
+
       - name: Migration unit tests (no DB)
         run: |
           python -m unittest tests.test_disposable_db_guard tests.test_migrations.MigrationCliSafetyUnitTests -v
 
       - name: Migration integration tests (disposable Postgres :5435)
         env:
-          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test  # secret-scan:allow disposable loopback test credentials
         run: |
           python -m unittest tests.test_migrations.MigrationFoundationTests -v
 
@@ -48,42 +52,42 @@ jobs:
 
       - name: Dual-read integration tests (disposable Postgres :5435)
         env:
-          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test  # secret-scan:allow disposable loopback test credentials
           TENANT_MODULES_PATH: tenants/wcb/modules.yaml
         run: |
           python -m unittest tests.test_dual_read.DualReadIntegrationTests -v
 
       - name: Server-sessions integration tests (disposable Postgres :5435)
         env:
-          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test  # secret-scan:allow disposable loopback test credentials
           TENANT_MODULES_PATH: tenants/wcb/modules.yaml
         run: |
           python -m unittest tests.test_sessions.ServerSessionsIntegrationTests -v
 
       - name: Isolation integration tests (disposable Postgres :5435)
         env:
-          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test  # secret-scan:allow disposable loopback test credentials
           TENANT_MODULES_PATH: tenants/wcb/modules.yaml
         run: |
           python -m unittest tests.test_isolation.IsolationIntegrationTests -v
 
       - name: Identity lifecycle integration tests (disposable Postgres :5435)
         env:
-          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test  # secret-scan:allow disposable loopback test credentials
           TENANT_MODULES_PATH: tenants/wcb/modules.yaml
         run: |
           python -m unittest tests.test_identity.IdentityIntegrationTests -v
 
       - name: Entitlements administration integration tests (disposable Postgres :5435)
         env:
-          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test  # secret-scan:allow disposable loopback test credentials
           TENANT_MODULES_PATH: tenants/wcb/modules.yaml
         run: |
           python -m unittest tests.test_entitlements.EntitlementsIntegrationTests -v
 
       - name: Public signup hardening integration tests (disposable Postgres :5435)
         env:
-          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test
+          DATABASE_URL: postgresql+asyncpg://office:office@127.0.0.1:5435/wcb_office_test  # secret-scan:allow disposable loopback test credentials
           TENANT_MODULES_PATH: tenants/wcb/modules.yaml
         run: |
           python -m unittest tests.test_public_signup.PublicSignupIntegrationTests -v

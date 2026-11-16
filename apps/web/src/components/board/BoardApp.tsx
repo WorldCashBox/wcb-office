@@ -12,6 +12,7 @@ import { CreateCardModal } from "./CreateCardModal";
 import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
 import { TableView } from "./TableView";
+import { OperationalAnalytics } from "./OperationalAnalytics";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
 
@@ -27,7 +28,7 @@ export function BoardApp({
   const access = useTasksAccess();
   const requestedView = parseTasksView(searchParams.get("view"));
   // «Итог» — только руководителю (Tasks всё равно не отдаст ленту доски остальным).
-  const view = requestedView === "digest" && !access?.canSeeDigest ? "plan" : requestedView;
+  const view = ["digest", "analytics"].includes(requestedView) && !access?.canSeeDigest ? "plan" : requestedView;
   const presetMyOverdue = searchParams.get("filter") === "my-overdue";
 
   // Ссылка с главной («Мои просроченные»): применяем пресет один раз при открытии.
@@ -54,7 +55,7 @@ export function BoardApp({
 
   return (
     <div className="board">
-      <BoardToolbar />
+      {view !== "analytics" ? <BoardToolbar /> : null}
 
       <div
         className="board-canvas"
@@ -67,6 +68,7 @@ export function BoardApp({
         {view === "board" ? <Board /> : null}
         {view === "calendar" ? <CalendarView /> : null}
         {view === "digest" ? <DigestView /> : null}
+        {view === "analytics" ? <OperationalAnalytics /> : null}
       </div>
 
       <CardModal />

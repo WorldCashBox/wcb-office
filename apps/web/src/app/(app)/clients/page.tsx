@@ -123,6 +123,7 @@ export default function ClientsPage() {
     <Shell userName={user?.name} userModules={user?.modules} userRole={user?.role} title="Клиенты">
       <div className="clients">
         <div className="clients-toolbar">
+          <Link className="btn btn-ghost" href="/clients/maintenance">Плановые работы</Link>
           <input
             className="input clients-toolbar__search"
             type="search"
