@@ -170,7 +170,9 @@ type BoardContextValue = {
 
   // Subtasks
   addSubtask: (cardId: string, title: string) => Promise<void>;
-  updateSubtask: (id: string, patch: Partial<Pick<Subtask, "title" | "done">>) => Promise<void>;
+  addChecklist: (cardId: string, titles: string[]) => Promise<boolean>;
+  reorderChecklist: (cardId: string, ids: string[]) => Promise<boolean>;
+  updateSubtask: (id: string, patch: Partial<Pick<Subtask, "title" | "done">>) => Promise<boolean>;
   deleteSubtask: (id: string) => Promise<void>;
 
   // Attachments
@@ -997,6 +999,23 @@ export function BoardProvider({
     }));
   }, [replaceBoard, apiError]);
 
+  const saveChecklist = useCallback(async (cardId: string, method: string, body: object) => {
+    try {
+      const res = await tasksFetch(`cards/${cardId}/checklist`, { method, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error();
+      const data = await res.json() as { subtasks: Subtask[] };
+      replaceBoard((b) => ({ ...b, columns: b.columns.map((col) => ({ ...col,
+        cards: col.cards.map((card) => card.id === cardId ? { ...card, subtasks: data.subtasks } : card),
+      })) }));
+      return true;
+    } catch {
+      apiError("Не удалось сохранить чек-лист. Обновите страницу и повторите.");
+      return false;
+    }
+  }, [replaceBoard, apiError]);
+  const addChecklist = useCallback((cardId: string, titles: string[]) => saveChecklist(cardId, "POST", { titles }), [saveChecklist]);
+  const reorderChecklist = useCallback((cardId: string, ids: string[]) => saveChecklist(cardId, "PATCH", { ids }), [saveChecklist]);
+
   const submitToDepartment = useCallback(
     async (input: SubmitToDepartmentInput) => {
       const res = await tasksFetch("cards", {
@@ -1075,13 +1094,11 @@ export function BoardProvider({
       for (const userId of input.assigneeIds ?? []) {
         await addAssignee(id, userId);
       }
-      for (const title of input.subtaskTitles ?? []) {
-        const t = title.trim();
-        if (t) await addSubtask(id, t);
-      }
+      const titles = (input.subtaskTitles ?? []).map((t) => t.trim()).filter(Boolean);
+      if (titles.length && !await addChecklist(id, titles)) throw new Error("Не удалось сохранить чек-лист");
       return id;
     },
-    [addMeeting, addCard, updateCard, addAssignee, addSubtask],
+    [addMeeting, addCard, updateCard, addAssignee, addChecklist],
   );
 
   const updateSubtask = useCallback(
@@ -1101,11 +1118,11 @@ export function BoardProvider({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
-      });
-      if (!res.ok) {
+      }).catch(() => null);
+      if (!res?.ok) {
         restoreBoard(snapshot);
         apiError();
-        return;
+        return false;
       }
       const saved = (await res.json()) as Subtask;
       replaceBoard((b) => ({
@@ -1114,6 +1131,7 @@ export function BoardProvider({
           ...card, subtasks: card.subtasks.map((s) => s.id === id ? { ...s, ...saved } : s),
         })) })),
       }));
+      return true;
     },
     [replaceBoard, restoreBoard, apiError],
   );
@@ -1130,8 +1148,8 @@ export function BoardProvider({
         })),
       })),
     }));
-    const res = await tasksFetch(`subtasks/${id}`, { method: "DELETE" });
-    if (!res.ok) {
+    const res = await tasksFetch(`subtasks/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
       restoreBoard(snapshot);
       apiError();
     }
@@ -1433,6 +1451,8 @@ export function BoardProvider({
       addAssignee,
       removeAssignee,
       addSubtask,
+      addChecklist,
+      reorderChecklist,
       updateSubtask,
       deleteSubtask,
       uploadAttachment,
@@ -1481,6 +1501,8 @@ export function BoardProvider({
       addAssignee,
       removeAssignee,
       addSubtask,
+      addChecklist,
+      reorderChecklist,
       updateSubtask,
       deleteSubtask,
       uploadAttachment,

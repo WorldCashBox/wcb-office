@@ -3,6 +3,7 @@
 import { describeEstimate, formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
+import { ChecklistEditor } from "./ChecklistEditor";
 import { CardComments } from "./CardComments";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
@@ -34,15 +35,6 @@ import {
 } from "@/lib/tasks/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
-type Mark = { who: string; at: number };
-function formatMark(m: Mark): string {
-  const ms = m.at > 1e12 ? m.at : m.at * 1000;
-  const d = new Date(ms);
-  const date = d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
-  const time = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  return `${m.who}, ${date}, ${time}`;
-}
-
 function formatCreated(unixSec: number): string {
   return new Date(unixSec * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
 }
@@ -60,6 +52,8 @@ export function CardModal() {
     addAssignee,
     removeAssignee,
     addSubtask,
+    addChecklist,
+    reorderChecklist,
     updateSubtask,
     deleteSubtask,
     uploadAttachment,
@@ -95,6 +89,7 @@ export function CardModal() {
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, string>>({});
+  const [checklistBusy, setChecklistBusy] = useState(false);
   const [subtaskInput, setSubtaskInput] = useState("");
   const [assigneeError, setAssigneeError] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("idle");
@@ -641,7 +636,7 @@ export function CardModal() {
                 <Anchored
                   label="Шаблоны чек-листов"
                   trigger={(t) => (
-                    <button type="button" className="btn-ghost cm-template-btn" aria-expanded={t.open} onClick={t.onClick}>
+                    <button type="button" className="btn-ghost cm-template-btn" disabled={checklistBusy} aria-expanded={t.open} onClick={t.onClick}>
                       Из шаблона
                     </button>
                   )}
@@ -649,9 +644,10 @@ export function CardModal() {
                   {(closeMenu) => (
                     <div className="ic-list" role="menu" aria-label="Шаблоны чек-листов">
                       {CHECKLIST_TEMPLATES.map((tpl) => (
-                        <button key={tpl.id} type="button" role="menuitem" className="ic-option" onClick={async () => {
+                        <button key={tpl.id} type="button" role="menuitem" className="ic-option" disabled={checklistBusy || tpl.items.every((title) => card.subtasks.some((s) => s.title.trim().toLocaleLowerCase("ru-RU") === title.trim().toLocaleLowerCase("ru-RU")))} onClick={async () => {
                           closeMenu();
-                          for (const item of tpl.items) await addSubtask(card.id, item);
+                          setChecklistBusy(true);
+                          try { await addChecklist(card.id, tpl.items); } finally { setChecklistBusy(false); }
                         }}>
                           {tpl.title}
                           <span className="cm-tpl-count">{tpl.items.length} пунктов</span>
@@ -666,26 +662,18 @@ export function CardModal() {
                   <span style={{ width: `${(doneCount / card.subtasks.length) * 100}%` }} />
                 </div>
               ) : null}
-              <ul className="cm-items">
-                {card.subtasks.map((s) => (
-                  <li key={s.id}>
-                    <label className="board-check">
-                      <input
-                        type="checkbox"
-                        checked={s.done}
-                        onChange={(e) => void updateSubtask(s.id, { done: e.target.checked })}
-                      />
-                      <span className="cm-item-text">
-                        <span className={s.done ? "is-done" : undefined}>{s.title}</span>
-                        {s.done && s.completedByName && s.completedAt ? <small className="cm-item-mark">{formatMark({ who: s.completedByName, at: s.completedAt })}</small> : null}
-                      </span>
-                    </label>
-                    <button type="button" className="board-icon-btn" aria-label="Удалить пункт" onClick={() => void deleteSubtask(s.id)}>
-                      ×
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <ChecklistEditor items={card.subtasks} disabled={checklistBusy}
+                onRename={(id, title) => updateSubtask(id, { title })}
+                onToggle={(id, done) => updateSubtask(id, { done })}
+                onDelete={deleteSubtask}
+                onMove={async (id, offset) => {
+                  const ids = card.subtasks.map((s) => s.id);
+                  const index = ids.indexOf(id);
+                  const next = index + offset;
+                  if (index < 0 || next < 0 || next >= ids.length) return false;
+                  [ids[index], ids[next]] = [ids[next]!, ids[index]!];
+                  return reorderChecklist(card.id, ids);
+                }} />
               <div className="board-inline-actions">
                 <input
                   className="input"
