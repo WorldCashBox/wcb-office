@@ -18,12 +18,16 @@ from app.models import (
     OrganizationEntitlement,
     OrganizationSubscription,
     User,
+    Capability,
+    OrganizationMembership,
 )
 from app.services import audit as audit_svc
 from app.services.entitlements import catalog as catalog_svc
 from app.services.entitlements import current as current_svc
 from app.services.entitlements import materialize as mat_svc
 from app.services.entitlements import offerings as offering_svc
+from app.services.entitlements.resolution import organization_access, module_keys
+from app.tenant_gates import module_blocked_for_org, RETIRED_MODULES
 
 # ---------------------------------------------------------------------------
 # Schemas
@@ -137,6 +141,9 @@ class PlatformOrgOut(BaseModel):
 class OrgEntitlementsDetail(BaseModel):
     organization: PlatformOrgOut
     entitlements: list[EntitlementRowOut]
+    effective: list[dict[str, Any]] = Field(default_factory=list)
+    modules: list[str] = Field(default_factory=list)
+    people: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -312,6 +319,9 @@ async def platform_patch_offering(
         status=body.status,
         items=[i.model_dump() for i in body.items] if body.items is not None else None,
     )
+    await audit_svc.record(db, actor=user, action="offering.update", org_id="wcb",
+                           entity_type="offering", entity_id=offering.id,
+                           meta={"composition_changed": body.items is not None})
     await db.commit()
     return await _offering_out(db, offering)
 
@@ -392,9 +402,38 @@ async def platform_org_entitlements(
         .scalars()
         .all()
     )
+    _, effective = await organization_access(db, org)
+    enabled_modules = module_keys(effective)
+    known = {e["capability_key"] for e in effective}
+    caps = (await db.execute(select(Capability).where(Capability.kind == "module"))).scalars().all()
+    for cap in caps:
+        if cap.key in known or cap.key in RETIRED_MODULES:
+            continue
+        blocked = module_blocked_for_org(cap.key, org.slug)
+        effective.append({"capability_key": cap.key, "kind": cap.kind, "title": cap.title,
+                          "source": None, "enabled": False, "value_json": {}, "valid_until": None,
+                          "reason": "organization_restricted" if blocked else "not_in_plan"})
+    members = (await db.execute(select(OrganizationMembership, User).join(
+        User, User.id == OrganizationMembership.user_id
+    ).where(OrganizationMembership.organization_id == org.id, OrganizationMembership.status == "active",
+            User.deleted_at.is_(None)).order_by(User.name))).all()
+    from app.routers.workspaces import configuration
+    _, workspace_config = await configuration(db, org.slug)
+    titles = {r.key: r.title for r in workspace_config.roles}
+    people = []
+    for membership, person in members:
+        modules = await mat_svc.modules_for_membership(
+            db, entitled=enabled_modules, slug=org.slug, membership=membership,
+            prev_modules=person.modules if person.org_id == org.slug else [],
+        )
+        people.append({"id": person.id, "name": person.name, "role": membership.role,
+                       "workspaces": [titles.get(k, k) for k in workspace_config.assignments.get(person.id, [])],
+                       "modules": modules})
     return OrgEntitlementsDetail(
         organization=await _platform_org_out(db, org),
         entitlements=[EntitlementRowOut.model_validate(r) for r in rows],
+        effective=sorted(effective, key=lambda e: (not e["enabled"], e["capability_key"])),
+        modules=sorted(enabled_modules), people=people,
     )
 
 

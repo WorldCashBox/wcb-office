@@ -97,13 +97,9 @@ async def ensure_default_signup_offering(db: AsyncSession) -> Offering:
         )
     ).scalar_one_or_none()
     if existing is not None:
-        changed = await _sync_offering_items(db, existing, desired)
-        # Always scrub leftovers on external orgs (cheap if already clean).
+        # Once created, the administrator owns the tariff's composition.
+        # Restart/signup must not overwrite a customized default tariff.
         await _strip_wcb_only_entitlements_from_external_orgs(db)
-        if changed:
-            await db.flush()
-            # Push new sellable items (e.g. board) onto orgs already on this offering.
-            await _rematerialize_orgs_on_offering(db, existing)
         return existing
 
     await _ensure_capabilities(db, desired)

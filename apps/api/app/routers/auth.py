@@ -25,7 +25,7 @@ from app.services.identity.signup import (
     SIGNUP_EXPIRED,
     pending_signup_login_block,
 )
-from app.session_context import apply_session_context
+from app.session_context import apply_session_context, apply_legacy_access
 from app.sessions import (
     assert_cookie_csrf,
     find_active_session_by_refresh,
@@ -139,8 +139,10 @@ async def login(
 
     if settings.auth_server_sessions:
         session, refresh = await issue_session(db, user, device_meta=_device_meta(request))
+        await apply_session_context(db, user=user, session=session)
         access = create_access_token(user, sid=session.id)
     else:
+        await apply_legacy_access(db, user)
         access = create_access_token(user)
         refresh = create_refresh_token(user)
 
@@ -194,6 +196,7 @@ async def refresh(
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    await apply_legacy_access(db, user)
     access = create_access_token(user)
     new_refresh = create_refresh_token(user)
     _set_auth_cookies(response, access, new_refresh)

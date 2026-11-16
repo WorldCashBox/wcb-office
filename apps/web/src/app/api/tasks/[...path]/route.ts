@@ -11,18 +11,18 @@ const OFFICE_API = (process.env.OFFICE_API_URL || "http://127.0.0.1:8010").repla
 const DEPARTMENTS = new Set(["all", "development", "engineering", "managers", "marketing"]);
 
 /** Подписанное рабочее место из Office API. Без него Tasks открывает только доску разработки. */
-async function workspaceContext(authorization: string, department: string | null): Promise<string | null> {
+async function workspaceContext(authorization: string, department: string | null): Promise<{token: string | null; status: number}> {
   try {
     const qs = department && DEPARTMENTS.has(department) ? `?department=${department}` : "";
     const res = await fetch(`${OFFICE_API}/api/v1/workspaces/tasks-context${qs}`, {
       headers: { authorization },
       cache: "no-store",
     });
-    if (!res.ok) return null;
+    if (!res.ok) return {token: null, status: res.status === 401 || res.status === 403 ? res.status : 503};
     const json = (await res.json()) as { token?: string };
-    return json.token ?? null;
+    return {token: json.token ?? null, status: json.token ? 200 : 503};
   } catch {
-    return null;
+    return {token: null, status: 503};
   }
 }
 
@@ -82,7 +82,10 @@ async function proxy(req: NextRequest, pathParts: string[]) {
   headers.set("authorization", authorization);
   // Клиентский заголовок отдела не пробрасываем: Tasks доверяет только подписанному контексту.
   const context = await workspaceContext(authorization, req.headers.get("x-tasks-department"));
-  if (context) headers.set("x-workspace-context", context);
+  if (!context.token) {
+    return NextResponse.json({ error: context.status === 403 ? "Нет доступа к задачам" : "Не удалось проверить доступ к задачам" }, {status: context.status});
+  }
+  headers.set("x-workspace-context", context.token);
   const contentType = req.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
   const accept = req.headers.get("accept");

@@ -158,9 +158,10 @@ async def _validate_modules_for_plan(
 async def _modules_from_workspaces(db: AsyncSession, *, org_id: str, roles: list[str]) -> list[str]:
     """Modules of the assigned workspaces, limited to the org plan."""
     _, config = await workspace_configuration(db, org_id)
-    wanted = {m for r in config.roles if r.key in roles for m in r.defaults.modules}
     plan = await _plan_module_ids(db, org_id=org_id)
-    return sorted(m for m in wanted if m in plan and modules_for_org([m], org_id=org_id))
+    from app.workspace_policy import resolve_workspace_policy
+    return list(resolve_workspace_policy(organization=org_id, catalog=config.roles, assigned=roles,
+                                         entitled_modules=plan).modules)
 
 
 def _membership_role_for_user_role(user_role: str) -> str:

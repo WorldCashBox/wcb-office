@@ -158,8 +158,8 @@ export default function PlatformOfferingsPage() {
             {error ? <p className="error" role="alert">{error}</p> : null}
             <div className="platform-toolbar">
               <p className="muted platform-lead">
-                Шаблоны capabilities для signup и ручных подписок. Правка шаблона не меняет уже
-                назначенные организации.
+                Наборы модулей для организаций. Изменение тарифа пересчитает доступы всех
+                подключённых к нему организаций. Индивидуальные условия сохранятся.
               </p>
               {!creating && !editingId ? (
                 <button type="button" className="btn btn-primary" onClick={startCreate}>

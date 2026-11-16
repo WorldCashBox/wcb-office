@@ -224,7 +224,9 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await engine.dispose()
 
-        self.assertEqual(version, "0011_feedback")
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+        self.assertEqual(version, ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini"))).get_current_head())
         for name in (
             "organizations",
             "organization_memberships",

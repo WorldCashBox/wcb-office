@@ -14,8 +14,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models import Organization, OrganizationMembership, Session, User
+from sqlalchemy import select
 from app.roles import legacy_role_from_membership
 from app.services.entitlements.materialize import entitled_module_keys, modules_for_membership
+
+
+async def apply_legacy_access(db: AsyncSession, user: User) -> None:
+    """Re-evaluate JWT-only sessions against current membership and subscription."""
+    org = (await db.execute(select(Organization).where(
+        Organization.slug == (user.org_id or "").strip()
+    ))).scalar_one_or_none()
+    membership = None
+    if org is not None and org.status == "active":
+        membership = (await db.execute(select(OrganizationMembership).where(
+            OrganizationMembership.organization_id == org.id,
+            OrganizationMembership.user_id == user.id,
+            OrganizationMembership.status == "active",
+        ))).scalar_one_or_none()
+    modules = []
+    if membership is not None:
+        modules = await modules_for_membership(db, entitled=await entitled_module_keys(db, org.id),
+                                             slug=org.slug, membership=membership,
+                                             prev_modules=user.modules)
+    project_device_context(user, org_slug=user.org_id or "",
+                           role=legacy_role_from_membership(membership.role) if membership else "viewer",
+                           modules=modules)
 
 
 async def apply_session_context(
@@ -42,7 +65,7 @@ async def apply_session_context(
         entitled=await entitled_module_keys(db, org.id),
         slug=slug,
         membership=membership,
-        prev_modules=user.modules,
+        prev_modules=user.modules if user.org_id == slug else [],
     )
     project_device_context(
         user,

@@ -109,6 +109,9 @@ def resolve_workspace_policy(
     defaults = by_key[selected].defaults if selected else WorkspaceDefaults()
     # The menu belongs to the active role. Rights come from all assigned roles.
     visible = tuple(dict.fromkeys(m for m in defaults.modules if m in permissions))
+    if selected and by_key[selected].full_access:
+        # Administrators see newly connected modules without editing their preset.
+        visible = tuple(dict.fromkeys((*visible, *sorted(permissions))))
     return WorkspacePolicy(
         organization=organization,
         roles=roles,

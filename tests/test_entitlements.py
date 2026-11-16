@@ -298,7 +298,7 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(defaults), 1)
             self.assertEqual(defaults[0]["id"], pro_id)
 
-            # Editing offering does not change already-assigned org entitlements
+            # Editing a tariff updates assigned orgs without another assignment.
             patch = await client.patch(
                 f"/api/v1/platform/offerings/{starter_id}",
                 headers=wh,
@@ -321,7 +321,7 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 for e in before.json()["entitlements"]
                 if e["source"] == "offering"
             }
-            self.assertEqual(before_keys, {"board"})
+            self.assertEqual(before_keys, {"board", "sites"})
             version_before = before.json()["organization"]["entitlements_version"]
 
             # Assign Pro subscription → materialize + bump version + dual-write modules
@@ -343,7 +343,7 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 for e in after_body["entitlements"]
                 if e["source"] == "offering"
             }
-            self.assertEqual(after_keys, {"board", "sites"})
+            self.assertEqual(after_keys, {"board", "content", "sites"})
             self.assertGreater(after_body["organization"]["entitlements_version"], version_before)
 
             from app.database import SessionLocal
@@ -354,8 +354,7 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 ext_user = (
                     await db.execute(select(User).where(User.email == ext_email))
                 ).scalar_one()
-                # content still WCB-only; board is tenant-scoped and survives for external orgs.
-                self.assertEqual(set(ext_user.modules), {"board", "sites"})
+                self.assertEqual(set(ext_user.modules), {"board", "content", "sites"})
 
             # Override preserves offering rows; disable one module
             ov = await client.put(
@@ -369,7 +368,7 @@ class EntitlementsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(cur.status_code, 200, cur.text)
             cur_body = cur.json()
             self.assertIn("board", cur_body["modules"])
-            self.assertNotIn("content", cur_body["modules"])
+            self.assertIn("content", cur_body["modules"])
             self.assertNotIn("sites", cur_body["modules"])
             sites_row = next(
                 e for e in cur_body["entitlements"] if e["capability_key"] == "sites"

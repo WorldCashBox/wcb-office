@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -19,10 +19,11 @@ from app.models import (
     OrganizationEntitlement,
     OrganizationMembership,
     OrganizationSubscription,
+    OrgSetting,
     User,
 )
 from app.roles import is_org_admin_membership
-from app.tenant import _entitlement_enabled
+from app.services.entitlements.resolution import module_keys, organization_access
 from app.tenant_gates import RETIRED_MODULES, module_blocked_for_org, modules_for_org
 
 VALID_SUB_STATUS = frozenset({"active", "grace", "suspended", "cancelled"})
@@ -35,36 +36,19 @@ async def _get_org(db: AsyncSession, organization_id: str) -> Organization:
     return org
 
 
+async def _lock_org(db, organization_id):
+    org = (await db.execute(select(Organization).where(
+        Organization.id == organization_id
+    ).with_for_update())).scalar_one_or_none()
+    if org is None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    return org
+
+
 async def entitled_module_keys(db: AsyncSession, organization_id: str) -> set[str]:
-    """Enabled module capability keys for an organization (override wins)."""
-    now = datetime.now(UTC)
-    rows = list(
-        (
-            await db.execute(
-                select(OrganizationEntitlement, Capability)
-                .join(Capability, Capability.key == OrganizationEntitlement.capability_key)
-                .where(
-                    OrganizationEntitlement.organization_id == organization_id,
-                    Capability.kind == "module",
-                )
-            )
-        ).all()
-    )
-    # Override wins over offering/promotion for the same key.
-    by_key: dict[str, OrganizationEntitlement] = {}
-    for ent, _cap in rows:
-        prev = by_key.get(ent.capability_key)
-        if prev is None or ent.source == "override":
-            by_key[ent.capability_key] = ent
-        elif prev.source != "override" and ent.source == "promotion":
-            by_key[ent.capability_key] = ent
-    out: set[str] = set()
-    for key, ent in by_key.items():
-        if key in RETIRED_MODULES:
-            continue
-        if _entitlement_enabled(ent, now=now):
-            out.add(key)
-    return out
+    org = await _get_org(db, organization_id)
+    _, effective = await organization_access(db, org)
+    return module_keys(effective)
 
 
 async def _membership_grant_keys(db: AsyncSession, membership_id: str) -> set[str]:
@@ -76,6 +60,21 @@ async def _membership_grant_keys(db: AsyncSession, membership_id: str) -> set[st
         )
     ).scalars().all()
     return {k for k in rows if k}
+
+
+async def workspace_grant_keys(db, *, slug, user_id, entitled):
+    row = (await db.execute(select(OrgSetting).where(
+        OrgSetting.org_id == slug, OrgSetting.key == "workspace.configuration"
+    ))).scalar_one_or_none()
+    if row is None or user_id not in (row.value or {}).get("assignments", {}):
+        return None  # Legacy membership without explicit workspace assignments.
+    from app.workspace_policy import WorkspaceRole, resolve_workspace_policy
+    value = row.value
+    policy = resolve_workspace_policy(
+        organization=slug, catalog=[WorkspaceRole.model_validate(r) for r in value["roles"]],
+        assigned=value["assignments"][user_id], entitled_modules=entitled,
+    )
+    return set(policy.modules)
 
 
 async def sync_membership_module_grants(
@@ -170,6 +169,9 @@ async def modules_for_membership(
     if is_org_admin_membership(membership.role):
         raw = sorted(entitled)
     else:
+        workspaces = await workspace_grant_keys(db, slug=slug, user_id=membership.user_id, entitled=entitled)
+        if workspaces is not None:
+            return modules_for_org(sorted(workspaces), org_id=slug)
         grants = await _membership_grant_keys(db, membership.id)
         if grants:
             raw = sorted(entitled & grants)
@@ -189,6 +191,26 @@ async def bump_version(db: AsyncSession, org: Organization) -> int:
     org.entitlements_version = int(org.entitlements_version or 0) + 1
     await db.flush()
     return org.entitlements_version
+
+
+async def refresh_offering_subscribers(db: AsyncSession, offering: Offering) -> None:
+    """Keep assigned organizations in sync without altering status, source or exceptions."""
+    org_ids = (await db.execute(select(OrganizationSubscription.organization_id).where(
+        OrganizationSubscription.offering_id == offering.id
+    ).distinct())).scalars().all()
+    for org_id in sorted(org_ids):
+        org = (await db.execute(select(Organization).where(
+            Organization.id == org_id
+        ).with_for_update())).scalar_one()
+        # Only the current subscription may update an organization's copied tariff.
+        sub = (await db.execute(select(OrganizationSubscription).where(
+            OrganizationSubscription.organization_id == org.id
+        ).order_by(OrganizationSubscription.created_at.desc(), OrganizationSubscription.id.desc()))).scalars().first()
+        if sub is None or sub.offering_id != offering.id:
+            continue
+        await _replace_offering_entitlements(db, org, offering)
+        await bump_version(db, org)
+        await dual_write_user_modules(db, org)
 
 
 async def _replace_offering_entitlements(
@@ -237,17 +259,15 @@ async def put_subscription(
 ) -> OrganizationSubscription:
     if sub_status not in VALID_SUB_STATUS:
         raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail="Invalid status")
-    org = await _get_org(db, organization_id)
     offering: Offering | None = None
     if offering_id:
-        offering = await db.get(Offering, offering_id)
+        # Use the same tariff -> organization lock order as tariff editing.
+        offering = (await db.execute(select(Offering).where(
+            Offering.id == offering_id
+        ).with_for_update())).scalar_one_or_none()
         if offering is None:
             raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Offering not found")
-        if offering.status != "active":
-            raise HTTPException(
-                status_code=http_status.HTTP_400_BAD_REQUEST,
-                detail="Offering must be active",
-            )
+    org = await _lock_org(db, organization_id)
 
     existing = (
         await db.execute(
@@ -256,6 +276,9 @@ async def put_subscription(
             .order_by(OrganizationSubscription.created_at.desc())
         )
     ).scalars().first()
+
+    if offering is not None and offering.status != "active" and (existing is None or existing.offering_id != offering.id):
+        raise HTTPException(status_code=400, detail="Offering must be active")
 
     if existing is None:
         sub = OrganizationSubscription(
@@ -287,7 +310,7 @@ async def put_override(
     value_json: dict | None = None,
     valid_until: datetime | None = None,
 ) -> OrganizationEntitlement:
-    org = await _get_org(db, organization_id)
+    org = await _lock_org(db, organization_id)
     key = (capability_key or "").strip()
     if not key:
         raise HTTPException(
@@ -337,20 +360,21 @@ async def delete_override(
     organization_id: str,
     capability_key: str,
 ) -> None:
-    org = await _get_org(db, organization_id)
+    org = await _lock_org(db, organization_id)
     key = (capability_key or "").strip()
     existing = (
         await db.execute(
             select(OrganizationEntitlement).where(
                 OrganizationEntitlement.organization_id == org.id,
                 OrganizationEntitlement.capability_key == key,
-                OrganizationEntitlement.source == "override",
+                OrganizationEntitlement.source.in_(["override", "manual"]),
             )
         )
-    ).scalar_one_or_none()
-    if existing is None:
+    ).scalars().all()
+    if not existing:
         raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Override not found")
-    await db.delete(existing)
+    for row in existing:
+        await db.delete(row)
     await db.flush()
     await bump_version(db, org)
     await dual_write_user_modules(db, org)

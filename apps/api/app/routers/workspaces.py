@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_org_slug, require_roles
+from app.dependencies import get_current_user, require_modules, require_org_slug, require_roles
 from app.models import Organization, OrganizationMembership, OrgSetting, User
 from app.security import create_tasks_workspace_token
 from app.services import audit
@@ -86,6 +86,9 @@ async def put_configuration(payload: Configuration, user: User = Depends(require
         db.add(row)
     row.value = payload.model_dump(mode="json")
     row.updated_by = user.id
+    await db.flush()
+    from app.services.entitlements.materialize import dual_write_user_modules
+    await dual_write_user_modules(db, org)
     await audit.record(db, actor=user, action="update", entity_type="workspace_configuration", meta={"version": payload.version})
     await db.commit()
     return payload
@@ -119,7 +122,7 @@ async def tasks_workspace_token(db, user, department: str | None = None) -> tupl
 
 
 @router.get("/tasks-context")
-async def tasks_context(department: str | None = None, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def tasks_context(department: str | None = None, user: User = Depends(require_modules("board")), db: AsyncSession = Depends(get_db)):
     """Подписанное рабочее место для Tasks: по нему Tasks выбирает доску отдела и открывает «Итог»."""
     token, role = await tasks_workspace_token(db, user, department)
     return {"token": token, "role": role}

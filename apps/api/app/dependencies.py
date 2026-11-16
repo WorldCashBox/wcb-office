@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models import User
 from app.roles import expand_allowed_roles, is_admin_user_role
 from app.security import access_cookie_name, decode_token
-from app.session_context import apply_session_context
+from app.session_context import apply_session_context, apply_legacy_access
 from app.sessions import load_active_session
 from app.tenant import maybe_log_dual_read
 from app.tenant_gates import modules_for_org
@@ -60,6 +60,7 @@ async def _enforce_access_session(
       is true (migration grace); otherwise 401.
     """
     if not settings.auth_server_sessions:
+        await apply_legacy_access(db, user)
         return
 
     sid = payload.get("sid")
@@ -69,6 +70,7 @@ async def _enforce_access_session(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Session required",
             )
+        await apply_legacy_access(db, user)
         return
 
     session = await load_active_session(db, sid.strip(), user_id=user.id)
@@ -78,6 +80,7 @@ async def _enforce_access_session(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Session revoked",
             )
+        await apply_legacy_access(db, user)
         return
     await apply_session_context(db, user=user, session=session)
 

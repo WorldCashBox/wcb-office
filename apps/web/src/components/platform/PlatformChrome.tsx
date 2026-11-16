@@ -30,7 +30,7 @@ export function PlatformDenied() {
     <div className="people-denied" role="status">
       <p className="people-denied__title">Только для платформы WCB</p>
       <p className="people-denied__text">
-        Управление offerings и подписками доступно администраторам организации wcb.
+        Тарифами и подписками управляют администраторы WorldCashBox. Переключитесь в эту организацию.
       </p>
     </div>
   );

@@ -1,0 +1,5 @@
+.heading { margin: 0 0 0.75rem; font-size: 1.125rem; }
+.note { margin: 0.75rem 0; max-width: 70ch; color: var(--muted); line-height: 1.5; }
+.notice { padding: 1rem; background: var(--surface); border-radius: var(--radius); }
+.select { min-height: 2.75rem; max-width: 100%; font: inherit; }
+.caption { text-align: left; padding: 0.75rem; color: var(--muted); }

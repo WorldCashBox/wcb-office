@@ -55,6 +55,11 @@ class ProjectDeviceContextTests(unittest.TestCase):
 
 
 class ModulesForMembershipTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        patcher = patch.object(materialize, "workspace_grant_keys", AsyncMock(return_value=None))
+        self.workspace_grants = patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _member(self, role: str = "manager") -> OrganizationMembership:
         return OrganizationMembership(id="m1", organization_id="o1", user_id="u1", role=role, status="active")
 
