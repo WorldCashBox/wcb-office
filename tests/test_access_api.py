@@ -167,3 +167,14 @@ class AccessApiTests(unittest.IsolatedAsyncioTestCase):
         await self.call(self.admin, "PATCH", f"/platform/offerings/{self.tariff.id}", expected=400,
                         json={"name": "  "})
         self.assertEqual(set((await self.call(self.owner, "GET", "/auth/me"))["modules"]), {"board", "sites"})
+
+    async def test_tasks_gets_current_claims_without_extending_token_lifetime(self):
+        from app.security import decode_token
+        context = await self.call(self.developer, "GET", "/workspaces/tasks-context")
+        claims = decode_token(context["access_token"], expected_type="access")
+        original = decode_token(self.headers[self.developer.id]["Authorization"][7:], expected_type="access")
+        self.assertEqual(set(claims["modules"]), {"board", "sites"})
+        self.assertLessEqual(claims["exp"], original["exp"])
+        await self.call(self.admin, "PUT", self.org_path + "/subscription",
+                        json={"offering_id": self.tariff.id, "status": "suspended"})
+        await self.call(self.developer, "GET", "/workspaces/tasks-context", expected=403)

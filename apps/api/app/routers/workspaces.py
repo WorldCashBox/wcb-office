@@ -1,5 +1,5 @@
 """Persisted, tenant-scoped workspace presentation. Existing access grants remain authoritative."""
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.dependencies import get_current_user, require_modules, require_org_slug, require_roles
 from app.models import Organization, OrganizationMembership, OrgSetting, User
-from app.security import create_tasks_workspace_token
+from app.security import create_tasks_workspace_token, create_access_token, decode_token, access_cookie_name
 from app.services import audit
 from app.workspace_policy import WorkspaceRole, default_workspace_roles, resolve_workspace_policy
 
@@ -122,10 +122,17 @@ async def tasks_workspace_token(db, user, department: str | None = None) -> tupl
 
 
 @router.get("/tasks-context")
-async def tasks_context(department: str | None = None, user: User = Depends(require_modules("board")), db: AsyncSession = Depends(get_db)):
+async def tasks_context(request: Request, department: str | None = None, user: User = Depends(require_modules("board")), db: AsyncSession = Depends(get_db)):
     """Подписанное рабочее место для Tasks: по нему Tasks выбирает доску отдела и открывает «Итог»."""
     token, role = await tasks_workspace_token(db, user, department)
-    return {"token": token, "role": role}
+    # Refresh claims for the upstream without extending the caller's token lifetime.
+    bearer = request.headers.get("authorization", "")
+    raw = bearer[7:].strip() if bearer.lower().startswith("bearer ") else request.cookies.get(access_cookie_name())
+    claims = decode_token(raw, expected_type="access")
+    if not isinstance(claims.get("exp"), int):
+        raise HTTPException(401, "Token expiry required")
+    return {"token": token, "role": role,
+            "access_token": create_access_token(user, sid=claims.get("sid"), expires_at=claims["exp"])}
 
 
 class Selection(BaseModel):

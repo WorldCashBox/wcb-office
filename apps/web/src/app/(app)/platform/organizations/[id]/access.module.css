@@ -6,6 +6,7 @@
 
 @media (max-width: 600px) {
   .modulesTable, .peopleTable, .modulesTable tbody, .peopleTable tbody { display: block; width: 100%; }
+  .modulesTable caption { display: block; }
   .modulesTable thead, .peopleTable thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
   .modulesTable tbody tr, .peopleTable tbody tr { display: grid; gap: 1rem; padding: 1rem; border-bottom: 1px solid var(--border); }
   .modulesTable tbody tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }

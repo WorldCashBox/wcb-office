@@ -60,8 +60,10 @@ def _base_claims(user: Any, token_type: str, minutes: int | None = None, days: i
     }
 
 
-def create_access_token(user: Any, *, sid: str | None = None) -> str:
+def create_access_token(user: Any, *, sid: str | None = None, expires_at: int | None = None) -> str:
     claims = _base_claims(user, "access", minutes=settings.access_token_expire_minutes)
+    if expires_at is not None:
+        claims["exp"] = min(int(claims["exp"].timestamp()), expires_at)
     if sid:
         claims["sid"] = sid
     return jwt.encode(
