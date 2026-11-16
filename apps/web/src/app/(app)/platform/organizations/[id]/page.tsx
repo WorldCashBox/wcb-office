@@ -117,15 +117,15 @@ export default function PlatformOrgDetailPage() {
         <h2 id="modules-title" className={styles.heading}>Доступ организации</h2>
         <p className={styles.note}>Индивидуальное условие заменяет настройку тарифа и сохраняется сразу. «По тарифу» снимает ручное исключение.</p>
         {inactive && <p className={styles.notice} role="status">Подписка отключена. Индивидуальные условия и тариф сохраняются, доступ к модулям закрыт.</p>}
-        <div className="platform-table-wrap"><table className="platform-table">
+        <div className="platform-table-wrap"><table className={`platform-table ${styles.modulesTable}`}>
           <caption className={styles.caption}>Модули, доступные организации</caption>
           <thead><tr><th scope="col">Модуль</th><th scope="col">По тарифу</th><th scope="col">Индивидуально</th><th scope="col">Итог</th></tr></thead>
           <tbody>{detail.effective.filter(row => row.kind === "module" && row.reason !== "organization_restricted").map(row => {
             const exception = exceptionFor(row.capability_key);
             return <tr key={row.capability_key}>
               <th scope="row">{moduleName(row.capability_key)}</th>
-              <td>{tariffModules.has(row.capability_key) ? "Включён" : "Не включён"}</td>
-              <td><select className={styles.select} aria-label={`Условия для модуля ${moduleName(row.capability_key)}`}
+              <td data-label="По тарифу">{tariffModules.has(row.capability_key) ? "Включён" : "Не включён"}</td>
+              <td data-label="Индивидуально"><select className={styles.select} aria-label={`Условия для модуля ${moduleName(row.capability_key)}`}
                 disabled={busy} value={exception ? exception.value_json.enabled === false ? "off" : "on" : "default"}
                 onChange={e => changeModule(row.capability_key, e.target.value)}>
                 <option value="default">По тарифу</option><option value="on">Разрешить</option><option value="off">Запретить</option>
@@ -140,11 +140,11 @@ export default function PlatformOrgDetailPage() {
       <section aria-labelledby="people-title">
         <h2 id="people-title" className={styles.heading}>Доступ сотрудников</h2>
         <p className={styles.note}>Администраторы получают все доступные организации модули. Рабочее место меняет меню и не снимает административных полномочий.</p>
-        <div className="platform-table-wrap"><table className="platform-table">
+        <div className="platform-table-wrap"><table className={`platform-table ${styles.peopleTable}`}>
           <thead><tr><th scope="col">Сотрудник</th><th scope="col">Полномочия</th><th scope="col">Рабочие места</th><th scope="col">Доступные модули</th></tr></thead>
           <tbody>{detail.people.map(person => <tr key={person.id}><th scope="row">{person.name}</th>
-            <td>{roles[person.role] || person.role}</td><td>{person.workspaces.join(", ") || "Не назначены"}</td>
-            <td>{person.modules.map(moduleName).join(", ") || "Нет доступа к модулям"}</td></tr>)}
+            <td data-label="Полномочия">{roles[person.role] || person.role}</td><td data-label="Рабочие места">{person.workspaces.join(", ") || "Не назначены"}</td>
+            <td data-label="Доступные модули">{person.modules.map(moduleName).join(", ") || "Нет доступа к модулям"}</td></tr>)}
             {!detail.people.length && <tr><td colSpan={4}>В организации пока нет сотрудников.</td></tr>}
           </tbody>
         </table></div>

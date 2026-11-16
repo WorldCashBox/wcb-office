@@ -146,7 +146,7 @@ class IsolationIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def _seed(self) -> dict[str, str]:
         from app.database import SessionLocal
-        from app.models import User
+        from app.models import User, Organization, OrganizationMembership, Capability, OrganizationEntitlement
         from app.security import hash_password
         from app.services import audit as audit_svc
 
@@ -189,6 +189,19 @@ class IsolationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             db.add_all([wcb_admin, wcb_peer, other_admin, empty_org])
             await db.flush()
+            for slug, people in (("wcb", [wcb_admin, wcb_peer]), ("partner", [other_admin])):
+                org = Organization(name=slug, slug=slug, status="active")
+                db.add(org)
+                await db.flush()
+                for person in people:
+                    db.add(OrganizationMembership(organization_id=org.id, user_id=person.id,
+                                                  role=person.role, status="active"))
+                for key in ("board", "knowledge", "finance"):
+                    if await db.get(Capability, key) is None:
+                        db.add(Capability(key=key, kind="module", title=key))
+                        await db.flush()
+                    db.add(OrganizationEntitlement(organization_id=org.id, capability_key=key,
+                                                  source="manual", value_json={"enabled": True}))
             await audit_svc.record(
                 db,
                 action="seed",
