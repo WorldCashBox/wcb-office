@@ -74,7 +74,7 @@ async def workspace_grant_keys(db, *, slug, user_id, entitled):
         organization=slug, catalog=[WorkspaceRole.model_validate(r) for r in value["roles"]],
         assigned=value["assignments"][user_id], entitled_modules=entitled,
     )
-    return set(policy.modules)
+    return set(policy.modules), bool(value["assignments"][user_id])
 
 
 async def sync_membership_module_grants(
@@ -171,7 +171,11 @@ async def modules_for_membership(
     else:
         workspaces = await workspace_grant_keys(db, slug=slug, user_id=membership.user_id, entitled=entitled)
         if workspaces is not None:
-            return modules_for_org(sorted(workspaces), org_id=slug)
+            modules, assigned = workspaces
+            if not assigned:
+                return []
+            explicit = await _membership_grant_keys(db, membership.id)
+            return modules_for_org(sorted(entitled & (modules | explicit)), org_id=slug)
         grants = await _membership_grant_keys(db, membership.id)
         if grants:
             raw = sorted(entitled & grants)

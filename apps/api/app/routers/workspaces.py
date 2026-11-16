@@ -87,7 +87,27 @@ async def put_configuration(payload: Configuration, user: User = Depends(require
     row.value = payload.model_dump(mode="json")
     row.updated_by = user.id
     await db.flush()
-    from app.services.entitlements.materialize import dual_write_user_modules
+    from app.services.entitlements.materialize import (
+        dual_write_user_modules, entitled_module_keys, _membership_grant_keys, sync_membership_module_grants,
+    )
+    # Replace rights derived from old workspaces; retain separately granted modules.
+    entitled = await entitled_module_keys(db, org.id)
+    memberships = (await db.execute(select(OrganizationMembership).where(
+        OrganizationMembership.organization_id == org.id,
+        OrganizationMembership.status == "active",
+    ))).scalars().all()
+    def declared(config, user_id):
+        keys = set(config.assignments.get(user_id, []))
+        return {module for role in config.roles if role.key in keys
+                for module in (entitled if role.full_access else role.permissions)}
+    for membership in memberships:
+        if membership.user_id not in payload.assignments:
+            continue
+        explicit = await _membership_grant_keys(db, membership.id)
+        wanted = declared(payload, membership.user_id)
+        if payload.assignments[membership.user_id]:
+            wanted |= explicit - declared(previous, membership.user_id)
+        await sync_membership_module_grants(db, membership.id, sorted(wanted))
     await dual_write_user_modules(db, org)
     await audit.record(db, actor=user, action="update", entity_type="workspace_configuration", meta={"version": payload.version})
     await db.commit()

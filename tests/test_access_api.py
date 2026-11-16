@@ -178,3 +178,19 @@ class AccessApiTests(unittest.IsolatedAsyncioTestCase):
         await self.call(self.admin, "PUT", self.org_path + "/subscription",
                         json={"offering_id": self.tariff.id, "status": "suspended"})
         await self.call(self.developer, "GET", "/workspaces/tasks-context", expected=403)
+
+    async def test_workspace_edit_preserves_independent_grants_but_removes_old_role_rights(self):
+        async with self.sessions() as db:
+            member = (await db.execute(select(m.OrganizationMembership).where(
+                m.OrganizationMembership.user_id == self.developer.id))).scalar_one()
+            for key in ("board", "sites", "content"):
+                db.add(m.MembershipModuleGrant(membership_id=member.id, module_key=key))
+            await db.commit()
+        await self.call(self.admin, "PUT", self.org_path + "/overrides/content", json={"value_json": {"enabled": True}})
+        self.assertEqual(set((await self.call(self.developer, "GET", "/auth/me"))["modules"]), {"board", "sites", "content"})
+        config = (await self.call(self.owner, "GET", "/workspaces/configuration"))["configuration"]
+        developer = next(r for r in config["roles"] if r["key"] == "developer")
+        developer["permissions"].pop("sites")
+        developer["defaults"]["modules"] = ["board"]
+        await self.call(self.owner, "PUT", "/workspaces/configuration", json=config)
+        self.assertEqual(set((await self.call(self.developer, "GET", "/auth/me"))["modules"]), {"board", "content"})

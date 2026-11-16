@@ -61,12 +61,12 @@ class WorkspaceGrantTests(unittest.IsolatedAsyncioTestCase):
         db.execute.return_value = SimpleNamespace(scalar_one_or_none=lambda: SimpleNamespace(value=config))
         first = await materialize.workspace_grant_keys(db, slug="external", user_id="u", entitled={"board"})
         upgraded = await materialize.workspace_grant_keys(db, slug="external", user_id="u", entitled={"board", "sites"})
-        self.assertEqual(first, {"board"})
-        self.assertEqual(upgraded, {"board", "sites"})
+        self.assertEqual(first, ({"board"}, True))
+        self.assertEqual(upgraded, ({"board", "sites"}, True))
 
     async def test_empty_assignment_never_revives_legacy_grants(self):
         member = SimpleNamespace(role="manager", id="m", user_id="u")
-        with patch.object(materialize, "workspace_grant_keys", AsyncMock(return_value=set())):
+        with patch.object(materialize, "workspace_grant_keys", AsyncMock(return_value=(set(), False))):
             result = await materialize.modules_for_membership(AsyncMock(), entitled={"sites"}, slug="external",
                                                              membership=member, prev_modules=["sites"])
         self.assertEqual(result, [])
