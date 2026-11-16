@@ -106,6 +106,7 @@ export type SubmitToDepartmentInput = {
   dueDate?: string | null;
   estimateMin?: number | null;
   clientId?: string | null;
+  subtaskTitles?: string[];
   priority?: CardData["priority"];
 };
 
@@ -1008,6 +1009,7 @@ export function BoardProvider({
           estimateMin: input.estimateMin ?? null,
           clientId: input.clientId ?? null,
           priority: input.priority,
+          subtaskTitles: input.subtaskTitles ?? [],
         }),
       });
       if (!res.ok) throw new Error("Не удалось отправить задачу в отдел");

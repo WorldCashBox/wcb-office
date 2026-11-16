@@ -191,6 +191,7 @@ export function CreateCardModal() {
         await submitToDepartment({
           department: target.key,
           departmentTitle: target.title,
+          subtaskTitles: subtasks,
           title: t,
           description: desc.trim() || null,
           dueDate: dueDate || null,
