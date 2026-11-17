@@ -170,7 +170,7 @@ type BoardContextValue = {
 
   // Subtasks
   addSubtask: (cardId: string, title: string) => Promise<void>;
-  addChecklist: (cardId: string, titles: string[]) => Promise<boolean>;
+  addChecklist: (cardId: string, titles: string[]) => Promise<number | null>;
   reorderChecklist: (cardId: string, ids: string[]) => Promise<boolean>;
   updateSubtask: (id: string, patch: Partial<Pick<Subtask, "title" | "done">>) => Promise<boolean>;
   deleteSubtask: (id: string) => Promise<void>;
@@ -1003,18 +1003,18 @@ export function BoardProvider({
     try {
       const res = await tasksFetch(`cards/${cardId}/checklist`, { method, body: JSON.stringify(body) });
       if (!res.ok) throw new Error();
-      const data = await res.json() as { subtasks: Subtask[] };
+      const data = await res.json() as { subtasks: Subtask[]; added?: string[] };
       replaceBoard((b) => ({ ...b, columns: b.columns.map((col) => ({ ...col,
         cards: col.cards.map((card) => card.id === cardId ? { ...card, subtasks: data.subtasks } : card),
       })) }));
-      return true;
+      return data;
     } catch {
       apiError("Не удалось сохранить чек-лист. Обновите страницу и повторите.");
-      return false;
+      return null;
     }
   }, [replaceBoard, apiError]);
-  const addChecklist = useCallback((cardId: string, titles: string[]) => saveChecklist(cardId, "POST", { titles }), [saveChecklist]);
-  const reorderChecklist = useCallback((cardId: string, ids: string[]) => saveChecklist(cardId, "PATCH", { ids }), [saveChecklist]);
+  const addChecklist = useCallback((cardId: string, titles: string[]) => saveChecklist(cardId, "POST", { titles }).then((data) => data ? (data.added?.length ?? 0) : null), [saveChecklist]);
+  const reorderChecklist = useCallback((cardId: string, ids: string[]) => saveChecklist(cardId, "PATCH", { ids }).then(Boolean), [saveChecklist]);
 
   const submitToDepartment = useCallback(
     async (input: SubmitToDepartmentInput) => {
@@ -1095,7 +1095,7 @@ export function BoardProvider({
         await addAssignee(id, userId);
       }
       const titles = (input.subtaskTitles ?? []).map((t) => t.trim()).filter(Boolean);
-      if (titles.length && !await addChecklist(id, titles)) throw new Error("Не удалось сохранить чек-лист");
+      if (titles.length && (await addChecklist(id, titles)) === null) throw new Error("Не удалось сохранить чек-лист");
       return id;
     },
     [addMeeting, addCard, updateCard, addAssignee, addChecklist],

@@ -3,7 +3,8 @@
 import { describeEstimate, formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ChecklistEditor } from "./ChecklistEditor";
-import { CHECKLIST_TEMPLATES } from "@/lib/tasks/checklist-templates";
+import { ChecklistTemplates } from "./ChecklistTemplates";
+import checklistStyles from "./ChecklistEditor.module.css";
 import { Select } from "@/components/Select";
 import {
   DEFAULT_MEETING_DURATION_MIN,
@@ -487,24 +488,13 @@ export function CreateCardModal() {
             }
           />
 
-          <div className="board-field">
-            <span>Чек-лист</span>
-            <Select aria-label="Шаблон чек-листа" value="" placeholder="Добавить из шаблона" clearAfterSelect
-              options={CHECKLIST_TEMPLATES.map((tpl) => ({ value: tpl.id, label: tpl.title,
-                disabled: submitting || tpl.items.every((title) => subtasks.some((t) => t.trim().toLocaleLowerCase("ru-RU") === title.trim().toLocaleLowerCase("ru-RU"))),
-              }))}
-              onChange={(id) => {
-                const tpl = CHECKLIST_TEMPLATES.find((t) => t.id === id);
-                if (!tpl) return;
-                setSubtasks((prev) => {
-                  const seen = new Set(prev.map((t) => t.trim().toLocaleLowerCase("ru-RU")));
-                  return [...prev, ...tpl.items.filter((title) => {
-                    const key = title.trim().toLocaleLowerCase("ru-RU");
-                    if (seen.has(key)) return false;
-                    seen.add(key); return true;
-                  })];
-                });
-              }} />
+          <div className={`board-field ${checklistStyles.section}`}>
+            <strong>Чек-лист</strong>
+            <p className={checklistStyles.hint}>Выберите шаблон или добавьте свои пункты. Текст и порядок можно изменить.</p>
+            <ChecklistTemplates titles={subtasks} disabled={submitting} onApply={(titles) => {
+              setSubtasks((prev) => [...prev, ...titles]);
+              return titles.length;
+            }} />
             {subtasks.length > 0 ? (
               <ChecklistEditor items={subtasks.map((title, index) => ({ id: String(index), title }))}
                 disabled={submitting}

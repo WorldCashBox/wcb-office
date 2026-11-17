@@ -11,7 +11,7 @@ import { VoiceTextarea } from "./VoiceTextarea";
 import { ClientSelect, EngineerClientCard, useClientOptions } from "./ClientLink";
 import { Anchored } from "./InlineCells";
 import { tasksFetch } from "@/lib/tasks/api";
-import { CHECKLIST_TEMPLATES } from "@/lib/tasks/checklist-templates";
+import { ChecklistTemplates } from "./ChecklistTemplates";
 import { CLIENT_FIELD, OBJECT_FIELD } from "@/lib/tasks/department";
 import { Select } from "@/components/Select";
 import {
@@ -637,36 +637,20 @@ export function CardModal() {
               />
             </section>
 
-            <section className="cm-card" aria-label="Чек-лист">
+            <section className={`cm-card ${checklistStyles.section}`} aria-label="Чек-лист">
               <div className="cm-check-head">
                 <h3 className="cm-title">Чек-лист</h3>
                 {card.subtasks.length ? (
                   <span className="cm-check-count">{doneCount} из {card.subtasks.length}</span>
                 ) : null}
-                <Anchored
-                  label="Шаблоны чек-листов"
-                  trigger={(t) => (
-                    <button type="button" className="btn-ghost cm-template-btn" disabled={checklistBusy} aria-expanded={t.open} onClick={t.onClick}>
-                      Из шаблона
-                    </button>
-                  )}
-                >
-                  {(closeMenu) => (
-                    <div className="ic-list" role="menu" aria-label="Шаблоны чек-листов">
-                      {CHECKLIST_TEMPLATES.map((tpl) => (
-                        <button key={tpl.id} type="button" role="menuitem" className="ic-option" disabled={checklistBusy || tpl.items.every((title) => card.subtasks.some((s) => s.title.trim().toLocaleLowerCase("ru-RU") === title.trim().toLocaleLowerCase("ru-RU")))} onClick={async () => {
-                          closeMenu();
-                          setChecklistBusy(true);
-                          try { await addChecklist(card.id, tpl.items); } finally { setChecklistBusy(false); }
-                        }}>
-                          {tpl.title}
-                          <span className="cm-tpl-count">{tpl.items.length} пунктов</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </Anchored>
+
               </div>
+              <p className={checklistStyles.hint}>Отмечайте выполненное. Текст можно изменить в поле, Enter сохраняет правку.</p>
+              <ChecklistTemplates titles={card.subtasks.map((s) => s.title)} disabled={checklistBusy}
+                onApply={async (titles) => {
+                  setChecklistBusy(true);
+                  try { return await addChecklist(card.id, titles); } finally { setChecklistBusy(false); }
+                }} />
               {card.subtasks.length ? (
                 <div className="cm-progress" role="progressbar" aria-valuemin={0} aria-valuemax={card.subtasks.length} aria-valuenow={doneCount} aria-label="Выполнено пунктов">
                   <span style={{ width: `${(doneCount / card.subtasks.length) * 100}%` }} />
