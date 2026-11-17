@@ -6,6 +6,7 @@ import type { TasksView } from "@/lib/tasks/types";
 import { cn, parseTasksView } from "@/lib/tasks/utils";
 import { DepartmentSwitcher } from "./DepartmentSwitcher";
 import { useTasksAccess } from "./useTasksAccess";
+import styles from "./TasksViewTabs.module.css";
 
 const VIEWS: { id: TasksView; label: string }[] = [
   { id: "plan", label: "План" },
@@ -45,38 +46,38 @@ export function TasksViewTabs() {
   );
 
   return (
-    <>
-    <DepartmentSwitcher access={access} />
-    <div className="board-view-tabs" role="tablist" aria-label="Вид задач">
-      {views.map((v) => {
-        const selected = view === v.id;
-        return (
-          <button
-            key={v.id}
-            ref={selected ? selectedTab : undefined}
-            type="button"
-            role="tab"
-            id={`tasks-tab-${v.id}`}
-            aria-selected={selected}
-            aria-controls={`tasks-panel-${v.id}`}
-            tabIndex={selected ? 0 : -1}
-            className={cn(selected && "is-active")}
-            onClick={() => setView(v.id)}
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-              e.preventDefault();
-              const idx = views.findIndex((x) => x.id === view);
-              const delta = e.key === "ArrowRight" ? 1 : -1;
-              const next = views[(idx + delta + views.length) % views.length]!;
-              keyboardNavigation.current=true;
-              setView(next.id);
-            }}
-          >
-            {v.label}
-          </button>
-        );
-      })}
-    </div>
-    </>
+    <div className={styles.controls}>
+      <DepartmentSwitcher access={access} className={styles.department} />
+      <div className="board-view-tabs" role="tablist" aria-label="Вид задач">
+        {views.map((v) => {
+          const selected = view === v.id;
+          return (
+            <button
+              key={v.id}
+              ref={selected ? selectedTab : undefined}
+              type="button"
+              role="tab"
+              id={`tasks-tab-${v.id}`}
+              aria-selected={selected}
+              aria-controls={`tasks-panel-${v.id}`}
+              tabIndex={selected ? 0 : -1}
+              className={cn(selected && "is-active")}
+              onClick={() => setView(v.id)}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                e.preventDefault();
+                const idx = views.findIndex((x) => x.id === view);
+                const delta = e.key === "ArrowRight" ? 1 : -1;
+                const next = views[(idx + delta + views.length) % views.length]!;
+                keyboardNavigation.current=true;
+                setView(next.id);
+              }}
+            >
+              {v.label}
+            </button>
+          );
+        })}
+      </div>
+      </div>
   );
 }
