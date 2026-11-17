@@ -4,16 +4,14 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
-import { ASSIGNABLE_ROLES, isAdminRole, roleLabel } from "@/lib/roles";
+import { isAdminRole } from "@/lib/roles";
 import { WorkspaceChoices } from "@/components/WorkspaceChoices";
 import type { WorkspaceConfiguration } from "@/lib/workspaces";
 
 type ModuleOption = { id: string; label: string };
 
-const ROLE_OPTIONS = ASSIGNABLE_ROLES;
-
-type RoleId = (typeof ROLE_OPTIONS)[number]["id"];
-type RoleFilter = "all" | RoleId;
+/** "all", "admin", or a workspace key. */
+type PlaceFilter = string;
 type UserCreateOut = User & { temporary_password?: string | null; invited?: boolean };
 
 type Draft = {
@@ -22,7 +20,7 @@ type Draft = {
   middle_name: string;
   email: string;
   phone: string;
-  role: string;
+  admin: boolean;
   modules: string[];
   password: string;
   workspace_roles: string[];
@@ -41,7 +39,7 @@ const emptyDraft = (modules: string[] = []): Draft => ({
   middle_name: "",
   email: "",
   phone: "",
-  role: "manager",
+  admin: false,
   modules,
   password: "",
   workspace_roles: [],
@@ -77,6 +75,33 @@ function toggleModule(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 }
 
+function AdminSwitch({ checked, forced, disabled, onChange }: {
+  checked: boolean; forced: boolean; disabled: boolean; onChange: (value: boolean) => void;
+}) {
+  const on = checked || forced;
+  return (
+    <fieldset className="people-modules">
+      <legend>Права</legend>
+      <div className="people-modules__list">
+        <label className={`people-mod${on ? " is-on" : ""}`}>
+          <input
+            type="checkbox"
+            checked={on}
+            disabled={disabled || forced}
+            onChange={(e) => onChange(e.target.checked)}
+          />
+          Администратор
+        </label>
+      </div>
+      <p className="people-modules__hint">
+        {forced
+          ? "Включено рабочим местом с полным доступом."
+          : "Управляет людьми и настройками организации."}
+      </p>
+    </fieldset>
+  );
+}
+
 export default function UsersPage() {
   const [me, setMe] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -91,7 +116,7 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
+  const [roleFilter, setRoleFilter] = useState<PlaceFilter>("all");
   const [copied, setCopied] = useState(false);
   const addFirstNameRef = useRef<HTMLInputElement>(null);
   const editFirstNameRef = useRef<HTMLInputElement>(null);
@@ -146,21 +171,23 @@ export default function UsersPage() {
   }, [editingId]);
 
   const counts = useMemo(() => {
-    const base = { all: users.length, admin: 0, manager: 0, viewer: 0 };
+    const base: Record<string, number> = { all: users.length, admin: 0 };
+    for (const r of workspaces?.roles ?? []) base[r.key] = 0;
     for (const u of users) {
-      if (u.role === "admin" || u.role === "integrator") base.admin += 1;
-      else if (u.role === "manager") base.manager += 1;
-      else if (u.role === "viewer") base.viewer += 1;
+      if (isAdminRole(u.role)) base.admin += 1;
+      for (const key of workspaces?.assignments[u.id] ?? []) {
+        if (key in base) base[key] += 1;
+      }
     }
     return base;
-  }, [users]);
+  }, [users, workspaces]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return users.filter((u) => {
       if (roleFilter === "admin") {
-        if (u.role !== "admin" && u.role !== "integrator") return false;
-      } else if (roleFilter !== "all" && u.role !== roleFilter) {
+        if (!isAdminRole(u.role)) return false;
+      } else if (roleFilter !== "all" && !workspaces?.assignments[u.id]?.includes(roleFilter)) {
         return false;
       }
       if (!needle) return true;
@@ -171,10 +198,17 @@ export default function UsersPage() {
         phone.includes(needle)
       );
     });
-  }, [users, q, roleFilter]);
+  }, [users, q, roleFilter, workspaces]);
+
+  const forcesAdmin = (keys: string[]) =>
+    !!workspaces?.roles.some((r) => r.full_access && keys.includes(r.key));
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
+    if (workspaces && draft.workspace_roles.length === 0) {
+      setError("Выберите хотя бы одно рабочее место");
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice(null);
@@ -185,7 +219,7 @@ export default function UsersPage() {
         middle_name: draft.middle_name.trim(),
         email: draft.email.trim(),
         phone: draft.phone.trim(),
-        role: draft.role,
+        admin: draft.admin || forcesAdmin(draft.workspace_roles),
         workspace_roles: draft.workspace_roles,
       };
       if (draft.password.trim()) body.password = draft.password.trim();
@@ -230,7 +264,7 @@ export default function UsersPage() {
       middle_name: u.middle_name || "",
       email: u.email,
       phone: u.phone || "",
-      role: u.role,
+      admin: isAdminRole(u.role),
       modules: visibleModules(u.modules).filter((id) =>
         moduleOptions.some((m) => m.id === id),
       ),
@@ -247,6 +281,7 @@ export default function UsersPage() {
   async function saveEdit(e: FormEvent) {
     e.preventDefault();
     if (!editingId) return;
+    const roleLockedEdit = users.find((x) => x.id === editingId)?.role === "integrator";
     setBusy(true);
     setError("");
     setNotice(null);
@@ -258,9 +293,9 @@ export default function UsersPage() {
         phone: editDraft.phone.trim(),
         workspace_roles: editDraft.workspace_roles,
       };
-      // Integrator is ops-only; do not round-trip it through assignable-role validation.
-      if (editDraft.role !== "integrator") {
-        body.role = editDraft.role;
+      // Integrator is ops-only: its level is never recomputed.
+      if (!roleLockedEdit) {
+        body.admin = editDraft.admin || forcesAdmin(editDraft.workspace_roles);
       }
       if (editDraft.password.trim()) body.password = editDraft.password.trim();
       await api<User>(`/api/v1/users/${editingId}`, {
@@ -394,6 +429,9 @@ export default function UsersPage() {
             placeholder="Имя, email или телефон…"
             autoComplete="off"
           />
+          <Link className="btn" href="/roles">
+            Рабочие места
+          </Link>
           <button
             className="btn btn-primary"
             type="button"
@@ -450,19 +488,6 @@ export default function UsersPage() {
                 />
               </label>
               <label className="field">
-                Доступ
-                <select
-                  value={draft.role}
-                  onChange={(e) => setDraft({ ...draft, role: e.target.value })}
-                >
-                  {ROLE_OPTIONS.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
                 Телефон
                 <input
                   type="tel"
@@ -485,6 +510,8 @@ export default function UsersPage() {
             </div>
             {workspaces && <WorkspaceChoices roles={workspaces.roles} selected={draft.workspace_roles} disabled={busy}
               onChange={workspace_roles => setDraft({ ...draft, workspace_roles })} />}
+            <AdminSwitch checked={draft.admin} forced={forcesAdmin(draft.workspace_roles)} disabled={busy}
+              onChange={(admin) => setDraft({ ...draft, admin })} />
             <div className="people-form__actions">
               <button className="btn btn-primary" type="submit" disabled={busy}>
                 {busy ? "Создаём…" : "Создать"}
@@ -501,27 +528,21 @@ export default function UsersPage() {
           </form>
         ) : null}
 
-        <div className="people-segs" role="group" aria-label="Фильтр по роли">
-          {(
-            [
-              ["all", "Все"],
-              ["admin", "Админы"],
-              ["manager", "Менеджеры"],
-              ["viewer", "Просмотр"],
-            ] as const
-          ).map(([id, label]) => (
+        <div className="people-segs" role="group" aria-label="Фильтр по рабочему месту">
+          {[
+            { id: "all", label: "Все" },
+            { id: "admin", label: "Админы" },
+            ...(workspaces?.roles ?? []).map((r) => ({ id: r.key, label: r.title })),
+          ].map(({ id, label }) => (
             <button
               key={id}
               type="button"
               aria-pressed={roleFilter === id}
-              className={`people-seg${id !== "all" ? ` people-seg--${id}` : ""}${
-                roleFilter === id ? " is-active" : ""
-              }`}
+              className={`people-seg${roleFilter === id ? " is-active" : ""}`}
               onClick={() => setRoleFilter(id)}
             >
-              {id !== "all" ? <span className="people-seg__dot" aria-hidden="true" /> : null}
               {label}
-              <span className="people-seg__n">{counts[id]}</span>
+              <span className="people-seg__n">{counts[id] ?? 0}</span>
             </button>
           ))}
         </div>
@@ -552,11 +573,7 @@ export default function UsersPage() {
               const isMe = u.id === me?.id;
               const editing = editingId === u.id;
               const roleLocked = u.role === "integrator";
-              const roleTone = ROLE_OPTIONS.some((r) => r.id === u.role)
-                ? u.role
-                : u.role === "integrator"
-                  ? "admin"
-                  : "viewer";
+              const roleTone = isAdminRole(u.role) ? "admin" : "manager";
 
               return (
                 <li key={u.id} className={`people-card${editing ? " is-editing" : ""}`}>
@@ -600,26 +617,6 @@ export default function UsersPage() {
                           <input value={editDraft.email} disabled readOnly />
                         </label>
                         <label className="field">
-                          Доступ
-                          {roleLocked ? (
-                            <input value={roleLabel(editDraft.role)} disabled readOnly />
-                          ) : (
-                            <select
-                              value={editDraft.role}
-                              onChange={(e) =>
-                                setEditDraft({ ...editDraft, role: e.target.value })
-                              }
-                              disabled={isMe}
-                            >
-                              {ROLE_OPTIONS.map((r) => (
-                                <option key={r.id} value={r.id}>
-                                  {r.label}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </label>
-                        <label className="field">
                           Телефон
                           <input
                             type="tel"
@@ -646,6 +643,9 @@ export default function UsersPage() {
                       </div>
                       {workspaces && <WorkspaceChoices roles={workspaces.roles} selected={editDraft.workspace_roles} disabled={busy}
                         onChange={workspace_roles => setEditDraft({ ...editDraft, workspace_roles })} />}
+                      <AdminSwitch checked={editDraft.admin} forced={forcesAdmin(editDraft.workspace_roles)}
+                        disabled={busy || isMe || roleLocked}
+                        onChange={(admin) => setEditDraft({ ...editDraft, admin })} />
                       <div className="people-form__actions">
                         <button className="btn btn-primary" type="submit" disabled={busy}>
                           {busy ? "Сохраняем…" : "Сохранить"}
@@ -669,9 +669,11 @@ export default function UsersPage() {
                         <div className="people-row__title-line">
                           <span className="people-row__name">{u.name}</span>
                           {isMe ? <span className="people-you">вы</span> : null}
-                          <span className={`people-role people-role--${roleTone}`}>
-                            {roleLabel(u.role)}
-                          </span>
+                          {isAdminRole(u.role) ? (
+                            <span className="people-role people-role--admin">
+                              {u.role === "integrator" ? "Интегратор" : "Админ"}
+                            </span>
+                          ) : null}
                         </div>
                         <p className="people-row__email">{u.email}</p>
                         {u.phone ? (

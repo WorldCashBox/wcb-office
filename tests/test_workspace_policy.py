@@ -8,7 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 
 from pydantic import ValidationError
 
-from app.workspace_policy import WorkspaceRole, default_workspace_roles, resolve_workspace_policy
+from app.workspace_policy import (
+    WorkspaceRole, default_workspace_roles, legacy_role_for_workspaces, resolve_workspace_policy,
+)
 
 
 class WorkspacePolicyTests(unittest.TestCase):
@@ -55,6 +57,20 @@ class WorkspacePolicyTests(unittest.TestCase):
             self.assertFalse(policy.allows(module, "read"), module)
         self.assertEqual(policy.organization_actions, frozenset())
         self.assertEqual(policy.defaults.tasks_view, "board")
+
+    def test_legacy_role_follows_workspaces(self):
+        by_key = {r.key: r for r in default_workspace_roles("wcb")}
+        def role(*keys, admin=False):
+            return legacy_role_for_workspaces([by_key[k] for k in keys], admin=admin)
+        self.assertEqual(role("intern"), "viewer")
+        self.assertEqual(role(), "viewer")
+        self.assertEqual(role("developer"), "manager")
+        self.assertEqual(role("manager"), "manager")
+        self.assertEqual(role("marketer"), "manager")
+        self.assertEqual(role("intern", "developer"), "manager")
+        self.assertEqual(role("administrator"), "admin")
+        self.assertEqual(role("leader", "intern"), "admin")
+        self.assertEqual(role("intern", admin=True), "admin")
 
     def test_unassigned_workspace_rejected(self):
         with self.assertRaisesRegex(ValueError, "not assigned"):

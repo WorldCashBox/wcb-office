@@ -203,7 +203,7 @@ const NAV: NavItem[] = [
     icon: IconPeople,
     external: false,
     adminOnly: true,
-    match: (p) => p.startsWith("/users"),
+    match: (p) => p.startsWith("/users") || p.startsWith("/roles"),
   },
   {
     id: "partner-leads",

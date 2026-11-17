@@ -3181,6 +3181,12 @@ html[data-theme="dark"] .people-notice--password {
   gap: 0.4rem;
 }
 
+.people-modules__hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
 .people-mod {
   position: relative;
   display: inline-flex;

@@ -16,6 +16,7 @@ from app.roles import ASSIGNABLE_ROLES, is_admin_user_role
 from app.schemas import UserOut
 from app.security import hash_password
 from app.services import audit as audit_svc
+from app.workspace_policy import legacy_role_for_workspaces
 from app.services.identity.invitations import create_invitation
 from app.services.entitlements import materialize as mat_svc
 from app.services.modules import load_modules
@@ -71,6 +72,8 @@ class UserCreateIn(BaseModel):
     role: str = UserRole.MANAGER.value
     modules: list[str] = Field(default_factory=list)
     password: str | None = Field(default=None, min_length=8, max_length=128)
+    # Explicit organization administrator. Other levels follow from workspaces.
+    admin: bool | None = None
 
 
 class UserUpdateIn(BaseModel):
@@ -82,6 +85,7 @@ class UserUpdateIn(BaseModel):
     role: str | None = None
     modules: list[str] | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
+    admin: bool | None = None
 
 
 class UserCreateOut(UserOut):
@@ -210,6 +214,32 @@ async def _ensure_membership_and_grants(
     await mat_svc.sync_membership_module_grants(db, membership.id, modules)
 
 
+async def _role_from_workspaces(
+    db: AsyncSession, *, org_id: str, keys: list[str], admin: bool
+) -> str:
+    """User.role implied by workspace keys; unknown keys are rejected."""
+    _, config = await workspace_configuration(db, org_id)
+    by_key = {role.key: role for role in config.roles}
+    unique = list(dict.fromkeys(keys))
+    if any(key not in by_key for key in unique):
+        raise HTTPException(status_code=400, detail="Проверьте сотрудника и рабочие места")
+    return legacy_role_for_workspaces([by_key[key] for key in unique], admin=admin)
+
+
+async def _other_admin_exists(db: AsyncSession, *, org_id: str, user_id: str) -> bool:
+    rows = (
+        await db.execute(
+            select(User.id).where(
+                User.org_id == org_id,
+                User.deleted_at.is_(None),
+                User.id != user_id,
+                User.role.in_(["admin", "integrator"]),
+            )
+        )
+    ).first()
+    return rows is not None
+
+
 @router.get("/directory", response_model=list[DirectoryUserOut])
 async def list_directory(
     current: User = Depends(get_current_user),
@@ -308,7 +338,13 @@ async def create_user(
             org=org,
             inviter=current,
             email=email,
-            role=_membership_role_for_user_role(_validate_role(payload.role)),
+            role=_membership_role_for_user_role(
+                await _role_from_workspaces(
+                    db, org_id=org_id, keys=payload.workspace_roles, admin=bool(payload.admin)
+                )
+                if payload.workspace_roles
+                else ("admin" if payload.admin else _validate_role(payload.role))
+            ),
         )
         await audit_svc.record(
             db,
@@ -336,6 +372,13 @@ async def create_user(
     if not first_name:
         raise HTTPException(status_code=400, detail="Имя не может быть пустым")
     modules = await _validate_modules_for_plan(db, payload.modules, org_id=org_id)
+    role = _validate_role(payload.role)
+    if payload.workspace_roles:
+        role = await _role_from_workspaces(
+            db, org_id=org_id, keys=payload.workspace_roles, admin=bool(payload.admin)
+        )
+    elif payload.admin:
+        role = "admin"
     user = User(
         email=email,
         last_name=last_name,
@@ -343,7 +386,7 @@ async def create_user(
         middle_name=middle_name,
         name=format_fio(last_name, first_name, middle_name),
         phone=payload.phone.strip(),
-        role=_validate_role(payload.role),
+        role=role,
         modules=modules,
         password_hash=hash_password(password),
         org_id=org_id,
@@ -414,6 +457,27 @@ async def update_user(
         if user.id == current.id and not is_admin_user_role(payload.role):
             raise HTTPException(status_code=400, detail="Cannot demote yourself")
         user.role = _validate_role(payload.role)
+    if user.role != "integrator" and (payload.workspace_roles is not None or payload.admin is not None):
+        _, config = await workspace_configuration(db, org_id)
+        current_keys = config.assignments.get(user.id, [])
+        next_keys = (
+            list(dict.fromkeys(payload.workspace_roles))
+            if payload.workspace_roles is not None
+            else current_keys
+        )
+        was_admin = is_admin_user_role(user.role)
+        want_admin = payload.admin if payload.admin is not None else was_admin
+        # Unchanged places and an unchanged admin switch never touch the stored role.
+        if set(next_keys) != set(current_keys) or want_admin != was_admin:
+            role = await _role_from_workspaces(db, org_id=org_id, keys=next_keys, admin=want_admin)
+            if role != user.role:
+                if user.id == current.id and not is_admin_user_role(role):
+                    raise HTTPException(status_code=400, detail="Нельзя снять права администратора у себя")
+                if was_admin and not is_admin_user_role(role) and not await _other_admin_exists(
+                    db, org_id=org_id, user_id=user.id
+                ):
+                    raise HTTPException(status_code=400, detail="В организации должен остаться хотя бы один администратор")
+                user.role = role
     if payload.modules is not None:
         user.modules = await _validate_modules_for_plan(db, payload.modules, org_id=org_id)
     password_changed = payload.password is not None

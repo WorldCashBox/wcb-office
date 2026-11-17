@@ -159,3 +159,19 @@ def default_workspace_roles(organization: str) -> list[WorkspaceRole]:
         # Internal messages need no module, so they stay available.
         role("intern", "Практикант", ("board",), view="board"),
     ]
+
+
+def legacy_role_for_workspaces(roles: list[WorkspaceRole], *, admin: bool = False) -> str:
+    """Compatibility projection of assigned workspaces onto User.role.
+
+    admin  - an explicit administrator or any full-access workspace;
+    manager - may change data outside Tasks (deals, clients, knowledge, chat messages);
+    viewer - everything else, e.g. tasks only.
+    """
+    if admin or any(role.full_access for role in roles):
+        return "admin"
+    for role in roles:
+        for module, actions in role.permissions.items():
+            if module != "board" and actions & {"write", "manage", "secrets", "send"}:
+                return "manager"
+    return "viewer"

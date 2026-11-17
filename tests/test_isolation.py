@@ -360,6 +360,45 @@ class IsolationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(dup.status_code, 409, dup.text)
 
+    async def test_people_role_follows_workspaces_and_admin_switch(self) -> None:
+        await self._seed()
+        async with self._client() as client:
+            token = await self._login(client, "admin-b@example.com", "password-b-12")
+            headers = {"Authorization": f"Bearer {token}"}
+            cfg = (await client.get("/api/v1/workspaces/configuration", headers=headers)).json()["configuration"]
+            cfg["roles"].append({
+                "key": "tasks-only", "title": "Только задачи", "organization": "partner",
+                "full_access": False, "permissions": {"board": ["read", "write"]},
+                "organization_actions": [],
+                "defaults": {"modules": ["board"], "home": "/tasks", "tasks_view": "board", "tasks_filter": "self"},
+            })
+            put = await client.put("/api/v1/workspaces/configuration", json=cfg, headers=headers)
+            self.assertEqual(put.status_code, 200, put.text)
+
+            def body(email, places, **extra):
+                return {"email": email, "first_name": "Тест", "workspace_roles": places, **extra}
+
+            tasks_only = await client.post("/api/v1/users", json=body("t1@example.com", ["tasks-only"]), headers=headers)
+            self.assertEqual(tasks_only.status_code, 201, tasks_only.text)
+            self.assertEqual(tasks_only.json()["role"], "viewer")
+            dev = await client.post("/api/v1/users", json=body("t2@example.com", ["developer"]), headers=headers)
+            self.assertEqual(dev.json()["role"], "manager")
+            boss = await client.post("/api/v1/users", json=body("t3@example.com", ["tasks-only"], admin=True), headers=headers)
+            self.assertEqual(boss.json()["role"], "admin")
+
+            uid = tasks_only.json()["id"]
+            promoted = await client.patch(f"/api/v1/users/{uid}", json={"admin": True}, headers=headers)
+            self.assertEqual(promoted.json()["role"], "admin")
+            demoted = await client.patch(f"/api/v1/users/{uid}", json={"admin": False}, headers=headers)
+            self.assertEqual(demoted.json()["role"], "viewer")
+            # Saving unchanged places keeps a manually granted level.
+            same = await client.patch(f"/api/v1/users/{dev.json()['id']}", json={"workspace_roles": ["developer"]}, headers=headers)
+            self.assertEqual(same.json()["role"], "manager")
+
+            me = (await client.get("/api/v1/auth/me", headers=headers)).json()["id"]
+            own = await client.patch(f"/api/v1/users/{me}", json={"admin": False}, headers=headers)
+            self.assertEqual(own.status_code, 400, own.text)
+
 
 if __name__ == "__main__":
     unittest.main()
