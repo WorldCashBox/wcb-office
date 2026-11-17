@@ -9199,8 +9199,7 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 
 /* Таблица заявок (инженерное представление) */
 .tv { display: flex; flex-direction: column; gap: 0.5rem; }
-.tv-card { border: 1px solid var(--border); border-radius: var(--radius); background: #fff; color: #1c2430; }
-:root[data-theme="dark"] .tv-card { background: var(--surface); color: inherit; }
+.tv-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
 .tv-scroll { overflow: auto; border-radius: var(--radius); }
 .tv-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.92rem; }
 .tv-table th, .tv-table td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
@@ -9212,7 +9211,8 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 .tv-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tv-row { cursor: pointer; }
 .tv-row:hover { background: var(--surface-muted); }
-.tv-row.is-overdue { background: color-mix(in srgb, var(--danger) 8%, #fff); }
+.tv-row.is-overdue { background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
+.tv-row.is-overdue:hover { background: color-mix(in srgb, var(--danger) 12%, var(--surface-muted)); }
 .tv-row.is-done .tv-title { opacity: 0.6; }
 .tv-stripe-col, .tv-stripe { width: 6px; padding: 0 !important; }
 .tv-stripe-overdue { background: var(--danger); }
