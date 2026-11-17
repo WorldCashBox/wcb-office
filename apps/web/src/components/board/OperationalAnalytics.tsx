@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { tasksFetch } from "@/lib/tasks/api";
 import { toIsoDate } from "@/lib/tasks/utils";
+import { analyticsCounts, matchesAnalyticsDay, type AnalyticsMetric, type AnalyticsRow } from "@/lib/tasks/analytics-summary";
 import { useBoard } from "./BoardProvider";
 import { useTasksAccess } from "./useTasksAccess";
 import styles from "./OperationalAnalytics.module.css";
+import { AnalyticsBreakdown } from "./AnalyticsBreakdown";
 
 const metrics = [
   { key: "received", label: "Поступило", note: "За период" },
@@ -14,12 +16,7 @@ const metrics = [
   { key: "overdue", label: "Просрочено", note: "Сейчас" },
   { key: "unassigned", label: "Без исполнителя", note: "Среди открытых" },
 ] as const;
-type Metric = typeof metrics[number]["key"];
-type Row = Record<Metric, boolean> & {
-  id: string; title: string; status: string; department: string; dueDate: string | null;
-  assignees: { id: string; name: string }[];
-};
-type Report = { rows: Row[] };
+type Report = { rows: AnalyticsRow[] };
 function daysAgo(days: number) { const date = new Date(); date.setDate(date.getDate() - days); return toIsoDate(date); }
 
 export function OperationalAnalytics() {
@@ -28,13 +25,22 @@ export function OperationalAnalytics() {
   const [from, setFrom] = useState(() => daysAgo(6));
   const [to, setTo] = useState(() => daysAgo(0));
   const [assignee, setAssignee] = useState("");
-  const [metric, setMetric] = useState<Metric>("open");
+  const [metric, setMetric] = useState<AnalyticsMetric>("open");
+  const resultsRef = useRef<HTMLHeadingElement>(null);
+  const [drill, setDrill] = useState<{ department: string | null; date: string | null }>({ department: null, date: null });
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const department = access?.current;
 
   useEffect(() => { setAssignee(""); }, [department]);
+  useEffect(() => { setDrill({ department: null, date: null }); }, [department, from, to, assignee]);
+
+  function showDrill(metric: AnalyticsMetric, department: string | null, date: string | null) {
+    setMetric(metric);
+    setDrill({ department, date });
+    requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ block: "start" }));
+  }
 
   function openTask(id: string) {
     if (board.columns.some(column => column.cards.some(card => card.id === id))) selectCard(id);
@@ -68,8 +74,11 @@ export function OperationalAnalytics() {
 
   const people = useMemo(() => [...new Map((report?.rows || []).flatMap(r => r.assignees).map(a => [a.id, a])).values()].sort((a, b) => a.name.localeCompare(b.name, "ru")), [report]);
   const rows = (report?.rows || []).filter(r => !assignee || r.assignees.some(a => a.id === assignee));
-  const selected = rows.filter(r => r[metric]).sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || a.title.localeCompare(b.title, "ru"));
+  const counts = analyticsCounts(rows);
+  const selected = rows.filter(r => (!drill.department || r.department === drill.department) && matchesAnalyticsDay(r, metric, drill.date))
+    .sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || a.title.localeCompare(b.title, "ru"));
   const departmentName = (key: string) => access?.departments.find(d => d.key === key)?.title || key;
+  const summaryDepartments = (access?.departments || []).filter(d => department === "all" || d.key === department);
 
   return <section className={styles.page} aria-label="Оперативная аналитика">
     <div className={styles.filters}>
@@ -85,13 +94,18 @@ export function OperationalAnalytics() {
     </div>
     {error ? <p role="alert">{error}</p> : !report ? <p role="status">Загружаем аналитику…</p> : <>
       <div className={styles.metrics} aria-label="Показатели заявок">
-        {metrics.map(m => <button key={m.key} className={styles.metric} aria-pressed={metric === m.key} onClick={() => setMetric(m.key)}>
-          <span>{m.label}</span><strong>{rows.filter(r => r[m.key]).length}</strong><small>{m.note}</small>
+        {metrics.map(m => <button key={m.key} className={styles.metric} aria-pressed={metric === m.key && !drill.department && !drill.date} onClick={() => showDrill(m.key, null, null)}>
+          <span>{m.label}</span><strong>{counts[m.key]}</strong><small>{m.note}</small>
         </button>)}
       </div>
       <p className={styles.note}>Период относится к поступившим и закрытым заявкам. Открытые и просроченные учитываются за всё время. Встречи исключены.</p>
       <details className={styles.note}><summary>Как считаем закрытые заявки</summary>Учитываем последний переход в «Готово» за период, если заявка остаётся закрытой. Повторно открытые заявки исключены. Удалённые заявки и закрытия без записи в истории не входят в расчёт. Исполнители и отделы соответствуют текущим назначениям.</details>
-      <h2 className={styles.heading}>{metrics.find(m => m.key === metric)?.label} <span>{selected.length}</span></h2>
+      <AnalyticsBreakdown rows={rows} departments={summaryDepartments} from={from} to={to} drill={drill} metric={metric} onDrill={showDrill} />
+      {(drill.department || drill.date) ? <div className={styles.drillScope} role="status">
+        <span>{drill.department ? departmentName(drill.department) : "Все выбранные отделы"}{drill.date ? " / " + drill.date.split("-").reverse().join(".") : ""}</span>
+        <button onClick={() => setDrill({ department: null, date: null })}>Снять уточнение</button>
+      </div> : null}
+      <h2 className={styles.heading} ref={resultsRef} style={{ scrollMarginTop: 160 }}>{metrics.find(m => m.key === metric)?.label} <span>{selected.length}</span></h2>
       {!selected.length ? <p>Заявок по выбранным условиям нет.</p> : <div className={styles.scroll}><table className={styles.table}>
         <caption className={styles.srOnly}>Заявки по выбранному показателю</caption>
         <thead><tr><th scope="col">Заявка</th><th scope="col">Отдел</th><th scope="col">Статус</th><th scope="col">Исполнитель</th><th scope="col">Срок</th></tr></thead>

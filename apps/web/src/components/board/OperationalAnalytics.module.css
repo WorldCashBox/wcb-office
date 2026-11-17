@@ -22,4 +22,27 @@
 .table button { background: transparent; border: 0; padding: 0; min-height: 44px; color: var(--ink); text-align: left; cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .page :is(button, input, select, summary):focus-visible { outline: 2px solid var(--btn-primary-bg); outline-offset: 3px; }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.numeric { font-variant-numeric: tabular-nums; }
+.table th button { font-weight: 500; }
+.table th:not(:first-child), .table td:not(:first-child) { min-width: 90px; }
+.selectedRow { background: var(--surface-muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 24px; font-size: 13px; margin: 16px 0; }
+.legend > span { display: flex; align-items: center; gap: 8px; }
+.legend i { width: 12px; height: 12px; display: inline-block; }
+.receivedColor { background: var(--btn-primary-bg); }
+.closedColor { background: var(--ink-secondary); }
+.chart { display: grid; gap: 8px; min-width: 100%; padding: 4px 4px 12px; }
+.chartDay { min-width: 0; text-align: center; }
+.bars { display: flex; align-items: flex-end; justify-content: center; height: 156px; border-bottom: 1px solid var(--border); }
+.barButton { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; align-items: center; height: 150px; min-width: 24px; border: 0; background: transparent; color: var(--ink); padding: 0 2px; font: inherit; cursor: pointer; }
+.barButton > span:last-child { display: block; width: 100%; max-width: 28px; }
+.barValue { font-size: 12px; font-variant-numeric: tabular-nums; margin-bottom: 5px; }
+.barButton:hover, .barButton[aria-pressed="true"] { background: var(--surface-muted); }
+.barButton[aria-pressed="true"] { outline: 2px solid var(--btn-primary-bg); outline-offset: -2px; }
+.dayLabel { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.dailyData { margin-top: 16px; font-size: 13px; }
+.dailyData summary { min-height: 44px; cursor: pointer; display: list-item; padding-block: 12px; }
+.drillScope { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; font-size: 14px; }
+.drillScope button { border: 1px solid var(--border); background: var(--surface); color: var(--ink); padding: 8px 12px; min-height: 44px; border-radius: 6px; font: inherit; cursor: pointer; }
+.page [tabindex]:focus-visible { outline: 2px solid var(--btn-primary-bg); outline-offset: 3px; }
 @media (max-width: 700px) { .page { padding: 12px; } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters label { flex: 1 1 130px; min-width: 0; } .filters input, .filters select { width: 100%; min-width: 0; } }
