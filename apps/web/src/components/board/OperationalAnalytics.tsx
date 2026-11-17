@@ -11,7 +11,7 @@ import { AnalyticsBreakdown } from "./AnalyticsBreakdown";
 
 const metrics = [
   { key: "received", label: "Поступило", note: "За период" },
-  { key: "closed", label: "Закрыто", note: "За период, остаются закрытыми" },
+  { key: "closed", label: "Закрыто", note: "За период" },
   { key: "open", label: "Открыто", note: "Сейчас" },
   { key: "overdue", label: "Просрочено", note: "Сейчас" },
   { key: "unassigned", label: "Без исполнителя", note: "Среди открытых" },
@@ -82,8 +82,8 @@ export function OperationalAnalytics() {
 
   return <section className={styles.page} aria-label="Оперативная аналитика">
     <div className={styles.filters}>
-      <label>С<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
-      <label>По<input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>
+      <label>Начало периода<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
+      <label>Конец периода<input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>
       <label>Исполнитель<select value={assignee} onChange={e => setAssignee(e.target.value)}>
         <option value="">Все исполнители</option>
         {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -98,7 +98,7 @@ export function OperationalAnalytics() {
           <span>{m.label}</span><strong>{counts[m.key]}</strong><small>{m.note}</small>
         </button>)}
       </div>
-      <p className={styles.note}>Период относится к поступившим и закрытым заявкам. Открытые и просроченные учитываются за всё время. Встречи исключены.</p>
+      <p className={styles.note}>Поступившие и закрытые заявки считаются за период. Остальные показатели показывают текущую очередь.</p>
       <details className={styles.note}><summary>Как считаем закрытые заявки</summary>Учитываем последний переход в «Готово» за период, если заявка остаётся закрытой. Повторно открытые заявки исключены. Удалённые заявки и закрытия без записи в истории не входят в расчёт. Исполнители и отделы соответствуют текущим назначениям.</details>
       <AnalyticsBreakdown rows={rows} departments={summaryDepartments} from={from} to={to} drill={drill} metric={metric} onDrill={showDrill} />
       {(drill.department || drill.date) ? <div className={styles.drillScope} role="status">

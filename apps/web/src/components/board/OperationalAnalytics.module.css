@@ -31,18 +31,32 @@
 .legend i { width: 12px; height: 12px; display: inline-block; }
 .receivedColor { background: var(--btn-primary-bg); }
 .closedColor { background: var(--ink-secondary); }
-.chart { display: grid; gap: 8px; min-width: 100%; padding: 4px 4px 12px; }
-.chartDay { min-width: 0; text-align: center; }
-.bars { display: flex; align-items: flex-end; justify-content: center; height: 156px; border-bottom: 1px solid var(--border); }
-.barButton { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; align-items: center; height: 150px; min-width: 24px; border: 0; background: transparent; color: var(--ink); padding: 0 2px; font: inherit; cursor: pointer; }
-.barButton > span:last-child { display: block; width: 100%; max-width: 28px; }
-.barValue { font-size: 12px; font-variant-numeric: tabular-nums; margin-bottom: 5px; }
-.barButton:hover, .barButton[aria-pressed="true"] { background: var(--surface-muted); }
-.barButton[aria-pressed="true"] { outline: 2px solid var(--btn-primary-bg); outline-offset: -2px; }
-.dayLabel { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .dailyData { margin-top: 16px; font-size: 13px; }
 .dailyData summary { min-height: 44px; cursor: pointer; display: list-item; padding-block: 12px; }
 .drillScope { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; font-size: 14px; }
 .drillScope button { border: 1px solid var(--border); background: var(--surface); color: var(--ink); padding: 8px 12px; min-height: 44px; border-radius: 6px; font: inherit; cursor: pointer; }
 .page [tabindex]:focus-visible { outline: 2px solid var(--btn-primary-bg); outline-offset: 3px; }
 @media (max-width: 700px) { .page { padding: 12px; } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters label { flex: 1 1 130px; min-width: 0; } .filters input, .filters select { width: 100%; min-width: 0; } }
+/* The chart stays readable at the container width, including year-long periods. */
+.trend { margin: 12px 0 4px; }
+.plot { display: block; width: 100%; height: 226px; touch-action: pan-y; }
+.gridLine { stroke: var(--border); stroke-width: 1; }
+.axisLabel { fill: var(--muted); font: 12px var(--font); font-variant-numeric: tabular-nums; }
+.cursorLine { stroke: var(--ink-secondary); stroke-dasharray: 3 4; opacity: .45; }
+.dayRange { display: block; width: calc(100% - 52px); margin: 0 16px 8px 36px; height: 28px; accent-color: var(--btn-primary-bg); cursor: pointer; }
+.chartReadout { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.chartReadout time { font-weight: 600; }
+.chartReadout button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
+.chartReadout button:hover { background: var(--surface-muted); }
+.chartReadout strong { margin-left: 12px; font-weight: 600; }
+.table .numeric { text-align: right; }
+.departmentTable th:not(:first-child) { text-align: right; }
+.table .numeric button { text-align: right; min-width: 44px; text-decoration: none; font-variant-numeric: tabular-nums; border-radius: 4px; padding: 8px; }
+.table button[data-zero] { color: var(--muted); }
+.table .numeric button:hover { background: var(--surface-muted); text-decoration: underline; }
+.heading { margin-top: 24px; }
+@media (max-width: 700px) { .chartReadout { gap: 6px 10px; } .chartReadout time { flex-basis: 100%; } }.dayRange { appearance: none; background: transparent; }
+.dayRange::-webkit-slider-runnable-track { height: 2px; background: var(--border-strong); }
+.dayRange::-webkit-slider-thumb { appearance: none; height: 14px; width: 14px; border: 2px solid var(--btn-primary-bg); border-radius: 50%; background: var(--surface); margin-top: -6px; }
+.dayRange::-moz-range-track { height: 2px; background: var(--border-strong); }
+.dayRange::-moz-range-thumb { height: 12px; width: 12px; border: 2px solid var(--btn-primary-bg); border-radius: 50%; background: var(--surface); }
