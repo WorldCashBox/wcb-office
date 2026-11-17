@@ -155,4 +155,7 @@ def default_workspace_roles(organization: str) -> list[WorkspaceRole]:
         role("developer", "Разработчик", ("board", "knowledge", "deals", "chat"), view="board"),
         role("engineer", "Инженер", ("board", "knowledge", "deals", "chat"), view="table"),
         role("marketer", "Маркетолог", ("sites", "content", "analytics", "board")),
+        # Temporary staff: tasks only (Tasks puts unknown roles on the development board).
+        # Internal messages need no module, so they stay available.
+        role("intern", "Практикант", ("board",), view="board"),
     ]

@@ -9,7 +9,7 @@ from app.roles import legacy_role_from_membership
 from app.routers.workspaces import current_workspace
 from app.services.entitlements.materialize import entitled_module_keys, modules_for_membership
 
-ROLE_DEPARTMENT = {"developer": "development", "engineer": "engineering", "manager": "managers", "marketer": "marketing"}
+ROLE_DEPARTMENT = {"developer": "development", "engineer": "engineering", "manager": "managers", "marketer": "marketing", "intern": "development"}
 
 
 async def member_context(db, org_id, user_id):

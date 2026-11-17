@@ -47,6 +47,15 @@ class WorkspacePolicyTests(unittest.TestCase):
         self.assertEqual(set(policy.modules), {"board", "sites", "content", "analytics"})
         self.assertFalse(policy.allows("knowledge", "read"))
 
+    def test_intern_gets_tasks_only(self):
+        policy = self.resolve(["intern"])
+        self.assertEqual(set(policy.modules), {"board"})
+        self.assertTrue(policy.allows("board", "write"))
+        for module in ("knowledge", "deals", "clients", "chat", "sites"):
+            self.assertFalse(policy.allows(module, "read"), module)
+        self.assertEqual(policy.organization_actions, frozenset())
+        self.assertEqual(policy.defaults.tasks_view, "board")
+
     def test_unassigned_workspace_rejected(self):
         with self.assertRaisesRegex(ValueError, "not assigned"):
             self.resolve(["developer"], "leader")
