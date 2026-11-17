@@ -4,6 +4,7 @@ import { describeEstimate, formatEstimate, parseEstimate } from "@/lib/tasks/est
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { ChecklistEditor } from "./ChecklistEditor";
+import checklistStyles from "./ChecklistEditor.module.css";
 import { CardComments } from "./CardComments";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
@@ -101,9 +102,18 @@ export function CardModal() {
   useEffect(() => {
     const el = titleRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  });
+    const resize = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    };
+    resize();
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width !== el.clientWidth) { width = el.clientWidth; resize(); }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [title, found?.card.id]);
   const saveTimerRef = useRef<number | null>(null);
   const openedRef = useRef<string | null>(null);
 
@@ -194,7 +204,7 @@ export function CardModal() {
         window.setTimeout(() => restore.focus(), 0);
       }
     };
-  }, [found, close]);
+  }, [found?.card.id, close]);
 
   const markSaved = useCallback((ok: boolean) => {
     setSaveState(ok ? "saved" : "error");
@@ -341,7 +351,7 @@ export function CardModal() {
           }
         }}
       >
-        <header className="cm-head">
+        <header className={`cm-head ${checklistStyles.header}`}>
           <div className="cm-head__main">
             <textarea
               id="board-card-title"
