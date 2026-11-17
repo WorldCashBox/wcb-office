@@ -33,3 +33,22 @@ export function maintenanceToday() {
 export function maintenanceDate(value: string) {
   return new Date(`${value}T12:00:00`).toLocaleDateString("ru-RU", {day: "numeric", month: "short", year: "numeric"}).replace(/\s?г\.$/, "");
 }
+
+export function maintenancePreparationDate(value: string, days: number) {
+  const d = new Date(`${value}T12:00:00Z`);
+  if (!Number.isFinite(d.getTime()) || !Number.isFinite(days)) return "";
+  d.setUTCDate(d.getUTCDate() - days);
+  return maintenanceDate(d.toISOString().slice(0, 10));
+}
+
+export function maintenanceTaskStatus(plan: MaintenancePlan) {
+  if (plan.issue?.task_state === "missing") return "Заявка удалена. Проверьте результат работы.";
+  if (plan.issue?.task_state === "checklist_pending") return "Заявка в «Готово». Для завершения отметьте все пункты чек-листа.";
+  if (plan.issue?.status === "done") return "Заявка выполнена.";
+  if (plan.issue?.task_url) return "Заявка создана.";
+  if (plan.issue) return plan.status === "active" && plan.auto_tasks ? "Заявка ожидает отправки." : "Отправка заявки приостановлена.";
+  if (!plan.auto_tasks) return "Автоматическое создание заявок выключено.";
+  if (plan.status !== "active") return "Автоматическое создание заявок приостановлено.";
+  if (plan.automation_error) return "Заявка не создана. Исправьте указанную ошибку.";
+  return `Заявка будет создана ${maintenanceDate(plan.prepare_date)}. Если дата уже наступила, создание займёт около минуты.`;
+}

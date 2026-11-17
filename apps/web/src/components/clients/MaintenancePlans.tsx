@@ -5,7 +5,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Select } from "@/components/Select";
 import { api } from "@/lib/api";
 import type { ClientList, DirectoryUser, Equipment } from "@/lib/clients";
-import { INTERVALS, MAINTENANCE_DEPARTMENTS, MAINTENANCE_STATES, maintenanceDate, maintenanceToday, type MaintenancePlan, type MaintenanceHistory } from "@/lib/maintenance";
+import { INTERVALS, MAINTENANCE_DEPARTMENTS, MAINTENANCE_STATES, maintenanceDate, maintenanceToday, maintenancePreparationDate, maintenanceTaskStatus, type MaintenancePlan, type MaintenanceHistory } from "@/lib/maintenance";
 
 const BASE = "/api/v1/client-maintenance";
 const message = (e: unknown) => e instanceof Error ? e.message : "Не удалось сохранить. Повторите попытку.";
@@ -22,6 +22,13 @@ export function MaintenancePlans({ clientId, clientName, canCreate, onChanged }:
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const generation = useRef(0);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const addTrigger = useRef<HTMLButtonElement>(null);
+  function closePanel() {
+    const wasCreating = creating;
+    setCreating(false); setSelected(null);
+    requestAnimationFrame(() => (wasCreating ? addTrigger.current : opener.current)?.focus());
+  }
   const load = useCallback(async () => {
     const current = ++generation.current;
     setLoading(true);
@@ -52,23 +59,23 @@ export function MaintenancePlans({ clientId, clientName, canCreate, onChanged }:
         {value:"completed",label:"Выполненные"}, {value:"archived",label:"Архив"}, {value:"all",label:"Все работы"},
       ]} onChange={v => {setState(v);setOffset(0);setSelected(null);}} />
       <label className="clients-check"><input type="checkbox" checked={near} onChange={e => {setNear(e.target.checked);setOffset(0);setSelected(null);}} />Ближайшие 30 дней и просроченные</label>
-      {canCreate && !creating ? <button type="button" className="btn btn-primary clients-toolbar__new" onClick={() => {setCreating(true);setSelected(null);setNotice("");}}>Добавить работу</button> : null}
+      {canCreate && !creating ? <button type="button" ref={addTrigger} className="btn btn-primary clients-toolbar__new" onClick={e => {opener.current=e.currentTarget;setCreating(true);setSelected(null);setNotice("");}}>Добавить работу</button> : null}
     </div>
     <p role="status" className="muted maintenance-notice">{notice}</p>
-    {creating ? <PlanForm clientId={clientId} clientName={clientName} onCancel={() => setCreating(false)} onSaved={() => saved("Работа добавлена в расписание.")} /> : null}
+    {creating ? <PlanForm clientId={clientId} clientName={clientName} onCancel={closePanel} onSaved={() => saved("Работа добавлена в расписание.")} /> : null}
     {error ? <div role="alert"><p className="error">{error}</p><button className="btn btn-ghost" type="button" onClick={() => void load()}>Повторить загрузку</button></div> : null}
     {loading ? <p className="muted" role="status">Загрузка расписания…</p> : null}
     {!loading && data?.total === 0 ? <div className="clients-empty"><p>{state === "active" && !near ? "Плановых работ пока нет. Добавьте ТО или другую работу на определённую дату." : "Работ с такими условиями нет."}</p></div> : null}
     {!loading ? <ul className="maintenance-list">{data?.items.map(p => <li key={p.id} className="maintenance-row">
       <div className="maintenance-row__date"><time dateTime={p.next_date}>{maintenanceDate(p.next_date)}</time><span className={p.state === "overdue" ? "error" : "muted"}>{MAINTENANCE_STATES[p.state]}</span></div>
-      <div className="maintenance-row__work"><button className="maintenance-title" type="button" aria-expanded={selected === p.id} onClick={() => {setSelected(selected === p.id ? null : p.id);setCreating(false);setNotice("");}}>{p.title}</button>
+      <div className="maintenance-row__work"><button className="maintenance-title" type="button" aria-expanded={selected === p.id} onClick={e => {opener.current=e.currentTarget;setSelected(selected === p.id ? null : p.id);setCreating(false);setNotice("");}}>{p.title}</button>
         {!clientId ? <Link href={`/clients/${p.client_id}`}>{p.client_name}</Link> : null}
         {p.equipment_name ? <span className="muted">{p.equipment_name}</span> : null}
       </div>
       <div className="maintenance-row__owner"><span>{p.responsible_name || "Ответственный не назначен"}</span><span className="muted">{INTERVALS.find(i => Number(i.value) === p.interval_months)?.label}</span></div>
     </li>)}</ul> : null}
     {data && data.total > 25 ? <div className="clients-pager"><button className="btn btn-ghost" disabled={offset===0 || loading} onClick={() => {setOffset(Math.max(0,offset-25));setSelected(null);}}>Назад</button><span>{offset+1}–{Math.min(offset+25,data.total)} из {data.total}</span><button className="btn btn-ghost" disabled={offset+25>=data.total || loading} onClick={() => {setOffset(offset+25);setSelected(null);}}>Далее</button></div> : null}
-    {plan && !creating && !loading ? <PlanDetails key={`${plan.id}-${plan.version}`} plan={plan} onClose={() => setSelected(null)} onSaved={saved} /> : null}
+    {plan && !creating && !loading ? <PlanDetails key={`${plan.id}-${plan.version}`} plan={plan} onClose={closePanel} onSaved={saved} /> : null}
   </section>;
 }
 
@@ -95,9 +102,25 @@ function PlanForm({ plan, clientId, clientName, onCancel, onSaved }: {
   const [error, setError] = useState("");
   const [linksReady, setLinksReady] = useState(false);
   const [linksRetry, setLinksRetry] = useState(0);
+  const [eligibleUsers, setEligibleUsers] = useState<DirectoryUser[]>([]);
+  const [eligibleReady, setEligibleReady] = useState(false);
+  const [eligibleError, setEligibleError] = useState("");
   const titleRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const issued = !!plan?.issue && plan.issue.status !== "done" && (plan.issue.status !== "pending" || plan.issue.attempts > 0);
-  useEffect(() => {titleRef.current?.focus();}, []);
+  useEffect(() => {formRef.current?.querySelector<HTMLElement>("input:not(:disabled), button:not(:disabled), textarea:not(:disabled)")?.focus();}, []);
+  useEffect(() => {
+    if (!autoTasks || issued) return;
+    let alive = true;
+    setEligibleReady(false); setEligibleUsers([]); setEligibleError("");
+    api<DirectoryUser[]>(`${BASE}/responsibles?department=${department}`)
+      .then(list => {if (alive) {
+        setEligibleUsers(list); setEligibleReady(true);
+        setResponsible(current => list.some(u => u.id === current) ? current : "none");
+      }})
+      .catch(e => {if (alive) setEligibleError(message(e));});
+    return () => {alive=false;};
+  }, [autoTasks, department, issued, linksRetry]);
   useEffect(() => {
     let alive = true;
     setLinksReady(false);
@@ -127,7 +150,7 @@ function PlanForm({ plan, clientId, clientName, onCancel, onSaved }: {
       await onSaved();
     } catch(e) {setError(message(e));} finally {setBusy(false);}
   }
-  return <form className="clients-form" onSubmit={submit} onKeyDown={e => {if(e.key === "Escape" && !busy) {e.stopPropagation();onCancel();}}}>
+  return <form ref={formRef} className="clients-form" onSubmit={submit} onKeyDown={e => {if(e.key === "Escape" && !busy) {e.stopPropagation();onCancel();}}}>
     <h3>{plan ? "Изменить расписание" : "Новая плановая работа"}</h3>
     <fieldset disabled={busy} className="maintenance-fieldset"><div className="clients-form__grid">
       <label className="clients-field clients-field--wide">Работа<input ref={titleRef} disabled={issued} className="input" required maxLength={255} value={title} onChange={e => setTitle(e.target.value)} placeholder="Например, техническое обслуживание кассы" /></label>
@@ -137,20 +160,23 @@ function PlanForm({ plan, clientId, clientName, onCancel, onSaved }: {
         {clients && clients.total > 20 ? <small className="muted">Уточните название, чтобы найти нужного клиента.</small> : null}
       </div>}
       <label className="clients-field">Оборудование<Select disabled={issued} aria-label="Оборудование" value={equipmentId} options={[{value:"none",label:"Без привязки к оборудованию"}, ...equipment.filter(e => e.status !== "decommissioned" || e.id === plan?.equipment_id).map(e => ({value:e.id,label:`${e.name}${e.serial_number ? ` / ${e.serial_number}` : ""}`}))]} onChange={setEquipmentId} /></label>
-      <label className="clients-field">Ответственный<Select disabled={issued} aria-label="Ответственный" value={responsible} options={[{value:"none",label:"Не назначен"}, ...users.map(u => ({value:u.id,label:u.name}))]} onChange={setResponsible} /></label>
+      <label className="clients-field">{autoTasks ? "Ответственный (обязательно)" : "Ответственный"}<Select disabled={issued || (autoTasks && !eligibleReady)} aria-label={autoTasks ? "Ответственный (обязательно)" : "Ответственный"} value={responsible} options={[{value:"none",label:autoTasks ? "Выберите ответственного" : "Не назначен"}, ...(autoTasks && !issued ? eligibleUsers : users).map(u => ({value:u.id,label:u.name}))]} onChange={setResponsible} />
+        {autoTasks && !issued ? <small role="status" className="muted">{!eligibleReady ? "Проверяем доступ сотрудников к отделу…" : !eligibleUsers.length ? "В этом отделе нет доступных исполнителей. Выберите другой отдел или настройте доступ сотрудника." : responsible === "none" ? "Выберите исполнителя, чтобы сохранить расписание." : "Показаны сотрудники с правом работать с заявками выбранного отдела."}</small> : null}
+      </label>
       <label className="clients-field">Дата работы<input disabled={issued} className="input" type="date" required min="2000-01-01" max="2099-12-31" value={nextDate} onChange={e => setNextDate(e.target.value)} /></label>
       <label className="clients-field">Повторение<Select disabled={issued} aria-label="Повторение" value={interval} options={INTERVALS} onChange={setInterval} /></label>
-      <label className="clients-field">Начать подготовку за сколько дней<input className="input" type="number" required min={0} max={90} value={prepare} onChange={e => setPrepare(e.target.value)} /><small className="muted">При автовыпуске в этот день появится заявка в задачах.</small></label>
+      <label className="clients-field">{autoTasks ? "Создать заявку за" : "Начать подготовку за"}<input className="input" type="number" required min={0} max={90} value={prepare} onChange={e => setPrepare(e.target.value)} /><small className="muted">Дней до работы. {issued ? "Применяется к следующей работе." : `${autoTasks ? "Дата создания заявки" : "Дата начала подготовки"}: ${maintenancePreparationDate(nextDate, Number(prepare)) || "укажите дату работы"}.`}</small></label>
       <label className="clients-check clients-field--wide"><input type="checkbox" checked={autoTasks} onChange={e => setAutoTasks(e.target.checked)} />Создавать заявки автоматически</label>
       {autoTasks ? <label className="clients-field">Отдел для заявки<Select disabled={issued} aria-label="Отдел для заявки" value={department} options={MAINTENANCE_DEPARTMENTS} onChange={setDepartment} /><small className="muted">Выберите ответственного с доступом к этому отделу.</small></label> : null}
-      {issued ? <p className="muted clients-field--wide">Заявка уже готовится или выпущена. До её завершения можно изменить подготовку, выключить автовыпуск или поставить расписание на паузу.</p> : null}
+      {issued ? <p className="muted clients-field--wide">{plan?.issue?.task_url ? "Заявка создана." : "Заявка отправляется. Ждём подтверждения."} До её завершения можно изменить срок подготовки, выключить автоматическое создание следующих заявок или поставить расписание на паузу.</p> : null}
       {plan ? <label className="clients-field">Состояние<Select aria-label="Состояние" value={status} options={[{value:"active",label:"Активно"},{value:"paused",label:"На паузе"}, ...(!issued ? [{value:"archived",label:"В архиве"}] : [])]} onChange={setStatus} /></label> : null}
       <label className="clients-field clients-field--wide">Чек-лист<textarea disabled={issued} className="input" rows={4} value={checklist} onChange={e => setChecklist(e.target.value)} placeholder="Каждый пункт с новой строки" /><small className="muted">До 50 пунктов, до 255 символов в каждом.</small></label>
       <label className="clients-field clients-field--wide">Примечание<textarea disabled={issued} className="input" rows={2} maxLength={5000} value={note} onChange={e => setNote(e.target.value)} /></label>
     </div></fieldset>
     {error ? <p role="alert" className="error">{error}</p> : null}
+    {eligibleError ? <div role="alert"><p className="error">{eligibleError}</p><button type="button" className="btn btn-ghost" onClick={() => setLinksRetry(n => n+1)}>Повторить проверку исполнителей</button></div> : null}
     {!linksReady && error ? <button className="btn btn-ghost" type="button" onClick={() => {setError("");setLinksRetry(n => n+1);}}>Повторить загрузку данных</button> : null}
-    <div className="clients-form__actions"><button type="submit" className="btn btn-primary" disabled={busy || !client || !title.trim() || !linksReady || (autoTasks && responsible === "none")}>{busy ? "Сохранение…" : "Сохранить расписание"}</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={onCancel}>Отмена</button></div>
+    <div className="clients-form__actions"><button type="submit" className="btn btn-primary" disabled={busy || !client || !title.trim() || !linksReady || (autoTasks && !issued && (!eligibleReady || responsible === "none"))}>{busy ? "Сохранение…" : "Сохранить расписание"}</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={onCancel}>Отмена</button></div>
   </form>;
 }
 
@@ -161,6 +187,12 @@ function PlanDetails({plan, onClose, onSaved}: {plan:MaintenancePlan; onClose:()
   const [error,setError] = useState("");
   const [loading,setLoading] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  const editTrigger = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (!editing && wasEditing.current) editTrigger.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   useEffect(() => {panel.current?.focus();}, []);
   async function loadHistory(more=false) {
     setLoading(true);setError("");
@@ -177,13 +209,13 @@ function PlanDetails({plan, onClose, onSaved}: {plan:MaintenancePlan; onClose:()
     {plan.equipment_name ? <p>{plan.equipment_name}</p> : null}
     {plan.note ? <p className="maintenance-note">{plan.note}</p> : null}
     {plan.checklist.length && !completing ? <ul>{plan.checklist.map((c,i)=><li key={i}>{c}</li>)}</ul> : null}
-    {plan.status === "active" ? <p className="muted">Подготовка с {maintenanceDate(plan.prepare_date)}. {plan.auto_tasks ? "Заявка появится автоматически. Ответственный и автор расписания получат уведомления в Office." : "Автоматическое создание заявок выключено."}</p> : null}
+    <p className="muted">{maintenanceTaskStatus(plan)}</p>
     {plan.auto_tasks ? <p>Отдел: {MAINTENANCE_DEPARTMENTS.find(d => d.value === plan.department)?.label}.</p> : null}
     {plan.issue?.task_url && plan.issue.task_state !== "missing" ? <p><Link href={plan.issue.task_url}>Открыть заявку</Link>{plan.issue.task_state === "checklist_pending" ? ". Для завершения отметьте весь исходный чек-лист в заявке." : null}</p> : plan.issue && plan.issue.task_state !== "missing" ? <p className="muted">Заявка ожидает отправки.</p> : null}
     {plan.automation_error ? <p role="alert" className="error">{plan.automation_error}</p> : null}
     <div className="clients-form__actions maintenance-actions">
       {plan.can_edit && plan.status === "active" && (!plan.issue || plan.issue.task_state === "missing") && !completing ? <button className="btn btn-primary" onClick={() => setCompleting(true)}>Зафиксировать выполнение</button> : null}
-      {plan.can_edit && plan.status !== "completed" && !completing ? <button className="btn btn-ghost" onClick={() => setEditing(true)}>Изменить расписание</button> : null}
+      {plan.can_edit && plan.status !== "completed" && !completing ? <button ref={editTrigger} className="btn btn-ghost" onClick={() => setEditing(true)}>Изменить расписание</button> : null}
       <button className="btn btn-ghost" disabled={loading} onClick={() => void loadHistory()}>История выполнений</button>
     </div>
     {completing ? <CompleteForm plan={plan} onCancel={() => setCompleting(false)} onSaved={onSaved} /> : null}

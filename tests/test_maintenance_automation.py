@@ -16,6 +16,22 @@ from app.services import maintenance, maintenance_worker as worker
 
 
 class AutomationTests(ClientsCase):
+    async def test_responsibles_are_scoped_to_department_and_live_membership(self):
+        r = await self.w.call("anna", "GET", "/client-maintenance/responsibles?department=engineering")
+        self.assertEqual(r.status_code, 200, r.text)
+        ids = {person["id"] for person in r.json()}
+        self.assertIn(self.w.users["eugene"].id, ids)
+        self.assertNotIn(self.w.users["anna"].id, ids)
+        async with self.w.sessions() as db:
+            member = (await db.execute(select(OrganizationMembership).where(
+                OrganizationMembership.user_id == self.w.users["eugene"].id))).scalar_one()
+            member.status = "suspended"
+            await db.commit()
+        r = await self.w.call("anna", "GET", "/client-maintenance/responsibles?department=engineering")
+        self.assertNotIn(self.w.users["eugene"].id, {p["id"] for p in r.json()})
+        denied = await self.w.call("eugene", "GET", "/client-maintenance/responsibles?department=engineering")
+        self.assertEqual(denied.status_code, 403)
+
     async def asyncSetUp(self):
         await super().asyncSetUp()
         # Fixture has no billing subsystem; membership, workspace, client ACL and SQL are real.

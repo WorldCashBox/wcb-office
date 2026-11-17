@@ -12,12 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import get_current_user, require_modules
-from app.models import Client, ClientEquipment, ClientMaintenanceCompletion as Completion
+from app.models import Client, ClientEquipment, Organization, OrganizationMembership, ClientMaintenanceCompletion as Completion
 from app.models import ClientMaintenancePlan as Plan, User
 from app.models import ClientMaintenanceIssue as Issue
 from app.routers.clients import _access, _equipment_or_404, _log, _member_or_422, _names
 from app.services import audit
-from app.services.maintenance import validate_automation
+from app.services.maintenance import validate_automation, task_member
 from app.services.clients import access as acl
 
 router = APIRouter(prefix="/client-maintenance", tags=["client-maintenance"],
@@ -149,6 +149,25 @@ def issue_out(issue):
 async def open_issue(db, p):
     return (await db.execute(select(Issue).where(Issue.plan_id == p.id, Issue.scheduled_date == p.next_date,
         Issue.status != "done"))).scalar_one_or_none()
+
+
+@router.get("/responsibles")
+async def eligible_responsibles(department: Literal["engineering", "managers", "development", "marketing"],
+                               access: acl.ClientAccess = Depends(_access), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(User).join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .where(Organization.slug == access.org_id, Organization.status == "active", User.deleted_at.is_(None),
+               OrganizationMembership.status == "active").order_by(User.name))).scalars().all()
+    result = []
+    for person in rows:
+        try:
+            await task_member(db, access.org_id, person.id, department)
+        except HTTPException as exc:
+            if exc.status_code != 422:
+                raise
+            continue
+        result.append({"id": person.id, "name": person.name, "email": person.email})
+    return result
 
 
 @router.get("")
