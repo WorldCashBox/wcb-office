@@ -1,4 +1,4 @@
-"""Manual maintenance schedules. Task generation is deliberately a separate next slice."""
+"""Maintenance schedules and their immutable history."""
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
@@ -14,8 +14,10 @@ from app.database import get_db
 from app.dependencies import get_current_user, require_modules
 from app.models import Client, ClientEquipment, ClientMaintenanceCompletion as Completion
 from app.models import ClientMaintenancePlan as Plan, User
+from app.models import ClientMaintenanceIssue as Issue
 from app.routers.clients import _access, _equipment_or_404, _log, _member_or_422, _names
 from app.services import audit
+from app.services.maintenance import validate_automation
 from app.services.clients import access as acl
 
 router = APIRouter(prefix="/client-maintenance", tags=["client-maintenance"],
@@ -44,6 +46,8 @@ class PlanInput(BaseModel):
     responsible_id: str | None = None
     checklist: list[str] = Field(default_factory=list, max_length=50)
     note: str = Field(default="", max_length=5000)
+    auto_tasks: bool = False
+    department: Literal["engineering", "managers", "development", "marketing"] | None = None
 
     @field_validator("client_id", "equipment_id", "responsible_id")
     @classmethod
@@ -89,7 +93,10 @@ async def commit(db):
 
 
 async def get_plan(db, access, plan_id, need="read"):
-    p = (await db.execute(select(Plan).where(Plan.id == str(plan_id), Plan.org_id == access.org_id))).scalar_one_or_none()
+    q = select(Plan).where(Plan.id == str(plan_id), Plan.org_id == access.org_id)
+    if need == "write":
+        q = q.with_for_update()
+    p = (await db.execute(q)).scalar_one_or_none()
     if p is None:
         raise HTTPException(404, "Работа не найдена")
     c = await acl.get_client(db, access, p.client_id, need)
@@ -106,6 +113,10 @@ async def validate_links(db, access, client, payload):
 
 
 async def serialize(db, access, rows):
+    ids = [p.id for p, c in rows]
+    issues = (await db.execute(select(Issue).join(Plan, Plan.id == Issue.plan_id).where(
+        Issue.plan_id.in_(ids), Issue.org_id == access.org_id, Issue.scheduled_date == Plan.next_date))).scalars().all() if ids else []
+    by_date = {(i.plan_id, i.scheduled_date): i for i in issues}
     names = await _names(db, {p.responsible_id for p, c in rows})
     equipment_ids = {p.equipment_id for p, c in rows if p.equipment_id}
     equipment = (await db.execute(select(ClientEquipment).where(
@@ -119,12 +130,25 @@ async def serialize(db, access, rows):
             state = "overdue" if p.next_date < today() else "prepare" if p.next_date - timedelta(days=p.prepare_days) <= today() else "scheduled"
         result.append({**{k: getattr(p, k) for k in (
             "id", "client_id", "equipment_id", "title", "next_date", "interval_months", "prepare_days",
-            "responsible_id", "checklist", "note", "status", "version")},
+            "responsible_id", "checklist", "note", "status", "version", "auto_tasks", "department", "automation_error")},
             "client_name": c.name, "equipment_name": eq.get(p.equipment_id, ""),
             "responsible_name": names.get(p.responsible_id, ""), "state": state,
             "prepare_date": p.next_date - timedelta(days=p.prepare_days),
+            "issue": issue_out(by_date.get((p.id, p.next_date))),
             "can_edit": access.allows(owner_id=c.owner_id, grant=grant, need="write")})
     return result
+
+
+def issue_out(issue):
+    if issue is None:
+        return None
+    return {"status": issue.status, "task_state": issue.task_state, "error": issue.error, "attempts": issue.attempts,
+            "task_url": f"/tasks?card={issue.task_id}&department={issue.payload['department']}" if issue.task_id else None}
+
+
+async def open_issue(db, p):
+    return (await db.execute(select(Issue).where(Issue.plan_id == p.id, Issue.scheduled_date == p.next_date,
+        Issue.status != "done"))).scalar_one_or_none()
 
 
 @router.get("")
@@ -151,7 +175,10 @@ async def create_plan(payload: PlanInput, access: acl.ClientAccess = Depends(_ac
                       db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     c = await acl.get_client(db, access, payload.client_id, "write")
     await validate_links(db, access, c, payload)
+    await validate_automation(db, access, payload, user)
     p = Plan(**payload.model_dump(), org_id=access.org_id, anchor_day=payload.next_date.day, created_by=user.id)
+    if payload.auto_tasks:
+        p.automation_by = user.id
     db.add(p)
     await db.flush()
     await _log(db, c, user, f"Запланирована работа: {p.title}", {"maintenance_plan_id": p.id})
@@ -175,9 +202,22 @@ async def edit_plan(plan_id: UUID, payload: PlanEdit, access: acl.ClientAccess =
     if payload.client_id != p.client_id:
         raise HTTPException(422, "Клиента работы нельзя изменить")
     await validate_links(db, access, c, payload)
+    issue = await open_issue(db, p)
+    if issue and issue.status == "pending" and issue.attempts == 0:
+        await db.delete(issue)  # No HTTP delivery was attempted; the edited plan gets a fresh outbox.
+        issue = None
+    if issue:
+        frozen = ("title", "next_date", "equipment_id", "responsible_id", "department", "checklist", "note", "interval_months")
+        if payload.status == "archived" or any(getattr(payload, k) != getattr(p, k) for k in frozen):
+            raise HTTPException(409, "Заявка уже готовится или выпущена. Завершите её в задачах; расписание можно поставить на паузу.")
+    if not issue:
+        await validate_automation(db, access, payload, user)
     if p.status == "completed":
         raise HTTPException(409, "Работа завершена. Создайте новое расписание.")
     values = payload.model_dump(exclude={"version"})
+    values["automation_error"] = None
+    if payload.auto_tasks and not issue:
+        values["automation_by"] = user.id
     if p.next_date != payload.next_date:
         recorded = (await db.execute(select(Completion.id).where(
             Completion.plan_id == p.id, Completion.scheduled_date == payload.next_date))).first()
@@ -208,6 +248,11 @@ async def history(plan_id: UUID, limit: int = Query(50, ge=1, le=100), offset: i
 async def complete(plan_id: UUID, payload: CompleteInput, access: acl.ClientAccess = Depends(_access),
                    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     p, c = await get_plan(db, access, plan_id, "write")
+    issue = await open_issue(db, p)
+    if issue and issue.task_state != "missing":
+        raise HTTPException(409, "Для этой даты уже готовится заявка. Зафиксируйте выполнение в задачах.")
+    if issue and not payload.note.strip():
+        raise HTTPException(422, "Укажите результат и причину ручного завершения удалённой заявки")
     if p.version != payload.version or p.next_date != payload.scheduled_date or p.status != "active":
         raise HTTPException(409, "Расписание изменилось. Обновите список.")
     if payload.completed_date > today() or payload.completed_date.year < 2000:
@@ -223,6 +268,10 @@ async def complete(plan_id: UUID, payload: CompleteInput, access: acl.ClientAcce
         values = {"status": "completed"}
     # CAS and history are committed together: retries and concurrent completions cannot advance twice.
     await change(db, p, payload.version, values)
+    if issue:
+        issue.status = "done"
+        issue.error = None
+        await db.execute(update(Plan).where(Plan.id == p.id).values(automation_error=None))
     current = (await serialize(db, access, [(p, c)]))[0]
     snapshot = {k: current[k] for k in ("title", "equipment_name", "responsible_name", "checklist")}
     db.add(Completion(org_id=access.org_id, plan_id=p.id, scheduled_date=p.next_date,

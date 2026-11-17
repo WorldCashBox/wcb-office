@@ -30,6 +30,7 @@ type SelectProps = {
   "aria-label"?: string;
   placeholder?: string;
   className?: string;
+  disabled?: boolean;
   /** Fire onChange then keep showing placeholder (add-menus). */
   clearAfterSelect?: boolean;
 };
@@ -44,6 +45,7 @@ export function Select({
   placeholder = "Выбрать…",
   className,
   clearAfterSelect = false,
+  disabled = false,
 }: SelectProps) {
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -115,6 +117,7 @@ export function Select({
   }, [open]);
 
   function commit(next: string) {
+    if (disabled) return;
     onChange(next);
     setOpen(false);
     triggerRef.current?.focus();
@@ -178,6 +181,7 @@ export function Select({
   return (
     <div ref={rootRef} className={cn("ui-select", className)}>
       <button
+        disabled={disabled}
         ref={triggerRef}
         type="button"
         className={cn("ui-select__trigger", open && "is-open")}
@@ -207,7 +211,7 @@ export function Select({
         </span>
       </button>
 
-      {mounted && open && pos
+      {mounted && open && pos && !disabled
         ? createPortal(
             <ul
               ref={menuRef}

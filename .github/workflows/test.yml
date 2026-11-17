@@ -34,7 +34,7 @@ jobs:
 
       - name: Clients and maintenance contracts
         run: |
-          python -m unittest tests.test_clients tests.test_client_maintenance -v
+          python -m unittest tests.test_clients tests.test_client_maintenance tests.test_maintenance_automation -v
 
       - name: Migration unit tests (no DB)
         run: |

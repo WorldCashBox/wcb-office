@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 import { hasModule } from "@/lib/org-gates";
-import { tasksFetch } from "@/lib/tasks/api";
+import { DEPARTMENT_STORAGE_KEY, tasksFetch } from "@/lib/tasks/api";
 import type { BoardData, Assignee } from "@/lib/tasks/types";
 import { normalizeCardKind, normalizeMeetingStatus, normalizePriority, sessionFromOfficeUser } from "@/lib/tasks/utils";
 import { BoardProvider } from "@/components/board/BoardProvider";
@@ -58,6 +58,7 @@ export default function TasksPageInner() {
   const search = useSearchParams();
   const deepCardId = search.get("card");
   const deepProjectId = search.get("project");
+  const deepDepartment = search.get("department");
   const [user, setUser] = useState<User | null>(null);
   const [board, setBoard] = useState<BoardData | null>(null);
   const [error, setError] = useState("");
@@ -73,6 +74,11 @@ export default function TasksPageInner() {
 
     (async () => {
       try {
+        // A task link may arrive from a maintenance notification in another department.
+        // Only leadership can select this scope; the signed proxy enforces that rule.
+        if (deepCardId && deepDepartment && ["engineering", "managers", "development", "marketing"].includes(deepDepartment)) {
+          window.sessionStorage.setItem(DEPARTMENT_STORAGE_KEY, deepDepartment);
+        }
         const me = await api<User>("/api/v1/auth/me");
         setUser(me);
         if (!hasModule(me, "board")) {

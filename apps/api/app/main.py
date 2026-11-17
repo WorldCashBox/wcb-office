@@ -58,8 +58,15 @@ async def lifespan(app: FastAPI):
     from app.services import notify_outbox
 
     outbox = asyncio.create_task(notify_outbox.run_forever())
-    yield
-    outbox.cancel()
+    from app.services import maintenance_worker
+    maintenance = asyncio.create_task(maintenance_worker.run_forever()) if settings.maintenance_worker_enabled else None
+    try:
+        yield
+    finally:
+        tasks = [outbox, *([maintenance] if maintenance else [])]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 _docs = None if settings.is_production else "/docs"
@@ -116,6 +123,28 @@ app.include_router(platform_entitlements.platform_router, prefix="/api/v1")
 @app.get("/api/v1/health")
 async def health() -> dict:
     return {"ok": True, "service": "office"}
+
+
+@app.get("/api/v1/maintenance-health")
+async def maintenance_health():
+    """Monitor the DB heartbeat, not the liveness of an HTTP process alone."""
+    from datetime import UTC, datetime, timedelta
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import select
+    from app.database import SessionLocal
+    from app.models import OrgSetting
+    from app.services.maintenance_worker import HEARTBEAT
+    if not settings.maintenance_worker_enabled:
+        return JSONResponse({"ok": False, "status": "disabled"}, status_code=503)
+    async with SessionLocal() as db:
+        row = (await db.execute(select(OrgSetting).where(OrgSetting.org_id == "platform", OrgSetting.key == HEARTBEAT))).scalar_one_or_none()
+        value = row.value if row else {}
+    try:
+        fresh = datetime.fromisoformat(value["at"]) > datetime.now(UTC) - timedelta(minutes=5)
+    except (KeyError, ValueError):
+        fresh = False
+    ok = fresh and value.get("errors") == 0
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
 
 
 @app.get("/api/v1/.well-known/jwks.json")

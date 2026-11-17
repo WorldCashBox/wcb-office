@@ -5,7 +5,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Select } from "@/components/Select";
 import { api } from "@/lib/api";
 import type { ClientList, DirectoryUser, Equipment } from "@/lib/clients";
-import { INTERVALS, MAINTENANCE_STATES, maintenanceDate, maintenanceToday, type MaintenancePlan, type MaintenanceHistory } from "@/lib/maintenance";
+import { INTERVALS, MAINTENANCE_DEPARTMENTS, MAINTENANCE_STATES, maintenanceDate, maintenanceToday, type MaintenancePlan, type MaintenanceHistory } from "@/lib/maintenance";
 
 const BASE = "/api/v1/client-maintenance";
 const message = (e: unknown) => e instanceof Error ? e.message : "Не удалось сохранить. Повторите попытку.";
@@ -89,11 +89,14 @@ function PlanForm({ plan, clientId, clientName, onCancel, onSaved }: {
   const [checklist, setChecklist] = useState(plan?.checklist.join("\n") || "");
   const [note, setNote] = useState(plan?.note || "");
   const [status, setStatus] = useState(plan?.status || "active");
+  const [autoTasks, setAutoTasks] = useState(plan?.auto_tasks || false);
+  const [department, setDepartment] = useState(plan?.department || "engineering");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [linksReady, setLinksReady] = useState(false);
   const [linksRetry, setLinksRetry] = useState(0);
   const titleRef = useRef<HTMLInputElement>(null);
+  const issued = !!plan?.issue && plan.issue.status !== "done" && (plan.issue.status !== "pending" || plan.issue.attempts > 0);
   useEffect(() => {titleRef.current?.focus();}, []);
   useEffect(() => {
     let alive = true;
@@ -118,7 +121,7 @@ function PlanForm({ plan, clientId, clientName, onCancel, onSaved }: {
       await api(plan ? `${BASE}/${plan.id}` : BASE, {method: plan ? "PUT" : "POST", body:JSON.stringify({
         client_id:client, title, next_date:nextDate, interval_months:Number(interval), prepare_days:Number(prepare),
         equipment_id: equipmentId === "none" ? null : equipmentId, responsible_id:responsible === "none" ? null : responsible,
-        checklist:checklist.split("\n").map(s => s.trim()).filter(Boolean), note,
+        checklist:checklist.split("\n").map(s => s.trim()).filter(Boolean), note, auto_tasks:autoTasks, department:autoTasks ? department : plan?.department || null,
         ...(plan ? {version:plan.version,status} : {}),
       })});
       await onSaved();
@@ -127,24 +130,27 @@ function PlanForm({ plan, clientId, clientName, onCancel, onSaved }: {
   return <form className="clients-form" onSubmit={submit} onKeyDown={e => {if(e.key === "Escape" && !busy) {e.stopPropagation();onCancel();}}}>
     <h3>{plan ? "Изменить расписание" : "Новая плановая работа"}</h3>
     <fieldset disabled={busy} className="maintenance-fieldset"><div className="clients-form__grid">
-      <label className="clients-field clients-field--wide">Работа<input ref={titleRef} className="input" required maxLength={255} value={title} onChange={e => setTitle(e.target.value)} placeholder="Например, техническое обслуживание кассы" /></label>
+      <label className="clients-field clients-field--wide">Работа<input ref={titleRef} disabled={issued} className="input" required maxLength={255} value={title} onChange={e => setTitle(e.target.value)} placeholder="Например, техническое обслуживание кассы" /></label>
       {clientId || plan ? <div className="clients-field">Клиент<p>{plan?.client_name || clientName}</p></div> : <div className="clients-field clients-field--wide">
         <label>Поиск клиента<input className="input" type="search" value={query} onChange={e => {setQuery(e.target.value);setClient("");setEquipmentId("none");}} /></label>
         <Select aria-label="Клиент" value={client || "none"} options={[{value:"none",label:"Выберите клиента"}, ...(clients?.items || []).map(c => ({value:c.id,label:c.name}))]} onChange={v => {setClient(v === "none" ? "" : v);setEquipmentId("none");}} />
         {clients && clients.total > 20 ? <small className="muted">Уточните название, чтобы найти нужного клиента.</small> : null}
       </div>}
-      <label className="clients-field">Оборудование<Select aria-label="Оборудование" value={equipmentId} options={[{value:"none",label:"Без привязки к оборудованию"}, ...equipment.filter(e => e.status !== "decommissioned" || e.id === plan?.equipment_id).map(e => ({value:e.id,label:`${e.name}${e.serial_number ? ` / ${e.serial_number}` : ""}`}))]} onChange={setEquipmentId} /></label>
-      <label className="clients-field">Ответственный<Select aria-label="Ответственный" value={responsible} options={[{value:"none",label:"Не назначен"}, ...users.map(u => ({value:u.id,label:u.name}))]} onChange={setResponsible} /></label>
-      <label className="clients-field">Дата работы<input className="input" type="date" required min="2000-01-01" max="2099-12-31" value={nextDate} onChange={e => setNextDate(e.target.value)} /></label>
-      <label className="clients-field">Повторение<Select aria-label="Повторение" value={interval} options={INTERVALS} onChange={setInterval} /></label>
-      <label className="clients-field">Начать подготовку за сколько дней<input className="input" type="number" required min={0} max={90} value={prepare} onChange={e => setPrepare(e.target.value)} /><small className="muted">В этот день работа получит пометку «Пора подготовиться».</small></label>
-      {plan ? <label className="clients-field">Состояние<Select aria-label="Состояние" value={status} options={[{value:"active",label:"Активно"},{value:"paused",label:"На паузе"},{value:"archived",label:"В архиве"}]} onChange={setStatus} /></label> : null}
-      <label className="clients-field clients-field--wide">Чек-лист<textarea className="input" rows={4} value={checklist} onChange={e => setChecklist(e.target.value)} placeholder="Каждый пункт с новой строки" /><small className="muted">До 50 пунктов, до 255 символов в каждом.</small></label>
-      <label className="clients-field clients-field--wide">Примечание<textarea className="input" rows={2} maxLength={5000} value={note} onChange={e => setNote(e.target.value)} /></label>
+      <label className="clients-field">Оборудование<Select disabled={issued} aria-label="Оборудование" value={equipmentId} options={[{value:"none",label:"Без привязки к оборудованию"}, ...equipment.filter(e => e.status !== "decommissioned" || e.id === plan?.equipment_id).map(e => ({value:e.id,label:`${e.name}${e.serial_number ? ` / ${e.serial_number}` : ""}`}))]} onChange={setEquipmentId} /></label>
+      <label className="clients-field">Ответственный<Select disabled={issued} aria-label="Ответственный" value={responsible} options={[{value:"none",label:"Не назначен"}, ...users.map(u => ({value:u.id,label:u.name}))]} onChange={setResponsible} /></label>
+      <label className="clients-field">Дата работы<input disabled={issued} className="input" type="date" required min="2000-01-01" max="2099-12-31" value={nextDate} onChange={e => setNextDate(e.target.value)} /></label>
+      <label className="clients-field">Повторение<Select disabled={issued} aria-label="Повторение" value={interval} options={INTERVALS} onChange={setInterval} /></label>
+      <label className="clients-field">Начать подготовку за сколько дней<input className="input" type="number" required min={0} max={90} value={prepare} onChange={e => setPrepare(e.target.value)} /><small className="muted">При автовыпуске в этот день появится заявка в задачах.</small></label>
+      <label className="clients-check clients-field--wide"><input type="checkbox" checked={autoTasks} onChange={e => setAutoTasks(e.target.checked)} />Создавать заявки автоматически</label>
+      {autoTasks ? <label className="clients-field">Отдел для заявки<Select disabled={issued} aria-label="Отдел для заявки" value={department} options={MAINTENANCE_DEPARTMENTS} onChange={setDepartment} /><small className="muted">Выберите ответственного с доступом к этому отделу.</small></label> : null}
+      {issued ? <p className="muted clients-field--wide">Заявка уже готовится или выпущена. До её завершения можно изменить подготовку, выключить автовыпуск или поставить расписание на паузу.</p> : null}
+      {plan ? <label className="clients-field">Состояние<Select aria-label="Состояние" value={status} options={[{value:"active",label:"Активно"},{value:"paused",label:"На паузе"}, ...(!issued ? [{value:"archived",label:"В архиве"}] : [])]} onChange={setStatus} /></label> : null}
+      <label className="clients-field clients-field--wide">Чек-лист<textarea disabled={issued} className="input" rows={4} value={checklist} onChange={e => setChecklist(e.target.value)} placeholder="Каждый пункт с новой строки" /><small className="muted">До 50 пунктов, до 255 символов в каждом.</small></label>
+      <label className="clients-field clients-field--wide">Примечание<textarea disabled={issued} className="input" rows={2} maxLength={5000} value={note} onChange={e => setNote(e.target.value)} /></label>
     </div></fieldset>
     {error ? <p role="alert" className="error">{error}</p> : null}
     {!linksReady && error ? <button className="btn btn-ghost" type="button" onClick={() => {setError("");setLinksRetry(n => n+1);}}>Повторить загрузку данных</button> : null}
-    <div className="clients-form__actions"><button type="submit" className="btn btn-primary" disabled={busy || !client || !title.trim() || !linksReady}>{busy ? "Сохранение…" : "Сохранить расписание"}</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={onCancel}>Отмена</button></div>
+    <div className="clients-form__actions"><button type="submit" className="btn btn-primary" disabled={busy || !client || !title.trim() || !linksReady || (autoTasks && responsible === "none")}>{busy ? "Сохранение…" : "Сохранить расписание"}</button><button className="btn btn-ghost" type="button" disabled={busy} onClick={onCancel}>Отмена</button></div>
   </form>;
 }
 
@@ -171,9 +177,12 @@ function PlanDetails({plan, onClose, onSaved}: {plan:MaintenancePlan; onClose:()
     {plan.equipment_name ? <p>{plan.equipment_name}</p> : null}
     {plan.note ? <p className="maintenance-note">{plan.note}</p> : null}
     {plan.checklist.length && !completing ? <ul>{plan.checklist.map((c,i)=><li key={i}>{c}</li>)}</ul> : null}
-    {plan.status === "active" ? <p className="muted">Подготовка с {maintenanceDate(plan.prepare_date)}. Уведомления и заявки автоматически пока не создаются.</p> : null}
+    {plan.status === "active" ? <p className="muted">Подготовка с {maintenanceDate(plan.prepare_date)}. {plan.auto_tasks ? "Заявка появится автоматически. Ответственный и автор расписания получат уведомления в Office." : "Автоматическое создание заявок выключено."}</p> : null}
+    {plan.auto_tasks ? <p>Отдел: {MAINTENANCE_DEPARTMENTS.find(d => d.value === plan.department)?.label}.</p> : null}
+    {plan.issue?.task_url && plan.issue.task_state !== "missing" ? <p><Link href={plan.issue.task_url}>Открыть заявку</Link>{plan.issue.task_state === "checklist_pending" ? ". Для завершения отметьте весь исходный чек-лист в заявке." : null}</p> : plan.issue && plan.issue.task_state !== "missing" ? <p className="muted">Заявка ожидает отправки.</p> : null}
+    {plan.automation_error ? <p role="alert" className="error">{plan.automation_error}</p> : null}
     <div className="clients-form__actions maintenance-actions">
-      {plan.can_edit && plan.status === "active" && !completing ? <button className="btn btn-primary" onClick={() => setCompleting(true)}>Зафиксировать выполнение</button> : null}
+      {plan.can_edit && plan.status === "active" && (!plan.issue || plan.issue.task_state === "missing") && !completing ? <button className="btn btn-primary" onClick={() => setCompleting(true)}>Зафиксировать выполнение</button> : null}
       {plan.can_edit && plan.status !== "completed" && !completing ? <button className="btn btn-ghost" onClick={() => setEditing(true)}>Изменить расписание</button> : null}
       <button className="btn btn-ghost" disabled={loading} onClick={() => void loadHistory()}>История выполнений</button>
     </div>
@@ -181,7 +190,8 @@ function PlanDetails({plan, onClose, onSaved}: {plan:MaintenancePlan; onClose:()
     {error ? <p className="error" role="alert">{error}</p> : null}
     {history ? <section aria-label="История выполнений"><h4>История выполнений</h4>{!history.total ? <p className="muted">Выполнения ещё не зафиксированы.</p> : null}<ol className="maintenance-history">{history.items.map(h=><li key={h.id}>
       <strong>{maintenanceDate(h.completed_date)}. {h.snapshot.title}</strong>
-      <p className="muted">Плановая дата: {maintenanceDate(h.scheduled_date)}. Зафиксировал: {h.recorded_by_name}.</p>
+      <p className="muted">Плановая дата: {maintenanceDate(h.scheduled_date)}. {h.snapshot.source === "tasks" ? `Из заявки Tasks. Завершил: ${h.snapshot.completed_by_name || "Система"}.` : `Зафиксировал: ${h.recorded_by_name}.`}</p>
+      {h.snapshot.task_id ? <Link href={`/tasks?card=${h.snapshot.task_id}&department=${h.snapshot.department}`}>Заявка на выполнение</Link> : null}
       {h.snapshot.responsible_name ? <p>Ответственный: {h.snapshot.responsible_name}</p> : null}
       {h.snapshot.equipment_name ? <p>{h.snapshot.equipment_name}</p> : null}
       {h.snapshot.checklist.length ? <ul>{h.snapshot.checklist.map((s,i)=><li key={i}>{s}</li>)}</ul> : null}

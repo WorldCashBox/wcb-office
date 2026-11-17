@@ -1134,6 +1134,10 @@ class ClientMaintenancePlan(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    auto_tasks: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    department: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    automation_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    automation_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -1149,4 +1153,25 @@ class ClientMaintenanceCompletion(Base):
     recorded_by: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
     snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClientMaintenanceIssue(Base):
+    """Durable outbox + receipt, one per scheduled occurrence."""
+    __tablename__ = "client_maintenance_issues"
+    __table_args__ = (UniqueConstraint("plan_id", "scheduled_date", name="uq_maintenance_issue_date"),)
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    plan_id: Mapped[str] = mapped_column(ForeignKey("client_maintenance_plans.id"), nullable=False, index=True)
+    scheduled_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # pending | issued | done; failures keep their state and retry the same frozen payload.
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    task_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    task_state: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    notices: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

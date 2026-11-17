@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     office_jwt_secret: str = "change-me-office-jwt-shared-with-hub-tasks"
     encryption_key: str = ""
 
-    database_url: str = "postgresql+asyncpg://office:office@localhost:5433/wcb_office"
+    database_url: str = "postgresql+asyncpg://office:office@localhost:5433/wcb_office"  # secret-scan:allow disposable local development credentials
 
     cookie_domain: str = ""
     cookie_secure: bool = False
@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     tasks_events_secret: str = ""
     # Tasks service: confirms a task-to-client link for the engineer view.
     tasks_api_url: str = "https://tasks.worldcashbox.ru"
+    maintenance_worker_enabled: bool = False
     hub_events_secret: str = ""
     # Server monitoring (wcb-alert deliverer) -> POST /infra/events|report. Empty = intake off.
     infra_events_secret: str = ""

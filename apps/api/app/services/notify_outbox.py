@@ -6,7 +6,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.config import settings
 from app.database import SessionLocal
@@ -32,7 +32,7 @@ async def resend_outbox() -> int:
                 .join(User, User.id == Notification.user_id)
                 .where(
                     Notification.forwarded_at.is_(None),
-                    Notification.created_at > datetime.now(UTC) - MAX_AGE,
+                    or_(Notification.created_at > datetime.now(UTC) - MAX_AGE, Notification.source == "maintenance"),
                 )
                 .order_by(Notification.created_at)
                 .limit(BATCH)

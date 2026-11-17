@@ -16,13 +16,17 @@ class MaintenanceTests(ClientsCase):
         migration = importlib.import_module("migrations.versions.0013_client_maintenance")
         def cycle(conn):
             from app.models import ClientMaintenancePlan, ClientMaintenanceCompletion
+            from app.models import ClientMaintenanceIssue
+            ClientMaintenanceIssue.__table__.drop(conn)
             for model in (ClientMaintenanceCompletion, ClientMaintenancePlan):
                 model.__table__.drop(conn)
             with Operations.context(MigrationContext.configure(conn)):
                 migration.upgrade()
                 schema = inspect(conn)
                 for model in (ClientMaintenancePlan, ClientMaintenanceCompletion):
-                    self.assertEqual({c["name"] for c in schema.get_columns(model.__tablename__)}, set(model.__table__.columns.keys()))
+                    # 0013 is the manual baseline; automation columns arrive in 0014.
+                    columns = set(model.__table__.columns.keys()) - ({"auto_tasks", "department", "automation_by", "automation_error"} if model is ClientMaintenancePlan else set())
+                    self.assertEqual({c["name"] for c in schema.get_columns(model.__tablename__)}, columns)
                 migration.downgrade()
                 self.assertNotIn("client_maintenance_plans", inspect(conn).get_table_names())
                 self.assertIn("clients", inspect(conn).get_table_names())

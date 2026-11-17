@@ -55,6 +55,10 @@ TABLES = [
     models.ClientSavedView,
     models.ClientMaintenancePlan,
     models.ClientMaintenanceCompletion,
+    models.ClientMaintenanceIssue,
+    models.Notification,
+    models.NotificationDelivery,
+    models.NotificationPreference,
 ]
 
 
