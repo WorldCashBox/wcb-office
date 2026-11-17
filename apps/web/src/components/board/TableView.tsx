@@ -1,4 +1,5 @@
 "use client";
+import { DataTable } from "@wcb/ui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CardData } from "@/lib/tasks/types";
 import { columnKind, dueState } from "@/lib/tasks/utils";
@@ -128,10 +129,17 @@ export function TableView() {
 
   return (
     <div className="tv">
-      <div className="tv-card">
-        <div className="tv-scroll">
-          <table className="tv-table">
-            <thead>
+      <DataTable label="Задачи" footer={!rows.length ? (
+          <div className="tv-empty">
+            <p className="tv-empty__title">{hasActiveFilters || Object.keys(colFilters).length ? "Под эти фильтры ничего не попало" : "Заявок пока нет"}</p>
+            <div className="tv-empty__actions">
+              {hasActiveFilters || Object.keys(colFilters).length ? (
+                <button type="button" className="btn-ghost" onClick={() => { resetFilters(); setColFilters({}); }}>Сбросить фильтры</button>
+              ) : null}
+              <button type="button" className="board-toolbar__new" onClick={() => openCreate({ kind: "task" })}><span aria-hidden="true">+</span> Новая задача</button>
+            </div>
+          </div>
+        ) : null} header={
               <tr>
                 <th className="tv-stripe-col" aria-hidden />
                 {COLS.map((c) => (
@@ -148,8 +156,7 @@ export function TableView() {
                   </th>
                 ))}
               </tr>
-            </thead>
-            <tbody>
+            }>
               {rows.map(({ card, status, kind, values }) => {
                 const done = kind === "done";
                 const due = done ? null : dueState(card.dueDate);
@@ -215,21 +222,8 @@ export function TableView() {
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
-        {!rows.length ? (
-          <div className="tv-empty">
-            <p className="tv-empty__title">{hasActiveFilters || Object.keys(colFilters).length ? "Под эти фильтры ничего не попало" : "Заявок пока нет"}</p>
-            <div className="tv-empty__actions">
-              {hasActiveFilters || Object.keys(colFilters).length ? (
-                <button type="button" className="btn-ghost" onClick={() => { resetFilters(); setColFilters({}); }}>Сбросить фильтры</button>
-              ) : null}
-              <button type="button" className="board-toolbar__new" onClick={() => openCreate({ kind: "task" })}><span aria-hidden="true">+</span> Новая задача</button>
-            </div>
-          </div>
-        ) : null}
-      </div>
+            </DataTable>
+
       {rows.length ? <p className="tv-total">Всего: {rows.length}</p> : null}
     </div>
   );

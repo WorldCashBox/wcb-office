@@ -68,7 +68,7 @@ export function BoardApp({
         {view === "plan" ? <PlanView /> : null}
         {view === "table" ? <TableView /> : null}
         {view === "board" ? <Board /> : null}
-        {view === "calendar" ? <CalendarView /> : null}
+        {view === "calendar" ? <CalendarView department={access?.current} /> : null}
         {view === "digest" ? <DigestView /> : null}
         {view === "analytics" ? <OperationalAnalytics /> : null}
         {view === "recurring" ? <RecurringTasks /> : null}

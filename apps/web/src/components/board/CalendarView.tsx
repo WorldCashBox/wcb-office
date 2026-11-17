@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { api } from "@/lib/api";
+import { useEffect, useMemo, useState } from "react";
 import type { CardData, CustomFieldData, ProjectData } from "@/lib/tasks/types";
 import type { CSSProperties } from "react";
 import { PRIORITIES } from "@/lib/tasks/types";
@@ -125,14 +127,26 @@ function TaskRow({
   );
 }
 
-export function CalendarView() {
-  const { board, matchesFilters, selectCard, selectedCardId, openCreate } = useBoard();
+export function CalendarView({department}: {department?:string}) {
+  const { board, matchesFilters, selectCard, selectedCardId, openCreate, hasActiveFilters } = useBoard();
   const todayIso = toIsoDate(new Date());
   const [cursorMonth, setCursorMonth] = useState(() => startOfMonth(new Date()));
   const [selectedIso, setSelectedIso] = useState(todayIso);
   const [showUndated, setShowUndated] = useState(false);
 
   const monthIsoPrefix = `${cursorMonth.getFullYear()}-${String(cursorMonth.getMonth() + 1).padStart(2, "0")}`;
+
+  const [forecast, setForecast] = useState<{schedule_id:string;date:string;title:string;department:string}[]>([]);
+  const [forecastError, setForecastError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    setForecast([]);setForecastError("");
+    if(!department || hasActiveFilters) return () => {alive=false;};
+    api<{items:typeof forecast}>(`/api/v1/task-schedules/calendar/month?year=${cursorMonth.getFullYear()}&month=${cursorMonth.getMonth()+1}&department=${encodeURIComponent(department)}`)
+      .then(result => {if(alive){setForecast(result.items);setForecastError("");}})
+      .catch(() => {if(alive)setForecastError("Не удалось загрузить плановые повторения.");});
+    return () => {alive=false;};
+  }, [cursorMonth, board.columns, department, hasActiveFilters]);
 
   const { byDate, undated, projectById, customFieldById, datedCount, gridDays } = useMemo(() => {
     const projectMap = new Map(board.projects.map((p) => [p.id, p]));
@@ -202,6 +216,8 @@ export function CalendarView() {
 
   return (
     <div className="board-cal">
+        {forecastError ? <p role="alert" className="error">{forecastError}</p> : null}
+        {hasActiveFilters ? <p className="muted">Плановые повторения видны после сброса фильтров.</p> : null}
       <div className="board-cal__nav" role="group" aria-label="Месяц календаря">
         <button
           type="button"
@@ -282,6 +298,10 @@ export function CalendarView() {
                 ) : null}
               </div>
               <div className="board-cal__chips">
+                {forecast.filter(item => item.date === iso).slice(0, 2).map(item => <Link key={item.schedule_id}
+                  className="board-cal__chip" title="Плановое повторение"
+                  href={`/tasks?view=recurring&schedule=${item.schedule_id}`}
+                  onClick={e => e.stopPropagation()}>Повторение: {item.title}</Link>)}
                 {visible.map((row) => (
                   <button
                     key={row.id}
@@ -321,6 +341,7 @@ export function CalendarView() {
       </div>
 
       <section className="board-cal__day-panel" aria-labelledby="cal-day-heading">
+        {forecast.filter(item => item.date === selectedIso).map(item => <p key={item.schedule_id}><Link href={`/tasks?view=recurring&schedule=${item.schedule_id}`}>Повторение: {item.title}</Link></p>)}
         <div className="board-cal__day-head">
           <h2 id="cal-day-heading" className="board-digest__heading">
             {selectedIso === todayIso

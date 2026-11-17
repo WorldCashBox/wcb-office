@@ -61,3 +61,23 @@ class RecurrenceTests(AutomationTests):
         self.assertEqual(r.status_code,200,r.text)
         r=await self.w.call("eugene","PATCH",f"/task-schedules/{p['id']}/state",json={"status":"active","version":3})
         self.assertEqual(r.status_code,409)
+
+    async def test_calendar_preserves_anchor_and_hides_paused_schedules(self):
+        p = await self.schedule(next_date="2027-01-31")
+        for month, expected in [(2, "2027-02-28"), (3, "2027-03-31")]:
+            r = await self.w.call("eugene", "GET", f"/task-schedules/calendar/month?year=2027&month={month}")
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual([i["date"] for i in r.json()["items"]], [expected])
+        await self.w.call("eugene", "PATCH", f"/task-schedules/{p['id']}/state",
+                          json={"status":"paused", "version":1})
+        r = await self.w.call("eugene", "GET", "/task-schedules/calendar/month?year=2027&month=2")
+        self.assertEqual(r.json()["items"], [])
+
+    async def test_calendar_issued_occurrence_is_not_duplicated(self):
+        await self.schedule()
+        await self.run_worker()
+        r = await self.w.call("eugene", "GET", "/task-schedules/calendar/month?year=2026&month=11")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["items"], [])
+        r = await self.w.call("eugene", "GET", "/task-schedules/calendar/month?year=2026&month=12")
+        self.assertEqual(len(r.json()["items"]), 1)

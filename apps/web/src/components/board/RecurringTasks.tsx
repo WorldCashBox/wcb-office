@@ -1,5 +1,6 @@
 "use client";
 
+import { DataTable } from "@wcb/ui/react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, useRef } from "react";
 import { useSearchParams } from "next/navigation";
@@ -39,7 +40,7 @@ export function RecurringTasks() {
     } catch(e){if(current===generation.current)setError(e instanceof Error?e.message:"Не удалось загрузить повторения");}
     finally{if(current===generation.current)setBusy(false);}
   },[state,offset,search,query]);
-  useEffect(()=>{void load();},[load]);
+  useEffect(()=>{void load();return()=>{++generation.current;};},[load]);
   useEffect(()=>{window.addEventListener("tasks:schedules-changed",load);return()=>window.removeEventListener("tasks:schedules-changed",load);},[load]);
   const p=data?.items.find(p=>p.id===selected) || (extraPlan?.id===selected?extraPlan:null);
   useEffect(()=>{if(p)panel.current?.focus();},[p?.id]);
@@ -68,14 +69,12 @@ export function RecurringTasks() {
     {error ? <p className="error" role="alert">{error}</p> : null}
     {busy ? <p className="board-muted" role="status">Загрузка…</p> : null}
     {data?.total===0 && !busy ? <p className={styles.empty}>Повторяющихся задач пока нет. Создайте задачу и включите повторение.</p> : null}
-    {!!data?.items.length ? <div className={styles.scroll}><table className={styles.table}>
-      <thead><tr><th scope="col">Задача</th><th scope="col">Ответственный</th><th scope="col">Ближайший срок</th><th scope="col">Повторение</th><th scope="col">Состояние</th><th scope="col">Заявка</th></tr></thead>
-      <tbody>{data.items.map(row=><tr key={row.id} className={selected===row.id ? styles.selected:undefined}>
-        <td><button type="button" className={styles.title} aria-expanded={selected===row.id} aria-controls={selected===row.id?"recurrence-detail":undefined} onClick={e=>{opener.current=e.currentTarget;setSelected(selected===row.id?null:row.id);}}>{row.title}</button>{row.client_name ? <span className={styles.secondary}>{row.client_name}{row.equipment_name ? ` / ${row.equipment_name}`:""}</span>:null}</td>
+    {!!data?.items.length ? <DataTable label="Повторяющиеся задачи" header={<tr><th scope="col">Задача</th><th scope="col">Ответственный</th><th scope="col">Ближайший срок</th><th scope="col">Повторение</th><th scope="col">Состояние</th><th scope="col">Заявка</th></tr>}>{data.items.map(row=><tr key={row.id} className={selected===row.id ? styles.selected:undefined}>
+        <td className="tv-cell"><button type="button" className="tv-open tv-title" aria-expanded={selected===row.id} aria-controls={selected===row.id?"recurrence-detail":undefined} onClick={e=>{opener.current=e.currentTarget;setSelected(selected===row.id?null:row.id);}}>{row.title}</button>{row.client_name ? <span className={styles.secondary}>{row.client_name}{row.equipment_name ? ` / ${row.equipment_name}`:""}</span>:null}</td>
         <td>{row.responsible_name || "Не назначен"}</td><td><time className={styles.date} dateTime={row.next_date}>{recurringDate(row.next_date)}</time></td>
         <td>{INTERVALS.find(i=>Number(i.value)===row.interval_months)?.label}</td><td>{row.automation_error ? "Ошибка" : row.status==="paused" ? "На паузе" : row.status==="archived" ? "В архиве" : !row.auto_tasks ? "Не включено" : "Активно"}</td>
         <td>{row.issue?.task_url && row.issue.task_state!=="missing" ? <Link href={row.issue.task_url}>Открыть заявку</Link>:"Пока нет"}</td>
-      </tr>)}</tbody></table></div> : null}
+      </tr>)}</DataTable> : null}
     {p ? <section ref={panel} id="recurrence-detail" tabIndex={-1} className={styles.details} aria-label={`Повторение: ${p.title}`}>
       <header><h2>{p.title}</h2><button type="button" className="btn-ghost" onClick={()=>{setSelected(null);requestAnimationFrame(()=>opener.current?.focus());}}>Закрыть</button></header>
       <p>{maintenanceTaskStatus(p)}</p>

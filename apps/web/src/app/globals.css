@@ -9199,12 +9199,6 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 
 /* Таблица заявок (инженерное представление) */
 .tv { display: flex; flex-direction: column; gap: 0.5rem; }
-.tv-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
-.tv-scroll { overflow: auto; border-radius: var(--radius); }
-.tv-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.92rem; }
-.tv-table th, .tv-table td { padding: 0.5rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.tv-table th { font-size: 0.78rem; color: var(--muted); background: var(--surface-muted); white-space: nowrap; }
-.tv-table tr:last-child td { border-bottom: 0; }
 .tv-th { display: inline-flex; align-items: center; gap: 0.3rem; }
 .tv-sort { all: unset; cursor: pointer; font: inherit; }
 .tv-sort:hover, .tv-sort:focus-visible { text-decoration: underline; }

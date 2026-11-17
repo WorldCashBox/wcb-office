@@ -113,6 +113,42 @@ async def listing(client_id: UUID | None = None, state: str = "active", search: 
     rows=(await db.execute(q.order_by(Plan.next_date,Plan.id).limit(limit).offset(offset))).scalars().all()
     return {"items":[await serialize(db,p,actor,leader) for p in rows], "total":total}
 
+@router.get("/calendar/month")
+async def calendar_month(year: int = Query(ge=2000, le=2099), month: int = Query(ge=1, le=12), department: str | None = None,
+                         db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    from datetime import date
+    from calendar import monthrange
+    actor, leader, clause = await context(db, user)
+    if department and department != "all":
+        clause = clause & (Plan.department == department)
+    start = date(year, month, 1)
+    end = date(year, month, monthrange(year, month)[1])
+    plans = (await db.execute(select(Plan).where(clause, Plan.status == "active",
+        Plan.auto_tasks.is_(True), Plan.next_date <= end))).scalars().all()
+    items = []
+    for p in plans:
+        due = p.next_date
+        if p.interval_months <= 0:
+            continue
+        # Jump directly to the displayed month, preserving the original anchor day.
+        distance = (year - due.year) * 12 + month - due.month
+        jumps = max(0, distance // p.interval_months)
+        if jumps:
+            due = domain.next_occurrence(due, jumps * p.interval_months, p.anchor_day)
+        while due <= end:
+            if due >= start:
+                # The issued occurrence already appears as an ordinary calendar task.
+                issued = (await db.execute(select(domain.Issue.id).where(
+                    domain.Issue.plan_id == p.id, domain.Issue.scheduled_date == due,
+                    domain.Issue.task_id.is_not(None), domain.Issue.task_state != "missing"))).first()
+                if not issued:
+                    items.append({"schedule_id": p.id, "date": due.isoformat(), "title": p.title,
+                                  "department": p.department})
+            if due.year == 2099 and due.month + p.interval_months > 12:
+                break
+            due = domain.next_occurrence(due, p.interval_months, p.anchor_day)
+    return {"items": items}
+
 @router.get("/{plan_id}")
 async def detail(plan_id: UUID, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     p,actor,leader=await find(db,user,plan_id)
