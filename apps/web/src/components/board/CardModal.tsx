@@ -104,7 +104,7 @@ export function CardModal() {
     if (!el) return;
     const resize = () => {
       el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
+      el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
     };
     resize();
     let width = el.clientWidth;
