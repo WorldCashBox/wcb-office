@@ -35,7 +35,7 @@ export default function FeedbackPage() {
       <p>{admin ? "Последние 30 комментариев из всех модулей вашей организации." : "Здесь ваши последние 30 комментариев и их статусы."}</p>
       <button className="btn" onClick={load} disabled={loading}>Обновить</button>
       {error && <p role="alert">{error}</p>}
-      {loading ? <p role="status">Загружаем комментарии…</p> : !error && !rows.length ? <p>Комментариев пока нет. Чтобы оставить комментарий к странице, нажмите на карандаш внизу меню.</p> : null}
+      {loading ? <p role="status">Загружаем комментарии…</p> : !error && !rows.length ? <p>Комментариев пока нет. Чтобы оставить комментарий к странице, нажмите «Оставить комментарий» внизу меню.</p> : null}
       {rows.map(row => <article key={row.id} style={{ borderBottom: "1px solid var(--border)", padding: "24px 0" }}>
         <div>{row.author_name} / {row.module} / {new Date(row.created_at).toLocaleString("ru-RU")}</div>
         <a href={row.page_url} target="_blank" rel="noreferrer">{row.page_url}</a>

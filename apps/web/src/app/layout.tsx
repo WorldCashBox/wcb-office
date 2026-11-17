@@ -24,7 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('wcb_office_theme');if(!t)t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);var m=localStorage.getItem('wcb_office_sidebar_mode');if(m!=='pinned'&&m!=='hover'&&m!=='manual'){m=localStorage.getItem('wcb_office_sidebar_pinned')==='0'?'hover':'pinned';}document.documentElement.setAttribute('data-sidebar',m);var ready=function(){document.documentElement.classList.add('fonts-ready')};if(document.fonts&&document.fonts.ready){document.fonts.ready.then(ready);setTimeout(ready,1200)}else{ready()}}catch(e){document.documentElement.classList.add('fonts-ready')}})();`,
+            __html: `(function(){try{var t=localStorage.getItem('wcb_office_theme');if(!t)t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);document.documentElement.setAttribute('data-sidebar','pinned');var ready=function(){document.documentElement.classList.add('fonts-ready')};if(document.fonts&&document.fonts.ready){document.fonts.ready.then(ready);setTimeout(ready,1200)}else{ready()}}catch(e){document.documentElement.classList.add('fonts-ready')}})();`,
           }}
         />
       </head>
