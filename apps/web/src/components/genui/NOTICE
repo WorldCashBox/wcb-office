@@ -1,0 +1,5 @@
+Source: https://github.com/ComicBit/bb-plugin-genui
+Author: ComicBit
+License: Apache-2.0
+Adapted from version 0.3.2: Chart.tsx XYChart/smoothPath, chartKit barPath, chartMath.
+Changes: React 18 measurement hook; removed entrance animation and unused chart types; CSS adapted to Office tokens; Russian value formatting; integer ticks for task counts.

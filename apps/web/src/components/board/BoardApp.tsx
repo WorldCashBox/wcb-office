@@ -13,6 +13,7 @@ import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
 import { TableView } from "./TableView";
 import { OperationalAnalytics } from "./OperationalAnalytics";
+import analyticsStyles from "./OperationalAnalytics.module.css";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
 
@@ -58,7 +59,7 @@ export function BoardApp({
       {view !== "analytics" ? <BoardToolbar /> : null}
 
       <div
-        className="board-canvas"
+        className={"board-canvas" + (view === "analytics" ? " " + analyticsStyles.analyticsCanvas : "")}
         role="tabpanel"
         id={`tasks-panel-${view}`}
         aria-labelledby={`tasks-tab-${view}`}
