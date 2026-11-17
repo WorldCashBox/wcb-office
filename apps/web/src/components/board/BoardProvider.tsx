@@ -45,6 +45,9 @@ import {
 type ReorderPayload = { id: string; columnId: string; order: number }[];
 
 export type CreateIntent = {
+  schedule?: import("@/lib/maintenance").MaintenancePlan;
+  repeat?: boolean;
+  clientId?: string | null;
   kind: CardKind;
   /** Предзаполненная дата (календарь / план). */
   dueDate?: string | null;

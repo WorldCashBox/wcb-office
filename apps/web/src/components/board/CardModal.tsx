@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { describeEstimate, formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
@@ -378,6 +380,7 @@ export function CardModal() {
                 {card.author.name}, {formatCreated(card.author.createdAt)}
               </p>
             ) : null}
+            {card.description?.match(/\/tasks\?view=recurring&schedule=[a-f0-9-]{36}/)?.[0] ? <Link href={card.description.match(/\/tasks\?view=recurring&schedule=[a-f0-9-]{36}/)![0]}>Повторение задачи</Link> : null}
           </div>
           <div className="cm-head__actions">
             <span className="board-save" data-state={saveState} aria-live="polite">

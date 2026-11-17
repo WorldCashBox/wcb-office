@@ -9385,6 +9385,12 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
   .clients-table td[data-label="Клиент"] { text-align: left; }
   .client-card__head { flex-direction: column; }
 }
+.recurrence-fields { border-block: 1px solid var(--border); padding-block: 0.75rem; }
+.recurrence-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(12rem,1fr)); gap: 0.75rem; margin-top: 0.75rem; }
+.recurring-client-list { list-style: none; padding: 0; }
+.recurring-client-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; border-bottom: 1px solid var(--border); padding-block: 0.65rem; }
+.recurring-client-list li > a { flex: 1; min-width: 12rem; }
+.recurring-client-list time { font-family: ui-sans-serif,system-ui,sans-serif; font-variant-numeric: tabular-nums; letter-spacing: normal; }
 .maintenance-list { list-style: none; margin: 0; padding: 0; }
 .maintenance-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(10rem, 15rem); gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--border); align-items: start; }
 .maintenance-row__date, .maintenance-row__work, .maintenance-row__owner { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; overflow-wrap: anywhere; }

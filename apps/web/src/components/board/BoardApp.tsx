@@ -15,6 +15,7 @@ import { TableView } from "./TableView";
 import { OperationalAnalytics } from "./OperationalAnalytics";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
+import { RecurringTasks } from "./RecurringTasks";
 
 export function BoardApp({
   deepCardId,
@@ -55,7 +56,7 @@ export function BoardApp({
 
   return (
     <div className="board">
-      {view !== "analytics" ? <BoardToolbar /> : null}
+      {view !== "analytics" && view !== "recurring" ? <BoardToolbar /> : null}
 
       <div
         className="board-canvas"
@@ -69,6 +70,7 @@ export function BoardApp({
         {view === "calendar" ? <CalendarView /> : null}
         {view === "digest" ? <DigestView /> : null}
         {view === "analytics" ? <OperationalAnalytics /> : null}
+        {view === "recurring" ? <RecurringTasks /> : null}
       </div>
 
       <CardModal />

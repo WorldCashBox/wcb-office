@@ -444,6 +444,7 @@ export function sortMeetingsByTime<
 }
 
 export function parseTasksView(raw: string | null): TasksView {
+  if (raw === "recurring") return raw;
   if (raw === "board" || raw === "digest" || raw === "analytics" || raw === "plan" || raw === "calendar" || raw === "table") {
     return raw;
   }

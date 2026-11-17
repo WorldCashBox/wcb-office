@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { TasksView } from "@/lib/tasks/types";
 import { cn, parseTasksView } from "@/lib/tasks/utils";
@@ -12,6 +12,7 @@ const VIEWS: { id: TasksView; label: string }[] = [
   { id: "board", label: "Доска" },
   { id: "table", label: "Таблица" },
   { id: "calendar", label: "Календарь" },
+  { id: "recurring", label: "Повторяющиеся" },
   { id: "digest", label: "Итог" },
   { id: "analytics", label: "Аналитика" },
 ];
@@ -25,6 +26,12 @@ export function TasksViewTabs() {
   const views = VIEWS.filter((v) => !["digest", "analytics"].includes(v.id) || access?.canSeeDigest);
   const requested = parseTasksView(searchParams.get("view"));
   const view = views.some((v) => v.id === requested) ? requested : "plan";
+  const selectedTab=useRef<HTMLButtonElement>(null);
+  const keyboardNavigation=useRef(false);
+  useEffect(()=>{
+    selectedTab.current?.scrollIntoView({block:"nearest",inline:"nearest"});
+    if(keyboardNavigation.current) {selectedTab.current?.focus();keyboardNavigation.current=false;}
+  },[view]);
 
   const setView = useCallback(
     (next: TasksView) => {
@@ -46,6 +53,7 @@ export function TasksViewTabs() {
         return (
           <button
             key={v.id}
+            ref={selected ? selectedTab : undefined}
             type="button"
             role="tab"
             id={`tasks-tab-${v.id}`}
@@ -60,6 +68,7 @@ export function TasksViewTabs() {
               const idx = views.findIndex((x) => x.id === view);
               const delta = e.key === "ArrowRight" ? 1 : -1;
               const next = views[(idx + delta + views.length) % views.length]!;
+              keyboardNavigation.current=true;
               setView(next.id);
             }}
           >

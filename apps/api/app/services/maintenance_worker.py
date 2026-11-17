@@ -45,18 +45,22 @@ async def task_call(issue, method):
 
 async def authorized(db, plan):
     actor = await member_context(db, plan.org_id, plan.automation_by or plan.created_by)
-    if actor is None or not {"clients", "board"}.issubset(actor.modules):
-        raise HTTPException(422, "Автор автовыпуска потерял доступ. Сохраните расписание от действующего менеджера.")
-    access = await acl.load_access(db, actor)
+    if actor is None or "board" not in actor.modules:
+        raise HTTPException(422, "Автор повторения потерял доступ к задачам. Сохраните расписание от действующего сотрудника.")
     # Do not use get_client: its access-denied audit commits would release our plan lock.
-    client = (await db.execute(select(Client).where(Client.id == plan.client_id, access.clause()))).scalar_one_or_none()
-    if client is None or not access.allows(owner_id=client.owner_id, grant=await acl.grant_of(db, access, client.id), need="write"):
-        raise HTTPException(422, "У автора автовыпуска больше нет права изменять клиента")
+    client = None
+    if plan.client_id:
+        access = await acl.load_access(db, actor)
+        client = (await db.execute(select(Client).where(Client.id == plan.client_id, access.clause()))).scalar_one_or_none()
+        if client is None or not access.allows(owner_id=client.owner_id, grant=await acl.grant_of(db, access, client.id), need="write"):
+            raise HTTPException(422, "У автора повторения больше нет права изменять клиента")
     await task_member(db, plan.org_id, actor.id)
     responsible = await task_member(db, plan.org_id, plan.responsible_id, plan.department)
+    for uid in (plan.task_options or {}).get("assigneeIds", []):
+        await task_member(db, plan.org_id, uid, plan.department)
     if plan.equipment_id:
         equipment = await db.get(ClientEquipment, plan.equipment_id)
-        if not equipment or equipment.org_id != plan.org_id or equipment.client_id != client.id or equipment.status == "decommissioned":
+        if not equipment or client is None or equipment.org_id != plan.org_id or equipment.client_id != client.id or equipment.status == "decommissioned":
             raise HTTPException(422, "Оборудование недоступно или списано. Проверьте расписание.")
     return actor, client, responsible
 
@@ -69,15 +73,24 @@ async def prepare(db, p):
     origin = ROLE_DEPARTMENT.get(policy.active_role, "managers")
     snapshot = {"title": p.title, "equipment_name": equipment_name, "responsible_name": responsible.name,
         "checklist": list(p.checklist), "source": "tasks", "author_id": actor.id, "responsible_id": responsible.id}
-    body = f"Плановая работа для клиента «{c.name}».\nПлановая дата: {p.next_date.isoformat()}."
+    options = dict(p.task_options or {})
+    options["assignees"] = []
+    for uid in dict.fromkeys([responsible.id, *options.get("assigneeIds", [])]):
+        member = await task_member(db, p.org_id, uid, p.department)
+        options["assignees"].append({"id":member.id,"name":member.name,"email":member.email})
+    options.pop("assigneeIds", None)
+    snapshot["responsible_ids"] = [u["id"] for u in options["assignees"]]
+    body = f"{p.note}\n\n" if p.note else ""
+    if c:
+        body += f"Клиент: {c.name}.\n"
+    body += f"Расписание: /tasks?view=recurring&schedule={p.id}"
     if equipment_name:
         body += f"\nОборудование: {equipment_name}."
-    if p.note:
-        body += f"\n\n{p.note}"
     issue = Issue(org_id=p.org_id, plan_id=p.id, scheduled_date=p.next_date, snapshot=snapshot,
-        payload={"title": p.title, "description": body, "clientId": c.id, "dueDate": p.next_date.isoformat(),
+        payload={"title": p.title, "description": body, "clientId": c.id if c else None, "dueDate": p.next_date.isoformat(),
             "department": p.department, "originDepartment": origin, "checklist": list(p.checklist),
-            "responsible": {"id": responsible.id, "name": responsible.name, "email": responsible.email}})
+            "responsible": {"id": responsible.id, "name": responsible.name, "email": responsible.email},
+            "options": options})
     db.add(issue)
     p.automation_error = None
     await db.flush()
@@ -87,9 +100,9 @@ async def prepare(db, p):
 async def notice(db, issue, stage):
     if stage in issue.notices:
         return
-    titles = {"issued": "Создана плановая заявка", "due": "Сегодня плановая работа",
-        "overdue": "Просрочена плановая работа", "done": "Плановая работа выполнена"}
-    for user_id in {issue.snapshot["author_id"], issue.snapshot["responsible_id"]}:
+    titles = {"issued": "Создана повторяющаяся задача", "due": "Сегодня срок задачи",
+        "overdue": "Просрочена задача", "done": "Повторяющаяся задача выполнена"}
+    for user_id in {issue.snapshot["author_id"], issue.snapshot["responsible_id"], *issue.snapshot.get("responsible_ids", [])}:
         try:
             user = await task_member(db, issue.org_id, user_id)
         except HTTPException:
@@ -104,7 +117,7 @@ async def notice(db, issue, stage):
         if not await kind_config(db, user_id, issue.org_id, "task_overdue" if stage == "overdue" else "task_events"):
             continue
         await notifications.create(db, user_id=user_id, org_id=issue.org_id,
-            title=titles[stage], body=f"{issue.snapshot['title']}. Плановая дата: {issue.scheduled_date.isoformat()}.",
+            title=titles[stage], body=f"{issue.snapshot['title']}. Срок: {issue.scheduled_date.strftime('%d.%m.%Y')}.",
             priority="high" if stage == "overdue" else "normal", source="maintenance", kind="office.maintenance",
             entity_namespace="tasks", entity_type="card", entity_id=issue.task_id,
             entity_url=f"/tasks?card={issue.task_id}&department={issue.payload['department']}",
@@ -125,7 +138,7 @@ async def reconcile(db, p, issue, on_date):
     issue.status = "issued"
     issue.error = None
     if result["state"] == "missing":
-        issue.error = "Заявка удалена в задачах. Проверьте результат работы и зафиксируйте выполнение вручную с пояснением."
+        issue.error = "Заявка удалена. Восстановите её в задачах, чтобы продолжить повторение."
         return
     if result["state"] == "done":
         if p.next_date != issue.scheduled_date:
@@ -142,9 +155,10 @@ async def reconcile(db, p, issue, on_date):
         db.add(Completion(org_id=p.org_id, plan_id=p.id, scheduled_date=issue.scheduled_date,
             completed_date=completed_date, recorded_by=actor.id if actor else issue.snapshot["author_id"],
             snapshot=snapshot, note="Выполнение получено из заявки Tasks"))
-        db.add(ClientInteraction(org_id=p.org_id, client_id=p.client_id, kind="system", source="maintenance",
-            body=f"Выполнена плановая работа: {p.title}", payload={"maintenance_plan_id": p.id, "task_id": issue.task_id},
-            author_id=actor.id if actor else None))
+        if p.client_id:
+            db.add(ClientInteraction(org_id=p.org_id, client_id=p.client_id, kind="system", source="maintenance",
+                body=f"Выполнена задача: {p.title}", payload={"maintenance_plan_id": p.id, "task_id": issue.task_id},
+                author_id=actor.id if actor else None))
         if next_date:
             p.next_date = next_date
         else:
@@ -168,7 +182,7 @@ async def sweep(session_factory=SessionLocal, on_date=None):
     async with session_factory() as db:
         existing = list((await db.execute(select(Issue.plan_id).where(Issue.status != "done")
             .order_by(Issue.checked_at.asc().nullsfirst(), Issue.created_at).limit(100))).scalars())
-        fresh = list((await db.execute(select(Plan.id).join(Client, Client.id == Plan.client_id).where(
+        fresh = list((await db.execute(select(Plan.id).outerjoin(Client, Client.id == Plan.client_id).where(
             Plan.auto_tasks.is_(True), Plan.status == "active", Client.deleted_at.is_(None),
             Plan.next_date <= on_date + timedelta(days=90),
             ~select(Issue.id).where(Issue.plan_id == Plan.id, Issue.scheduled_date == Plan.next_date).exists())
@@ -178,8 +192,8 @@ async def sweep(session_factory=SessionLocal, on_date=None):
             p = (await db.execute(select(Plan).where(Plan.id == plan_id).with_for_update(skip_locked=True))).scalar_one_or_none()
             if p is None:
                 continue
-            c = await db.get(Client, p.client_id)
-            if c is None or c.deleted_at is not None:
+            c = await db.get(Client, p.client_id) if p.client_id else None
+            if p.client_id and (c is None or c.deleted_at is not None):
                 continue
             issue = (await db.execute(select(Issue).where(Issue.plan_id == p.id, Issue.scheduled_date == p.next_date,
                 Issue.status != "done"))).scalar_one_or_none()
@@ -203,9 +217,12 @@ async def sweep(session_factory=SessionLocal, on_date=None):
             try:
                 await reconcile(db, p, issue, on_date)
                 p.automation_error = issue.error
-                errors += int(issue.error is not None)
+                errors += int(issue.error is not None and not (issue.status=="pending" and p.status!="active"))
             except (HTTPException, httpx.HTTPError, ValueError) as exc:
                 issue.error = str(exc.detail) if isinstance(exc, HTTPException) else "Не удалось связаться с задачами. Повторим автоматически."
+                if issue.status == "pending" and isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 422:
+                    issue.attempts = 0  # Definitive validation refusal: no card was written, editing is safe.
+                    issue.error = "Не удалось создать задачу. Проверьте проекты, метки и поля в настройках повторения."
                 p.automation_error = issue.error
                 errors += 1
                 log.warning("Maintenance delivery pending: %s", type(exc).__name__)

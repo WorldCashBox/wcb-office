@@ -25,7 +25,7 @@ class MaintenanceTests(ClientsCase):
                 schema = inspect(conn)
                 for model in (ClientMaintenancePlan, ClientMaintenanceCompletion):
                     # 0013 is the manual baseline; automation columns arrive in 0014.
-                    columns = set(model.__table__.columns.keys()) - ({"auto_tasks", "department", "automation_by", "automation_error"} if model is ClientMaintenancePlan else set())
+                    columns = set(model.__table__.columns.keys()) - ({"auto_tasks", "department", "automation_by", "automation_error", "task_options"} if model is ClientMaintenancePlan else set())
                     self.assertEqual({c["name"] for c in schema.get_columns(model.__tablename__)}, columns)
                 migration.downgrade()
                 self.assertNotIn("client_maintenance_plans", inspect(conn).get_table_names())

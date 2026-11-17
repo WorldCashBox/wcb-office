@@ -1121,7 +1121,7 @@ class ClientMaintenancePlan(Base):
 
     id: Mapped[str] = _uuid_pk()
     org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id"), nullable=True, index=True)
     equipment_id: Mapped[str | None] = mapped_column(ForeignKey("client_equipment.id"), nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     next_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
@@ -1138,6 +1138,7 @@ class ClientMaintenancePlan(Base):
     department: Mapped[str | None] = mapped_column(String(30), nullable=True)
     automation_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     automation_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    task_options: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -1,10 +1,11 @@
 export type MaintenancePlan = {
-  id: string; client_id: string; client_name: string; title: string;
+  id: string; client_id: string | null; client_name: string; title: string;
   equipment_id: string | null; equipment_name: string;
   responsible_id: string | null; responsible_name: string;
   next_date: string; interval_months: number; prepare_days: number; prepare_date: string;
   checklist: string[]; note: string; status: string; state: string; version: number; can_edit: boolean;
   auto_tasks: boolean; department: string | null; automation_error: string | null;
+  task_options?: {priority?:number;estimateMin?:number|null;assigneeIds?:string[];projectIds?:string[];tagIds?:string[];customFieldValues?:Record<string,string>};
   issue: {status: string; task_state: string | null; error: string | null; task_url: string | null; attempts: number} | null;
 };
 export type MaintenanceHistory = {

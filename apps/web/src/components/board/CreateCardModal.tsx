@@ -25,6 +25,9 @@ import { useBoard } from "./BoardProvider";
 import { useTasksAccess } from "./useTasksAccess";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { ClientSelect, useClientOptions } from "./ClientLink";
+import { api } from "@/lib/api";
+import { INTERVALS, MAINTENANCE_DEPARTMENTS, maintenancePreparationDate, maintenanceToday } from "@/lib/maintenance";
+import type { Equipment } from "@/lib/clients";
 import { VoiceTextarea } from "./VoiceTextarea";
 
 const FOCUSABLE =
@@ -46,6 +49,14 @@ export function CreateCardModal() {
   const [targetDept, setTargetDept] = useState("");
   const clientOptions = useClientOptions();
   const [clientId, setClientId] = useState<string | null>(null);
+  const [repeat, setRepeat] = useState(false);
+  const [interval, setInterval] = useState("1");
+  const [prepareDays, setPrepareDays] = useState("0");
+  const [equipmentId, setEquipmentId] = useState<string | null>(null);
+  const [equipment, setEquipment] = useState<Equipment[]>([]);
+  const [eligibleIds, setEligibleIds] = useState<string[]>([]);
+  const [eligibility, setEligibility] = useState<"loading"|"ready"|"error">("loading");
+  const [eligibilityRetry, setEligibilityRetry] = useState(0);
 
   const isMeeting = createIntent?.kind === "meeting";
   const panelRef = useRef<HTMLDivElement>(null);
@@ -97,6 +108,21 @@ export function CreateCardModal() {
     setSubtaskInput("");
     setSubmitting(false);
     setError("");
+    const schedule=createIntent.schedule;
+    setRepeat(!!schedule || !!createIntent.repeat);
+    setInterval(String(schedule?.interval_months || 1));
+    setPrepareDays(String(schedule?.prepare_days ?? 0));
+    setEquipmentId(schedule?.equipment_id ?? null);
+    setClientId(schedule?.client_id ?? createIntent.clientId ?? null);
+    if(schedule) {
+      setTitle(schedule.title); setDesc(schedule.note); setDueDate(schedule.next_date);
+      setTargetDept(schedule.department || "");
+      setAssigneeIds([...new Set([...(schedule.responsible_id ? [schedule.responsible_id]:[]),...(schedule.task_options?.assigneeIds ?? [])])]);
+      setSubtasks(schedule.checklist); setPriority((schedule.task_options?.priority ?? 3) as Priority);
+      setEstimateText(schedule.task_options?.estimateMin != null ? String(schedule.task_options.estimateMin) : "");
+      setProjectIds(schedule.task_options?.projectIds ?? []); setTagIds(schedule.task_options?.tagIds ?? []);
+      setCustomFieldValues(schedule.task_options?.customFieldValues ?? {});
+    } else if(createIntent.repeat) setDueDate(createIntent.dueDate || maintenanceToday());
 
     return () => {
       document.body.style.overflow = prev;
@@ -142,9 +168,24 @@ export function CreateCardModal() {
   }, [createIntent, closeCreate]);
 
   const availableAssignees = useMemo(
-    () => board.users.filter((u) => !assigneeIds.includes(u.id)),
-    [board.users, assigneeIds],
+    () => board.users.filter((u) => !assigneeIds.includes(u.id) && (!repeat || eligibleIds.includes(u.id))),
+    [board.users, assigneeIds, repeat, eligibleIds],
   );
+  const repeatDepartment = targetDept || (access?.current !== "all" ? access?.current : "");
+  useEffect(() => {
+    if(!createIntent || !repeat || !repeatDepartment) return;
+    let alive=true; setEligibility("loading");
+    api<{id:string}[]>(`/api/v1/task-schedules/responsibles?department=${repeatDepartment}`)
+      .then(users=>{if(alive){const ids=users.filter(u=>board.users.some(member=>member.id===u.id)).map(u=>u.id);setEligibleIds(ids);setAssigneeIds(old=>old.filter(id=>ids.includes(id)));setEligibility("ready");}})
+      .catch(()=>{if(alive)setEligibility("error");});
+    return ()=>{alive=false;};
+  },[repeat,repeatDepartment,!!createIntent,eligibilityRetry,board.users]);
+  useEffect(()=>{
+    let alive=true;
+    setEquipment([]);
+    if(clientId) api<Equipment[]>(`/api/v1/clients/${clientId}/equipment`,{skipAuthRedirect:true}).then(rows=>{if(alive)setEquipment(rows);}).catch(()=>{});
+    return ()=>{alive=false;};
+  },[clientId]);
 
   function applyStart(next: string) {
     setStartTime(next);
@@ -189,6 +230,26 @@ export function CreateCardModal() {
     setSubmitting(true);
     setError("");
     try {
+      if(repeat && !isMeeting) {
+        if(access?.current !== "all" && repeatDepartment !== access?.current && (projectIds.length || tagIds.length || Object.keys(customFieldValues).length)) {
+          setError("Проекты, метки и поля относятся к вашему отделу. Уберите их или выберите свой отдел."); return;
+        }
+        if(!dueDate || !assigneeIds.length || !repeatDepartment || eligibility !== "ready") {
+          setError("Укажите срок, отдел и хотя бы одного ответственного."); return;
+        }
+        const schedule=createIntent.schedule;
+        const saved=await api<{id:string}>(`/api/v1/task-schedules${schedule ? `/${schedule.id}` : ""}`,{method:schedule ? "PUT":"POST",body:JSON.stringify({
+          client_id:clientId,equipment_id:equipmentId,title:t,note:desc.trim(),next_date:dueDate,
+          interval_months:Number(interval),prepare_days:Number(prepareDays),responsible_id:assigneeIds[0],
+          department:repeatDepartment,auto_tasks:true,checklist:subtasks,
+          task_options:{priority,estimateMin:estimate,assigneeIds,projectIds,tagIds,customFieldValues},
+          ...(schedule ? {version:schedule.version,status:schedule.status}:{}),
+        })});
+        window.dispatchEvent(new Event("tasks:schedules-changed"));
+        closeCreate();
+        window.location.assign(`/tasks?view=recurring&schedule=${saved.id}`);
+        return;
+      }
       const target = !isMeeting ? submitTargets.find((d) => d.key === targetDept) : undefined;
       if (target) {
         await submitToDepartment({
@@ -248,9 +309,9 @@ export function CreateCardModal() {
       >
         <header className="board-modal__head">
           <div className="board-modal__head-main">
-            <p className="board-modal__column">{isMeeting ? "Новая встреча" : "Новая задача"}</p>
+            {!repeat ? <p className="board-modal__column">{isMeeting ? "Новая встреча" : "Новая задача"}</p> : null}
             <h2 id="board-create-title" className="board-modal__heading">
-              {isMeeting ? "Создать встречу" : "Создать задачу"}
+              {createIntent.schedule ? "Изменить повторение" : isMeeting ? "Создать встречу" : repeat ? "Повторяющаяся задача":"Создать задачу"}
             </h2>
           </div>
           <div className="board-modal__head-actions">
@@ -376,7 +437,9 @@ export function CreateCardModal() {
           </label>
 
           <div className="board-field">
-            <span>{isMeeting ? "Участники" : "Ответственные"}</span>
+            <span>{isMeeting ? "Участники" : repeat ? "Ответственные (обязательно)" : "Ответственные"}</span>
+            {repeat ? <small role="status" className="board-muted">{!repeatDepartment ? "Выберите отдел." : eligibility === "loading" ? "Проверяем доступ к отделу…" : eligibility === "error" ? "Не удалось проверить исполнителей." : !eligibleIds.length ? "В отделе нет доступных исполнителей." : !assigneeIds.length ? "Выберите ответственного." : ""}</small> : null}
+            {repeat && eligibility === "error" ? <button type="button" className="btn-ghost" onClick={()=>setEligibilityRetry(n=>n+1)}>Повторить проверку</button> : null}
             <div className="board-assignees">
               {assigneeIds.map((id) => {
                 const u = board.users.find((x) => x.id === id);
@@ -455,16 +518,16 @@ export function CreateCardModal() {
             </div>
           ) : null}
 
-          {!isMeeting && submitTargets.length > 0 ? (
+          {!isMeeting && (submitTargets.length > 0 || repeat) ? (
             <label className="board-field">
               <span>Отдел</span>
               <Select
                 aria-label="Отдел"
-                value={targetDept}
+                value={targetDept || (access?.current !== "all" ? access?.current || "":"")}
                 onChange={setTargetDept}
                 options={[
-                  { value: "", label: "Мой отдел" },
-                  ...submitTargets.map((d) => ({ value: d.key, label: `Подать в отдел: ${d.title}` })),
+                  ...(!repeat ? [{ value: access?.current !== "all" ? access?.current || "":"", label: access?.current === "all" ? "Выберите отдел" : "Мой отдел" }] : []),
+                  ...(repeat ? MAINTENANCE_DEPARTMENTS.map(d=>({value:d.value,label:d.label})) : submitTargets.map((d) => ({ value: d.key, label: `Подать в отдел: ${d.title}` }))),
                 ]}
               />
             </label>
@@ -473,9 +536,18 @@ export function CreateCardModal() {
           {!isMeeting && clientOptions ? (
             <label className="board-field">
               <span>Клиент из базы</span>
-              <ClientSelect options={clientOptions} value={clientId} onChange={setClientId} />
+              {createIntent.schedule ? <span>{createIntent.schedule.client_name || "Без клиента"}</span> : <ClientSelect options={clientOptions} value={clientId} onChange={id=>{setClientId(id);setEquipmentId(null);}} />}
             </label>
           ) : null}
+
+          {!isMeeting ? <div className="recurrence-fields">
+            <label className="clients-check"><input type="checkbox" checked={repeat} disabled={!!createIntent.schedule} onChange={e=>{setRepeat(e.target.checked);if(e.target.checked && !dueDate)setDueDate(maintenanceToday());}} />Повторять задачу</label>
+            {repeat ? <div className="recurrence-grid">
+              <label className="board-field"><span>Повторение</span><Select aria-label="Повторение" value={interval} options={INTERVALS.filter(i=>i.value!=="0")} onChange={setInterval} /></label>
+              <label className="board-field"><span>Создать за</span><input className="input" type="number" min={0} max={90} required value={prepareDays} onChange={e=>setPrepareDays(e.target.value)} /><small className="board-muted">Дней до срока. Дата создания: {maintenancePreparationDate(dueDate,Number(prepareDays))}</small></label>
+              {equipment.length ? <label className="board-field"><span>Оборудование</span><Select aria-label="Оборудование" value={equipmentId || "none"} options={[{value:"none",label:"Без оборудования"},...equipment.filter(e=>e.status!=="decommissioned").map(e=>({value:e.id,label:e.name}))]} onChange={id=>setEquipmentId(id==="none" ? null:id)} /></label> : null}
+            </div> : null}
+          </div> : null}
 
           <CardMetadataFields
             tags={board.tags}
@@ -490,7 +562,7 @@ export function CreateCardModal() {
 
           <div className={`board-field ${checklistStyles.section}`}>
             <strong>Чек-лист</strong>
-            <p className={checklistStyles.hint}>Выберите шаблон или добавьте свои пункты. Текст и порядок можно изменить.</p>
+            {!repeat ? <p className={checklistStyles.hint}>Выберите шаблон или добавьте свои пункты. Текст и порядок можно изменить.</p> : null}
             <ChecklistTemplates titles={subtasks} disabled={submitting} onApply={(titles) => {
               setSubtasks((prev) => [...prev, ...titles]);
               return titles.length;
@@ -536,9 +608,9 @@ export function CreateCardModal() {
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={submitting || !title.trim()}
+              disabled={submitting || !title.trim() || (repeat && (!dueDate || !repeatDepartment || !assigneeIds.length || eligibility!=="ready"))}
             >
-              {submitting ? "Создание…" : isMeeting ? "Создать встречу" : "Создать задачу"}
+              {submitting ? "Сохранение…" : createIntent.schedule ? "Сохранить повторение" : repeat ? "Создать повторение" : isMeeting ? "Создать встречу" : "Создать задачу"}
             </button>
           </footer>
         </form>

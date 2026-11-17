@@ -28,7 +28,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "timeline", label: "Лента" },
   { id: "deals", label: "Сделки" },
   { id: "equipment", label: "Оборудование" },
-  { id: "maintenance", label: "Плановые работы" },
+  { id: "maintenance", label: "Повторяющиеся задачи" },
 ];
 
 export default function ClientCardPage() {
