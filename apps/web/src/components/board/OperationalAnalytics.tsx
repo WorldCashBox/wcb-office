@@ -26,8 +26,10 @@ export function OperationalAnalytics() {
   const [to, setTo] = useState(() => daysAgo(0));
   const [assignee, setAssignee] = useState("");
   const [metric, setMetric] = useState<AnalyticsMetric>("open");
-  const resultsRef = useRef<HTMLHeadingElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const [drill, setDrill] = useState<{ department: string | null; date: string | null }>({ department: null, date: null });
+  const [showList,setShowList]=useState(false);
+  const triggerRef=useRef<HTMLElement|null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -39,9 +41,26 @@ export function OperationalAnalytics() {
   function showDrill(metric: AnalyticsMetric, department: string | null, date: string | null) {
     setMetric(metric);
     setDrill({ department, date });
-    requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ block: "start" }));
+    triggerRef.current=document.activeElement as HTMLElement;
+    setShowList(true);
   }
 
+
+  function closeList(){setShowList(false);requestAnimationFrame(()=>triggerRef.current?.focus());}
+  useEffect(()=>{
+    if(!showList||selectedCardId)return;
+    resultsRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const key=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){e.preventDefault();setShowList(false);requestAnimationFrame(()=>triggerRef.current?.focus());}
+      if(e.key==="Tab"){
+        const nodes=resultsRef.current?.querySelectorAll<HTMLElement>('button,a,input,select,[tabindex="0"]');
+        if(!nodes?.length)return;
+        const first=nodes[0],last=nodes[nodes.length-1];
+        if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}
+        if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}
+      }
+    };window.addEventListener("keydown",key);return()=>window.removeEventListener("keydown",key);
+  },[showList,selectedCardId]);
   function openTask(id: string) {
     if (board.columns.some(column => column.cards.some(card => card.id === id))) selectCard(id);
     else {
@@ -88,29 +107,38 @@ export function OperationalAnalytics() {
         <option value="">Все исполнители</option>
         {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select></label>
-      <button className="btn" onClick={() => { setFrom(daysAgo(6)); setTo(daysAgo(0)); }}>7 дней</button>
-      <button className="btn" onClick={() => { setFrom(daysAgo(29)); setTo(daysAgo(0)); }}>30 дней</button>
-      <button className="btn" onClick={() => setRevision(n => n + 1)}>Обновить</button>
+      <button aria-pressed={from === daysAgo(6) && to === daysAgo(0)} onClick={() => { setFrom(daysAgo(6)); setTo(daysAgo(0)); }}>7 дней</button>
+      <button aria-pressed={from === daysAgo(29) && to === daysAgo(0)} onClick={() => { setFrom(daysAgo(29)); setTo(daysAgo(0)); }}>30 дней</button>
+      <button onClick={() => setRevision(n => n + 1)}>Обновить</button>
     </div>
     {error ? <p role="alert">{error}</p> : !report ? <p role="status">Загружаем аналитику…</p> : <>
-      <div className={styles.metrics} aria-label="Показатели заявок">
-        {metrics.map(m => <button key={m.key} className={styles.metric} aria-pressed={metric === m.key && !drill.department && !drill.date} onClick={() => showDrill(m.key, null, null)}>
-          <span>{m.label}</span><strong>{counts[m.key]}</strong><small>{m.note}</small>
-        </button>)}
-      </div>
-      <p className={styles.note}>Поступившие и закрытые заявки считаются за период. Остальные показатели показывают текущую очередь.</p>
-      <details className={styles.note}><summary>Как считаем закрытые заявки</summary>Учитываем последний переход в «Готово» за период, если заявка остаётся закрытой. Повторно открытые заявки исключены. Удалённые заявки и закрытия без записи в истории не входят в расчёт. Исполнители и отделы соответствуют текущим назначениям.</details>
-      <AnalyticsBreakdown rows={rows} departments={summaryDepartments} from={from} to={to} drill={drill} metric={metric} onDrill={showDrill} />
+
+      {[{title:"За выбранный период",keys:["received","closed"]},{title:"Текущая очередь",keys:["open","overdue","unassigned"]}].map(group=><section key={group.title} className={styles.metricGroup}>
+        <h2>{group.title}</h2><div className={styles.metrics}>
+          {metrics.filter(m=>group.keys.includes(m.key)).map(m=><article key={m.key} className={styles.metric}>
+            <span>{m.label}</span><strong>{counts[m.key]}</strong>
+            <button onClick={()=>showDrill(m.key,null,null)} aria-label={"Посмотреть заявки: "+m.label.toLowerCase()}>Посмотреть заявки</button>
+          </article>)}
+        </div>
+      </section>)}
+      <AnalyticsBreakdown rows={rows} departments={summaryDepartments} from={from} to={to} onDrill={showDrill} />
+
+      {showList?<div className={styles.listBackdrop} onClick={e=>{if(e.target===e.currentTarget&&!selectedCardId)closeList();}} aria-hidden={selectedCardId?true:undefined}>
+        <div className={styles.listDialog} role="dialog" aria-modal="true" aria-labelledby="analytics-list-title" ref={resultsRef}>
+          <button className={styles.backButton} onClick={closeList}>Вернуться к аналитике</button>
       {(drill.department || drill.date) ? <div className={styles.drillScope} role="status">
         <span>{drill.department ? departmentName(drill.department) : "Все выбранные отделы"}{drill.date ? " / " + drill.date.split("-").reverse().join(".") : ""}</span>
-        <button onClick={() => setDrill({ department: null, date: null })}>Снять уточнение</button>
+
       </div> : null}
-      <h2 className={styles.heading} ref={resultsRef} style={{ scrollMarginTop: 160 }}>{metrics.find(m => m.key === metric)?.label} <span>{selected.length}</span></h2>
+      <h2 id="analytics-list-title" className={styles.heading}>{metrics.find(m => m.key === metric)?.label} <span>{selected.length}</span></h2>
       {!selected.length ? <p>Заявок по выбранным условиям нет.</p> : <div className={styles.scroll}><table className={styles.table}>
         <caption className={styles.srOnly}>Заявки по выбранному показателю</caption>
         <thead><tr><th scope="col">Заявка</th><th scope="col">Отдел</th><th scope="col">Статус</th><th scope="col">Исполнитель</th><th scope="col">Срок</th></tr></thead>
         <tbody>{selected.map(r => <tr key={r.id}><td><button onClick={() => openTask(r.id)}>{r.title}</button></td><td>{departmentName(r.department)}</td><td>{r.status}</td><td>{r.assignees.map(a => a.name).join(", ") || "Не назначен"}</td><td>{r.dueDate ? r.dueDate.split("-").reverse().join(".") : "Не задан"}</td></tr>)}</tbody>
       </table></div>}
+
+        </div>
+      </div>:null}
     </>}
   </section>;
 }
