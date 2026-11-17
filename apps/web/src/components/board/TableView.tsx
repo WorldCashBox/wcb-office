@@ -5,12 +5,13 @@ import { columnKind, dueState } from "@/lib/tasks/utils";
 import { CLIENT_FIELD, OBJECT_FIELD } from "@/lib/tasks/department";
 import { useBoard } from "./BoardProvider";
 import { Anchored, EditButton, MultiPicker, SinglePicker } from "./InlineCells";
+import { useTableClients } from "./useTableClients";
 
 type ColKey = "title" | "client" | "assignee" | "object" | "due" | "status";
 type Row = { card: CardData; status: string; kind: string; values: Record<ColKey, string> };
 
 const COLS: { key: ColKey; label: string; width?: string }[] = [
-  { key: "title", label: "Тема" },
+  { key: "title", label: "Тема", width: "16rem" },
   { key: "client", label: "Клиент", width: "16rem" },
   { key: "assignee", label: "Ответственный", width: "13rem" },
   { key: "object", label: "Объект обслуживания", width: "14rem" },
@@ -73,7 +74,8 @@ function Funnel({ label, options, selected, onChange }: {
 }
 
 export function TableView() {
-  const { board, boardColumns, matchesFilters, selectCard, openCreate, hasActiveFilters, resetFilters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
+  const { board, boardColumns, myBoardUserId, filters, matchesFilters, selectCard, openCreate, hasActiveFilters, resetFilters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
+  const clients = useTableClients(board.columns.flatMap(c => c.cards), myBoardUserId);
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
   const [colFilters, setColFilters] = useState<Partial<Record<ColKey, Set<string>>>>({});
 
@@ -82,23 +84,19 @@ export function TableView() {
   const objectId = fieldId(OBJECT_FIELD);
 
   const all = useMemo<Row[]>(() => board.columns.flatMap((column) =>
-    column.cards.filter(matchesFilters).map((card) => ({
-      card, status: column.title, kind: columnKind(column.title),
+    column.cards.filter(card => matchesFilters(card) && !(filters.overdueOnly && columnKind(card.foreign?.statusTitle ?? column.title) === "done")).map((card) => ({
+      card, status: card.foreign?.statusTitle ?? column.title, kind: columnKind(card.foreign?.statusTitle ?? column.title),
       values: {
         title: card.title,
-        client: (clientId && card.customFieldValues[clientId]) || "",
+        client: card.clientId
+          ? clients.names[card.id] || (clients.loading ? "Загружаем…" : "Клиент недоступен")
+          : (clientId && card.customFieldValues[clientId]) || "",
         assignee: card.assignees.map((a) => a.name).join(", "),
         object: (objectId && card.customFieldValues[objectId]) || "",
         due: formatDue(card.dueDate),
-        status: column.title,
+        status: card.foreign?.statusTitle ?? column.title,
       },
-    }))), [board.columns, matchesFilters, clientId, objectId]);
-
-  const clientOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const r of all) if (r.values.client) set.add(r.values.client);
-    return [...set].sort((a, b) => a.localeCompare(b, "ru")).map((v) => ({ value: v, label: v }));
-  }, [all]);
+    }))), [board.columns, matchesFilters, filters.overdueOnly, clientId, objectId, clients.names, clients.loading]);
 
   /** Объекты, уже указанные у этого клиента. Появятся из справочника клиентов, когда он будет подключён. */
   const objectOptionsFor = (client: string) => {
@@ -109,18 +107,6 @@ export function TableView() {
 
   const setFieldValue = (card: CardData, patch: Record<string, string>) => {
     void updateCard(card.id, { customFieldValues: { ...card.customFieldValues, ...patch } });
-  };
-
-  const pickClient = (card: CardData, client: string) => {
-    if (!clientId) return;
-    const patch: Record<string, string> = { [clientId]: client };
-    if (objectId) {
-      const objs = objectOptionsFor(client);
-      const current = card.customFieldValues[objectId] || "";
-      if (objs.length === 1) patch[objectId] = objs[0]!.value;
-      else if (current && !objs.some((o) => o.value === current)) patch[objectId] = "";
-    }
-    setFieldValue(card, patch);
   };
 
   const statusOptions = boardColumns.map((c) => ({ value: c.id, label: c.title }));
@@ -175,10 +161,13 @@ export function TableView() {
                     <td className="tv-cell" title={values.client}>
                       <span className="tv-edit">
                         <span className="tv-edit__text">{values.client || <span className="tv-muted">Не указан</span>}</span>
-                        {clientId ? (
+                        {!card.foreign && clients.options !== null ? (
                           <Anchored label="Клиент" trigger={(t) => <EditButton label="Изменить клиента" {...t} />}>
-                            {(close) => <SinglePicker label="Клиент" options={clientOptions} value={values.client} close={close}
-                              onPick={(v) => pickClient(card, v)} onCreate={(v) => pickClient(card, v)} />}
+                            {(close) => <SinglePicker label="Клиент" options={[{ value: "", label: "Без клиента" }, ...clients.options!]} value={card.clientId ?? ""} close={close}
+                              onPick={(v) => { void updateCard(card.id, {
+                                clientId: v || null,
+                                ...(clientId ? { customFieldValues: { ...card.customFieldValues, [clientId]: "" } } : {}),
+                              }); }} />}
                           </Anchored>
                         ) : null}
                       </span>
@@ -191,17 +180,17 @@ export function TableView() {
                               onClick={(e) => { e.stopPropagation(); setFilters({ assigneeId: a.id }); }}>{a.name}</button></span>
                           )) : <span className="tv-muted">Не назначен</span>}
                         </span>
-                        <Anchored label="Ответственные" trigger={(t) => <EditButton label="Изменить ответственных" {...t} />}>
+                        {!card.foreign ? <Anchored label="Ответственные" trigger={(t) => <EditButton label="Изменить ответственных" {...t} />}>
                           {() => <MultiPicker label="Ответственные" options={board.users.map((u) => ({ value: u.id, label: u.name }))}
                             selected={new Set(card.assignees.map((a) => a.id))}
                             onToggle={(id, on) => { if (on) void addAssignee(card.id, id); else void removeAssignee(card.id, id); }} />}
-                        </Anchored>
+                        </Anchored> : null}
                       </span>
                     </td>
                     <td className="tv-cell" title={values.object}>
                       <span className="tv-edit">
                         <span className="tv-edit__text">{values.object || <span className="tv-muted">Не указан</span>}</span>
-                        {objectId ? (
+                        {objectId && !card.foreign ? (
                           <Anchored label="Объект обслуживания" trigger={(t) => <EditButton label="Изменить объект обслуживания" {...t} />}>
                             {(close) => <SinglePicker label="Объект обслуживания" options={objectOptionsFor(values.client)} value={values.object} close={close}
                               onPick={(v) => setFieldValue(card, { [objectId]: v })} onCreate={(v) => setFieldValue(card, { [objectId]: v })} />}
@@ -211,7 +200,7 @@ export function TableView() {
                     </td>
                     <td className={`tv-cell ${due ? `tv-due is-${due}` : "tv-muted"}`} title={due ? DUE_LABEL[due] : undefined}>{values.due || "Без срока"}</td>
                     <td className="tv-cell">
-                      <Anchored label="Статус" trigger={(t) => (
+                      {card.foreign ? <span className={`tv-status is-${kind}`} title={`Задачу ведёт ${card.foreign.departmentTitle}`}>{status}</span> : <Anchored label="Статус" trigger={(t) => (
                         <button type="button" className={`tv-status tv-status--btn is-${kind}`} aria-expanded={t.open} onClick={t.onClick}>{status}</button>
                       )}>
                         {(close) => <SinglePicker label="Статус" options={statusOptions} value={card.columnId} close={close}
@@ -220,7 +209,8 @@ export function TableView() {
                             const target = boardColumns.find((c) => c.id === colId);
                             void moveCard(card.id, colId, target ? target.cards.length : 0);
                           }} />}
-                      </Anchored>
+                      </Anchored>}
+                      {card.foreign ? <small className="tv-muted" style={{ display: "block" }}>{card.foreign.departmentTitle}</small> : null}
                     </td>
                   </tr>
                 );
