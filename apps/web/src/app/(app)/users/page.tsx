@@ -14,7 +14,7 @@ const ROLE_OPTIONS = ASSIGNABLE_ROLES;
 
 type RoleId = (typeof ROLE_OPTIONS)[number]["id"];
 type RoleFilter = "all" | RoleId;
-type UserCreateOut = User & { temporary_password?: string | null };
+type UserCreateOut = User & { temporary_password?: string | null; invited?: boolean };
 
 type Draft = {
   last_name: string;
@@ -196,6 +196,13 @@ export default function UsersPage() {
       setDraft(emptyDraft());
       window.dispatchEvent(new Event("office:workspace-changed"));
       setAdding(false);
+      if (created.invited) {
+        setNotice({
+          kind: "ok",
+          text: `Этот адрес уже зарегистрирован в системе. Мы отправили приглашение на ${created.email}. Права и разделы настройте после того, как человек его примет.`,
+        });
+        return;
+      }
       if (created.temporary_password) {
         setNotice({
           kind: "password",

@@ -3,6 +3,7 @@ from secrets import token_urlsafe
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,7 @@ from app.roles import ASSIGNABLE_ROLES, is_admin_user_role
 from app.schemas import UserOut
 from app.security import hash_password
 from app.services import audit as audit_svc
+from app.services.identity.invitations import create_invitation
 from app.services.entitlements import materialize as mat_svc
 from app.services.modules import load_modules
 from app.tenant_gates import RETIRED_MODULES, modules_for_org
@@ -285,7 +287,42 @@ async def create_user(
         await db.execute(select(User).where(User.email == email, User.deleted_at.is_(None)))
     ).scalar_one_or_none()
     if existing:
-        raise HTTPException(status_code=409, detail="User with this email already exists")
+        org = await _org_by_slug(db, org_id)
+        member = None
+        if org is not None:
+            member = (
+                await db.execute(
+                    select(OrganizationMembership).where(
+                        OrganizationMembership.organization_id == org.id,
+                        OrganizationMembership.user_id == existing.id,
+                        OrganizationMembership.status == "active",
+                    )
+                )
+            ).scalar_one_or_none()
+        if org is None or member is not None or existing.org_id == org_id:
+            raise HTTPException(status_code=409, detail="Этот сотрудник уже есть в вашей организации")
+        # Account lives in another organization: never attach it without the
+        # owner's consent — send an invitation they accept with their own login.
+        invite = await create_invitation(
+            db,
+            org=org,
+            inviter=current,
+            email=email,
+            role=_membership_role_for_user_role(_validate_role(payload.role)),
+        )
+        await audit_svc.record(
+            db,
+            action="invite_create",
+            actor=current,
+            entity_type="invitation",
+            entity_id=invite.id,
+            meta={"email": invite.email_normalized, "role": invite.role, "via": "people_create"},
+        )
+        await db.commit()
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={"invited": True, "email": invite.email_normalized},
+        )
 
     temp_password: str | None = None
     password = payload.password

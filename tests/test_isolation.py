@@ -336,6 +336,30 @@ class IsolationIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(empty_list.status_code, 403)
 
+    async def test_create_user_with_foreign_org_email_sends_invitation(self) -> None:
+        await self._seed()
+        async with self._client() as client:
+            token_b = await self._login(client, "admin-b@example.com", "password-b-12")
+            headers_b = {"Authorization": f"Bearer {token_b}"}
+            body = {"email": "peer-a@example.com", "first_name": "Peer", "role": "manager"}
+
+            resp = await client.post("/api/v1/users", json=body, headers=headers_b)
+            self.assertEqual(resp.status_code, 202, resp.text)
+            self.assertEqual(resp.json(), {"invited": True, "email": "peer-a@example.com"})
+
+            # Account was not attached or modified: org B still has only its admin.
+            users_b = await client.get("/api/v1/users", headers=headers_b)
+            self.assertEqual({u["email"] for u in users_b.json()}, {"admin-b@example.com"})
+            invites = await client.get("/api/v1/organizations/current/invitations", headers=headers_b)
+            self.assertEqual([i["email"] for i in invites.json()], ["peer-a@example.com"])
+
+            # Same org: still a plain conflict.
+            token_a = await self._login(client, "admin-a@example.com", "password-a-12")
+            dup = await client.post(
+                "/api/v1/users", json=body, headers={"Authorization": f"Bearer {token_a}"}
+            )
+            self.assertEqual(dup.status_code, 409, dup.text)
+
 
 if __name__ == "__main__":
     unittest.main()
