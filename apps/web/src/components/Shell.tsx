@@ -522,6 +522,7 @@ function ShellRoot({
         nav={navItems}
         title={pageTitle}
         topbarExtra={effectiveExtra}
+        themeStorageKey="wcb_office_theme"
         sidebarStorageKey="wcb_office_sidebar_mode"
         sidebarLabel="Навигация офиса"
         linkComponent={SoftLink}
@@ -530,7 +531,6 @@ function ShellRoot({
             displayName={displayName}
             profileHref="/profile"
             profileActive={pathname.startsWith("/profile")}
-            themeStorageKey="wcb_office_theme"
             onLogout={logout}
             leading={
               demoMode ? (
