@@ -48,7 +48,7 @@ jobs:
 
       - name: Auth / Sites unit tests
         run: |
-          python -m unittest tests.test_auth_contract tests.test_fio tests.test_platform_sites_unit tests.test_dual_read.DualReadCompareUnitTests tests.test_isolation.IsolationUnitTests -v
+          python -m unittest tests.test_auth_contract tests.test_identity_mail tests.test_fio tests.test_platform_sites_unit tests.test_dual_read.DualReadCompareUnitTests tests.test_isolation.IsolationUnitTests -v
 
       - name: Dual-read integration tests (disposable Postgres :5435)
         env:

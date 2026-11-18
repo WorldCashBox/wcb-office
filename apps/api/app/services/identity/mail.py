@@ -1,13 +1,15 @@
 """Transactional identity email. Never logs raw tokens.
 
 When SMTP is not configured, messages are stored in CAPTURED for tests/dev.
-In production with AUTH_SIGNUP_ENABLED, callers must fail closed before send.
+Production always fails closed, including when public signup is disabled.
 """
 
 from __future__ import annotations
 
 import logging
 from typing import Any
+
+from fastapi import HTTPException, status
 
 from app import config as app_config
 
@@ -34,8 +36,6 @@ def smtp_ready() -> bool:
 
 def require_smtp_for_public_identity() -> None:
     """Fail closed when signup is public in production and SMTP is unavailable."""
-    from fastapi import HTTPException, status
-
     settings = app_config.settings
     if not settings.auth_signup_enabled:
         return
@@ -45,7 +45,7 @@ def require_smtp_for_public_identity() -> None:
         return
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Signup temporarily unavailable",
+        detail="Служебная почта не настроена. Обратитесь к администратору.",
     )
 
 
@@ -67,12 +67,10 @@ async def send_identity_email(
         "link": link,
     }
     if not smtp_ready():
-        if settings.is_production and settings.auth_signup_enabled:
-            from fastapi import HTTPException, status
-
+        if settings.is_production:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Signup temporarily unavailable",
+                detail="Служебная почта не настроена. Обратитесь к администратору.",
             )
         if token:
             entry["token"] = token
@@ -85,10 +83,16 @@ async def send_identity_email(
     try:
         provider = get_email_provider()
         await provider.send(to=to, subject=subject, html=html, text=text)
-    except Exception:
-        logger.exception("identity email failed kind=%s to=%s", kind, to)
-        CAPTURED.append({**{k: v for k, v in entry.items() if k != "token"}, "failed": True})
-        raise
+    except Exception as exc:
+        # Provider exceptions may contain credentials or message content.
+        logger.error("identity email failed kind=%s error_type=%s", kind, type(exc).__name__)
+        if not settings.is_production:
+            CAPTURED.append({**entry, "failed": True})
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Не удалось отправить письмо. Попробуйте позже или обратитесь к администратору.",
+        ) from exc
 
-    CAPTURED.append({k: v for k, v in entry.items() if k != "token"})
+    if not settings.is_production:
+        CAPTURED.append(entry)
     logger.info("identity email sent kind=%s to=%s", kind, to)
