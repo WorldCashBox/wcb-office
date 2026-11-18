@@ -76,6 +76,7 @@ type CardPatch = Partial<
     | "endTime"
     | "startsAt"
     | "endsAt"
+    | "workBlock"
     | "meetingStatus"
     | "columnId"
   >

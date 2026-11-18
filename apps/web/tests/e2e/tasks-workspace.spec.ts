@@ -11,6 +11,7 @@ function task(overrides: Partial<CardData>): CardData {
     id: "primary", title: firstTitle, columnId: "new", priority: 3, projectId: "pilot",
     projectIds: ["pilot"], kind: "task", description: null, dueDate: null, estimateMin: null,
     startTime: null, endTime: null, startsAt: null, endsAt: null, meetingStatus: null,
+    workBlock: null,
     order: 0, tags: [], customFieldValues: {}, assignees: [person], attachments: [],
     subtasks: [{ id: "step-1", title: "Сверить серийный номер", done: false, order: 0, completedAt: null, completedById: null, completedByName: null }],
     ...overrides,
@@ -47,6 +48,7 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
     if (path === "/api/v1/users/directory") return route.fulfill({ json: [person] });
     if (path === "/api/v1/workspaces/current") return route.fulfill({ json: { active_role: null, roles: [], visible_modules: ["board"] } });
     if (path === "/api/v1/clients") return route.fulfill({ json: { items: [] } });
+    if (path === "/api/v1/task-schedules/calendar/month") return route.fulfill({ json: { items: [] } });
     if (path.endsWith("unread-count")) return route.fulfill({ json: { count: 0 } });
     return route.fulfill({ json: {} });
   });
@@ -201,4 +203,32 @@ test("today and upcoming use due dates; completed and overdue tasks keep their m
   await nav.getByRole("button", { name: "Предстоящие", exact: true }).click();
   await expect(list.getByText(otherTitle)).toBeVisible();
   await expect(list.getByText(firstTitle)).toHaveCount(0);
+});
+
+test("moving planned work changes the calendar without changing the task deadline", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 10, 18, 12));
+  const { patches } = await stubServices(page, { scheduledTasks: true });
+  await page.goto("/tasks?view=calendar&card=primary");
+  const editor = page.getByRole("form", { name: "Рабочий блок" });
+  await expect(editor).toBeHidden();
+  await page.getByRole("button", { name: "Запланировать время", exact: true }).click();
+  await editor.getByLabel("Начало").fill("2026-11-19T10:00");
+  await editor.getByLabel("Конец").fill("2026-11-19T11:00");
+  await editor.getByRole("button", { name: "Сохранить время" }).click();
+  await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Неделя", exact: true }).click();
+  const week = page.getByRole("region", { name: "Расписание на неделю" });
+  await expect(week.getByRole("button", { name: /10:00–11:00.*Проверить подключение кассы/ })).toBeVisible();
+  await expect(week.getByRole("button", { name: /Срок.*Проверить подключение кассы/ })).toBeVisible();
+
+  await editor.getByLabel("Начало").fill("2026-11-20T14:00");
+  await editor.getByLabel("Конец").fill("2026-11-20T15:30");
+  await editor.getByRole("button", { name: "Сохранить время" }).click();
+  await expect(week.getByRole("button", { name: /14:00–15:30.*Проверить подключение кассы/ })).toBeVisible();
+  await expect(week.getByRole("button", { name: /10:00–11:00.*Проверить подключение кассы/ })).toHaveCount(0);
+  expect(patches).toHaveLength(2);
+  expect(patches.every((patch) => patch.workBlock && !("dueDate" in patch))).toBe(true);
+  await page.reload();
+  await page.getByRole("button", { name: "Неделя", exact: true }).click();
+  await expect(week.getByRole("button", { name: /14:00–15:30.*Проверить подключение кассы/ })).toBeVisible();
 });

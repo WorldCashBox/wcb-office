@@ -15,6 +15,7 @@ import { ClientSelect, EngineerClientCard, useClientOptions } from "./ClientLink
 import { Anchored } from "./InlineCells";
 import { tasksFetch } from "@/lib/tasks/api";
 import { ChecklistTemplates } from "./ChecklistTemplates";
+import { WorkBlockEditor } from "./WorkBlockEditor";
 import { CLIENT_FIELD, OBJECT_FIELD } from "@/lib/tasks/department";
 import { Select } from "@/components/Select";
 import {
@@ -478,6 +479,9 @@ export function CardModal({ inline }: { inline: boolean }) {
             className="cm-main"
             {...(card.foreign ? ({ inert: "" } as Record<string, unknown>) : {})}
           >
+            {card.kind === "task" && !card.foreign && card.workBlock !== undefined ? (
+              <WorkBlockEditor key={card.id} block={card.workBlock} saving={saveState === "saving"} onSave={(workBlock) => void persist({ workBlock })} />
+            ) : null}
             <section className="cm-card cm-props" aria-label="Основное">
               <div className="cm-row">
                 <span className="cm-row__label">Статус</span>

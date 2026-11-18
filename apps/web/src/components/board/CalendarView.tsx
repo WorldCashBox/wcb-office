@@ -23,6 +23,8 @@ import {
   toIsoDate,
 } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
+import { CalendarAgenda } from "./CalendarAgenda";
+import agendaStyles from "./CalendarAgenda.module.css";
 
 type CalRow = CardData & { columnTitle: string };
 
@@ -133,6 +135,7 @@ export function CalendarView({department}: {department?:string}) {
   const [cursorMonth, setCursorMonth] = useState(() => startOfMonth(new Date()));
   const [selectedIso, setSelectedIso] = useState(todayIso);
   const [showUndated, setShowUndated] = useState(false);
+  const [mode, setMode] = useState<"day" | "week" | "month">("month");
 
   const monthIsoPrefix = `${cursorMonth.getFullYear()}-${String(cursorMonth.getMonth() + 1).padStart(2, "0")}`;
 
@@ -214,8 +217,26 @@ export function CalendarView({department}: {department?:string}) {
     });
   }
 
+  const modes = (
+    <div role="group" aria-label="Период календаря" className={agendaStyles.actions}>
+      {([["day", "День"], ["week", "Неделя"], ["month", "Месяц"]] as const).map(([key, label]) => (
+        <button key={key} type="button" className={cn("board-chip-btn", mode === key && "is-active")} aria-pressed={mode === key} onClick={() => setMode(key)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (mode !== "month") {
+    return <div className="board-cal">{modes}<CalendarAgenda mode={mode} date={selectedIso} onDateChange={(date) => {
+      setSelectedIso(date);
+      setCursorMonth(startOfMonth(new Date(`${date}T00:00:00`)));
+    }} /></div>;
+  }
+
   return (
     <div className="board-cal">
+      {modes}
         {forecastError ? <p role="alert" className="error">{forecastError}</p> : null}
         {hasActiveFilters ? <p className="muted">Плановые повторения видны после сброса фильтров.</p> : null}
       <div className="board-cal__nav" role="group" aria-label="Месяц календаря">

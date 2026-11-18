@@ -90,6 +90,7 @@ export type CardData = {
   endTime: string | null;
   startsAt: string | null;
   endsAt: string | null;
+  workBlock?: { startsAt: string; endsAt: string } | null;
   meetingStatus: MeetingStatus | null;
   order: number;
   /** Кто создал карточку; null у старых. */
