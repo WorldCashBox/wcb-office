@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { OfficeOverview } from "@/components/OfficeOverview";
+import { readOfficeInterface } from "@/lib/office-interface";
 import { Shell } from "@/components/Shell";
 import { api, ModuleItem, User } from "@/lib/api";
 import { hasModule } from "@/lib/org-gates";
@@ -38,6 +40,10 @@ function isExternal(m: ModuleItem) {
   return !(m.id in LOCAL_MODULES);
 }
 
+function overviewModuleLink(module: ModuleItem) {
+  return { id: module.id, label: module.name, href: moduleHref(module), external: isExternal(module) };
+}
+
 function recentAllowed(item: RecentItem, orgId: string, moduleIds: Set<string>) {
   if (orgId === "wcb") return true;
   const href = (item.href || "").trim();
@@ -61,21 +67,27 @@ export default function HomePage() {
   const [overdue, setOverdue] = useState<{ id: string; title: string; dueDate: string | null }[]>([]);
 
   useEffect(() => {
-    Promise.all([api<User>("/api/v1/auth/me"), api<ModuleItem[]>("/api/v1/modules")])
-      .then(([u, m]) => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<User>("/api/v1/auth/me", { signal })
+      .then(async (u) => {
+        if (signal.aborted) return;
         setUser(u);
-        setModules(m);
-        const ids = new Set(m.map((x) => x.id));
-        const orgId = (u.org_id || "").trim();
-        setRecent(readRecent().filter((r) => recentAllowed(r, orgId, ids)));
+        if (readOfficeInterface(u) === "preview") return;
+        const modules = await api<ModuleItem[]>("/api/v1/modules", { signal });
+        if (signal.aborted) return;
+        setModules(modules);
+        const ids = new Set(modules.map((module) => module.id));
+        setRecent(readRecent().filter((item) => recentAllowed(item, u.org_id.trim(), ids)));
       })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((error) => { if (!signal.aborted) setError(error.message); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, []);
 
   // Просрочки текущего пользователя; недоступность Задач не должна ломать главную.
   useEffect(() => {
-    if (!user || !hasModule(user, "board")) return;
+    if (!user || readOfficeInterface(user) === "preview" || !hasModule(user, "board")) return;
     let cancelled = false;
     tasksFetch("boards/current")
       .then(async (res) => {
@@ -129,6 +141,14 @@ export default function HomePage() {
   const hour = new Date().getHours();
   const hello = hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
   const greetName = user?.first_name?.trim() || "";
+
+  if (user && readOfficeInterface(user) === "preview") {
+    return (
+      <Shell userName={user.name}>
+        <OfficeOverview account={user} name={greetName} moduleLink={overviewModuleLink} />
+      </Shell>
+    );
+  }
 
   return (
     <Shell userName={user?.name}>

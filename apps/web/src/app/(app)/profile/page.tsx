@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { NotificationChannels } from "@/components/NotificationChannels";
 import { NotificationSettings } from "@/components/NotificationSettings";
+import { OfficeInterfaceSettings } from "@/components/OfficeInterfaceSettings";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
 import { isAdminRole, roleLabel } from "@/lib/roles";
@@ -225,6 +226,8 @@ export default function ProfilePage() {
           {" · "}
           <a href="/select-org">Сменить или создать</a>
         </p>
+
+        <OfficeInterfaceSettings account={me} />
 
         <section className="profile__section" aria-labelledby="profile-contacts-title">
           <form className="profile__panel" onSubmit={onSaveContacts}>
