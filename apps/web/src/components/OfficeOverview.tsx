@@ -9,6 +9,7 @@ import type { BoardData } from "@/lib/tasks/types";
 import { formatDueDate, overdueCardsFor } from "@/lib/tasks/utils";
 import type { Workspace } from "@/lib/workspaces";
 import { IconAnalytics, IconBoard, IconClients, IconContent, IconKnowledge, IconMailings, IconMessages, IconPlatform, IconSite } from "./NavIcons";
+import { OfficeDeadlineChart } from "./OfficeDeadlineChart";
 import styles from "./OfficeOverview.module.css";
 
 const moduleIcons = {
@@ -37,7 +38,7 @@ type Status = "loading" | "ready" | "error";
 const templates: Record<"compact" | "detailed", Tile[]> = {
   compact: [{ id: "overdue", wide: false }, { id: "modules", wide: false }],
   detailed: [
-    { id: "overdue", wide: false }, { id: "deadlines", wide: false },
+    { id: "deadlines", wide: true }, { id: "overdue", wide: false },
     { id: "modules", wide: false }, { id: "recent", wide: false },
   ],
 };
@@ -92,7 +93,7 @@ export function OfficeOverview({
   const [canSeeTasks, setCanSeeTasks] = useState(false);
   const [revision, setRevision] = useState(0);
   const [taskRevision, setTaskRevision] = useState(0);
-  const [chartFocus, setChartFocus] = useState<number | null>(null);
+  const [pane, setPane] = useState<"summary" | "deadlines" | "modules">("summary");
   const [dragged, setDragged] = useState<Widget | null>(null);
   const motion = readOfficePreference(account, "motion") !== false;
 
@@ -191,8 +192,11 @@ export function OfficeOverview({
   const taskRetry = () => setTaskRevision((value) => value + 1);
   const week = 7 * 24 * 60 * 60 * 1000;
   const older = tasks.filter((task) => task.dueDate && Date.now() - Date.parse(task.dueDate) >= week).length;
-  const bars = [{ label: "Меньше недели", count: tasks.length - older }, { label: "Неделя и больше", count: older }];
-  const visible = draft ?? layout;
+  const visible = draft ?? (pane === "deadlines"
+    ? [{ id: "deadlines", wide: true }, { id: "overdue", wide: true }] as Tile[]
+    : pane === "modules"
+      ? [{ id: "modules", wide: true }, { id: "recent", wide: true }] as Tile[]
+      : layout);
 
   function widgetContent(id: Widget) {
     if (id === "modules" || id === "recent") {
@@ -204,24 +208,7 @@ export function OfficeOverview({
     if (moduleStatus !== "ready") return <WidgetBody status={moduleStatus} retry={recentModuleRetry}>{null}</WidgetBody>;
     if (!canSeeTasks) return <p>Модуль «Задачи» недоступен в этом рабочем месте.</p>;
     return <WidgetBody status={taskStatus} retry={taskRetry}>
-      {!tasks.length ? <p>Просроченных задач нет.</p> : id === "deadlines" ? (
-        <div className={styles.chart}>
-          <div className={styles.plot} aria-hidden="true">
-            {bars.map(({ label, count }, index) => (
-              <span key={label} data-dim={chartFocus !== null && chartFocus !== index}
-                style={{ height: Math.max(3, (count / Math.max(...bars.map((bar) => bar.count), 1)) * 100) + "%" }} />
-            ))}
-          </div>
-          <div className={styles.legend} aria-label="Группы просрочек">
-            {bars.map(({ label, count }, index) => (
-              <button type="button" key={label} aria-pressed={chartFocus === index}
-                onClick={() => setChartFocus(chartFocus === index ? null : index)}>
-                <span>{label}</span><strong>{count}</strong>
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : (
+      {id === "deadlines" ? <OfficeDeadlineChart tasks={tasks} /> : !tasks.length ? <p>Просроченных задач нет.</p> : (
         <>
           <ul className={styles.list}>{tasks.slice(0, 5).map((task) => (
             <li key={task.id}>
@@ -243,12 +230,17 @@ export function OfficeOverview({
           <p>{name ? name + ", добрый день" : "Ваше рабочее пространство"}</p>
         </div>
         <button className={styles.primary} type="button" aria-expanded={draft !== null}
-          onClick={() => { setDraft(draft ? null : layout); setNotice(""); }}>
+          onClick={() => { setPane("summary"); setDraft(draft ? null : layout); setNotice(""); }}>
           {draft ? "Закрыть редактор" : "Настроить обзор"}
         </button>
       </header>
       <p className={styles.notice} role="status">{notice}</p>
-      <section className={styles.summary} aria-label="Сводка рабочего места">
+      <div className={styles.panes} role="group" aria-label="Разделы обзора">
+        <button type="button" aria-pressed={pane === "summary"} onClick={() => setPane("summary")}>Сводка</button>
+        <button type="button" aria-pressed={pane === "deadlines"} disabled={!!draft} onClick={() => setPane("deadlines")}>Сроки</button>
+        <button type="button" aria-pressed={pane === "modules"} disabled={!!draft} onClick={() => setPane("modules")}>Модули</button>
+      </div>
+      {pane === "summary" && <section className={styles.summary} aria-label="Сводка рабочего места">
         <div className={styles.summaryLead}>
           <span>Рабочее место</span>
           <strong>{moduleStatus === "ready" ? modules.length : "—"}</strong>
@@ -258,7 +250,7 @@ export function OfficeOverview({
           <div><span>Требуют внимания</span><strong>{taskStatus === "ready" ? tasks.length : "—"}</strong><div>Мои просроченные задачи</div></div>
           <div><span>Давность</span><strong>{taskStatus === "ready" ? older : "—"}</strong><div>Просрочены на неделю и больше</div></div>
         </>}
-      </section>
+      </section>}
       <div className={styles.workspace} data-editing={draft !== null}>
         {draft && <aside className={styles.editor} aria-label="Редактор обзора">
           <div className={styles.editorHeading}><h2>Редактор обзора</h2><button type="button" className={styles.control}
@@ -283,10 +275,10 @@ export function OfficeOverview({
             <button className={styles.control} type="button" onClick={() => { setDraft(null); setNotice(""); }}>Отмена</button>
           </div>
         </aside>}
-        <div className={styles.grid}>
+        <div className={styles.grid} key={pane}>
           {!visible.length && <p>Добавьте блоки через настройки обзора.</p>}
           {visible.map(({ id, wide }, index) => (
-            <section key={id} className={styles.tile} data-wide={wide} aria-labelledby={`widget-${id}`}
+            <section key={id} className={styles.tile} data-wide={wide} data-stagger={Math.min(index, 3)} aria-labelledby={`widget-${id}`}
               onDragOver={(event) => { if (draft && dragged) event.preventDefault(); }}
               onDrop={(event) => { event.preventDefault(); if (draft && dragged) move(dragged, index); setDragged(null); }}>
               <h2 id={`widget-${id}`}>{widgetTitles[id]}</h2>

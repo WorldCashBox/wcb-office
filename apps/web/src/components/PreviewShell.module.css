@@ -75,3 +75,10 @@
   .tools { gap: .35rem; }
   .tools :global(.select) { max-width: 100px; }
 }
+
+@media (prefers-reduced-motion:no-preference) {
+  .shell[data-shell-motion="on"] .drawer[open] { animation:nav-in 240ms cubic-bezier(.22,1,.36,1) both; }
+  .shell[data-shell-motion="on"] .account[open] > div { animation:menu-in 180ms cubic-bezier(.22,1,.36,1) both; transform-origin:top right; }
+  @keyframes nav-in { from { transform:translateX(-24px); opacity:.65; } }
+  @keyframes menu-in { from { transform:translateY(-5px) scale(.98); opacity:.5; } }
+}

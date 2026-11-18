@@ -13,7 +13,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken, SessionError, type User } from "@/lib/api";
 import { PreviewShell } from "@/components/PreviewShell";
-import { readOfficeInterface, type InterfaceAccount } from "@/lib/office-interface";
+import { readOfficeInterface, readOfficePreference, type InterfaceAccount } from "@/lib/office-interface";
 import { topbarGivenName } from "@/lib/displayName";
 import {
   AppShell,
@@ -525,7 +525,7 @@ function ShellRoot({
     return (
       <ShellChromeContext.Provider value={{ setChrome }}>
         <PreviewShell nav={navItems} title={pageTitle} extras={effectiveExtra}
-          accountControls={accountControls} name={displayName} onLogout={logout} demo={demoMode}>
+          accountControls={accountControls} name={displayName} onLogout={logout} demo={demoMode} motion={account !== null && readOfficePreference(account, "motion") !== false}>
           {children}
         </PreviewShell>
         <FeedbackWidget />

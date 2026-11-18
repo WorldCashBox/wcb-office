@@ -10,7 +10,7 @@ const work = ["office", "board", "clients", "deals", "knowledge", "messages"];
 const admin = ["users", "roles", "audit", "infra", "platform", "finance"];
 
 export function PreviewShell({
-  nav, title, extras, accountControls, name, onLogout, children, demo,
+  nav, title, extras, accountControls, name, onLogout, children, demo, motion,
 }: {
   nav: AppShellNavItem[];
   title?: string;
@@ -20,6 +20,7 @@ export function PreviewShell({
   onLogout: () => void;
   children: ReactNode;
   demo: boolean;
+  motion: boolean;
 }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const accountMenu = useRef<HTMLDetailsElement>(null);
@@ -65,7 +66,7 @@ export function PreviewShell({
   }
 
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-shell-motion={motion ? "on" : "off"}>
       <a href="#main-content" className="skip-link">Перейти к содержимому</a>
       <aside className={styles.sidebar}>{navigation()}</aside>
       <dialog className={styles.drawer} ref={drawer} aria-label="Навигация офиса">
