@@ -1,0 +1,85 @@
+"use client";
+
+import { useState } from "react";
+import type { TasksView } from "@/lib/tasks/types";
+import { visibleProjects } from "@/lib/tasks/utils";
+import { useBoard, type TaskScope } from "./BoardProvider";
+import styles from "./TaskWorkspace.module.css";
+
+export const SCOPE_LABELS: Record<TaskScope, string> = {
+  all: "Все задачи",
+  mine: "Мои задачи",
+  today: "Сегодня",
+  upcoming: "Предстоящие",
+};
+
+export function TasksNavigation({ view }: { view: TasksView }) {
+  const { board, taskScope, filters, setFilters, selectProject } = useBoard();
+  const [expanded, setExpanded] = useState(false);
+  const projects = visibleProjects(board.projects);
+  const activeProject = board.projects.find((project) => project.id === filters.projectId);
+  const label = activeProject?.title ?? (filters.projectId === "__none__" ? "Без проекта" : SCOPE_LABELS[taskScope]);
+
+  function navigate(scope: TaskScope, projectId: string | null) {
+    const url = new URL(window.location.href);
+    if (scope === "all") url.searchParams.delete("scope");
+    else url.searchParams.set("scope", scope);
+    if (view === "plan") url.searchParams.set("view", "list");
+    if (url.searchParams.has("filter")) {
+      url.searchParams.delete("filter");
+      setFilters({ assigneeId: null, overdueOnly: false });
+    }
+    if (projectId) url.searchParams.set("projectFilter", projectId);
+    else url.searchParams.delete("projectFilter");
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+    setExpanded(false);
+  }
+
+  return (
+    <nav aria-label="Разделы задач" className={styles.navigation}>
+      <button
+        type="button"
+        className={`btn-ghost ${styles.navigationToggle}`}
+        onClick={() => setExpanded((previous) => !previous)}
+        aria-expanded={expanded}
+        aria-controls="task-navigation-links"
+      >
+        {label} <span aria-hidden="true">⌄</span>
+      </button>
+      <div className={styles.navigationLinks} id="task-navigation-links" data-expanded={expanded}>
+        {(Object.keys(SCOPE_LABELS) as TaskScope[]).map((scope) => (
+          <button
+            key={scope}
+            type="button"
+            aria-current={taskScope === scope && !filters.projectId ? "true" : undefined}
+            onClick={() => navigate(scope, null)}
+          >
+            {SCOPE_LABELS[scope]}
+          </button>
+        ))}
+        <div className={styles.projectHeading}>
+          <span>Проекты</span>
+          <button type="button" onClick={() => selectProject("__manage__")} aria-label="Управление проектами">⋯</button>
+        </div>
+        {projects.map((project) => (
+          <button
+            key={project.id}
+            type="button"
+            aria-current={filters.projectId === project.id ? "true" : undefined}
+            onClick={() => navigate("all", project.id)}
+          >
+            <span>{project.title}</span>
+            <span className={styles.projectCount}>{project.taskCount}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-current={filters.projectId === "__none__" ? "true" : undefined}
+          onClick={() => navigate("all", "__none__")}
+        >
+          Без проекта
+        </button>
+      </div>
+    </nav>
+  );
+}

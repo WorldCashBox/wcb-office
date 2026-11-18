@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { ChecklistEditor } from "./ChecklistEditor";
 import checklistStyles from "./ChecklistEditor.module.css";
+import workspaceStyles from "./TaskWorkspace.module.css";
 import { CardComments } from "./CardComments";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
@@ -45,7 +46,7 @@ function formatCreated(unixSec: number): string {
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function CardModal() {
+export function CardModal({ inline }: { inline: boolean }) {
   const {
     board,
     selectedCardId,
@@ -98,7 +99,6 @@ export function CardModal() {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
 
   // Заголовок растёт по тексту (field-sizing есть не во всех браузерах).
   useEffect(() => {
@@ -117,19 +117,19 @@ export function CardModal() {
     return () => observer.disconnect();
   }, [title, found?.card.id]);
   const saveTimerRef = useRef<number | null>(null);
-  const openedRef = useRef<string | null>(null);
+  type Patch = Parameters<typeof updateCard>[1];
+  const saveQueue = useRef<{ tail: Promise<void>; failed: Patch | null; pending: number } | null>(null);
 
   const close = useCallback(() => {
-    selectCard(null);
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && panelRef.current?.contains(active)) active.blur();
+    if (!saveQueue.current?.pending) selectCard(null);
   }, [selectCard]);
 
   useEffect(() => {
-    if (!found) {
-      openedRef.current = null;
-      return;
-    }
-    const isNew = openedRef.current !== found.card.id;
-    openedRef.current = found.card.id;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveQueue.current = found ? { tail: Promise.resolve(), failed: null, pending: 0 } : null;
+    if (!found) return;
     setTitle(found.card.title);
     setDesc(found.card.description ?? "");
     setPriority(found.card.priority);
@@ -160,9 +160,6 @@ export function CardModal() {
     setAssigneeError("");
     setSaveState("idle");
     setConfirmDelete(false);
-    if (isNew) {
-      restoreFocusRef.current = document.activeElement as HTMLElement | null;
-    }
   }, [found?.card.id]);
 
   useEffect(() => {
@@ -175,21 +172,27 @@ export function CardModal() {
     if (!found) return;
     const panel = panelRef.current;
     if (!panel) return;
+    const origin = document.activeElement;
+    const restore = origin instanceof HTMLElement && !panel.contains(origin) ? origin : null;
+    panel.focus({ preventScroll: true });
 
     function onKey(e: KeyboardEvent) {
+      if (!panel || e.defaultPrevented || document.querySelector(".ui-select__menu")) return;
+      const modal = panel.getAttribute("aria-modal") === "true";
+      if (!modal && !panel.contains(document.activeElement)) return;
       if (e.key === "Escape") {
         e.preventDefault();
         close();
         return;
       }
-      if (e.key !== "Tab" || !panel) return;
+      if (e.key !== "Tab" || !modal) return;
       const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
         (el) => !el.hasAttribute("disabled") && el.offsetParent !== null,
       );
       if (nodes.length === 0) return;
       const first = nodes[0]!;
       const last = nodes[nodes.length - 1]!;
-      if (e.shiftKey && document.activeElement === first) {
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -201,9 +204,10 @@ export function CardModal() {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      const restore = restoreFocusRef.current;
-      if (restore && typeof restore.focus === "function") {
-        window.setTimeout(() => restore.focus(), 0);
+      if (restore) {
+        window.setTimeout(() => {
+          if (document.activeElement === document.body) restore.focus({ preventScroll: true });
+        }, 0);
       }
     };
   }, [found?.card.id, close]);
@@ -215,12 +219,24 @@ export function CardModal() {
   }, []);
 
   async function persist(
-    patch: Parameters<typeof updateCard>[1],
+    patch: Patch,
   ) {
-    if (!found) return;
+    const queue = saveQueue.current;
+    if (!found || !queue || found.card.foreign) return;
+    queue.pending++;
     setSaveState("saving");
-    const ok = await updateCard(found.card.id, patch);
-    markSaved(ok);
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    queue.tail = queue.tail.then(async () => {
+      const next = { ...queue.failed, ...patch };
+      const ok = await updateCard(found.card.id, next).catch(() => false);
+      queue.failed = ok ? null : next;
+      queue.pending--;
+      if (saveQueue.current === queue && queue.pending === 0) {
+        if (ok) markSaved(true);
+        else setSaveState("error");
+      }
+    });
+    await queue.tail;
   }
 
   function saveEstimate() {
@@ -302,32 +318,33 @@ export function CardModal() {
   }
 
   return (
-    <div className="board-modal-backdrop" onClick={close} role="presentation">
+    <div className={inline ? workspaceStyles.panelSlot : "board-modal-backdrop"} onClick={inline ? undefined : close}>
       <div
         ref={panelRef}
         className={fileDrag ? "board-modal is-file-drag" : "board-modal"}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="board-card-title"
+        role={inline ? "region" : "dialog"}
+        aria-modal={inline ? undefined : true}
+        aria-label="Детали задачи"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onDragEnter={(e) => {
-          if (!e.dataTransfer.types.includes("Files")) return;
+          if (card.foreign || !e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
           fileDragDepth.current += 1;
           setFileDrag(true);
         }}
         onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes("Files")) return;
+          if (card.foreign || !e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
         }}
         onDragLeave={(e) => {
-          if (!e.dataTransfer.types.includes("Files")) return;
+          if (card.foreign || !e.dataTransfer.types.includes("Files")) return;
           fileDragDepth.current = Math.max(0, fileDragDepth.current - 1);
           if (fileDragDepth.current === 0) setFileDrag(false);
         }}
         onDrop={(e) => {
-          if (!e.dataTransfer.types.includes("Files")) return;
+          if (card.foreign || !e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
           fileDragDepth.current = 0;
           setFileDrag(false);
@@ -338,7 +355,7 @@ export function CardModal() {
         onPaste={(e) => {
           // Скриншот или файл из буфера уходит во вложения; обычный текст не трогаем.
           const files = Array.from(e.clipboardData?.files ?? []);
-          if (files.length === 0) return;
+          if (card.foreign || files.length === 0) return;
           e.preventDefault();
           for (const file of files) {
             const generic = /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
@@ -361,6 +378,7 @@ export function CardModal() {
               className="board-modal__title"
               rows={1}
               value={title}
+              readOnly={!!card.foreign}
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -392,7 +410,7 @@ export function CardModal() {
                     ? "Ошибка"
                     : ""}
             </span>
-            <Anchored
+              <Anchored
               label="Действия"
               trigger={(t) => (
                 <button type="button" className="btn-ghost cm-actions-btn" aria-expanded={t.open} aria-haspopup="menu" onClick={t.onClick}>
@@ -409,7 +427,7 @@ export function CardModal() {
                     void navigator.clipboard?.writeText(`${window.location.origin}/tasks/?card=${card.id}`);
                     closeMenu();
                   }}>Копировать ссылку</button>
-                  <button type="button" role="menuitem" className="ic-option" onClick={() => {
+                  {!card.foreign ? <button type="button" role="menuitem" className="ic-option" onClick={() => {
                     closeMenu();
                     void createCard({
                       kind: card.kind ?? "task",
@@ -425,15 +443,15 @@ export function CardModal() {
                       subtaskTitles: card.subtasks.map((s) => s.title),
                       columnId: column.id,
                     }).then((id) => selectCard(id));
-                  }}>Клонировать</button>
-                  <button type="button" role="menuitem" className="ic-option ic-option--danger" onClick={() => {
+                  }}>Клонировать</button> : null}
+                  {!card.foreign ? <button type="button" role="menuitem" className="ic-option ic-option--danger" onClick={() => {
                     if (!confirmDelete) { setConfirmDelete(true); return; }
                     void deleteCard(card.id);
                     closeMenu();
                     close();
                   }}>
                     {confirmDelete ? (isMeeting ? "Точно удалить встречу?" : "Точно удалить задачу?") : (isMeeting ? "Удалить встречу" : "Удалить задачу")}
-                  </button>
+                  </button> : null}
                 </div>
               )}
             </Anchored>
@@ -442,6 +460,13 @@ export function CardModal() {
             </button>
           </div>
         </header>
+
+        {saveState === "error" ? (
+          <div role="alert" className={workspaceStyles.saveError}>
+            <span>Изменения не сохранились.</span>
+            <button type="button" className="btn-ghost" onClick={() => void persist({})}>Повторить</button>
+          </div>
+        ) : null}
 
         <div className="board-modal__body">
           {card.foreign ? (

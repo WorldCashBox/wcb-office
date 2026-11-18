@@ -162,8 +162,8 @@ export default function TasksPageInner() {
       ) : !board || !sessionUser ? (
         <p className="error">Задачи не найдены</p>
       ) : (
-        <BoardProvider initialBoard={board} sessionUser={sessionUser}>
-          <BoardApp deepCardId={deepCardId} deepProjectId={deepProjectId} />
+        <BoardProvider key={board.id} initialBoard={board} sessionUser={sessionUser} organizationId={user?.org_id ?? ""}>
+          <BoardApp deepProjectId={deepProjectId} />
         </BoardProvider>
       )}
     </Shell>

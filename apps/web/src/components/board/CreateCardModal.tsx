@@ -38,6 +38,8 @@ export function CreateCardModal() {
     board,
     filters,
     createIntent,
+    taskScope,
+    myBoardUserId,
     closeCreate,
     createCard,
     submitToDepartment,
@@ -92,7 +94,7 @@ export function CreateCardModal() {
     setTargetDept("");
     setClientId(null);
     setEstimateText("");
-    setDueDate(createIntent.dueDate ?? (createIntent.kind === "meeting" ? toIsoDate(new Date()) : ""));
+    setDueDate(createIntent.dueDate ?? (createIntent.kind === "meeting" || taskScope === "today" ? toIsoDate(new Date()) : ""));
     setStartTime("10:00");
     const end = endFromStartAndDuration("10:00", DEFAULT_MEETING_DURATION_MIN) ?? "11:00";
     setEndTime(end);
@@ -103,7 +105,8 @@ export function CreateCardModal() {
     setProjectIds(preProject);
     setTagIds([]);
     setCustomFieldValues({});
-    setAssigneeIds(filters.assigneeId ? [filters.assigneeId] : []);
+    const assigneeId = taskScope === "mine" ? myBoardUserId : filters.assigneeId;
+    setAssigneeIds(assigneeId ? [assigneeId] : []);
     setSubtasks([]);
     setSubtaskInput("");
     setSubmitting(false);
@@ -127,7 +130,7 @@ export function CreateCardModal() {
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [createIntent, filters.assigneeId, filters.projectId]);
+  }, [createIntent, filters.assigneeId, filters.projectId, taskScope, myBoardUserId]);
 
   useEffect(() => {
     if (!createIntent) return;

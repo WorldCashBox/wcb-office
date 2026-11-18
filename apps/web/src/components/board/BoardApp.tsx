@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { parseTasksView } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
@@ -17,21 +17,38 @@ import analyticsStyles from "./OperationalAnalytics.module.css";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
 import { RecurringTasks } from "./RecurringTasks";
+import { TasksNavigation } from "./TasksNavigation";
+import { TaskListView } from "./TaskListView";
+import styles from "./TaskWorkspace.module.css";
+
+const panelMedia = "(min-width: 1100px)";
+
+function subscribeToPanelMedia(onChange: () => void) {
+  const query = window.matchMedia(panelMedia);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+const showsInlinePanel = () => window.matchMedia(panelMedia).matches;
+const serverPanelSnapshot = () => false;
 
 export function BoardApp({
-  deepCardId,
   deepProjectId,
 }: {
-  deepCardId?: string | null;
   deepProjectId?: string | null;
 }) {
-  const { selectCard, selectProject, toast, clearToast, setFilters, myBoardUserId } = useBoard();
+  const { board, filters, selectedCardId, selectCard, selectProject, toast, clearToast, setFilters, myBoardUserId } = useBoard();
   const searchParams = useSearchParams();
   const access = useTasksAccess();
   const requestedView = parseTasksView(searchParams.get("view"));
   // «Итог» — только руководителю (Tasks всё равно не отдаст ленту доски остальным).
   const view = ["digest", "analytics"].includes(requestedView) && !access?.canSeeDigest ? "plan" : requestedView;
   const presetMyOverdue = searchParams.get("filter") === "my-overdue";
+  const hasWorkspace = view !== "digest" && view !== "analytics" && view !== "recurring";
+  const wide = useSyncExternalStore(subscribeToPanelMedia, showsInlinePanel, serverPanelSnapshot);
+  const inlinePanel = wide && hasWorkspace;
+  const missingCard = selectedCardId && !board.columns.some((column) => column.cards.some((card) => card.id === selectedCardId));
+  const project = board.projects.find((item) => item.id === filters.projectId);
 
   // Ссылка с главной («Мои просроченные»): применяем пресет один раз при открытии.
   useEffect(() => {
@@ -42,11 +59,7 @@ export function BoardApp({
   }, [presetMyOverdue, myBoardUserId]);
 
   useEffect(() => {
-    if (deepCardId) selectCard(deepCardId);
-  }, [deepCardId, selectCard]);
-
-  useEffect(() => {
-    if (deepProjectId) selectProject(deepProjectId);
+    if (deepProjectId && !new URLSearchParams(window.location.search).has("card")) selectProject(deepProjectId);
   }, [deepProjectId, selectProject]);
 
   useEffect(() => {
@@ -58,23 +71,41 @@ export function BoardApp({
   return (
     <div className="board">
       {view !== "analytics" && view !== "recurring" ? <BoardToolbar /> : null}
+      {hasWorkspace && view !== "list" && project ? (
+        <div className={styles.projectContext}>
+          <div className={styles.listName}>
+            <h2>{project.title}</h2>
+            <button type="button" className="btn-ghost" onClick={() => selectProject(project.id)}>О проекте</button>
+          </div>
+        </div>
+      ) : null}
+      {missingCard ? (
+        <div className={styles.saveError} role="status">
+          <span>Задача по этой ссылке недоступна в выбранном отделе.</span>
+          <button type="button" className="btn-ghost" onClick={() => selectCard(null)}>Закрыть сообщение</button>
+        </div>
+      ) : null}
 
-      <div
-        className={"board-canvas" + (view === "analytics" ? " " + analyticsStyles.analyticsCanvas : "")}
-        role="tabpanel"
-        id={`tasks-panel-${view}`}
-        aria-labelledby={`tasks-tab-${view}`}
-      >
-        {view === "plan" ? <PlanView /> : null}
-        {view === "table" ? <TableView /> : null}
-        {view === "board" ? <Board /> : null}
-        {view === "calendar" ? <CalendarView department={access?.current} /> : null}
-        {view === "digest" ? <DigestView /> : null}
-        {view === "analytics" ? <OperationalAnalytics /> : null}
-        {view === "recurring" ? <RecurringTasks /> : null}
+      <div className={styles.workspace}>
+        {hasWorkspace ? <TasksNavigation view={view} /> : null}
+        <div
+          className={"board-canvas " + styles.canvas + (view === "analytics" ? " " + analyticsStyles.analyticsCanvas : "")}
+          role="tabpanel"
+          id={`tasks-panel-${view}`}
+          aria-labelledby={`tasks-tab-${view}`}
+        >
+          {view === "plan" ? <PlanView /> : null}
+          {view === "list" ? <TaskListView /> : null}
+          {view === "table" ? <TableView /> : null}
+          {view === "board" ? <Board /> : null}
+          {view === "calendar" ? <CalendarView department={access?.current} /> : null}
+          {view === "digest" ? <DigestView /> : null}
+          {view === "analytics" ? <OperationalAnalytics /> : null}
+          {view === "recurring" ? <RecurringTasks /> : null}
+        </div>
+        <CardModal inline={inlinePanel} />
       </div>
 
-      <CardModal />
       <CreateCardModal />
       <ProjectModal />
       {toast ? (

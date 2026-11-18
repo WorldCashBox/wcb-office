@@ -1,0 +1,204 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import type { BoardData, CardData } from "../../src/lib/tasks/types";
+
+const person = { id: "fixture-user", email: "test@example.invalid", name: "Анна", avatarColor: "#64748b" };
+const firstTitle = "Проверить подключение кассы";
+const otherTitle = "Обновить памятку для клиентов";
+
+function task(overrides: Partial<CardData>): CardData {
+  return {
+    id: "primary", title: firstTitle, columnId: "new", priority: 3, projectId: "pilot",
+    projectIds: ["pilot"], kind: "task", description: null, dueDate: null, estimateMin: null,
+    startTime: null, endTime: null, startsAt: null, endsAt: null, meetingStatus: null,
+    order: 0, tags: [], customFieldValues: {}, assignees: [person], attachments: [],
+    subtasks: [{ id: "step-1", title: "Сверить серийный номер", done: false, order: 0, completedAt: null, completedById: null, completedByName: null }],
+    ...overrides,
+  };
+}
+
+async function stubServices(page: Page, options: { failFirstSave?: boolean; noModule?: boolean; scheduledTasks?: boolean } = {}) {
+  await page.context().addCookies([{ name: "wcb_access", value: "playwright-fixture", url: "http://127.0.0.1:3219/" }]);
+  const board: BoardData = {
+    id: "engineering", title: "Инженеры", users: [person], tags: [], customFields: [],
+    projects: [{ id: "pilot", boardId: "engineering", title: "Пилот касс", description: "Подключение первой точки", url: null, color: "#506680", order: 0, status: "active", taskCount: 1 }],
+    columns: [
+      { id: "new", boardId: "engineering", title: "Новое", order: 0, color: null, cards: [task({})] },
+      { id: "doing", boardId: "engineering", title: "В процессе", order: 1, color: null, cards: [task({ id: "other", title: otherTitle, columnId: "doing", projectId: null, projectIds: [], assignees: [], subtasks: [] })] },
+    ],
+  };
+  if (options.scheduledTasks) {
+    board.columns[0]!.cards[0]!.dueDate = "2026-11-18";
+    board.columns[1]!.cards[0]!.dueDate = "2026-11-19";
+    board.columns[1]!.cards.push(task({ id: "late", title: "Просроченная проверка", columnId: "doing", dueDate: "2026-11-17" }));
+    board.columns.push({
+      id: "done", boardId: board.id, title: "Готово", order: 2, color: null,
+      cards: [task({ id: "closed", title: "Закрытая задача", columnId: "done", dueDate: "2026-11-18" })],
+    });
+  }
+  const posted: Array<{ title: string; projectIds: string[]; columnId: string }> = [];
+  const patches: Array<Partial<CardData>> = [];
+
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/auth/me") {
+      return route.fulfill({ json: { ...person, first_name: person.name, org_id: "test", role: "user", modules: options.noModule ? [] : ["board"] } });
+    }
+    if (path === "/api/v1/users/directory") return route.fulfill({ json: [person] });
+    if (path === "/api/v1/workspaces/current") return route.fulfill({ json: { active_role: null, roles: [], visible_modules: ["board"] } });
+    if (path === "/api/v1/clients") return route.fulfill({ json: { items: [] } });
+    if (path.endsWith("unread-count")) return route.fulfill({ json: { count: 0 } });
+    return route.fulfill({ json: {} });
+  });
+
+  await page.route("**/api/tasks/**", (route) => {
+    const path = new URL(route.request().url()).pathname.replace("/api/tasks/", "");
+    const method = route.request().method();
+    if (path === "boards/current") return route.fulfill({ json: board });
+    if (path === "boards/departments") {
+      return route.fulfill({ json: { canSwitch: false, canSeeDigest: false, current: "engineering", departments: [], submitTo: [] } });
+    }
+    if (path === "users/sync") return route.fulfill({ json: { users: [person] } });
+    if (path.endsWith("/comments")) return route.fulfill({ json: [] });
+    if (path === "cards/reorder") return route.fulfill({ json: { ok: true } });
+    if (path === "cards" && method === "POST") {
+      const input = route.request().postDataJSON() as (typeof posted)[number];
+      posted.push(input);
+      const created = task({
+        id: `created-${posted.length}`, title: input.title, columnId: input.columnId,
+        projectId: input.projectIds[0] ?? null, projectIds: input.projectIds, assignees: [], subtasks: [],
+      });
+      board.columns.find((column) => column.id === input.columnId)!.cards.push(created);
+      return route.fulfill({ status: 201, json: created });
+    }
+    if (path === "cards/primary" && method === "PATCH") {
+      const patch = route.request().postDataJSON() as Partial<CardData>;
+      patches.push(patch);
+      if (options.failFirstSave && patches.length === 1) return route.fulfill({ status: 503, json: { error: "Service unavailable" } });
+      const saved = Object.assign(board.columns[0]!.cards[0]!, patch);
+      return route.fulfill({ json: saved });
+    }
+    return route.fulfill({ status: 404, json: { error: "Unknown fixture route" } });
+  });
+  return { posted, patches };
+}
+
+test("project, checklist search and selected task survive switching views", async ({ page }) => {
+  await stubServices(page);
+  await page.goto("/tasks");
+  await page.getByRole("navigation", { name: "Разделы задач" }).getByRole("button", { name: /Пилот касс/ }).click();
+  const list = page.getByRole("region", { name: "Список задач" });
+  await expect(list.getByRole("heading", { name: "Пилот касс" })).toBeVisible();
+  await expect(list.getByText("Подключение первой точки")).toBeVisible();
+  await expect(list.getByText(otherTitle)).toHaveCount(0);
+
+  const search = page.getByRole("textbox", { name: "Поиск по задачам" });
+  await search.fill("Серийный номер");
+  const taskButton = list.getByRole("button", { name: new RegExp(firstTitle) });
+  await expect(taskButton).toBeVisible();
+  await taskButton.press("Enter");
+  const details = page.getByRole("region", { name: "Детали задачи" });
+  await expect(details.getByRole("textbox", { name: "Название задачи" })).toHaveValue(firstTitle);
+  await expect(details).toBeFocused();
+  await page.getByRole("tab", { name: "Таблица" }).click();
+  await expect(details).toBeVisible();
+  await expect(search).toHaveValue("Серийный номер");
+  const table = page.getByRole("tabpanel", { name: "Таблица" });
+  await expect(table.getByText(firstTitle)).toBeVisible();
+  await expect(table.getByText(otherTitle)).toHaveCount(0);
+
+  await page.goBack();
+  await expect(taskButton).toBeVisible();
+  await details.getByRole("button", { name: "Закрыть", exact: true }).press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect(page).not.toHaveURL(/card=/);
+});
+
+test("failed save keeps the edit, retries and survives reloading the direct link", async ({ page }) => {
+  const { patches } = await stubServices(page, { failFirstSave: true });
+  await page.goto("/tasks?view=list&card=primary");
+  const panel = page.getByRole("region", { name: "Детали задачи" });
+  const title = panel.getByRole("textbox", { name: "Название задачи" });
+  await expect(title).toHaveValue(firstTitle);
+  await title.fill("Проверить подключение терминала");
+  await title.press("Enter");
+  await expect(panel.getByText("Изменения не сохранились.")).toBeVisible();
+  await expect(title).toHaveValue("Проверить подключение терминала");
+  await panel.getByRole("button", { name: "Повторить" }).click();
+  await expect(panel.getByText("Сохранено", { exact: true })).toBeVisible();
+  expect(patches).toEqual([{ title: "Проверить подключение терминала" }, { title: "Проверить подключение терминала" }]);
+  await page.reload();
+  await expect(title).toHaveValue("Проверить подключение терминала");
+});
+
+test("quick capture keeps the project and list settings survive reload", async ({ page }) => {
+  const { posted } = await stubServices(page);
+  await page.goto("/tasks?view=list&projectFilter=pilot");
+  const list = page.getByRole("region", { name: "Список задач" });
+  await list.getByLabel("Группировка").selectOption("priority");
+  await list.getByLabel("Сортировка").selectOption("title");
+  await list.getByRole("textbox", { name: "Название новой задачи" }).fill("Назначить дату проверки");
+  await list.getByRole("button", { name: "Добавить", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Название задачи" })).toHaveValue("Назначить дату проверки");
+  expect(posted).toEqual([{ columnId: "new", title: "Назначить дату проверки", projectIds: ["pilot"], kind: "task" }]);
+  await page.reload();
+  await expect(list.getByLabel("Группировка")).toHaveValue("priority");
+  await expect(list.getByLabel("Сортировка")).toHaveValue("title");
+});
+
+test("phone opens details as a dialog and keyboard returns to the selected row", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubServices(page);
+  await page.goto("/tasks?view=list");
+  const nav = page.getByRole("navigation", { name: "Разделы задач" });
+  await nav.getByRole("button", { name: "Все задачи" }).click();
+  await nav.getByRole("button", { name: "Мои задачи" }).click();
+  const row = page.getByRole("region", { name: "Список задач" }).getByRole("button", { name: new RegExp(firstTitle) });
+  await row.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Детали задачи" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("missing direct link and restricted modules do not expose data", async ({ page }) => {
+  await stubServices(page);
+  await page.goto("/tasks?view=analytics&card=missing");
+  await expect(page.getByText("Задача по этой ссылке недоступна в выбранном отделе.")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Аналитика" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Итог" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Закрыть сообщение" }).click();
+  await expect(page).not.toHaveURL(/card=/);
+});
+
+test("user without Tasks access does not load the board", async ({ page }) => {
+  await stubServices(page, { noModule: true });
+  let boardRequests = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/tasks/boards/current")) boardRequests++;
+  });
+  await page.goto("/tasks");
+  await expect(page.getByText("Модуль задач не подключён для этой организации.")).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Вид задач" })).toHaveCount(0);
+  expect(boardRequests).toBe(0);
+});
+
+test("today and upcoming use due dates; completed and overdue tasks keep their meaning", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 10, 18, 12));
+  await stubServices(page, { scheduledTasks: true });
+  await page.goto("/tasks?view=list");
+  const nav = page.getByRole("navigation", { name: "Разделы задач" });
+  const list = page.getByRole("region", { name: "Список задач" });
+  await expect(list.getByText("Просрочено", { exact: false })).toBeVisible();
+  await nav.getByRole("button", { name: "Сегодня", exact: true }).click();
+  await expect(list.getByText(firstTitle)).toBeVisible();
+  await expect(list.getByText(otherTitle)).toHaveCount(0);
+  await expect(list.getByText("Закрытая задача")).toHaveCount(0);
+  await expect(list.getByText("Просроченная проверка")).toHaveCount(0);
+  await nav.getByRole("button", { name: "Предстоящие", exact: true }).click();
+  await expect(list.getByText(otherTitle)).toBeVisible();
+  await expect(list.getByText(firstTitle)).toHaveCount(0);
+});

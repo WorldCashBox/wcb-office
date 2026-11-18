@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import type { TasksView } from "@/lib/tasks/types";
 import { cn, parseTasksView } from "@/lib/tasks/utils";
 import { DepartmentSwitcher } from "./DepartmentSwitcher";
@@ -10,6 +10,7 @@ import styles from "./TasksViewTabs.module.css";
 
 const VIEWS: { id: TasksView; label: string }[] = [
   { id: "plan", label: "План" },
+  { id: "list", label: "Список" },
   { id: "board", label: "Доска" },
   { id: "table", label: "Таблица" },
   { id: "calendar", label: "Календарь" },
@@ -20,8 +21,6 @@ const VIEWS: { id: TasksView; label: string }[] = [
 
 export function TasksViewTabs() {
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const access = useTasksAccess();
   // «Итог» только руководителю. Пока права не загружены, вкладку не показываем.
   const views = VIEWS.filter((v) => !["digest", "analytics"].includes(v.id) || access?.canSeeDigest);
@@ -36,13 +35,12 @@ export function TasksViewTabs() {
 
   const setView = useCallback(
     (next: TasksView) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (next === "plan") params.delete("view");
-      else params.set("view", next);
-      const q = params.toString();
-      router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
+      const url = new URL(window.location.href);
+      if (next === "plan") url.searchParams.delete("view");
+      else url.searchParams.set("view", next);
+      if (url.href !== window.location.href) window.history.pushState(null, "", url);
     },
-    [pathname, router, searchParams],
+    [],
   );
 
   return (

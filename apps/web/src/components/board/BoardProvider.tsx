@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useSearchParams } from "next/navigation";
 import { tasksFetch } from "@/lib/tasks/api";
 import type {
   Assignee,
@@ -35,12 +36,16 @@ import {
   dueState,
   getCardProjectIds,
   isMeetingsColumnTitle,
+  meetingLocalDate,
   normalizeCardKind,
   normalizeMeetingStatus,
   normalizePriority,
   normalizeProjectUrl,
   sortCardsByPriority,
+  toIsoDate,
 } from "@/lib/tasks/utils";
+
+export type TaskScope = "all" | "mine" | "today" | "upcoming";
 
 type ReorderPayload = { id: string; columnId: string; order: number }[];
 
@@ -116,6 +121,8 @@ export type SubmitToDepartmentInput = {
 type BoardContextValue = {
   board: BoardData;
   filters: Filters;
+  taskScope: TaskScope;
+  listPreferencesKey: string;
   hasActiveFilters: boolean;
   filterStats: { visible: number; total: number };
   /** ID ответственного на доске для текущего пользователя (Ваня, Дима/logos). */
@@ -147,7 +154,7 @@ type BoardContextValue = {
   moveColumn: (activeId: string, overId: string) => Promise<void>;
 
   // Card ops
-  addCard: (columnId: string, title: string, projectIds?: string[] | null) => Promise<string>;
+  addCard: (columnId: string, title: string, projectIds?: string[] | null, dueDate?: string) => Promise<string>;
   addMeeting: (input: {
     title: string;
     dueDate: string;
@@ -271,15 +278,26 @@ function recountProjects(board: BoardData): BoardData {
 export function BoardProvider({
   initialBoard,
   sessionUser = null,
+  organizationId,
   children,
 }: {
   initialBoard: BoardData;
   sessionUser?: SessionUser | null;
+  organizationId: string;
   children: ReactNode;
 }) {
   const [board, setBoard] = useState<BoardData>(initialBoard);
-  const [filters, setFiltersState] = useState<Filters>(EMPTY_FILTERS);
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [filterState, setFiltersState] = useState<Filters>(EMPTY_FILTERS);
+  const searchParams = useSearchParams();
+  const projectId = searchParams.get("projectFilter");
+  const filters = useMemo(() => ({ ...filterState, projectId }), [filterState, projectId]);
+  const selectedCardId = searchParams.get("card");
+  const requestedScope = searchParams.get("scope");
+  const taskScope: TaskScope =
+    requestedScope === "mine" || requestedScope === "today" || requestedScope === "upcoming"
+      ? requestedScope
+      : "all";
+  const listPreferencesKey = JSON.stringify([organizationId, board.id, sessionUser?.id, taskScope, filters.projectId]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [createIntent, setCreateIntent] = useState<CreateIntent | null>(null);
   const [toast, setToast] = useState<{ message: string; tone: "error" | "success" } | null>(null);
@@ -290,7 +308,14 @@ export function BoardProvider({
   boardRef.current = board;
 
   const selectCard = useCallback((id: string | null) => {
-    setSelectedCardId(id);
+    const url = new URL(window.location.href);
+    if (id) {
+      url.searchParams.set("card", id);
+      url.searchParams.delete("project");
+    } else {
+      url.searchParams.delete("card");
+    }
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
     if (id) {
       setCreateIntent(null);
       setSelectedProjectId(null);
@@ -300,16 +325,16 @@ export function BoardProvider({
   const selectProject = useCallback((id: string | null) => {
     setSelectedProjectId(id);
     if (id) {
-      setSelectedCardId(null);
+      selectCard(null);
       setCreateIntent(null);
     }
-  }, []);
+  }, [selectCard]);
 
   const openCreate = useCallback((intent: CreateIntent) => {
     setCreateIntent(intent);
-    setSelectedCardId(null);
+    selectCard(null);
     setSelectedProjectId(null);
-  }, []);
+  }, [selectCard]);
 
   const closeCreate = useCallback(() => setCreateIntent(null), []);
 
@@ -330,22 +355,48 @@ export function BoardProvider({
   }, []);
 
   const setFilters = useCallback((f: Partial<Filters>) => {
-    setFiltersState((prev) => ({ ...prev, ...f }));
+    const { projectId, ...rest } = f;
+    if (projectId !== undefined) {
+      const url = new URL(window.location.href);
+      if (projectId) url.searchParams.set("projectFilter", projectId);
+      else url.searchParams.delete("projectFilter");
+      if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+    }
+    if (Object.keys(rest).length) setFiltersState((prev) => ({ ...prev, ...rest }));
   }, []);
 
-  const resetFilters = useCallback(() => setFiltersState(EMPTY_FILTERS), []);
+  const resetFilters = useCallback(() => {
+    setFiltersState(EMPTY_FILTERS);
+    setFilters({ projectId: null });
+  }, [setFilters]);
 
   const doneColumnIds = useMemo(
     () => new Set(board.columns.filter((c) => columnKind(c.title) === "done").map((c) => c.id)),
     [board.columns],
   );
 
+  const myBoardUserId = useMemo(
+    () => boardUserIdForSession(sessionUser),
+    [sessionUser],
+  );
+
   const matchesFilters = useCallback(
     (card: CardData): boolean => {
+      if (taskScope === "mine" && (!myBoardUserId || !card.assignees.some((a) => a.id === myBoardUserId))) {
+        return false;
+      }
+      if (taskScope === "today" || taskScope === "upcoming") {
+        const date = card.kind === "meeting" ? meetingLocalDate(card) : card.dueDate;
+        const today = toIsoDate(new Date());
+        if (!date || doneColumnIds.has(card.columnId) || card.meetingStatus === "cancelled" || card.meetingStatus === "done") {
+          return false;
+        }
+        if (taskScope === "today" ? date !== today : date <= today) return false;
+      }
       if (filters.search.trim()) {
-        const q = filters.search.toLowerCase();
-        const hay = (card.title + " " + (card.description ?? "")).toLowerCase();
-        if (!hay.includes(q)) return false;
+        const q = filters.search.trim().toLocaleLowerCase();
+        const fields = [card.title, card.description ?? "", ...card.subtasks.map((item) => item.title)];
+        if (!fields.some((value) => value.toLocaleLowerCase().includes(q))) return false;
       }
       if (filters.assigneeId && !card.assignees.some((a) => a.id === filters.assigneeId))
         return false;
@@ -386,12 +437,7 @@ export function BoardProvider({
       }
       return true;
     },
-    [filters, board.customFields, doneColumnIds],
-  );
-
-  const myBoardUserId = useMemo(
-    () => boardUserIdForSession(sessionUser),
-    [sessionUser],
+    [filters, board.customFields, doneColumnIds, taskScope, myBoardUserId],
   );
 
   const hasActiveFilters = useMemo(
@@ -465,8 +511,8 @@ export function BoardProvider({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cards: payload }),
-      });
-      if (!res.ok) apiError();
+      }).catch(() => null);
+      if (!res?.ok) apiError();
     },
     [replaceBoard, apiError],
   );
@@ -560,12 +606,12 @@ export function BoardProvider({
   );
 
   // ---------- Card ops ----------
-  const addCard = useCallback(async (columnId: string, title: string, projectIds?: string[] | null) => {
+  const addCard = useCallback(async (columnId: string, title: string, projectIds?: string[] | null, dueDate?: string) => {
     const ids = projectIds?.length ? projectIds : [];
     const res = await tasksFetch("cards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ columnId, title, projectIds: ids, kind: "task" }),
+      body: JSON.stringify({ columnId, title, projectIds: ids, kind: "task", dueDate }),
     });
     if (!res.ok) {
       apiError("Не удалось создать задачу");
@@ -773,8 +819,8 @@ export function BoardProvider({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
-      });
-      if (!res.ok) {
+      }).catch(() => null);
+      if (!res?.ok) {
         restoreBoard(snapshot);
         apiError();
         return false;
@@ -854,13 +900,13 @@ export function BoardProvider({
         ? pruneUnusedMetadata(next, gone.tags.map((t) => t.id), filledFieldIds(gone))
         : next;
     });
-    setSelectedCardId((cur) => (cur === id ? null : cur));
+    if (new URLSearchParams(window.location.search).get("card") === id) selectCard(null);
     const res = await tasksFetch(`cards/${id}`, { method: "DELETE" });
     if (!res.ok) {
       restoreBoard(snapshot);
       apiError("Не удалось удалить задачу");
     }
-  }, [replaceBoard, restoreBoard, apiError]);
+  }, [replaceBoard, restoreBoard, apiError, selectCard]);
 
   const moveCard = useCallback(
     async (cardId: string, toColumnId: string, toIndex: number) => {
@@ -1313,16 +1359,15 @@ export function BoardProvider({
         }),
       );
       setSelectedProjectId((cur) => (cur === id ? null : cur));
-      setFiltersState((prev) =>
-        prev.projectId === id ? { ...prev, projectId: null } : prev,
-      );
       const res = await tasksFetch(`projects/${id}`, { method: "DELETE" });
       if (!res.ok) {
         restoreBoard(snapshot);
         apiError("Не удалось удалить проект");
+      } else if (new URLSearchParams(window.location.search).get("projectFilter") === id) {
+        setFilters({ projectId: null });
       }
     },
-    [replaceBoard, restoreBoard, apiError],
+    [replaceBoard, restoreBoard, apiError, setFilters],
   );
 
   const createTag = useCallback(async (name: string): Promise<TagData | null> => {
@@ -1423,6 +1468,8 @@ export function BoardProvider({
     () => ({
       board,
       filters,
+      taskScope,
+      listPreferencesKey,
       hasActiveFilters,
       filterStats,
       myBoardUserId,
@@ -1473,6 +1520,8 @@ export function BoardProvider({
     [
       board,
       filters,
+      taskScope,
+      listPreferencesKey,
       hasActiveFilters,
       filterStats,
       myBoardUserId,

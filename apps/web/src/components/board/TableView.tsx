@@ -13,11 +13,11 @@ type Row = { card: CardData; status: string; kind: string; values: Record<ColKey
 
 const COLS: { key: ColKey; label: string; width?: string }[] = [
   { key: "title", label: "Тема", width: "16rem" },
-  { key: "client", label: "Клиент", width: "16rem" },
-  { key: "assignee", label: "Ответственный", width: "13rem" },
-  { key: "object", label: "Объект обслуживания", width: "14rem" },
-  { key: "due", label: "Срок", width: "9rem" },
-  { key: "status", label: "Статус", width: "10rem" },
+  { key: "client", label: "Клиент", width: "10rem" },
+  { key: "assignee", label: "Ответственный", width: "10rem" },
+  { key: "object", label: "Объект обслуживания", width: "12rem" },
+  { key: "due", label: "Срок", width: "7rem" },
+  { key: "status", label: "Статус", width: "9rem" },
 ];
 const EMPTY = "(Пусто)";
 const DUE_LABEL: Record<string, string> = { overdue: "просрочена", today: "сегодня", soon: "скоро" };
@@ -75,7 +75,7 @@ function Funnel({ label, options, selected, onChange }: {
 }
 
 export function TableView() {
-  const { board, boardColumns, myBoardUserId, filters, matchesFilters, selectCard, openCreate, hasActiveFilters, resetFilters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
+  const { board, boardColumns, myBoardUserId, filters, matchesFilters, selectedCardId, selectCard, openCreate, hasActiveFilters, resetFilters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
   const clients = useTableClients(board.columns.flatMap(c => c.cards), myBoardUserId);
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
   const [colFilters, setColFilters] = useState<Partial<Record<ColKey, Set<string>>>>({});
@@ -164,6 +164,7 @@ export function TableView() {
                   <tr key={card.id} className={`tv-row${due === "overdue" ? " is-overdue" : ""}${done ? " is-done" : ""}`} onClick={() => selectCard(card.id)}>
                     <td className={`tv-stripe tv-stripe-${due ?? (done ? "done" : "none")}`} aria-hidden />
                     <td className="tv-cell tv-title"><button type="button" className="tv-open" title={card.title}
+                      aria-current={selectedCardId === card.id ? "true" : undefined}
                       onClick={(e) => { e.stopPropagation(); selectCard(card.id); }}>{card.title}</button></td>
                     <td className="tv-cell" title={values.client}>
                       <span className="tv-edit">
