@@ -11,7 +11,9 @@ import {
 } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { api, clearLegacyToken, SessionError } from "@/lib/api";
+import { api, clearLegacyToken, SessionError, type User } from "@/lib/api";
+import { PreviewShell } from "@/components/PreviewShell";
+import { readOfficeInterface, type InterfaceAccount } from "@/lib/office-interface";
 import { topbarGivenName } from "@/lib/displayName";
 import {
   AppShell,
@@ -334,6 +336,7 @@ function ShellRoot({
   const [displayName, setDisplayName] = useState<string | undefined>(() =>
     effectiveUserName ? topbarGivenName({ name: effectiveUserName }) : undefined,
   );
+  const [account, setAccount] = useState<InterfaceAccount | null>(null);
   const [orgId, setOrgId] = useState<string | undefined>();
   const [demoMode, setDemoMode] = useState(() => isDemoHost());
   /** /me 503/network: keep cookies, offer retry (not login redirect). */
@@ -390,19 +393,14 @@ function ShellRoot({
   useEffect(() => {
     let cancelled = false;
     setAuthUnavailable(false);
-    api<{
-      modules: string[];
-      role: string;
-      name: string;
-      first_name?: string;
-      org_id: string;
-    }>("/api/v1/auth/me")
+    api<User>("/api/v1/auth/me")
       .then((u) => {
         if (cancelled) return;
         if (!effectiveModules) setModules(u.modules);
         if (!effectiveRole) setRole(u.role);
         setDisplayName(topbarGivenName(u) || undefined);
         setOrgId(u.org_id);
+        setAccount({ id: u.id, org_id: u.org_id });
         setAuthUnavailable(false);
       })
       .catch((err) => {
@@ -514,6 +512,27 @@ function ShellRoot({
     );
   }
 
+  const accountControls = <>
+    {workspace && workspace.roles.length > 0 && <Select
+      aria-label="Рабочее место" value={workspace.active_role || ""}
+      options={workspace.roles.map(r => ({ value: r.key, label: r.title, disabled: workspaceBusy }))}
+      onChange={key => { if (!workspaceBusy) void selectWorkspace(key); }}
+    />}
+    {workspaceError && <span role="alert">{workspaceError}</span>}
+    <NotificationBell />
+  </>;
+  if (readOfficeInterface(account) === "preview") {
+    return (
+      <ShellChromeContext.Provider value={{ setChrome }}>
+        <PreviewShell nav={navItems} title={pageTitle} extras={effectiveExtra}
+          accountControls={accountControls} name={displayName} onLogout={logout} demo={demoMode}>
+          {children}
+        </PreviewShell>
+        <FeedbackWidget />
+      </ShellChromeContext.Provider>
+    );
+  }
+
   return (
     <ShellChromeContext.Provider value={{ setChrome }}>
       <AppShell
@@ -539,15 +558,7 @@ function ShellRoot({
                 </span>
               ) : null
             }
-            extra={<>
-              {workspace && workspace.roles.length > 0 && <Select
-                aria-label="Рабочее место" value={workspace.active_role || ""}
-                options={workspace.roles.map(r => ({ value: r.key, label: r.title, disabled: workspaceBusy }))}
-                onChange={key => { if (!workspaceBusy) void selectWorkspace(key); }}
-              />}
-              {workspaceError && <span role="alert">{workspaceError}</span>}
-              <NotificationBell />
-            </>}
+            extra={accountControls}
           />
         }
       >
