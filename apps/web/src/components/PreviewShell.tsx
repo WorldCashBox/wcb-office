@@ -23,6 +23,7 @@ export function PreviewShell({
   motion: boolean;
 }) {
   const drawer = useRef<HTMLDialogElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const active = nav.find((item) => item.active);
   const groups = [
@@ -35,12 +36,21 @@ export function PreviewShell({
     accountMenu.current?.removeAttribute("open");
   }, [active?.id, title]);
 
+  useEffect(() => {
+    if (!motion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = frame.current?.animate(
+      [{ opacity: 0, clipPath: "circle(10% at 0 0)" }, { opacity: 1, clipPath: "circle(150% at 0 0)" }],
+      { duration: 480, easing: "cubic-bezier(.2,.75,.25,1)" },
+    );
+    return () => animation?.cancel();
+  }, [motion]);
+
   function navigation() {
     return (
       <>
         <Link className={styles.brand} href="/" onClick={() => drawer.current?.close()}>
           <img src="/brand/logo-icon.png" width={34} height={34} alt="" />
-          <span>WorldCashbox<small>Office</small></span>
+          <span>Office<small>WorldCashBox</small></span>
         </Link>
         <nav aria-label="Навигация офиса" className={styles.nav}>
           {groups.filter((group) => group.items.length).map(({ label, items }) => (
@@ -73,10 +83,10 @@ export function PreviewShell({
         <button type="button" className={styles.close} onClick={() => drawer.current?.close()} aria-label="Закрыть меню">×</button>
         {navigation()}
       </dialog>
-      <div className={styles.body}>
+      <div className={styles.body} ref={frame}>
         <header className={styles.top}>
           <button className={styles.mobileMenu} type="button" aria-label="Открыть меню" onClick={() => drawer.current?.showModal()}>☰</button>
-          <div className={styles.crumb}><span>Office</span><span aria-hidden> / </span><strong>{title || active?.label || "Рабочее пространство"}</strong></div>
+          <div className={styles.crumb}><strong>{title || active?.label || "Рабочее пространство"}</strong></div>
           {extras && <div className={styles.extra}>{extras}</div>}
           <div className={styles.tools}>
             {demo && <span>Демо</span>}

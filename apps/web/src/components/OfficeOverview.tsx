@@ -38,7 +38,7 @@ type Status = "loading" | "ready" | "error";
 const templates: Record<"compact" | "detailed", Tile[]> = {
   compact: [{ id: "overdue", wide: false }, { id: "modules", wide: false }],
   detailed: [
-    { id: "deadlines", wide: true }, { id: "overdue", wide: false },
+    { id: "deadlines", wide: false }, { id: "overdue", wide: false },
     { id: "modules", wide: false }, { id: "recent", wide: false },
   ],
 };
@@ -227,7 +227,7 @@ export function OfficeOverview({
       <header className={styles.header}>
         <div>
           <h1>Обзор работы</h1>
-          <p>{name ? name + ", добрый день" : "Ваше рабочее пространство"}</p>
+          {name && <p>{name}, добрый день</p>}
         </div>
         <button className={styles.primary} type="button" aria-expanded={draft !== null}
           onClick={() => { setPane("summary"); setDraft(draft ? null : layout); setNotice(""); }}>
@@ -241,15 +241,14 @@ export function OfficeOverview({
         <button type="button" aria-pressed={pane === "modules"} disabled={!!draft} onClick={() => setPane("modules")}>Модули</button>
       </div>
       {pane === "summary" && <section className={styles.summary} aria-label="Сводка рабочего места">
-        <div className={styles.summaryLead}>
-          <span>Рабочее место</span>
-          <strong>{moduleStatus === "ready" ? modules.length : "—"}</strong>
-          <div>Доступные модули</div>
-        </div>
         {canSeeTasks && <>
-          <div><span>Требуют внимания</span><strong>{taskStatus === "ready" ? tasks.length : "—"}</strong><div>Мои просроченные задачи</div></div>
-          <div><span>Давность</span><strong>{taskStatus === "ready" ? older : "—"}</strong><div>Просрочены на неделю и больше</div></div>
+          <div className={styles.summaryLead}>
+            <strong>{taskStatus === "ready" ? tasks.length : "—"}</strong>
+            <div>Мои просроченные задачи</div>
+          </div>
+          <div><strong>{taskStatus === "ready" ? older : "—"}</strong><div>Просрочены на неделю и больше</div></div>
         </>}
+        <div><strong>{moduleStatus === "ready" ? modules.length : "—"}</strong><div>Доступные модули</div></div>
       </section>}
       <div className={styles.workspace} data-editing={draft !== null}>
         {draft && <aside className={styles.editor} aria-label="Редактор обзора">
@@ -275,10 +274,10 @@ export function OfficeOverview({
             <button className={styles.control} type="button" onClick={() => { setDraft(null); setNotice(""); }}>Отмена</button>
           </div>
         </aside>}
-        <div className={styles.grid} key={pane}>
+        <div className={styles.grid} key={pane} data-pane={pane}>
           {!visible.length && <p>Добавьте блоки через настройки обзора.</p>}
           {visible.map(({ id, wide }, index) => (
-            <section key={id} className={styles.tile} data-wide={wide} data-stagger={Math.min(index, 3)} aria-labelledby={`widget-${id}`}
+            <section key={id} className={styles.tile} data-widget={id} data-wide={wide} data-stagger={Math.min(index, 3)} aria-labelledby={`widget-${id}`}
               onDragOver={(event) => { if (draft && dragged) event.preventDefault(); }}
               onDrop={(event) => { event.preventDefault(); if (draft && dragged) move(dragged, index); setDragged(null); }}>
               <h2 id={`widget-${id}`}>{widgetTitles[id]}</h2>

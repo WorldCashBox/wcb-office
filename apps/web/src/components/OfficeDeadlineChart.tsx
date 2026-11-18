@@ -46,9 +46,10 @@ export function OfficeDeadlineChart({ tasks }: { tasks: DueTask[] }) {
       total: chartHeight - running / ceiling * (chartHeight - 16),
     };
   });
-  const line = (key: "daily" | "total") => series.map((point, index) =>
-    `${index ? "L" : "M"}${point.x},${point[key]}`,
+  const totalLine = series.map((point, index) =>
+    `${index ? "L" : "M"}${point.x},${point.total}`,
   ).join(" ");
+  const barWidth = Math.min(18, chartWidth / points.length * 0.65);
   const active = points.find(({ key }) => key === (pointing ?? selected)) ?? points.at(-1)!;
   const periodShare = tasks.length ? Math.round(inPeriod / tasks.length * 100) : 0;
 
@@ -71,9 +72,13 @@ export function OfficeDeadlineChart({ tasks }: { tasks: DueTask[] }) {
         <div className={styles.graph}>
           <div className={styles.plot} onMouseLeave={() => setPointing(null)}>
             <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" aria-hidden="true">
-              <path className={styles.area} key={`area-${days}`} d={`${line("total")} L${chartWidth},${chartHeight} L0,${chartHeight} Z`} />
-              <path className={styles.total} key={`total-${days}`} d={line("total")} vectorEffect="non-scaling-stroke" />
-              <path className={styles.daily} key={`daily-${days}`} d={line("daily")} vectorEffect="non-scaling-stroke" />
+              <path className={styles.area} key={`area-${days}`} d={`${totalLine} L${chartWidth},${chartHeight} L0,${chartHeight} Z`} />
+              <path className={styles.total} key={`total-${days}`} d={totalLine} vectorEffect="non-scaling-stroke" />
+              <g className={styles.daily} key={days}>
+                {series.map(({ x, daily }) => (
+                  <rect key={x} x={x - barWidth / 2} y={daily} width={barWidth} height={chartHeight - daily} rx="2" />
+                ))}
+              </g>
             </svg>
             <div className={styles.points} role="group" aria-label="Даты с просрочками">
               {points.map(({ key, label, tasks: group }, index) => (
@@ -100,7 +105,7 @@ export function OfficeDeadlineChart({ tasks }: { tasks: DueTask[] }) {
           <div className={styles.legend}><span>За день</span><span>Накоплено за период</span></div>
         </div>
         <div className={styles.breakdown}>
-          <div className={styles.ring} style={{ background: `conic-gradient(#5c8b73 ${periodShare}%, var(--office-soft, #e7eee8) 0)` }} aria-hidden="true">
+          <div className={styles.ring} style={{ background: `conic-gradient(var(--office-chart-primary, #287652) ${periodShare}%, var(--office-soft, #e7eee8) 0)` }} aria-hidden="true">
             <strong>{inPeriod}<small>из {tasks.length}</small></strong>
           </div>
           <p>Срок пришёлся на выбранный период</p>
