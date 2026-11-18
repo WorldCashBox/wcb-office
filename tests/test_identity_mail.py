@@ -19,8 +19,9 @@ from sqlalchemy.pool import StaticPool
 from app import models as m
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.routers import users
+from app.routers import organizations, users
 from app.services.identity import mail
+from app.services.identity.tokens import hash_token
 
 
 @compiles(JSONB, "sqlite")
@@ -95,10 +96,14 @@ class InvitationDeliveryApiTests(unittest.IsolatedAsyncioTestCase):
             self.invite = m.OrganizationInvitation(organization_id=org.id, email_normalized=member.email,
                 role="manager", token_hash="old-hash", status="pending", inviter_user_id=self.admin.id,
                 expires_at=datetime.now(UTC) + timedelta(days=1))
-            db.add(self.invite)
+            db.add_all([self.invite, m.OrganizationMembership(
+                organization_id=org.id, user_id=self.admin.id, role="owner", status="active",
+            )])
             await db.commit()
         self.app = FastAPI()
         self.app.include_router(users.router, prefix="/api/v1")
+        self.app.include_router(organizations.router, prefix="/api/v1")
+        self.app.include_router(organizations.public_router, prefix="/api/v1")
         async def db_dependency():
             async with self.sessions() as db:
                 yield db
@@ -136,6 +141,34 @@ class InvitationDeliveryApiTests(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as db:
             invites = (await db.execute(select(m.OrganizationInvitation))).scalars().all()
             self.assertCountEqual([i.status for i in invites], ["revoked", "pending"])
+
+    async def test_expiry_in_history_and_on_landing_before_cleanup(self):
+        token = "expired-invitation-test-token"
+        async with self.sessions() as db:
+            invite = await db.get(m.OrganizationInvitation, self.invite.id)
+            invite.token_hash = hash_token(token)
+            invite.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await db.commit()
+        history = await self.client.get("/api/v1/organizations/current/invitations?history=true")
+        self.assertEqual(history.status_code, 200, history.text)
+        self.assertEqual([row["status"] for row in history.json()], ["expired"])
+        preview = await self.client.post("/api/v1/invitations/preview", json={"token": token})
+        self.assertEqual(preview.status_code, 400, preview.text)
+        self.assertIn("Срок приглашения истёк", preview.json()["detail"])
+
+    async def test_revoke_changes_history_and_disables_link(self):
+        token = "revoked-invitation-test-token"
+        async with self.sessions() as db:
+            invite = await db.get(m.OrganizationInvitation, self.invite.id)
+            invite.token_hash = hash_token(token)
+            await db.commit()
+        result = await self.client.delete(f"/api/v1/organizations/current/invitations/{self.invite.id}")
+        self.assertEqual(result.status_code, 200, result.text)
+        history = await self.client.get("/api/v1/organizations/current/invitations?history=true")
+        self.assertEqual([row["status"] for row in history.json()], ["revoked"])
+        preview = await self.client.post("/api/v1/invitations/preview", json={"token": token})
+        self.assertEqual(preview.status_code, 400, preview.text)
+        self.assertIn("приглашение отозвано", preview.json()["detail"])
 
 
 if __name__ == "__main__":

@@ -253,15 +253,14 @@ class IdentityIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(invite.status_code, 201, invite.text)
             inv_tok = self._captured_token("invitation")
 
-            accept = await client.post(
-                "/api/v1/invitations/accept",
-                headers=origin,
-                json={
-                    "token": inv_tok,
-                    "password": "memberpass1",
-                    "first_name": "Mem",
-                },
-            )
+            async with self._client() as recipient:
+                preview = await recipient.post("/api/v1/invitations/preview", json={"token": inv_tok})
+                self.assertEqual(preview.json(), {"organization": "Boss Org", "mode": "register"})
+                accept = await recipient.post(
+                    "/api/v1/invitations/accept",
+                    headers=origin,
+                    json={"token": inv_tok, "password": "memberpass1", "first_name": "Mem"},
+                )
             self.assertEqual(accept.status_code, 200, accept.text)
             self.assertEqual(accept.json()["user"]["email"], "member@example.com")
 
@@ -306,6 +305,40 @@ class IdentityIntegrationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(switched.status_code, 200, switched.text)
             self.assertEqual(switched.json()["user"]["org_id"], "second")
+
+            second_headers = {**origin, "Authorization": f"Bearer {switched.json()['access_token']}"}
+            sent = await client.post("/api/v1/organizations/current/invitations", headers=second_headers,
+                                     json={"email": "member@example.com", "role": "viewer"})
+            self.assertEqual(sent.status_code, 201, sent.text)
+            token = {"token": self._captured_token("invitation")}
+            wrong = await client.post("/api/v1/invitations/preview", headers=second_headers, json=token)
+            self.assertEqual(wrong.json()["mode"], "switch_account")
+            self.assertEqual((await client.post("/api/v1/invitations/accept",
+                                                headers=second_headers, json=token)).status_code, 403)
+            async with self._client() as recipient:
+                preview = await recipient.post("/api/v1/invitations/preview", json=token)
+                self.assertEqual(preview.json(), {"organization": "Second", "mode": "login"})
+                self.assertEqual((await recipient.post("/api/v1/invitations/accept",
+                                                       headers=origin, json=token)).status_code, 403)
+                login = await recipient.post("/api/v1/auth/login", headers=origin,
+                                             json={"email": "member@example.com", "password": "memberpass1"})
+                self.assertEqual(login.status_code, 200, login.text)
+                recipient_headers = {**origin, "Authorization": f"Bearer {login.json()['access_token']}"}
+                preview = await recipient.post("/api/v1/invitations/preview", headers=recipient_headers, json=token)
+                self.assertEqual(preview.json()["mode"], "accept")
+                accepted = await recipient.post("/api/v1/invitations/accept", headers=recipient_headers, json=token)
+                self.assertEqual(accepted.status_code, 200, accepted.text)
+                self.assertEqual(accepted.json()["user"]["org_id"], "second")
+                self.assertEqual(accepted.json()["user"]["role"], "viewer")
+                accepted_headers = {**origin, "Authorization": f"Bearer {accepted.json()['access_token']}"}
+                org_list = await recipient.get("/api/v1/organizations", headers=accepted_headers)
+                self.assertEqual({o["slug"] for o in org_list.json()}, {"boss-org", "second"})
+                self.assertEqual((await recipient.post("/api/v1/invitations/accept",
+                                                       headers=accepted_headers, json=token)).status_code, 400)
+            history = await client.get("/api/v1/organizations/current/invitations?history=true",
+                                       headers=second_headers)
+            self.assertEqual(history.status_code, 200, history.text)
+            self.assertEqual([row["status"] for row in history.json()], ["accepted"])
 
             logout_all = await client.post("/api/v1/auth/logout-all", headers=headers)
             self.assertEqual(logout_all.status_code, 200, logout_all.text)

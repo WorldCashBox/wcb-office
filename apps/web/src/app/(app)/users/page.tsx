@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Shell } from "@/components/Shell";
+import { PeopleInvitations } from "@/components/PeopleInvitations";
 import { api, User } from "@/lib/api";
 import { isAdminRole } from "@/lib/roles";
 import { WorkspaceChoices } from "@/components/WorkspaceChoices";
@@ -109,6 +110,7 @@ export default function UsersPage() {
   const [workspaces, setWorkspaces] = useState<WorkspaceConfiguration | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [inviteRevision, setInviteRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -231,9 +233,10 @@ export default function UsersPage() {
       window.dispatchEvent(new Event("office:workspace-changed"));
       setAdding(false);
       if (created.invited) {
+        setInviteRevision((revision) => revision + 1);
         setNotice({
           kind: "ok",
-          text: `Приглашение отправлено на ${created.email}. Сотрудник сможет принять его со своим аккаунтом. Если письма нет, проверьте папку «Спам».`,
+          text: `Приглашение отправлено на ${created.email}. Статус можно проверить в разделе «Приглашения». Рабочие места можно настроить после принятия.`,
         });
         return;
       }
@@ -503,7 +506,7 @@ export default function UsersPage() {
                   type="text"
                   value={draft.password}
                   onChange={(e) => setDraft({ ...draft, password: e.target.value })}
-                  placeholder="пусто — сгенерировать"
+                  placeholder="Оставьте пустым для временного пароля"
                   autoComplete="new-password"
                 />
               </label>
@@ -527,6 +530,8 @@ export default function UsersPage() {
             </div>
           </form>
         ) : null}
+
+        {me && <PeopleInvitations revision={inviteRevision} />}
 
         <div className="people-segs" role="group" aria-label="Фильтр по рабочему месту">
           {[

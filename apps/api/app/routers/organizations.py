@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.config import settings
 from app.database import get_db
@@ -23,6 +26,8 @@ from app.services import audit as audit_svc
 from app.services.identity.invitations import (
     accept_invitation,
     create_invitation,
+    invitation_context,
+    invitation_status,
     list_invitations,
     revoke_invitation,
 )
@@ -31,7 +36,7 @@ from app.services.identity.orgs import (
     list_user_organizations,
     switch_organization,
 )
-from app.sessions import assert_cookie_csrf, find_active_session_by_refresh, issue_session
+from app.sessions import assert_cookie_csrf, find_active_session_by_refresh
 from app.user_out import user_out
 
 router = APIRouter(tags=["organizations"])
@@ -63,8 +68,16 @@ class InviteOut(BaseModel):
     expires_at: str | None = None
 
 
-class AcceptInviteIn(BaseModel):
+class InviteTokenIn(BaseModel):
     token: str = Field(min_length=8, max_length=256)
+
+
+class InvitePreviewOut(BaseModel):
+    organization: str
+    mode: Literal["login", "accept", "register", "switch_account"]
+
+
+class AcceptInviteIn(InviteTokenIn):
     password: str | None = Field(default=None, min_length=8, max_length=128)
     first_name: str = Field(default="", max_length=100)
     last_name: str = Field(default="", max_length=100)
@@ -236,17 +249,18 @@ async def post_switch_org(
 
 @router.get("/organizations/current/invitations", response_model=list[InviteOut])
 async def get_invitations(
+    history: bool = False,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[InviteOut]:
     org, _ = await _require_org_admin(db, user)
-    rows = await list_invitations(db, org_id=org.id)
+    rows = await list_invitations(db, org_id=org.id, history=history)
     return [
         InviteOut(
             id=r.id,
             email=r.email_normalized,
             role=r.role,
-            status=r.status,
+            status=invitation_status(r),
             expires_at=r.expires_at.isoformat() if r.expires_at else None,
         )
         for r in rows
@@ -290,6 +304,7 @@ async def delete_invitation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    assert_cookie_csrf(request)
     org, _ = await _require_org_admin(db, user)
     await revoke_invitation(db, org_id=org.id, invitation_id=invitation_id)
     await audit_svc.record(
@@ -302,6 +317,17 @@ async def delete_invitation(
     )
     await db.commit()
     return {"ok": True}
+
+
+@public_router.post("/invitations/preview", response_model=InvitePreviewOut)
+async def preview_invitation(payload: InviteTokenIn, request: Request, db: AsyncSession = Depends(get_db)):
+    _, org, user = await invitation_context(db, token=payload.token)
+    acting = await _optional_user(request, db)
+    if acting and (user is None or acting.id != user.id):
+        return InvitePreviewOut(organization=org.name, mode="switch_account")
+    if user is None:
+        return InvitePreviewOut(organization=org.name, mode="register")
+    return InvitePreviewOut(organization=org.name, mode="accept" if acting else "login")
 
 
 @public_router.post("/invitations/accept", response_model=TokenResponse)
@@ -321,11 +347,14 @@ async def accept_invitation_body(
         last_name=payload.last_name,
         acting_user=acting,
     )
-    if org.slug:
-        user.org_id = org.slug
-
-    if settings.auth_server_sessions:
-        session, refresh = await issue_session(db, user, device_meta=_device_meta(request))
+    if user.org_id != org.slug:
+        # The compatibility module list belongs to the previous organization.
+        set_committed_value(user, "modules", [])
+    user, org, _, session, refresh = await switch_organization(
+        db, user=user, organization_id=org.id, device_meta=_device_meta(request),
+        current_session_id=await _current_session_id(request, db),
+    )
+    if session and refresh:
         access = create_access_token(user, sid=session.id)
     else:
         access = create_access_token(user)

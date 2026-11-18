@@ -24,6 +24,7 @@ function isAuthLoopPath(pathname: string): boolean {
  */
 export function safeNext(raw: string | null | undefined, fallback: string = FALLBACK): string {
   if (!raw) return fallback;
+  if (raw === "/invite") return raw;
 
   if (raw.startsWith("/") && !raw.startsWith("//")) {
     try {

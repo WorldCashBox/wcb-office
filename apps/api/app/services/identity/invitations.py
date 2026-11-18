@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from html import escape
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -59,7 +60,7 @@ async def create_invitation(
                 OrganizationInvitation.organization_id == org.id,
                 OrganizationInvitation.email_normalized == normalized,
                 OrganizationInvitation.status == "pending",
-            )
+            ).with_for_update()
         )
     ).scalars().all()
     for row in prior:
@@ -81,13 +82,15 @@ async def create_invitation(
     await db.flush()
 
     link = f"{settings.public_url.rstrip('/')}/invite?token={raw}"
+    org_name = escape(org.name)
     await identity_mail.send_identity_email(
         to=normalized,
         subject=f"Приглашение в {org.name}",
-        text=f"Вас пригласили в организацию «{org.name}». Принять: {link}",
+        text=f"Вас пригласили в «{org.name}» в Office. Откройте ссылку, чтобы принять приглашение: {link}\nСсылка действует {INVITE_TTL_DAYS} дней.",
         html=(
-            f"<p>Вас пригласили в организацию «{org.name}».</p>"
-            f'<p><a href="{link}">Принять приглашение</a></p>'
+            f"<p>Вас пригласили в «{org_name}» в Office.</p>"
+            f'<p><a href="{escape(link)}">Принять приглашение</a></p>'
+            f"<p>Ссылка действует {INVITE_TTL_DAYS} дней.</p>"
         ),
         kind="invitation",
         token=raw,
@@ -98,16 +101,25 @@ async def create_invitation(
     return invite
 
 
-async def list_invitations(db: AsyncSession, *, org_id: str) -> list[OrganizationInvitation]:
+def invitation_status(invite: OrganizationInvitation) -> str:
+    expires = invite.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if invite.status == "pending" and expires <= datetime.now(UTC):
+        return "expired"
+    return invite.status
+
+
+async def list_invitations(db: AsyncSession, *, org_id: str, history: bool = False) -> list[OrganizationInvitation]:
+    query = select(OrganizationInvitation).where(OrganizationInvitation.organization_id == org_id)
+    if not history:
+        query = query.where(OrganizationInvitation.status == "pending", OrganizationInvitation.expires_at > datetime.now(UTC))
+    else:
+        query = query.limit(50)
     return list(
         (
             await db.execute(
-                select(OrganizationInvitation)
-                .where(
-                    OrganizationInvitation.organization_id == org_id,
-                    OrganizationInvitation.status == "pending",
-                )
-                .order_by(OrganizationInvitation.created_at.desc())
+                query.order_by(OrganizationInvitation.created_at.desc(), OrganizationInvitation.id.desc())
             )
         ).scalars().all()
     )
@@ -116,14 +128,38 @@ async def list_invitations(db: AsyncSession, *, org_id: str) -> list[Organizatio
 async def revoke_invitation(
     db: AsyncSession, *, org_id: str, invitation_id: str
 ) -> None:
-    invite = await db.get(OrganizationInvitation, invitation_id)
+    invite = await db.get(OrganizationInvitation, invitation_id, with_for_update=True)
     if invite is None or invite.organization_id != org_id:
-        raise HTTPException(status_code=404, detail="Invitation not found")
-    if invite.status != "pending":
-        raise HTTPException(status_code=400, detail="Invitation not pending")
+        raise HTTPException(status_code=404, detail="Приглашение не найдено.")
+    if invitation_status(invite) != "pending":
+        raise HTTPException(status_code=409, detail="Приглашение больше не ожидает принятия.")
     invite.status = "revoked"
     invite.revoked_at = datetime.now(UTC)
     await db.flush()
+
+
+async def invitation_context(
+    db: AsyncSession, *, token: str, lock: bool = False,
+) -> tuple[OrganizationInvitation, Organization, User | None]:
+    query = select(OrganizationInvitation).where(OrganizationInvitation.token_hash == hash_token(token))
+    invite = (await db.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
+    if invite is None:
+        raise HTTPException(400, "Приглашение не найдено. Попросите администратора отправить новое.")
+    state = invitation_status(invite)
+    messages = {
+        "accepted": "Это приглашение уже принято. Войдите в Office и выберите организацию.",
+        "revoked": "Это приглашение отозвано. Попросите администратора отправить новое.",
+        "expired": "Срок приглашения истёк. Попросите администратора отправить новое.",
+    }
+    if state != "pending":
+        raise HTTPException(400, messages.get(state, "Приглашение больше не действует."))
+    org = await db.get(Organization, invite.organization_id)
+    if org is None or org.status != "active" or not org.slug:
+        raise HTTPException(400, "Организация недоступна. Обратитесь к администратору.")
+    user = (await db.execute(select(User).where(
+        User.email == invite.email_normalized, User.deleted_at.is_(None),
+    ))).scalar_one_or_none()
+    return invite, org, user
 
 
 async def accept_invitation(
@@ -135,42 +171,15 @@ async def accept_invitation(
     last_name: str | None = None,
     acting_user: User | None = None,
 ) -> tuple[User, Organization]:
-    token_hash = hash_token(token)
-    invite = (
-        await db.execute(
-            select(OrganizationInvitation).where(OrganizationInvitation.token_hash == token_hash)
-        )
-    ).scalar_one_or_none()
-    if invite is None or invite.status != "pending":
-        raise HTTPException(status_code=400, detail="Invalid or expired invitation")
-    now = datetime.now(UTC)
-    expires = invite.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=UTC)
-    if expires <= now:
-        invite.status = "expired"
-        await db.flush()
-        raise HTTPException(status_code=400, detail="Invalid or expired invitation")
-
-    org = await db.get(Organization, invite.organization_id)
-    if org is None or org.status != "active":
-        raise HTTPException(status_code=400, detail="Organization unavailable")
-
-    user = (
-        await db.execute(
-            select(User).where(
-                User.email == invite.email_normalized,
-                User.deleted_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-
-    if acting_user is not None and (acting_user.email or "").lower() == invite.email_normalized:
-        user = acting_user
+    invite, org, user = await invitation_context(db, token=token, lock=True)
+    if acting_user is not None and (user is None or acting_user.id != user.id):
+        raise HTTPException(403, "Выйдите из текущего аккаунта и откройте приглашение снова.")
+    if user is not None and acting_user is None:
+        raise HTTPException(403, "Войдите в Office с адресом, на который пришло приглашение.")
 
     if user is None:
         if not password or len(password) < 8:
-            raise HTTPException(status_code=400, detail="Password required for new account")
+            raise HTTPException(400, "Придумайте пароль длиной не меньше 8 символов.")
         first = (first_name or "").strip() or "User"
         last = (last_name or "").strip()
         user = User(
@@ -213,6 +222,6 @@ async def accept_invitation(
         )
 
     invite.status = "accepted"
-    invite.consumed_at = now
+    invite.consumed_at = datetime.now(UTC)
     await db.flush()
     return user, org
