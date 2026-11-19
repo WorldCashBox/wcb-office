@@ -138,6 +138,7 @@ def env(db_url, monkeypatch):
         await s.commit()
 
     run(add_users)
+    monkeypatch.setattr(settings, "infra_critical_user_id", ns.users["admin"])
 
     def as_user(name):
         if name is None:
@@ -284,9 +285,9 @@ def test_text_is_stored_as_plain_text(env):
 
 
 def test_duplicate_event_id_is_not_stored_or_notified_twice(env):
-    assert post(env, EVENTS, event()).json()["duplicate"] is False
+    assert post(env, EVENTS, event(level="crit")).json()["duplicate"] is False
     first = count(env, Notification)
-    assert first == 3  # admin, integrator, admin2 (not manager, not outsider)
+    assert first == 1
     again = post(env, EVENTS, event(title="другой текст, тот же id"))
     assert again.status_code == 200 and again.json()["duplicate"] is True
     assert count(env, InfraEvent) == 1
@@ -392,33 +393,12 @@ def test_defaults_infra_alerts_on_digest_off():
     assert d["infra_digest"] == {"enabled": False}
 
 
-@pytest.mark.parametrize("level,priority,title", [
-    ("warn", "normal", "Сервер: требует внимания"),
-    ("crit", "high", "Сервер: проблема"),
-    ("ok", "normal", "Сервер: снова в порядке"),
-])
-def test_alert_levels_reach_wcb_admins(env, level, priority, title):
+@pytest.mark.parametrize("level", ["warn", "ok", "info", "crit"])
+def test_only_critical_reaches_designated_admin(env, level):
     post(env, EVENTS, event(level=level))
-    rows = notifications(env)
-    assert {r.user_id for r in rows} == {env.users["admin"], env.users["integrator"], env.users["admin2"]}
-    r = rows[0]
-    assert (r.priority, r.title, r.source, r.entity_url, r.org_id) == (priority, title, "infra", "/infra", "wcb")
-    assert r.body == "Диск / заполнен на 86%"  # no hostname, no raw details
-
-
-def test_personal_switch_and_digest_default(env):
-    async def switch_off(s):
-        await prefs.put_prefs(s, env.users["admin2"], "wcb", {"kinds": {"infra_alerts": {"enabled": False}}})
-        await prefs.put_prefs(s, env.users["integrator"], "wcb", {"kinds": {"infra_digest": {"enabled": True}}})
-        await s.commit()
-
-    env.run(switch_off)
-    post(env, EVENTS, event(id="w1", level="warn"))
-    assert {r.user_id for r in notifications(env)} == {env.users["admin"], env.users["integrator"]}
-
-    post(env, EVENTS, event(id="i1", level="info", key="digest.daily", title="Сводка за сутки"))
-    digest = [r for r in notifications(env) if r.title == "Сервер: сводка"]
-    assert [r.user_id for r in digest] == [env.users["integrator"]]  # digest is opt-in
+    expected = [env.users["admin"]] if level == "crit" else []
+    assert [r.user_id for r in notifications(env)] == expected
+    assert count(env, InfraEvent) == 1
 
 
 def test_report_does_not_notify(env):
@@ -446,10 +426,10 @@ def test_notify_inbox_mode_sends_to_notify_without_local_rows(env, monkeypatch):
     _notify_mode(monkeypatch, send)
     assert post(env, EVENTS, event(level="crit")).status_code == 200
     assert count(env, NotificationPreference) == 0
-    assert send.await_count == 3
+    assert send.await_count == 1
     payloads = [c.args[0] for c in send.await_args_list]
     assert {p["recipients"][0] for p in payloads} == {
-        f"infra-test-{n}@example.com" for n in ("admin", "integrator", "admin2")
+        "infra-test-admin@example.com"
     }
     p = payloads[0]
     assert (p["kind"], p["org_id"], p["priority"], p["entity_url"]) == ("office.infra_alerts", "wcb", "high", "/infra")
@@ -460,9 +440,9 @@ def test_notify_failure_keeps_alert_in_office_outbox(env, monkeypatch):
     from unittest.mock import AsyncMock
 
     _notify_mode(monkeypatch, AsyncMock(side_effect=RuntimeError("notify down")))
-    assert post(env, EVENTS, event(level="warn")).status_code == 200
+    assert post(env, EVENTS, event(level="crit")).status_code == 200
     rows = notifications(env)
-    assert len(rows) == 3 and all(r.forwarded_at is None for r in rows)  # notify_outbox re-sends them
+    assert len(rows) == 1 and all(r.forwarded_at is None for r in rows)  # notify_outbox re-sends them
 
 
 # --- human fields: host_label, hint, check groups --------------------------------------------
@@ -485,7 +465,7 @@ def test_old_event_format_still_works(env):
     env.as_user("admin")
     item = env.client.get("/api/v1/infra/events").json()["items"][0]
     assert item["host_label"] is None and item["hint"] is None
-    assert notifications(env)[0].title == "Сервер: требует внимания"
+    assert not notifications(env)
 
 
 def test_report_keeps_group_hint_and_host_label(env):

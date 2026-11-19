@@ -21,7 +21,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import InfraEvent, InfraSnapshot
+from app.models import InfraEvent, InfraSnapshot, User
+from app.roles import ADMIN_EQUIVALENT_USER_ROLES
+from app.services.notification_prefs import kind_config
 from app.services import notifications
 
 ORG_ID = "wcb"
@@ -192,10 +194,18 @@ async def store_event(db: AsyncSession, event: InfraEventIn) -> bool:
 
 
 async def notify_subscribers(db: AsyncSession, event: InfraEventIn) -> None:
-    """WCB admins whose own setting for the kind is on (infra_alerts default on, digest off)."""
+    recipient_id = settings.infra_critical_user_id
+    if event.level != "crit" or not recipient_id:
+        return
+    user = await db.get(User, recipient_id)
+    if not user or user.deleted_at or user.org_id != ORG_ID or user.role not in ADMIN_EQUIVALENT_USER_ROLES:
+        return
+    if await kind_config(db, recipient_id, ORG_ID, "infra_alerts") is None:
+        return
     n = notification_for(event)
-    await notifications.create_for_admins(
+    await notifications.create(
         db,
+        user_id=recipient_id,
         body=n["body"],
         title=n["title"],
         priority=n["priority"],
@@ -205,8 +215,8 @@ async def notify_subscribers(db: AsyncSession, event: InfraEventIn) -> None:
         entity_namespace="office",
         entity_type="infra",
         entity_url=ENTITY_URL,
-        idempotency_key_prefix=f"infra:{event.id}",
-        kind=n["kind"],
+        idempotency_key=f"infra:{event.id}:{recipient_id}",
+        kind="office.infra_alerts",
     )
 
 

@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     hub_events_secret: str = ""
     # Server monitoring (wcb-alert deliverer) -> POST /infra/events|report. Empty = intake off.
     infra_events_secret: str = ""
+    infra_critical_user_id: str = ""
 
     # Notify service (private, loopback): forwards notifications for Telegram / agents
     notify_url: str = ""
