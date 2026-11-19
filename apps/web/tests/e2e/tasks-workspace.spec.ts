@@ -267,3 +267,76 @@ test("task creation validates the complete form before adding a card", async ({ 
   });
   expect(patches).toHaveLength(0);
 });
+
+async function stubWorkspaceSwitch(page: Page) {
+  await stubServices(page);
+  const roles = [
+    { key: "leader", title: "Руководитель", view: "board" },
+    { key: "engineer", title: "Инженер", view: "table" },
+  ];
+  let active = roles[0]!;
+  await page.route("**/api/v1/workspaces/current", (route) => {
+    if (route.request().method() === "PUT") {
+      active = roles.find((role) => role.key === route.request().postDataJSON().role)!;
+    }
+    return route.fulfill({ json: {
+      roles, active_role: active.key, visible_modules: ["board"],
+      defaults: { home: "/tasks", tasks_view: active.view },
+    } });
+  });
+  await page.route("**/api/tasks/boards/current", (route) => {
+    const cards = [task({})];
+    if (active.key === "leader") cards.push(task({ id: "development-only", title: otherTitle }));
+    return route.fulfill({ json: {
+      id: "shared-base", title: "Задачи", users: [person], projects: [],
+      columns: [{ id: "new", title: "Новое", order: 0, cards }],
+    } });
+  });
+  await page.goto("/tasks?view=board");
+  await expect(page.getByRole("tabpanel").getByText(otherTitle)).toBeVisible();
+  return async (name: string) => {
+    await page.getByRole("button", { name: "Рабочее место" }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+}
+
+test("workspace switch removes previous tasks from every view and retries a failed load", async ({ page }) => {
+  const select = await stubWorkspaceSwitch(page);
+  await page.route("**/api/tasks/boards/current", (route) => route.fulfill({ status: 503, body: "Временно недоступно" }), { times: 1 });
+  await select("Инженер");
+  await expect(page.getByRole("alert").getByText("Временно недоступно")).toBeVisible();
+  await expect(page.getByText(otherTitle)).toHaveCount(0);
+  await page.getByRole("button", { name: "Повторить" }).click();
+  for (const name of ["Таблица", "Список", "Доска"]) {
+    await page.getByRole("tab", { name, exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name });
+    await expect(panel.getByText(firstTitle)).toBeVisible();
+    await expect(panel.getByText(otherTitle)).toHaveCount(0);
+  }
+  await select("Руководитель");
+  await expect(page.getByRole("tabpanel").getByText(otherTitle)).toBeVisible();
+});
+
+test("a slow board response cannot replace the last selected workspace", async ({ page }) => {
+  const select = await stubWorkspaceSwitch(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/tasks/boards/current", async (route) => {
+    await pending;
+    await route.fulfill({ status: 503, body: "Устаревший ответ" });
+  }, { times: 1 });
+  const request = page.waitForRequest("**/api/tasks/boards/current");
+  await select("Инженер");
+  const slowRequest = await request;
+  try {
+    await expect(page.getByText("Загружаем задачи…")).toBeVisible();
+    await expect(page.getByText(otherTitle)).toHaveCount(0);
+    await select("Руководитель");
+    await expect(page.getByRole("tabpanel").getByText(otherTitle)).toBeVisible();
+  } finally {
+    release();
+  }
+  expect(await slowRequest.response()).toBeNull();
+  await expect(page.getByText("Устаревший ответ")).toHaveCount(0);
+  await expect(page.getByRole("tabpanel").getByText(otherTitle)).toBeVisible();
+});
