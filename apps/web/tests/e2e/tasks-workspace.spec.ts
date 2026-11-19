@@ -18,10 +18,12 @@ function task(overrides: Partial<CardData>): CardData {
   };
 }
 
-async function stubServices(page: Page, options: { failFirstSave?: boolean; noModule?: boolean; scheduledTasks?: boolean } = {}) {
+async function stubServices(page: Page, options: { failFirstSave?: boolean; noModule?: boolean; scheduledTasks?: boolean; rejectFirstCreate?: boolean } = {}) {
   await page.context().addCookies([{ name: "wcb_access", value: "playwright-fixture", url: "http://127.0.0.1:3219/" }]);
   const board: BoardData = {
-    id: "engineering", title: "Инженеры", users: [person], tags: [], customFields: [],
+    id: "engineering", title: "Инженеры", users: [person],
+    tags: [{ id: "test-tag", boardId: "engineering", name: "Проверка", color: "#506680", order: 0, archived: false }],
+    customFields: [{ id: "test-field", boardId: "engineering", name: "Площадка", type: "text", options: [], order: 0, archived: false }],
     projects: [{ id: "pilot", boardId: "engineering", title: "Пилот касс", description: "Подключение первой точки", url: null, color: "#506680", order: 0, status: "active", taskCount: 1 }],
     columns: [
       { id: "new", boardId: "engineering", title: "Новое", order: 0, color: null, cards: [task({})] },
@@ -66,6 +68,9 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
     if (path === "cards" && method === "POST") {
       const input = route.request().postDataJSON() as (typeof posted)[number];
       posted.push(input);
+      if (options.rejectFirstCreate && posted.length === 1) {
+        return route.fulfill({ status: 400, json: { error: { fieldErrors: { description: ["Invalid"] } } } });
+      }
       const created = task({
         id: `created-${posted.length}`, title: input.title, columnId: input.columnId,
         projectId: input.projectIds[0] ?? null, projectIds: input.projectIds, assignees: [], subtasks: [],
@@ -73,7 +78,7 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
       board.columns.find((column) => column.id === input.columnId)!.cards.push(created);
       return route.fulfill({ status: 201, json: created });
     }
-    if (path === "cards/primary" && method === "PATCH") {
+    if (/^cards\/[^/]+$/.test(path) && method === "PATCH") {
       const patch = route.request().postDataJSON() as Partial<CardData>;
       patches.push(patch);
       if (options.failFirstSave && patches.length === 1) return route.fulfill({ status: 503, json: { error: "Service unavailable" } });
@@ -231,4 +236,34 @@ test("moving planned work changes the calendar without changing the task deadlin
   await page.reload();
   await page.getByRole("button", { name: "Неделя", exact: true }).click();
   await expect(week.getByRole("button", { name: /14:00–15:30.*Проверить подключение кассы/ })).toBeVisible();
+});
+
+test("task creation validates the complete form before adding a card", async ({ page }) => {
+  const { posted, patches } = await stubServices(page, { rejectFirstCreate: true });
+  await page.goto("/tasks?view=table");
+  await page.getByRole("button", { name: "Новая задача" }).first().click();
+  const form = page.getByRole("dialog", { name: "Создать задачу" });
+  await form.getByLabel("Название").fill("Проверить сохранение");
+  await form.getByLabel("Описание").fill("Описание новой задачи");
+  await form.getByLabel("Добавить тег").fill("Проверка");
+  await form.getByLabel("Добавить тег").press("Enter");
+  await form.getByRole("button", { name: "+ Поле", exact: true }).click();
+  await form.getByRole("button", { name: /^Площадка/ }).click();
+  await form.getByLabel("Площадка", { exact: true }).fill("Офис");
+  await form.getByRole("button", { name: "Создать задачу", exact: true }).click();
+  await expect(form.getByText("Проверьте поля задачи: описание")).toBeVisible();
+  await expect(form.getByLabel("Описание")).toHaveValue("Описание новой задачи");
+  await expect(page.getByRole("tabpanel").getByText("Проверить сохранение")).toHaveCount(0);
+
+  await form.getByRole("button", { name: "Создать задачу", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Название задачи" })).toHaveValue("Проверить сохранение");
+  expect(posted).toHaveLength(2);
+  expect(posted[1]).toMatchObject({
+    title: "Проверить сохранение",
+    description: "Описание новой задачи",
+    tagIds: ["test-tag"],
+    customFieldValues: { "test-field": "Офис" },
+  });
+  expect(patches).toHaveLength(0);
 });

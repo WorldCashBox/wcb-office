@@ -607,16 +607,44 @@ export function BoardProvider({
   );
 
   // ---------- Card ops ----------
-  const addCard = useCallback(async (columnId: string, title: string, projectIds?: string[] | null, dueDate?: string) => {
+  const addCard = useCallback(async (
+    columnId: string,
+    title: string,
+    projectIds?: string[] | null,
+    dueDate?: string | null,
+    fields?: Pick<CreateCardInput, "description" | "estimateMin" | "clientId" | "priority" | "tagIds" | "customFieldValues">,
+  ) => {
     const ids = projectIds?.length ? projectIds : [];
     const res = await tasksFetch("cards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ columnId, title, projectIds: ids, kind: "task", dueDate }),
+      body: JSON.stringify({ columnId, title, projectIds: ids, kind: "task", dueDate, ...fields }),
     });
     if (!res.ok) {
-      apiError("Не удалось создать задачу");
-      throw new Error("Не удалось создать задачу");
+      const data = await res.json().catch(() => null);
+      const error = data?.error;
+      const labels: Record<string, string> = {
+        columnId: "статус",
+        title: "название",
+        description: "описание",
+        dueDate: "срок",
+        estimateMin: "оценка трудозатрат",
+        clientId: "клиент",
+        priority: "приоритет",
+        projectIds: "проекты",
+        tagIds: "теги",
+        customFieldValues: "дополнительные поля",
+      };
+      const invalidFields = error?.fieldErrors
+        ? Object.keys(error.fieldErrors).map((key) => labels[key]).filter(Boolean)
+        : [];
+      const message = typeof error === "string" && error
+        ? error
+        : invalidFields.length
+          ? `Проверьте поля задачи: ${invalidFields.join(", ")}`
+          : "Не удалось создать задачу";
+      apiError(message);
+      throw new Error(message);
     }
     const created = (await res.json()) as {
       id: string;
@@ -639,8 +667,10 @@ export function BoardProvider({
       startsAt: created.startsAt ?? null,
       endsAt: created.endsAt ?? null,
       meetingStatus: normalizeMeetingStatus(kind, created.meetingStatus),
-      tags: created.tags ?? [],
-      customFieldValues: created.customFieldValues ?? {},
+      tags: created.tags ?? boardRef.current.tags.filter((tag) => fields?.tagIds?.includes(tag.id)),
+      customFieldValues: created.customFieldValues ?? Object.fromEntries(
+        Object.entries(fields?.customFieldValues ?? {}).filter(([, value]) => value !== ""),
+      ),
       assignees: [],
       subtasks: [],
       attachments: [],
@@ -1118,19 +1148,14 @@ export function BoardProvider({
           boardRef.current.columns.find((c) => !isMeetingsColumnTitle(c.title))?.id;
         if (!backlog) throw new Error("Нет колонки для задачи");
 
-        id = await addCard(backlog, input.title, projectIds);
-        const patch: CardPatch = {};
-        if (input.description !== undefined) patch.description = input.description;
-        if (input.dueDate !== undefined) patch.dueDate = input.dueDate;
-        if (input.estimateMin !== undefined) patch.estimateMin = input.estimateMin;
-        if (input.clientId) patch.clientId = input.clientId;
-        if (input.priority !== undefined) patch.priority = input.priority;
-        if (input.tagIds !== undefined) patch.tagIds = input.tagIds;
-        if (input.customFieldValues !== undefined) patch.customFieldValues = input.customFieldValues;
-        if (Object.keys(patch).length) {
-          const saved = await updateCard(id, patch);
-          if (!saved) throw new Error("Не удалось сохранить теги и поля задачи");
-        }
+        id = await addCard(backlog, input.title, projectIds, input.dueDate, {
+          description: input.description,
+          estimateMin: input.estimateMin,
+          clientId: input.clientId,
+          priority: input.priority,
+          tagIds: input.tagIds,
+          customFieldValues: input.customFieldValues,
+        });
       }
 
       if (input.kind === "meeting" && (input.tagIds !== undefined || input.customFieldValues !== undefined)) {
