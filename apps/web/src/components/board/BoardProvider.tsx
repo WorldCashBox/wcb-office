@@ -45,6 +45,35 @@ import {
   toIsoDate,
 } from "@/lib/tasks/utils";
 
+async function cardSaveError(response: Response | null, fallback: string): Promise<string> {
+  if (!response) return fallback;
+  const data = await response.json().catch(() => null);
+  const error = data?.error;
+  if (typeof error === "string" && error) return error;
+
+  const fields = error?.fieldErrors;
+  const descriptionError = fields?.description?.[0];
+  if (typeof descriptionError === "string" && descriptionError.startsWith("Описание задачи")) {
+    return descriptionError;
+  }
+
+  const labels: Record<string, string> = {
+    columnId: "статус",
+    title: "название",
+    description: "описание",
+    dueDate: "срок",
+    estimateMin: "оценка трудозатрат",
+    clientId: "клиент",
+    priority: "приоритет",
+    projectIds: "проекты",
+    tagIds: "теги",
+    customFieldValues: "дополнительные поля",
+    workBlock: "рабочий блок",
+  };
+  const invalidFields = fields ? Object.keys(fields).map((key) => labels[key]).filter(Boolean) : [];
+  return invalidFields.length ? `Проверьте поля задачи: ${invalidFields.join(", ")}` : fallback;
+}
+
 export type TaskScope = "all" | "mine" | "today" | "upcoming";
 
 type ReorderPayload = { id: string; columnId: string; order: number }[];
@@ -621,28 +650,7 @@ export function BoardProvider({
       body: JSON.stringify({ columnId, title, projectIds: ids, kind: "task", dueDate, ...fields }),
     });
     if (!res.ok) {
-      const data = await res.json().catch(() => null);
-      const error = data?.error;
-      const labels: Record<string, string> = {
-        columnId: "статус",
-        title: "название",
-        description: "описание",
-        dueDate: "срок",
-        estimateMin: "оценка трудозатрат",
-        clientId: "клиент",
-        priority: "приоритет",
-        projectIds: "проекты",
-        tagIds: "теги",
-        customFieldValues: "дополнительные поля",
-      };
-      const invalidFields = error?.fieldErrors
-        ? Object.keys(error.fieldErrors).map((key) => labels[key]).filter(Boolean)
-        : [];
-      const message = typeof error === "string" && error
-        ? error
-        : invalidFields.length
-          ? `Проверьте поля задачи: ${invalidFields.join(", ")}`
-          : "Не удалось создать задачу";
+      const message = await cardSaveError(res, "Не удалось создать задачу");
       apiError(message);
       throw new Error(message);
     }
@@ -853,7 +861,7 @@ export function BoardProvider({
       }).catch(() => null);
       if (!res?.ok) {
         restoreBoard(snapshot);
-        apiError();
+        apiError(await cardSaveError(res, "Не удалось сохранить изменения"));
         return false;
       }
       const updated = (await res.json()) as CardData & {
