@@ -45,6 +45,7 @@ import {
 } from "@/components/NavIcons";
 import { rememberRecent } from "@/lib/recent";
 import { isAdminRole } from "@/lib/roles";
+import { DEPARTMENT_STORAGE_KEY } from "@/lib/tasks/api";
 import type { Workspace } from "@/lib/workspaces";
 import { Select } from "@/components/Select";
 
@@ -358,7 +359,9 @@ function ShellRoot({
     setWorkspaceBusy(true); setWorkspaceError("");
     try {
       const next = await api<Workspace>("/api/v1/workspaces/current", { method: "PUT", body: JSON.stringify({ role: key }) });
+      window.sessionStorage.removeItem(DEPARTMENT_STORAGE_KEY);
       setWorkspace(next);
+      window.dispatchEvent(new Event("office:workspace-changed"));
       const target = new URL(next.defaults.home, window.location.origin);
       if (target.pathname === "/tasks") target.searchParams.set("view", next.defaults.tasks_view);
       router.push(target.pathname + target.search);

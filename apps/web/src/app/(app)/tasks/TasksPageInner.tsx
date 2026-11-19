@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Shell } from "@/components/Shell";
 import { api, User } from "@/lib/api";
@@ -64,6 +64,14 @@ export default function TasksPageInner() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
+  const [loadVersion, setLoadVersion] = useState(0);
+  const reloadBoard = useCallback(() => {
+    setLoading(true);
+    setBoard(null);
+    setError("");
+    setLoadVersion((version) => version + 1);
+  }, []);
+
   useEffect(() => {
     rememberRecent({
       id: "board",
@@ -72,24 +80,32 @@ export default function TasksPageInner() {
       external: false,
     });
 
+    // Apply notification links on entry only. A workspace switch clears this override.
+    if (deepCardId && deepDepartment && ["engineering", "managers", "development", "marketing"].includes(deepDepartment)) {
+      window.sessionStorage.setItem(DEPARTMENT_STORAGE_KEY, deepDepartment);
+    }
+    window.addEventListener("office:workspace-changed", reloadBoard);
+    return () => window.removeEventListener("office:workspace-changed", reloadBoard);
+  }, [reloadBoard]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
       try {
-        // A task link may arrive from a maintenance notification in another department.
-        // Only leadership can select this scope; the signed proxy enforces that rule.
-        if (deepCardId && deepDepartment && ["engineering", "managers", "development", "marketing"].includes(deepDepartment)) {
-          window.sessionStorage.setItem(DEPARTMENT_STORAGE_KEY, deepDepartment);
-        }
-        const me = await api<User>("/api/v1/auth/me");
+        const me = await api<User>("/api/v1/auth/me", { signal });
+        if (signal.aborted) return;
         setUser(me);
         if (!hasModule(me, "board")) {
           return;
         }
 
-        const directory = await api<DirectoryUser[]>("/api/v1/users/directory");
+        const directory = await api<DirectoryUser[]>("/api/v1/users/directory", { signal });
         let syncedUsers: Assignee[] | undefined;
         try {
           const syncRes = await tasksFetch("users/sync", {
             method: "POST",
+            signal,
             body: JSON.stringify({
               users: directory.map((u) => ({
                 id: u.id,
@@ -105,10 +121,11 @@ export default function TasksPageInner() {
             console.warn(`Tasks users/sync failed (${syncRes.status})`);
           }
         } catch (syncErr) {
+          if (signal.aborted) return;
           console.warn("Tasks users/sync error", syncErr);
         }
 
-        const boardRes = await tasksFetch("boards/current");
+        const boardRes = await tasksFetch("boards/current", { signal, cache: "no-store" });
         if (!boardRes.ok) {
           const text = await boardRes.text();
           const short =
@@ -126,14 +143,15 @@ export default function TasksPageInner() {
             avatarColor: u.avatarColor,
           }));
         }
-        setBoard(data);
+        if (!signal.aborted) setBoard(data);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Ошибка загрузки");
+        if (!signal.aborted) setError(e instanceof Error ? e.message : "Ошибка загрузки");
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     })();
-  }, []);
+    return () => controller.abort();
+  }, [loadVersion]);
 
   const sessionUser = useMemo(() => {
     if (!user) return null;
@@ -145,7 +163,7 @@ export default function TasksPageInner() {
   return (
     <Shell
       title="Задачи"
-      topbarExtra={allowed ? <TasksViewTabs /> : undefined}
+      topbarExtra={allowed && !loading && !error ? <TasksViewTabs /> : undefined}
       userName={user?.name}
       userModules={user?.modules}
       userRole={user?.role}
@@ -158,7 +176,10 @@ export default function TasksPageInner() {
           <p className="people-denied__text">Модуль задач не подключён для этой организации.</p>
         </div>
       ) : error ? (
-        <p className="error">{error}</p>
+        <div role="alert">
+          <p className="error">{error}</p>
+          <button type="button" className="btn-ghost" onClick={reloadBoard}>Повторить</button>
+        </div>
       ) : !board || !sessionUser ? (
         <p className="error">Задачи не найдены</p>
       ) : (
