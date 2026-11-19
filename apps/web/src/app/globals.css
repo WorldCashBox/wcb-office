@@ -66,6 +66,14 @@ html[data-theme="dark"] {
 /* —— App shell —— */
 /* Shared shell/topbar/sidebar/brand-lockup: @wcb/ui shell.css */
 
+.side-nav {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 /* Domain content width overrides (Office screens) */
 .sbis-module-page {
   position: fixed;
