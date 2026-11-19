@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { desktopPermission, requestDesktopPermission } from "@/lib/attention";
+import { desktopPermission } from "@/lib/attention";
 import { currentPushSubscription, enableWebPush } from "@/lib/web-push";
 import type { AttentionPrefs, KindPrefs, NotificationPrefs } from "@/lib/notifications";
 
@@ -54,7 +54,6 @@ const KINDS: KindMeta[] = [
 const ATTENTION: { id: keyof AttentionPrefs; label: string }[] = [
   { id: "sound", label: "Звук при новом уведомлении" },
   { id: "flash_title", label: "Мигать заголовком вкладки, пока она в фоне" },
-  { id: "desktop", label: "Системное уведомление браузера (когда вкладка в фоне)" },
 ];
 
 export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin: boolean; infraAccess?: boolean }) {
@@ -88,14 +87,6 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
     } finally { setSaving(false); }
   }
 
-  async function toggleAttention(id: keyof AttentionPrefs, value: boolean) {
-    if (id === "desktop" && value && !(await requestDesktopPermission())) {
-      setError("Браузер не разрешил системные уведомления. Включите их в настройках сайта.");
-      return;
-    }
-    void save({ attention: { [id]: value } });
-  }
-
   async function togglePush(enabled: boolean) {
     setSaving(true);
     setError("");
@@ -106,6 +97,7 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
         if (subscription && !(await subscription.unsubscribe())) throw new Error("Не удалось отключить уведомления.");
       }
       setPushEnabled(enabled);
+      if (!enabled && prefs?.attention.desktop) await save({ attention: { desktop: false } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось изменить настройку уведомлений.");
     } finally {
@@ -136,12 +128,15 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
 
         <div className="notifset" aria-busy={saving}>
           {(saving || savedMessage) && <p role="status">{saving ? "Сохраняем…" : savedMessage}</p>}
-          <h3 className="notifset__h">Как привлекать внимание</h3>
+          <h3 className="notifset__h">На этом устройстве</h3>
           <label className="notifset__row">
-            Уведомления на этом устройстве, даже когда Office закрыт
+            Уведомления на рабочем столе
             <input type="checkbox" role="switch" className="switch" disabled={saving}
-              checked={pushEnabled} onChange={e => void togglePush(e.target.checked)} />
+              aria-describedby="push-help" checked={pushEnabled || prefs.attention.desktop} onChange={e => void togglePush(e.target.checked)} />
           </label>
+          <p id="push-help" className="empty-hint">{prefs.attention.desktop && !pushEnabled
+            ? "Баннеры приходят при открытой вкладке. Чтобы получать их при закрытом Office, включите настройку заново."
+            : "Приходят, даже если все вкладки Office закрыты."}</p>
           {ATTENTION.map((a) => (
             <div key={a.id} className="notifset__item">
               <label className="notifset__row">
@@ -152,7 +147,7 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
                   role="switch"
                   className="switch"
                   checked={prefs.attention[a.id]}
-                  onChange={(e) => void toggleAttention(a.id, e.target.checked)}
+                  onChange={(e) => void save({ attention: { [a.id]: e.target.checked } })}
                 />
               </label>
             </div>

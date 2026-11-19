@@ -9445,3 +9445,17 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 
 .cm-client__name { margin: 0 0 2px; font-weight: 600; }
 .cm-client__list { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+
+@media (max-width: 40rem) {
+  .notif .notif__panel {
+    position: fixed;
+    inset-inline: 0.75rem;
+    top: 4rem;
+    width: auto;
+    max-height: min(28rem, calc(100dvh - 5rem));
+  }
+
+  .notif__head {
+    flex-wrap: wrap;
+  }
+}

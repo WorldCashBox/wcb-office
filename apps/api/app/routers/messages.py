@@ -612,8 +612,8 @@ async def receive_task_event(
         row, created = await notif_svc.create(
             db,
             user_id=recipient.id,
-            title=_EVENT_TEXT[event.type],
-            body=body,
+            title="Срок задачи " + event.text if event.type == "due_soon" and event.text else _EVENT_TEXT[event.type],
+            body=f"«{title}»" if event.type == "due_soon" else body,
             priority="high",
             source="tasks",
             tags=["tasks", event.type],

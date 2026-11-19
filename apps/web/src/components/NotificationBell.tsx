@@ -258,7 +258,7 @@ export function NotificationBell() {
             </span>
             {count > 0 ? (
               <button type="button" className="btn btn-ghost notif__all" onClick={() => void markAll()}>
-                Прочитать все
+                Отметить все как прочитанные
               </button>
             ) : null}
           </div>
