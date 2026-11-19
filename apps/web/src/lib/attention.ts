@@ -1,4 +1,5 @@
 import type { AttentionPrefs, OfficeNotification } from "@/lib/notifications";
+import { currentPushSubscription } from "@/lib/web-push";
 
 let audioCtx: AudioContext | null = null;
 let flashTimer: number | null = null;
@@ -69,7 +70,7 @@ export async function requestDesktopPermission(): Promise<boolean> {
 }
 
 /** Call when the unread count grew. `fresh` are the newest unread items, if known. */
-export function drawAttention(
+export async function drawAttention(
   prefs: AttentionPrefs,
   count: number,
   fresh: OfficeNotification[],
@@ -78,6 +79,7 @@ export function drawAttention(
   if (prefs.sound) beep();
   if (prefs.flash_title && hidden) startTitleFlash(count);
   if (prefs.desktop && hidden && desktopPermission() === "granted") {
+    if (await currentPushSubscription().catch(() => null)) return;
     const first = fresh[0];
     const n = new Notification(first?.title || "Новое уведомление", {
       body: first?.body?.slice(0, 160) || `Непрочитанных: ${count}`,

@@ -5,22 +5,23 @@ from __future__ import annotations
 import sys
 import os
 import unittest
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
 from fastapi import HTTPException
-from sqlalchemy import JSON, MetaData, text
+from sqlalchemy import JSON, MetaData, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models import (
     Conversation, ConversationMember, Message, Organization,
-    OrganizationMembership, StoredFile, User,
+    Notification, NotificationDelivery, NotificationPreference, OrganizationMembership, StoredFile, User,
 )
 from app.routers import messages
 from app.session_context import project_device_context
@@ -39,7 +40,8 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         self.engine = create_async_engine(db_url, **kwargs)
         metadata = MetaData()
         for model in (User, Organization, OrganizationMembership, StoredFile,
-                      Conversation, ConversationMember, Message):
+                      Conversation, ConversationMember, Message, Notification, NotificationDelivery,
+                      NotificationPreference):
             table = model.__table__.to_metadata(metadata)
             for column in table.columns:
                 if not self.schema and isinstance(column.type, JSONB):
@@ -85,6 +87,21 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
     def switch(self, slug):
         project_device_context(self.me, org_slug=slug, role="manager", modules=[])
 
+    async def test_task_notifications_use_board_org_and_deduplicate_retries(self):
+        with patch.object(messages, "_verify_signature"):
+            for kind in ("moved", "due_soon", "assigned"):
+                event = dict(type=kind, event_id=kind, org_id="b", card_id="card",
+                             recipient_email=self.peer.email, actor_email=self.me.email)
+                request = AsyncMock()
+                request.body.return_value = json.dumps(event).encode()
+                first = await messages.receive_task_event(request, db=self.db)
+                retry = await messages.receive_task_event(request, db=self.db)
+                self.assertTrue(first["created"])
+                self.assertFalse(retry["created"])
+        rows = (await self.db.scalars(select(Notification))).all()
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(n.user_id == self.peer.id and n.org_id == "b" for n in rows))
+
     async def test_counts_and_read_receipts_are_independent(self):
         self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 2)
         self.switch("b")
@@ -102,6 +119,10 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         sent = await messages.send_text(self.peer.id, messages.SendIn(body="new-b"), user=self.me, db=self.db)
         stored = await self.db.get(Message, sent.id)
         self.assertEqual(stored.conversation_id, self.b.id)
+        notice = (await self.db.scalars(select(Notification))).one()
+        self.assertEqual((notice.org_id, notice.user_id), ("b", self.peer.id))
+        self.assertEqual(notice.entity_url, f"/messages?peer={self.me.id}")
+        self.assertEqual(notice.body, "new-b")
         self.switch("a")
         thread = await messages.get_thread(self.peer.id, limit=50, user=self.me, db=self.db)
         self.assertEqual([m.body for m in thread.messages], ["a-0", "a-1"])

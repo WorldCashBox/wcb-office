@@ -86,7 +86,8 @@ class SendIn(BaseModel):
 
 class TaskEventIn(BaseModel):
     event_id: str = Field(min_length=1, max_length=255)
-    type: str = Field(pattern="^(assigned|updated|commented|mentioned|overdue)$")
+    type: str = Field(pattern="^(assigned|updated|commented|mentioned|overdue|due_soon|moved)$")
+    org_id: str | None = None
     actor_email: str = ""
     recipient_email: str
     card_id: str = Field(min_length=1, max_length=255)
@@ -217,6 +218,7 @@ async def _post(
     conv: Conversation,
     *,
     author: User,
+    recipient_id: str,
     kind: str,
     body: str,
     file_id: str | None = None,
@@ -242,6 +244,19 @@ async def _post(
         .values(last_read_at=now)
     )
     await db.flush()
+    await notif_svc.create(
+        db,
+        org_id=conv.org_id,
+        user_id=recipient_id,
+        source="messages",
+        title=f"Сообщение от {author.name}",
+        body=_preview(kind, body)[:120],
+        entity_namespace="messages",
+        entity_type="conversation",
+        entity_id=conv.id,
+        entity_url=f"/messages?peer={quote(author.id)}",
+        idempotency_key=f"message:{msg.id}:{recipient_id}",
+    )
     return msg
 
 
@@ -429,7 +444,7 @@ async def send_text(
     if not body:
         raise HTTPException(status_code=400, detail="Пустое сообщение")
     conv = await _get_or_create_direct(db, require_org_slug(user), user.id, user_id)
-    msg = await _post(db, conv, author=user, kind="text", body=body)
+    msg = await _post(db, conv, author=user, recipient_id=user_id, kind="text", body=body)
     await db.commit()
     return (await _message_out(db, [msg], user.id))[0]
 
@@ -472,7 +487,8 @@ async def send_file(
 
     conv = await _get_or_create_direct(db, require_org_slug(user), user.id, user_id)
     msg = await _post(
-        db, conv, author=user, kind=kind, body=body.strip()[:MAX_BODY_CHARS], file_id=row.id
+        db, conv, author=user, recipient_id=user_id, kind=kind,
+        body=body.strip()[:MAX_BODY_CHARS], file_id=row.id,
     )
     await db.commit()
     return (await _message_out(db, [msg], user.id))[0]
@@ -526,6 +542,8 @@ _EVENT_TEXT = {
     "commented": "Новый комментарий в задаче",
     "mentioned": "Вас упомянули в задаче",
     "overdue": "Просрочена задача",
+    "due_soon": "Срок задачи истекает сегодня",
+    "moved": "Изменена стадия задачи",
 }
 
 
@@ -565,7 +583,7 @@ async def receive_task_event(
     entity_url = f"/tasks?card={quote(event.card_id)}"
 
     emails = [event.recipient_email.strip().lower()]
-    if event.type != "overdue":
+    if event.type not in ("overdue", "due_soon"):
         emails.append(event.actor_email.strip().lower())
     users = {
         u.email.lower(): u
@@ -574,6 +592,7 @@ async def receive_task_event(
                 select(User).where(
                     func.lower(User.email).in_(emails),
                     User.deleted_at.is_(None),
+                    _active_colleague_clause(event.org_id) if event.org_id else True,
                 )
             )
         ).scalars()
@@ -583,27 +602,28 @@ async def receive_task_event(
         return {"id": None, "created": False, "ignored": True}
 
     kind = "task_overdue" if event.type == "overdue" else "task_events"
-    cfg = await prefs_svc.kind_config(db, recipient.id, recipient.org_id, kind)
+    org_id = event.org_id or recipient.org_id
+    cfg = await prefs_svc.kind_config(db, recipient.id, org_id, kind)
 
-    if event.type == "overdue":
+    if event.type in ("overdue", "due_soon", "moved"):
         # System reminder, no actor: inbox only, never a chat message.
         if cfg is None:
             return {"id": None, "created": False}
         row, created = await notif_svc.create(
             db,
             user_id=recipient.id,
-            title="Просрочена задача",
+            title=_EVENT_TEXT[event.type],
             body=body,
             priority="high",
             source="tasks",
-            tags=["tasks", "overdue"],
-            org_id=recipient.org_id,
+            tags=["tasks", event.type],
+            org_id=org_id,
             entity_namespace="tasks",
             entity_type="card",
             entity_id=event.card_id,
             entity_url=entity_url,
             idempotency_key=f"task-event:{event.event_id}",
-            kind="tasks.overdue",
+            kind=f"tasks.{event.type}",
         )
         await db.commit()
         return {"id": row.id, "created": created}
@@ -615,10 +635,10 @@ async def receive_task_event(
         return {"id": existing.id, "created": False}
 
     actor = users.get(event.actor_email.strip().lower())
-    if actor is None or actor.id == recipient.id or actor.org_id != recipient.org_id:
+    if actor is None or actor.id == recipient.id or (not event.org_id and actor.org_id != recipient.org_id):
         return {"id": None, "created": False, "ignored": True}
 
-    conv = await _get_or_create_direct(db, actor.org_id, actor.id, recipient.id)
+    conv = await _get_or_create_direct(db, org_id, actor.id, recipient.id)
     now = datetime.now(UTC)
     msg = Message(
         conversation_id=conv.id,
@@ -642,7 +662,7 @@ async def receive_task_event(
             body=f"«{title}»" + (f": {event.text.strip()}" if event.text.strip() else ""),
             source="tasks",
             tags=["tasks", event.type],
-            org_id=recipient.org_id,
+            org_id=org_id,
             entity_namespace="tasks",
             entity_type="card",
             entity_id=event.card_id,

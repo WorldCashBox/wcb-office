@@ -358,6 +358,14 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     }
     throw new Error(message);
   }
+  if (path.includes("/api/v1/auth/logout")) {
+    setConfirmedSessionContext(null);
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      await navigator.serviceWorker.getRegistration("/")
+        .then(reg => reg?.pushManager?.getSubscription())
+        .then(sub => sub?.unsubscribe()).catch(() => {});
+    }
+  }
   if (res.status === 204) return undefined as T;
   const body = (await res.json()) as T;
 
@@ -366,9 +374,6 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     if (user && typeof user === "object" && "id" in user && "org_id" in user) {
       setConfirmedSessionContext(contextFromUser(user as User));
     }
-  }
-  if (path.includes("/api/v1/auth/logout")) {
-    setConfirmedSessionContext(null);
   }
 
   return body;

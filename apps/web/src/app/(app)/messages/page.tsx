@@ -1,6 +1,7 @@
 "use client";
 
-import { ChangeEvent, FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, KeyboardEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Shell, MESSAGES_CHANGED_EVENT } from "@/components/Shell";
 import { api, User } from "@/lib/api";
@@ -58,6 +59,11 @@ function MessageBubble({ m }: { m: ChatMessage }) {
 }
 
 export default function MessagesPage() {
+  return <Suspense><MessagesInbox /></Suspense>;
+}
+
+function MessagesInbox() {
+  const peer = useSearchParams().get("peer");
   const [me, setMe] = useState<User | null>(null);
   const [contacts, setContacts] = useState<ChatContact[]>([]);
   const [contactsLoaded, setContactsLoaded] = useState(false);
@@ -83,6 +89,10 @@ export default function MessagesPage() {
 
   activeRef.current = activeId;
   messagesRef.current = messages;
+
+  useEffect(() => {
+    if (peer) setActiveId(peer);
+  }, [peer]);
 
   const markRead = useCallback(async (userId: string) => {
     try {

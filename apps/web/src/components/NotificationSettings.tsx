@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { desktopPermission, requestDesktopPermission } from "@/lib/attention";
+import { currentPushSubscription, enableWebPush } from "@/lib/web-push";
 import type { AttentionPrefs, KindPrefs, NotificationPrefs } from "@/lib/notifications";
 
 type ThresholdKey = "days" | "percent" | "floor";
@@ -61,8 +62,10 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
+  const [pushEnabled, setPushEnabled] = useState(false);
 
   useEffect(() => {
+    void currentPushSubscription().then(sub => setPushEnabled(Boolean(sub))).catch(() => {});
     api<NotificationPrefs>("/api/v1/notifications/preferences")
       .then(setPrefs)
       .catch((e) => setError(e instanceof Error ? e.message : "Не удалось загрузить настройки"));
@@ -93,6 +96,23 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
     void save({ attention: { [id]: value } });
   }
 
+  async function togglePush(enabled: boolean) {
+    setSaving(true);
+    setError("");
+    try {
+      if (enabled) await enableWebPush();
+      else {
+        const subscription = await currentPushSubscription();
+        if (subscription && !(await subscription.unsubscribe())) throw new Error("Не удалось отключить уведомления.");
+      }
+      setPushEnabled(enabled);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось изменить настройку уведомлений.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (!prefs) {
     return error ? (
       <p className="error" role="alert">
@@ -117,6 +137,11 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
         <div className="notifset" aria-busy={saving}>
           {(saving || savedMessage) && <p role="status">{saving ? "Сохраняем…" : savedMessage}</p>}
           <h3 className="notifset__h">Как привлекать внимание</h3>
+          <label className="notifset__row">
+            Уведомления на этом устройстве, даже когда Office закрыт
+            <input type="checkbox" role="switch" className="switch" disabled={saving}
+              checked={pushEnabled} onChange={e => void togglePush(e.target.checked)} />
+          </label>
           {ATTENTION.map((a) => (
             <div key={a.id} className="notifset__item">
               <label className="notifset__row">

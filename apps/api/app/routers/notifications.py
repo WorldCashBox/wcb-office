@@ -136,6 +136,16 @@ async def _notify(method: str, user: User, tail: str, payload: dict | None = Non
         raise HTTPException(status_code=502, detail="Notify is unavailable") from None
 
 
+@router.get("/push-key")
+async def push_key(user: User = Depends(get_current_user)) -> Any:
+    return await _notify("GET", user, "/push-key")
+
+
+@router.put("/push-device")
+async def push_device(subscription: dict[str, Any], user: User = Depends(get_current_user)) -> Any:
+    return await _notify("PUT", user, "/push-device", subscription)
+
+
 @router.get("/channels")
 async def get_channels(user: User = Depends(get_current_user)) -> dict[str, Any]:
     if not notify_client.configured():
