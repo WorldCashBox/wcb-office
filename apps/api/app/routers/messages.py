@@ -249,7 +249,7 @@ async def _post(
         org_id=conv.org_id,
         user_id=recipient_id,
         source="messages",
-        title=f"Сообщение от {author.name}",
+        title=f"{author.name} пишет",
         body=_preview(kind, body)[:120],
         entity_namespace="messages",
         entity_type="conversation",
@@ -624,6 +624,7 @@ async def receive_task_event(
             entity_url=entity_url,
             idempotency_key=f"task-event:{event.event_id}",
             kind=f"tasks.{event.type}",
+            task_title=title,
         )
         await db.commit()
         return {"id": row.id, "created": created}
@@ -669,6 +670,7 @@ async def receive_task_event(
             entity_url=entity_url,
             idempotency_key=f"task-event:{event.event_id}",
             kind=f"tasks.{event.type}",
+            task_title=title,
         )
     try:
         await db.commit()

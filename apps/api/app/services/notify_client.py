@@ -83,6 +83,7 @@ def forward_event(
     priority: str,
     entity_url: str | None,
     idempotency_key: str,
+    data: dict | None = None,
 ) -> None:
     """Fire and forget; no-op when Notify is not configured."""
     if not configured():
@@ -92,6 +93,7 @@ def forward_event(
             {
                 "org_id": org_id,
                 "recipients": [email],
+                **({"data": data} if data else {}),
                 "kind": kind,
                 "title": title,
                 "body": body,

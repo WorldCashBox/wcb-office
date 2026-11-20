@@ -82,7 +82,8 @@ export async function drawAttention(
     if (await currentPushSubscription().catch(() => null)) return;
     const first = fresh[0];
     const n = new Notification(first?.title || "Новое уведомление", {
-      body: first?.body?.slice(0, 160) || `Непрочитанных: ${count}`,
+      body: first?.entity_url?.startsWith("/messages?") ? "" :
+        first?.body?.slice(0, 160) || `Непрочитанных: ${count}`,
       tag: "office-notification",
     });
     n.onclick = () => {

@@ -45,6 +45,7 @@ async def create(
     entity_url: str | None = None,
     idempotency_key: str | None = None,
     kind: str | None = None,
+    task_title: str | None = None,
 ) -> tuple[Notification, bool]:
     """Create notification + dispatch channels.
 
@@ -76,6 +77,7 @@ async def create(
                         "body": body,
                         "priority": priority if priority in ("low", "normal", "high") else "normal",
                         "entity_url": entity_url,
+                        **({"data": {"task_title": task_title}} if task_title else {}),
                         "idempotency_key": key,
                     }
                 )
@@ -157,6 +159,7 @@ async def create(
     if recipient is not None and not settings.notify_inbox:
         # Transition mode: Office still owns the inbox, Notify gets a best-effort copy.
         notify_client.forward_event(
+            **({"data": {"task_title": task_title}} if task_title else {}),
             org_id=org_id,
             email=recipient.email,
             kind=kind or f"office.{source or 'system'}",
