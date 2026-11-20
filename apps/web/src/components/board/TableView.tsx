@@ -74,11 +74,16 @@ function Funnel({ label, options, selected, onChange }: {
   );
 }
 
-export function TableView() {
-  const { board, boardColumns, myBoardUserId, matchesFilters, selectedCardId, selectCard, openCreate, hasActiveFilters, resetFilters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
+export type TableFilters = Partial<Record<ColKey, Set<string>>>;
+
+export function TableView({ colFilters, setColFilters }: {
+  colFilters: TableFilters;
+  setColFilters: React.Dispatch<React.SetStateAction<TableFilters>>;
+}) {
+  const { board, boardColumns, myBoardUserId, matchesFilters, selectedCardId, selectCard, openCreate, filters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
   const clients = useTableClients(board.columns.flatMap(c => c.cards), myBoardUserId);
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
-  const [colFilters, setColFilters] = useState<Partial<Record<ColKey, Set<string>>>>({});
+  const boardEmpty = board.columns.every((column) => !column.cards.length);
 
   const fieldId = (name: string) => board.customFields.find((f) => f.name === name && !f.archived)?.id;
   const clientId = fieldId(CLIENT_FIELD);
@@ -131,13 +136,12 @@ export function TableView() {
     <div className="tv">
       <DataTable label="Задачи" footer={!rows.length ? (
           <div className="tv-empty">
-            <p className="tv-empty__title">{hasActiveFilters || Object.keys(colFilters).length ? "Задач по этим фильтрам нет" : "Задач пока нет"}</p>
-            <div className="tv-empty__actions">
-              {hasActiveFilters || Object.keys(colFilters).length ? (
-                <button type="button" className="btn-ghost" onClick={() => { resetFilters(); setColFilters({}); }}>Сбросить фильтры</button>
-              ) : null}
-              <button type="button" className="board-toolbar__new" onClick={() => openCreate({ kind: "task" })}><span aria-hidden="true">+</span> Новая задача</button>
-            </div>
+            <p className="tv-empty__title">{boardEmpty ? "Задач пока нет" : "По этим условиям задач нет"}</p>
+            {filters.search.trim() ? (
+              <button type="button" className="btn-ghost" onClick={() => setFilters({ search: "" })}>Очистить поиск</button>
+            ) : boardEmpty ? (
+              <button type="button" className="board-toolbar__new" onClick={() => openCreate({ kind: "task" })}>Создать первую задачу</button>
+            ) : null}
           </div>
         ) : null} header={
               <tr>

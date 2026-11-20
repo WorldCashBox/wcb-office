@@ -34,6 +34,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
       : String(cards.length);
 
   const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(column.title);
@@ -66,6 +67,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
   }, [confirmDelete]);
 
   async function handleAdd() {
+    if (saving) return;
     const title = newTitle.trim();
     if (!title) {
       setAdding(false);
@@ -74,12 +76,15 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
     }
     const projectIds =
       filters.projectId && filters.projectId !== "__none__" ? [filters.projectId] : [];
+    setSaving(true);
     try {
       await addCard(column.id, title, projectIds);
       setNewTitle("");
       inputRef.current?.focus();
     } catch {
-      setAdding(false);
+      inputRef.current?.focus();
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -133,7 +138,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
                   setTitleDraft(column.title);
                   setEditingTitle(true);
                 }}
-                title="Двойной клик — переименовать"
+                title="Двойной клик переименовывает"
               >
                 {column.title}
               </h3>
@@ -198,6 +203,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
               <textarea
                 ref={inputRef}
                 className="input"
+                readOnly={saving}
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 onKeyDown={(e) => {
@@ -205,7 +211,7 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
                     e.preventDefault();
                     void handleAdd();
                   }
-                  if (e.key === "Escape") {
+                  if (!saving && e.key === "Escape") {
                     setAdding(false);
                     setNewTitle("");
                   }
@@ -214,12 +220,18 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
                 rows={2}
               />
               <div className="board-inline-actions">
-                <button type="button" className="btn btn-primary" onClick={() => void handleAdd()}>
+                <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void handleAdd()}>
                   Добавить
                 </button>
+                <button type="button" className="btn-ghost" disabled={saving} onClick={() => {
+                  openCreate({ kind: "task", columnId: column.id, title: newTitle });
+                  setAdding(false);
+                  setNewTitle("");
+                }}>Подробнее</button>
                 <button
                   type="button"
                   className="btn-ghost"
+                  disabled={saving}
                   onClick={() => {
                     setAdding(false);
                     setNewTitle("");
@@ -230,18 +242,8 @@ export function Column({ column, columnHandleProps }: ColumnProps) {
               </div>
             </div>
           ) : isSent ? null : (
-            <div className="board-column__add">
-              <button
-                type="button"
-                className="board-add-card"
-                onClick={() => openCreate({ kind: "task", columnId: column.id })}
-              >
-                + Добавить задачу
-              </button>
-              <button type="button" className="btn-ghost" onClick={() => setAdding(true)}>
-                Быстро: только название
-              </button>
-            </div>
+            <button type="button" className="board-add-card" onClick={() => setAdding(true)}
+              aria-label={`Добавить задачу в колонку «${column.title}»`}>+</button>
           )}
         </div>
       </div>

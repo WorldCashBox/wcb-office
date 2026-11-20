@@ -62,6 +62,14 @@
   min-height: 2.5rem;
 }
 
+.sectionLinks {
+  display: grid;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.375rem;
+  margin-bottom: 0.375rem;
+}
+
+.sectionLinks button,
 .navigationLinks > button {
   display: flex;
   gap: 0.5rem;
@@ -93,8 +101,11 @@
 }
 
 .projectHeading button {
-  min-width: 2.5rem;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-weight: 600;
 }
 
 .projectCount,

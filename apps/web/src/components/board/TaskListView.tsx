@@ -203,7 +203,8 @@ function ScopedTaskList({ storageKey }: { storageKey: string }) {
                     >
                       <span className={styles.taskTitle}>{card.title}</span>
                       <span className={styles.taskMeta}>
-                        <span>{isMeeting ? "Встреча" : (card.foreign?.statusTitle ?? column.title)}</span>
+                        {isMeeting || settings.group !== "status" || (card.foreign?.statusTitle && card.foreign.statusTitle !== column.title)
+                          ? <span>{isMeeting ? "Встреча" : (card.foreign?.statusTitle ?? column.title)}</span> : null}
                         {card.assignees.length ? <span>{card.assignees.map((person) => person.name).join(", ")}</span> : !isMeeting && <span>Без исполнителя</span>}
                         {date ? (
                           <span className={due ? styles.overdue : undefined}>

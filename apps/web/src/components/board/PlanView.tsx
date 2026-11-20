@@ -40,7 +40,7 @@ type PlanColumn = {
 };
 
 export function PlanView() {
-  const { board, matchesFilters, selectCard, selectedCardId, openCreate } = useBoard();
+  const { board, matchesFilters, selectCard, selectedCardId } = useBoard();
   const [horizon, setHorizon] = useState<PlanHorizon>("today");
 
   const projectById = useMemo(
@@ -149,22 +149,7 @@ export function PlanView() {
             Встречи
             <span className="muted"> {meetingRows.length}</span>
           </h2>
-          <button
-            type="button"
-            className="board-toolbar__icon-btn"
-            aria-label="Новая встреча"
-            title="Новая встреча"
-            onClick={() =>
-              openCreate({
-                kind: "meeting",
-                dueDate: horizon === "today" ? toIsoDate(new Date()) : null,
-              })
-            }
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-            </svg>
-          </button>
+
         </div>
         {meetingRows.length === 0 ? (
           <p className="empty-hint">Нет запланированных встреч на этот срок</p>

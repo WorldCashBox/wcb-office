@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import type { TasksView } from "@/lib/tasks/types";
 import { cn, parseTasksView } from "@/lib/tasks/utils";
@@ -9,45 +9,36 @@ import { useTasksAccess } from "./useTasksAccess";
 import styles from "./TasksViewTabs.module.css";
 
 const VIEWS: { id: TasksView; label: string }[] = [
-  { id: "plan", label: "План" },
   { id: "list", label: "Список" },
   { id: "board", label: "Доска" },
   { id: "table", label: "Таблица" },
   { id: "calendar", label: "Календарь" },
-  { id: "recurring", label: "Повторяющиеся" },
-  { id: "digest", label: "Итог" },
-  { id: "analytics", label: "Аналитика" },
 ];
 
 export function TasksViewTabs() {
   const searchParams = useSearchParams();
   const access = useTasksAccess();
-  // «Итог» только руководителю. Пока права не загружены, вкладку не показываем.
-  const views = VIEWS.filter((v) => !["digest", "analytics"].includes(v.id) || access?.canSeeDigest);
-  const requested = parseTasksView(searchParams.get("view"));
-  const view = views.some((v) => v.id === requested) ? requested : "plan";
-  const selectedTab=useRef<HTMLButtonElement>(null);
-  const keyboardNavigation=useRef(false);
-  useEffect(()=>{
-    selectedTab.current?.scrollIntoView({block:"nearest",inline:"nearest"});
-    if(keyboardNavigation.current) {selectedTab.current?.focus();keyboardNavigation.current=false;}
-  },[view]);
+  const view = parseTasksView(searchParams.get("view"));
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  const activeIndex = VIEWS.findIndex((item) => item.id === view);
 
-  const setView = useCallback(
-    (next: TasksView) => {
-      const url = new URL(window.location.href);
-      if (next === "plan") url.searchParams.delete("view");
-      else url.searchParams.set("view", next);
-      if (url.href !== window.location.href) window.history.pushState(null, "", url);
-    },
-    [],
-  );
+  useEffect(() => {
+    if (activeIndex < 0) return;
+    selectedTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    try { localStorage.setItem("office.tasks.layout", view); } catch { /* Storage is optional. */ }
+  }, [activeIndex, view]);
+
+  function setView(next: TasksView) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", next);
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+  }
 
   return (
     <div className={styles.controls}>
       <DepartmentSwitcher access={access} className={styles.department} />
       <div className="board-view-tabs" role="tablist" aria-label="Вид задач">
-        {views.map((v) => {
+        {VIEWS.map((v, index) => {
           const selected = view === v.id;
           return (
             <button
@@ -58,17 +49,16 @@ export function TasksViewTabs() {
               id={`tasks-tab-${v.id}`}
               aria-selected={selected}
               aria-controls={`tasks-panel-${v.id}`}
-              tabIndex={selected ? 0 : -1}
+              tabIndex={index === Math.max(activeIndex, 0) ? 0 : -1}
               className={cn(selected && "is-active")}
               onClick={() => setView(v.id)}
               onKeyDown={(e) => {
                 if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
                 e.preventDefault();
-                const idx = views.findIndex((x) => x.id === view);
                 const delta = e.key === "ArrowRight" ? 1 : -1;
-                const next = views[(idx + delta + views.length) % views.length]!;
-                keyboardNavigation.current=true;
+                const next = VIEWS[(index + delta + VIEWS.length) % VIEWS.length]!;
                 setView(next.id);
+                document.getElementById(`tasks-tab-${next.id}`)?.focus();
               }}
             >
               {v.label}
@@ -76,6 +66,6 @@ export function TasksViewTabs() {
           );
         })}
       </div>
-      </div>
+    </div>
   );
 }

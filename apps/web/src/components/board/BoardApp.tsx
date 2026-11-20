@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
-import { parseTasksView } from "@/lib/tasks/utils";
+import { parseTasksView, toIsoDate } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 import { Board } from "./Board";
 import { BoardToolbar } from "./BoardToolbar";
@@ -11,12 +11,12 @@ import { CardModal } from "./CardModal";
 import { CreateCardModal } from "./CreateCardModal";
 import { DigestView } from "./DigestView";
 import { PlanView } from "./PlanView";
-import { TableView } from "./TableView";
+import { TableView, type TableFilters } from "./TableView";
 import { OperationalAnalytics } from "./OperationalAnalytics";
 import analyticsStyles from "./OperationalAnalytics.module.css";
+import { RecurringTasks } from "./RecurringTasks";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
-import { RecurringTasks } from "./RecurringTasks";
 import { TasksNavigation } from "./TasksNavigation";
 import { TaskListView } from "./TaskListView";
 import styles from "./TaskWorkspace.module.css";
@@ -43,6 +43,9 @@ export function BoardApp({
   const requestedView = parseTasksView(searchParams.get("view"));
   // «Итог» — только руководителю (Tasks всё равно не отдаст ленту доски остальным).
   const view = ["digest", "analytics"].includes(requestedView) && !access?.canSeeDigest ? "plan" : requestedView;
+  const [colFilters, setColFilters] = useState<TableFilters>({});
+  const [calendarDate, setCalendarDate] = useState(() => toIsoDate(new Date()));
+  const isSection = ["plan", "digest", "analytics", "recurring"].includes(view);
   const presetMyOverdue = searchParams.get("filter") === "my-overdue";
   const hasWorkspace = view !== "digest" && view !== "analytics" && view !== "recurring";
   const wide = useSyncExternalStore(subscribeToPanelMedia, showsInlinePanel, serverPanelSnapshot);
@@ -70,7 +73,7 @@ export function BoardApp({
 
   return (
     <div className="board">
-      {view !== "analytics" && view !== "recurring" ? <BoardToolbar /> : null}
+      {hasWorkspace ? <BoardToolbar dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
       {hasWorkspace && view !== "list" && project ? (
         <div className={styles.projectContext}>
           <div className={styles.listName}>
@@ -87,21 +90,21 @@ export function BoardApp({
       ) : null}
 
       <div className={styles.workspace}>
-        {hasWorkspace ? <TasksNavigation view={view} /> : null}
+        <TasksNavigation view={view} canSeeDigest={!!access?.canSeeDigest} />
         <div
           className={"board-canvas " + styles.canvas + (view === "analytics" ? " " + analyticsStyles.analyticsCanvas : "")}
-          role="tabpanel"
+          role={isSection ? "region" : "tabpanel"}
           id={`tasks-panel-${view}`}
-          aria-labelledby={`tasks-tab-${view}`}
+          aria-labelledby={`tasks-${isSection ? "section" : "tab"}-${view}`}
         >
           {view === "plan" ? <PlanView /> : null}
           {view === "list" ? <TaskListView /> : null}
-          {view === "table" ? <TableView /> : null}
+          {view === "table" ? <TableView colFilters={colFilters} setColFilters={setColFilters} /> : null}
           {view === "board" ? <Board /> : null}
-          {view === "calendar" ? <CalendarView department={access?.current} /> : null}
+          {view === "calendar" ? <CalendarView department={access?.current} selectedIso={calendarDate} setSelectedIso={setCalendarDate} /> : null}
+          {view === "recurring" ? <RecurringTasks /> : null}
           {view === "digest" ? <DigestView /> : null}
           {view === "analytics" ? <OperationalAnalytics /> : null}
-          {view === "recurring" ? <RecurringTasks /> : null}
         </div>
         <CardModal inline={inlinePanel} />
       </div>

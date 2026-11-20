@@ -175,8 +175,8 @@ test("missing direct link and restricted modules do not expose data", async ({ p
   await stubServices(page);
   await page.goto("/tasks?view=analytics&card=missing");
   await expect(page.getByText("Задача по этой ссылке недоступна в выбранном отделе.")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Аналитика" })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Итог" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Разделы задач" }).getByRole("button", { name: "Аналитика" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Разделы задач" }).getByRole("button", { name: "Итог" })).toHaveCount(0);
   await page.getByRole("button", { name: "Закрыть сообщение" }).click();
   await expect(page).not.toHaveURL(/card=/);
 });
@@ -241,7 +241,7 @@ test("moving planned work changes the calendar without changing the task deadlin
 test("task creation validates the complete form before adding a card", async ({ page }) => {
   const { posted, patches } = await stubServices(page, { rejectFirstCreate: true });
   await page.goto("/tasks?view=table");
-  await page.getByRole("button", { name: "Новая задача" }).first().click();
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
   const form = page.getByRole("dialog", { name: "Создать задачу" });
   await form.getByLabel("Название").fill("Проверить сохранение");
   await form.getByLabel("Описание").fill("Описание новой задачи");
@@ -372,4 +372,46 @@ test("undated mobile tasks can be opened from the calendar in one click", async 
   await expect(page.getByRole("tab", { name: "Список" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("region", { name: "Список задач" })).toContainText(firstTitle);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("calendar creation keeps the selected date and draft across type changes", async ({ page }) => {
+  await stubServices(page);
+  await page.goto("/tasks?view=calendar");
+  await expect(page.getByRole("tablist").getByRole("tab")).toHaveCount(4);
+  await page.locator('.board-cal__cell:not(.is-outside)').filter({ has: page.getByText("13", { exact: true }) }).click();
+  await page.getByRole("button", { name: "Создать", exact: true }).click();
+  const form = page.getByRole("dialog");
+  const title = form.getByLabel("Название", { exact: true });
+  await title.fill("Обсудить сроки");
+  await form.getByPlaceholder("Зачем задача и что мешает…").fill("Сверить даты");
+  await form.getByRole("button", { name: "Встреча", exact: true }).click();
+  await expect(form.getByLabel("Дата", { exact: true })).toHaveValue(/-13$/);
+  await expect(form.getByPlaceholder("Тема, ссылка на созвон…")).toHaveValue("Сверить даты");
+  await expect(title).toHaveValue("Обсудить сроки");
+  await form.getByRole("button", { name: "Задача", exact: true }).click();
+  await expect(form.getByRole("button", { name: "Создать задачу" })).toBeEnabled();
+});
+
+test("column quick entry passes the title into details", async ({ page }) => {
+  await stubServices(page);
+  await page.goto("/tasks?view=board");
+  await page.getByRole("button", { name: "Добавить задачу в колонку «В процессе»", exact: true }).click();
+  await page.getByPlaceholder("Название задачи…").fill("Черновик");
+  await page.getByRole("button", { name: "Подробнее", exact: true }).click();
+  await expect(page.getByRole("dialog").getByLabel("Название", { exact: true })).toHaveValue("Черновик");
+});
+
+test("search and column filters can be cleared independently or together", async ({ page }) => {
+  await stubServices(page);
+  await page.goto("/tasks?view=table");
+  const funnel = page.getByRole("button", { name: "Фильтр: Статус" });
+  await funnel.click();
+  await page.getByLabel("Новое", { exact: true }).uncheck();
+  await funnel.click();
+  const search = page.getByLabel("Поиск по задачам");
+  await search.fill("Нет совпадений");
+  await page.getByRole("button", { name: "Очистить поиск" }).click();
+  await expect(page.getByRole("table").getByText(firstTitle)).toHaveCount(0);
+  await page.getByRole("button", { name: "Сбросить всё" }).click();
+  await expect(page.getByRole("table").getByText(firstTitle)).toBeVisible();
 });

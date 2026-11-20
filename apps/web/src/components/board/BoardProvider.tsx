@@ -81,6 +81,7 @@ export type TaskScope = "all" | "mine" | "today" | "upcoming";
 type ReorderPayload = { id: string; columnId: string; order: number }[];
 
 export type CreateIntent = {
+  title?: string;
   schedule?: import("@/lib/maintenance").MaintenancePlan;
   repeat?: boolean;
   clientId?: string | null;

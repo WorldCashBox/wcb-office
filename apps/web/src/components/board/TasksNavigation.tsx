@@ -14,18 +14,24 @@ export const SCOPE_LABELS: Record<TaskScope, string> = {
   upcoming: "Предстоящие",
 };
 
-export function TasksNavigation({ view }: { view: TasksView }) {
+export function TasksNavigation({ view, canSeeDigest }: { view: TasksView; canSeeDigest: boolean }) {
   const { board, taskScope, filters, setFilters, selectProject } = useBoard();
   const [expanded, setExpanded] = useState(false);
   const projects = visibleProjects(board.projects);
   const activeProject = board.projects.find((project) => project.id === filters.projectId);
-  const label = activeProject?.title ?? (filters.projectId === "__none__" ? "Без проекта" : SCOPE_LABELS[taskScope]);
+  const sections = [{ id: "plan", label: "План" }, { id: "recurring", label: "Повторяющиеся" }, ...(canSeeDigest ? [{ id: "digest", label: "Итог" }, { id: "analytics", label: "Аналитика" }] : [])];
+  const section = sections.find((item) => item.id === view);
+  const label = section?.label ?? activeProject?.title ?? (filters.projectId === "__none__" ? "Без проекта" : SCOPE_LABELS[taskScope]);
 
   function navigate(scope: TaskScope, projectId: string | null) {
     const url = new URL(window.location.href);
     if (scope === "all") url.searchParams.delete("scope");
     else url.searchParams.set("scope", scope);
-    if (view === "plan") url.searchParams.set("view", "list");
+    if (section) {
+      let layout = "list";
+      try { layout = localStorage.getItem("office.tasks.layout") ?? layout; } catch { /* Storage is optional. */ }
+      url.searchParams.set("view", ["list", "table", "board", "calendar"].includes(layout) ? layout : "list");
+    }
     if (url.searchParams.has("filter")) {
       url.searchParams.delete("filter");
       setFilters({ assigneeId: null, issue: null });
@@ -47,27 +53,39 @@ export function TasksNavigation({ view }: { view: TasksView }) {
       >
         {label} <span aria-hidden="true">⌄</span>
       </button>
-      <IssueSummary view={view} />
+      {(!section || view === "plan") && <IssueSummary view={view} />}
       <div className={styles.navigationLinks} id="task-navigation-links" data-expanded={expanded}>
+        <div className={styles.sectionLinks}>
+        {sections.map((item) => (
+          <button key={item.id} type="button" id={`tasks-section-${item.id}`}
+            aria-current={item.id === view ? "true" : undefined}
+            onClick={() => {
+              const url = new URL(window.location.href);
+              if (item.id === "plan") url.searchParams.delete("view");
+              else url.searchParams.set("view", item.id);
+              if (url.href !== window.location.href) window.history.pushState(null, "", url);
+              setExpanded(false);
+            }}>{item.label}</button>
+        ))}
+        </div>
         {(Object.keys(SCOPE_LABELS) as TaskScope[]).map((scope) => (
           <button
             key={scope}
             type="button"
-            aria-current={taskScope === scope && !filters.projectId ? "true" : undefined}
+            aria-current={!section && taskScope === scope && !filters.projectId ? "true" : undefined}
             onClick={() => navigate(scope, null)}
           >
             {SCOPE_LABELS[scope]}
           </button>
         ))}
         <div className={styles.projectHeading}>
-          <span>Проекты</span>
-          <button type="button" onClick={() => selectProject("__manage__")} aria-label="Управление проектами">⋯</button>
+          <button type="button" onClick={() => selectProject("__manage__")}>Проекты <span aria-hidden="true">›</span></button>
         </div>
         {projects.map((project) => (
           <button
             key={project.id}
             type="button"
-            aria-current={filters.projectId === project.id ? "true" : undefined}
+            aria-current={!section && filters.projectId === project.id ? "true" : undefined}
             onClick={() => navigate("all", project.id)}
           >
             <span>{project.title}</span>
@@ -76,7 +94,7 @@ export function TasksNavigation({ view }: { view: TasksView }) {
         ))}
         <button
           type="button"
-          aria-current={filters.projectId === "__none__" ? "true" : undefined}
+          aria-current={!section && filters.projectId === "__none__" ? "true" : undefined}
           onClick={() => navigate("all", "__none__")}
         >
           Без проекта

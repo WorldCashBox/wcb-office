@@ -129,11 +129,14 @@ function TaskRow({
   );
 }
 
-export function CalendarView({department}: {department?:string}) {
-  const { board, matchesFilters, selectCard, selectedCardId, openCreate, hasActiveFilters } = useBoard();
+export function CalendarView({ department, selectedIso, setSelectedIso }: {
+  department?: string;
+  selectedIso: string;
+  setSelectedIso: React.Dispatch<React.SetStateAction<string>>;
+}) {
+  const { board, matchesFilters, selectCard, selectedCardId, hasActiveFilters } = useBoard();
   const todayIso = toIsoDate(new Date());
-  const [cursorMonth, setCursorMonth] = useState(() => startOfMonth(new Date()));
-  const [selectedIso, setSelectedIso] = useState(todayIso);
+  const [cursorMonth, setCursorMonth] = useState(() => startOfMonth(new Date(selectedIso + "T00:00:00")));
   const [showUndated, setShowUndated] = useState(false);
   const [mode, setMode] = useState<"day" | "week" | "month">("month");
 
@@ -374,43 +377,6 @@ export function CalendarView({department}: {department?:string}) {
                 })}
             <span className="muted"> {selectedRows.length}</span>
           </h2>
-          <div className="board-cal__day-actions">
-            <button
-              type="button"
-              className="board-toolbar__icon-btn"
-              aria-label="Новая задача на этот день"
-              title="Новая задача"
-              onClick={() => openCreate({ kind: "task", dueDate: selectedIso })}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M9 11l3 3L22 4"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-            <button
-              type="button"
-              className="board-toolbar__icon-btn"
-              aria-label="Новая встреча на этот день"
-              title="Новая встреча"
-              onClick={() => openCreate({ kind: "meeting", dueDate: selectedIso })}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-              </svg>
-            </button>
-          </div>
         </div>
         {selectedRows.length === 0 ? (
           <p className="empty-hint">Нет задач и встреч на этот день</p>

@@ -60,7 +60,7 @@ export function CreateCardModal() {
   const [eligibility, setEligibility] = useState<"loading"|"ready"|"error">("loading");
   const [eligibilityRetry, setEligibilityRetry] = useState(0);
 
-  const isMeeting = createIntent?.kind === "meeting";
+  const [isMeeting, setIsMeeting] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
@@ -89,7 +89,8 @@ export function CreateCardModal() {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    setTitle("");
+    setTitle(createIntent.title ?? "");
+    setIsMeeting(createIntent.kind === "meeting");
     setDesc("");
     setTargetDept("");
     setClientId(null);
@@ -270,7 +271,7 @@ export function CreateCardModal() {
         return;
       }
       const id = await createCard({
-        kind: createIntent.kind,
+        kind: isMeeting ? "meeting" : "task",
         title: t,
         description: desc.trim() || null,
         dueDate: dueDate || null,
@@ -312,7 +313,6 @@ export function CreateCardModal() {
       >
         <header className="board-modal__head">
           <div className="board-modal__head-main">
-            {!repeat ? <p className="board-modal__column">{isMeeting ? "Новая встреча" : "Новая задача"}</p> : null}
             <h2 id="board-create-title" className="board-modal__heading">
               {createIntent.schedule ? "Изменить повторение" : isMeeting ? "Создать встречу" : repeat ? "Повторяющаяся задача":"Создать задачу"}
             </h2>
@@ -330,6 +330,17 @@ export function CreateCardModal() {
         </header>
 
         <form className="board-modal__body board-modal__details" onSubmit={(e) => void onSubmit(e)}>
+          {!repeat && <div className="board-view-tabs" role="group" aria-label="Тип карточки">
+            {(["Задача", "Встреча"] as const).map((label) => (
+              <button key={label} type="button" aria-pressed={isMeeting === (label === "Встреча")}
+                className={isMeeting === (label === "Встреча") ? "is-active" : undefined} disabled={submitting}
+                onClick={() => {
+                  setIsMeeting(label === "Встреча");
+                  if (label === "Встреча" && !dueDate) setDueDate(toIsoDate(new Date()));
+                  setError("");
+                }}>{label}</button>
+            ))}
+          </div>}
           <label className="board-field">
             <span>Название</span>
             <input
