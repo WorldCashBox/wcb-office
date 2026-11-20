@@ -6,8 +6,7 @@ import { IconProfile } from "./NavIcons";
 import { ThemeToggle, type AppShellNavItem } from "./wcb-shell";
 import styles from "./PreviewShell.module.css";
 
-const work = ["office", "board", "clients", "deals", "knowledge", "messages"];
-const admin = ["users", "roles", "audit", "infra", "platform", "finance"];
+import { officeNavGroups } from "./officeNavGroups";
 
 export function PreviewShell({
   nav, title, extras, accountControls, name, onLogout, children, demo, motion,
@@ -26,11 +25,7 @@ export function PreviewShell({
   const frame = useRef<HTMLDivElement>(null);
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const active = nav.find((item) => item.active);
-  const groups = [
-    { label: "Моя работа", items: nav.filter((item) => work.includes(item.id)) },
-    { label: "Инструменты", items: nav.filter((item) => item.id !== "profile" && !work.includes(item.id) && !admin.includes(item.id)) },
-    { label: "Управление", items: nav.filter((item) => admin.includes(item.id)) },
-  ];
+  const groups = officeNavGroups(nav);
   useEffect(() => {
     drawer.current?.close();
     accountMenu.current?.removeAttribute("open");

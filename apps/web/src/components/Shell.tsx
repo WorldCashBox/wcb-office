@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken, SessionError, type User } from "@/lib/api";
+import { officeNavGroups } from "./officeNavGroups";
 import { PreviewShell } from "@/components/PreviewShell";
 import { readOfficeInterface, readOfficePreference, type InterfaceAccount } from "@/lib/office-interface";
 import { topbarGivenName } from "@/lib/displayName";
@@ -524,6 +525,7 @@ function ShellRoot({
     {workspaceError && <span role="alert">{workspaceError}</span>}
     <NotificationBell />
   </>;
+  const profile = navItems.find(item => item.id === "profile");
   if (readOfficeInterface(account) === "preview") {
     return (
       <ShellChromeContext.Provider value={{ setChrome }}>
@@ -539,9 +541,11 @@ function ShellRoot({
   return (
     <ShellChromeContext.Provider value={{ setChrome }}>
       <AppShell
-        className={demoMode ? "shell--demo" : ""}
+        className={demoMode ? "office-classic shell--demo" : "office-classic"}
         brand={<BrandLockup showOfficeBadge />}
         nav={navItems}
+        navGroups={officeNavGroups(navItems)}
+        footerItem={profile && { ...profile, label: "Настройки", href: "/profile#office-interface" }}
         title={pageTitle}
         topbarExtra={effectiveExtra}
         themeStorageKey="wcb_office_theme"

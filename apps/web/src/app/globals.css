@@ -9500,3 +9500,69 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
     flex-wrap: wrap;
   }
 }
+
+.office-classic {
+  --sidebar-w: 13.5rem;
+}
+
+.office-classic .side-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.office-classic .side-nav__group + .side-nav__group {
+  margin-top: .35rem;
+}
+
+.office-classic .side-nav__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: .4rem .8rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.office-classic .side-nav__heading:hover {
+  color: var(--ink);
+  background: var(--nav-hover);
+}
+
+.office-classic .side-nav__chevron {
+  width: .42rem;
+  height: .42rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+.office-classic [aria-expanded="true"] > .side-nav__chevron {
+  transform: rotate(45deg);
+}
+
+.office-classic .sidebar__foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: .5rem 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.office-classic .sidebar__foot [data-feedback-launcher] {
+  grid-column: 1 / -1;
+}
+
+.office-classic .sidebar__foot .side-nav__link {
+  gap: .45rem;
+  padding-inline: .4rem;
+  font-size: .875rem;
+}

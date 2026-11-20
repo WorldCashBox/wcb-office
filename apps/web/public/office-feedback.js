@@ -52,6 +52,7 @@
   // Mount inside the shared navigation, including drawers created after load.
   const mountLaunchers = () => {
     document.querySelectorAll('.sidebar__foot, .sidebar-drawer').forEach(slot => {
+      if (slot.matches('.sidebar-drawer') && slot.querySelector('.sidebar__foot')) return;
       if (slot.querySelector('[data-feedback-launcher]')) return;
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'side-nav__link';
