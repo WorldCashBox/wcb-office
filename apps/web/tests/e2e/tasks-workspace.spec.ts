@@ -464,3 +464,31 @@ test("search and column filters can be cleared independently or together", async
   await page.getByRole("button", { name: "Сбросить всё" }).click();
   await expect(page.getByRole("table").getByText(firstTitle)).toBeVisible();
 });
+
+test("classic sidebar pins survive reload, respect access and can be removed on mobile", async ({ page }) => {
+  await stubServices(page);
+  await page.goto("/tasks");
+  const sidebar = page.locator("#wcb-app-sidebar");
+  await sidebar.getByRole("button", { name: "Закрепить «Задачи»" }).press("Enter");
+  const pinned = sidebar.locator("section").filter({ has: page.getByRole("button", { name: "Закреплённые" }) });
+  await expect(pinned.getByRole("link", { name: "Задачи" })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "Задачи" })).toHaveCount(1);
+  await page.reload();
+  await expect(pinned.getByRole("link", { name: "Задачи" })).toBeVisible();
+
+  const me = "**/api/v1/auth/me";
+  await page.route(me, route => route.fulfill({ json: { ...person, org_id: "test", role: "user", modules: [] } }));
+  await page.reload();
+  await expect(sidebar.getByRole("button", { name: "Закрепить «Сообщения»" })).toBeAttached();
+  await expect(sidebar.getByRole("link", { name: "Задачи" })).toHaveCount(0);
+  await expect(pinned).toHaveCount(0);
+  await page.unroute(me);
+
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.reload();
+  await page.getByRole("button", { name: "Меню", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "Меню" });
+  await drawer.getByRole("button", { name: "Открепить «Задачи»" }).click();
+  await expect(drawer.getByRole("button", { name: "Закрепить «Задачи»" })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Закреплённые" })).toHaveCount(0);
+});
