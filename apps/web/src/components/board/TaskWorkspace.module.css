@@ -50,7 +50,7 @@
   display: none;
 }
 
-.navigation > button, .presets button, .presets select {
+.navigation > button, .sectionTrack button, .presets button, .presets select {
   max-width: 100%;
   min-height: 2.25rem;
   padding: .3rem .625rem;
@@ -64,14 +64,49 @@
 }
 
 .navigation > button:hover, .presets button:hover,
-.navigation > button[aria-current], .presets button[aria-pressed="true"] {
+.presets button[aria-pressed="true"] {
   background: var(--nav-hover);
 }
 
-.navigation > button[aria-current], .presets button[aria-pressed="true"],
+.presets button[aria-pressed="true"],
 .presets select, .projectPicker > button {
   border-color: var(--border-strong);
 }
+
+.sectionTrack {
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+  position: relative;
+  isolation: isolate;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--page) 92%, var(--ink));
+}
+
+.selection {
+  position: absolute;
+  pointer-events: none;
+  inset: 3px auto 3px 0;
+  width: var(--selection-width, 0px);
+  transform: translateX(var(--selection-left, 0px));
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-strong), 0 1px 2px color-mix(in srgb, var(--ink) 12%, transparent);
+  transition: transform 180ms ease-in-out, width 180ms ease-in-out;
+}
+
+.sectionTrack button { position: relative; white-space: nowrap; color: var(--ink-secondary); font-weight: 550; }
+.sectionTrack button[aria-current], .sectionTrack button:hover { color: var(--ink); }
+.sectionTrack button:not([aria-current]):hover { background: var(--nav-hover); }
+.sectionTrack button:focus-visible { outline: 2px solid var(--brand-600); outline-offset: -2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .selection { transition: none; }
+}
+:global([data-shell-motion="off"]) .selection { transition: none; }
 
 .navigation .manageProjects { margin-inline-start: auto; }
 .presets select, .projectPicker > button { background-color: var(--surface); }

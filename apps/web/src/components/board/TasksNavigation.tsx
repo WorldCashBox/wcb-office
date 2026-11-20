@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
 import type { TasksView } from "@/lib/tasks/types";
 import { DepartmentSwitcher } from "./DepartmentSwitcher";
 import type { TasksAccess } from "./useTasksAccess";
@@ -21,19 +22,39 @@ export function TasksNavigation({ view, access }: { view: TasksView; access: Tas
     ...(access?.canSeeDigest ? [{ id: "digest", label: "Итог" }, { id: "analytics", label: "Аналитика" }] : []),
   ];
   const active = ["table", "board", "calendar"].includes(view) ? "tasks" : view;
+  const trackRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    const button = track?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+    if (!track || !button) return;
+
+    const align = () => {
+      track.style.setProperty("--selection-left", button.offsetLeft + "px");
+      track.style.setProperty("--selection-width", button.offsetWidth + "px");
+    };
+
+    align();
+    const observer = new ResizeObserver(align);
+    for (const item of track.querySelectorAll("button")) observer.observe(item);
+    return () => observer.disconnect();
+  }, [active, access?.canSeeDigest]);
+
   return (
     <nav aria-label="Разделы задач" className={styles.navigation}>
-      {sections.map(({ id, label }) => (
-        <button type="button" key={id} id={`tasks-section-${id}`}
-          aria-current={active === id ? "page" : undefined}
-          onClick={() => {
-            const url = new URL(window.location.href);
-            if (id === "tasks") openTaskLayout(url);
-            else if (id === "plan") url.searchParams.delete("view");
-            else url.searchParams.set("view", id);
-            if (url.href !== window.location.href) window.history.pushState(null, "", url);
-          }}>{label}</button>
-      ))}
+      <div className={styles.sectionTrack} ref={trackRef}>
+        <span className={styles.selection} aria-hidden="true" />
+        {sections.map(({ id, label }) => (
+          <button type="button" key={id} id={`tasks-section-${id}`}
+            aria-current={active === id ? "page" : undefined}
+            onClick={() => {
+              const url = new URL(window.location.href);
+              if (id === "tasks") openTaskLayout(url);
+              else if (id === "plan") url.searchParams.delete("view");
+              else url.searchParams.set("view", id);
+              if (url.href !== window.location.href) window.history.pushState(null, "", url);
+            }}>{label}</button>
+        ))}
+      </div>
       <button type="button" className={styles.manageProjects} onClick={() => selectProject("__manage__")}>
         Управление проектами
       </button>

@@ -109,6 +109,12 @@ test("header sections and task layouts navigate independently", async ({ page })
     await nav.getByRole("button", { name, exact: true }).click();
     await expect(nav.getByRole("button", { name, exact: true })).toHaveAttribute("aria-current", "page");
     await expect(layouts).toHaveCount(0);
+    const button = nav.getByRole("button", { name, exact: true });
+    await expect.poll(() => button.evaluate(el => {
+      const pill = el.parentElement!.querySelector("span")!.getBoundingClientRect();
+      const tab = el.getBoundingClientRect();
+      return Math.max(Math.abs(pill.left - tab.left), Math.abs(pill.right - tab.right));
+    })).toBeLessThan(1.1);
   }
   await nav.getByRole("button", { name: "Задачи", exact: true }).click();
   await expect(layouts.getByRole("tab", { name: "Доска" })).toHaveAttribute("aria-selected", "true");
