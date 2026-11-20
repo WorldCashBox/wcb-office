@@ -126,12 +126,19 @@ export type BoardData = {
   users: Assignee[];
 };
 
+export const ISSUE_LABELS = {
+  overdue: "Просроченные",
+  unassigned: "Без исполнителя",
+  undated: "Без срока",
+} as const;
+export type TaskIssue = keyof typeof ISSUE_LABELS;
+
 export type Filters = {
   search: string;
   assigneeId: string | null;
   projectId: string | null;
   priority: Priority | null;
-  overdueOnly: boolean;
+  issue: TaskIssue | null;
   tagIds: string[];
   customFieldFilters: Record<string, CustomFieldFilter>;
 };

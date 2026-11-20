@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { TasksView } from "@/lib/tasks/types";
 import { visibleProjects } from "@/lib/tasks/utils";
 import { useBoard, type TaskScope } from "./BoardProvider";
+import { IssueSummary } from "./IssueSummary";
 import styles from "./TaskWorkspace.module.css";
 
 export const SCOPE_LABELS: Record<TaskScope, string> = {
@@ -27,7 +28,7 @@ export function TasksNavigation({ view }: { view: TasksView }) {
     if (view === "plan") url.searchParams.set("view", "list");
     if (url.searchParams.has("filter")) {
       url.searchParams.delete("filter");
-      setFilters({ assigneeId: null, overdueOnly: false });
+      setFilters({ assigneeId: null, issue: null });
     }
     if (projectId) url.searchParams.set("projectFilter", projectId);
     else url.searchParams.delete("projectFilter");
@@ -46,6 +47,7 @@ export function TasksNavigation({ view }: { view: TasksView }) {
       >
         {label} <span aria-hidden="true">⌄</span>
       </button>
+      <IssueSummary view={view} />
       <div className={styles.navigationLinks} id="task-navigation-links" data-expanded={expanded}>
         {(Object.keys(SCOPE_LABELS) as TaskScope[]).map((scope) => (
           <button

@@ -15,7 +15,7 @@
   flex: 0 1 auto;
   width: max-content;
   min-width: 0;
-  max-width: 28rem;
+  max-width: 100%;
   scrollbar-width: thin;
 }
 

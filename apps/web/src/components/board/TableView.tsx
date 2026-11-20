@@ -12,11 +12,11 @@ type ColKey = "title" | "client" | "assignee" | "object" | "due" | "status";
 type Row = { card: CardData; status: string; kind: string; values: Record<ColKey, string> };
 
 const COLS: { key: ColKey; label: string; width?: string }[] = [
-  { key: "title", label: "Тема", width: "16rem" },
+  { key: "title", label: "Задача", width: "16rem" },
   { key: "client", label: "Клиент", width: "10rem" },
   { key: "assignee", label: "Ответственный", width: "10rem" },
   { key: "object", label: "Объект обслуживания", width: "12rem" },
-  { key: "due", label: "Срок", width: "7rem" },
+  { key: "due", label: "Срок", width: "11rem" },
   { key: "status", label: "Статус", width: "9rem" },
 ];
 const EMPTY = "(Пусто)";
@@ -75,7 +75,7 @@ function Funnel({ label, options, selected, onChange }: {
 }
 
 export function TableView() {
-  const { board, boardColumns, myBoardUserId, filters, matchesFilters, selectedCardId, selectCard, openCreate, hasActiveFilters, resetFilters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
+  const { board, boardColumns, myBoardUserId, matchesFilters, selectedCardId, selectCard, openCreate, hasActiveFilters, resetFilters, setFilters, moveCard, updateCard, addAssignee, removeAssignee } = useBoard();
   const clients = useTableClients(board.columns.flatMap(c => c.cards), myBoardUserId);
   const [sort, setSort] = useState<{ key: ColKey; dir: 1 | -1 }>({ key: "due", dir: 1 });
   const [colFilters, setColFilters] = useState<Partial<Record<ColKey, Set<string>>>>({});
@@ -85,7 +85,7 @@ export function TableView() {
   const objectId = fieldId(OBJECT_FIELD);
 
   const all = useMemo<Row[]>(() => board.columns.flatMap((column) =>
-    column.cards.filter(card => matchesFilters(card) && !(filters.overdueOnly && columnKind(card.foreign?.statusTitle ?? column.title) === "done")).map((card) => ({
+    column.cards.filter(card => matchesFilters(card)).map((card) => ({
       card, status: card.foreign?.statusTitle ?? column.title, kind: columnKind(card.foreign?.statusTitle ?? column.title),
       values: {
         title: card.title,
@@ -97,7 +97,7 @@ export function TableView() {
         due: formatDue(card.dueDate),
         status: card.foreign?.statusTitle ?? column.title,
       },
-    }))), [board.columns, matchesFilters, filters.overdueOnly, clientId, objectId, clients.names, clients.loading]);
+    }))), [board.columns, matchesFilters, clientId, objectId, clients.names, clients.loading]);
 
   /** Объекты, уже указанные у этого клиента. Появятся из справочника клиентов, когда он будет подключён. */
   const objectOptionsFor = (client: string) => {
@@ -131,7 +131,7 @@ export function TableView() {
     <div className="tv">
       <DataTable label="Задачи" footer={!rows.length ? (
           <div className="tv-empty">
-            <p className="tv-empty__title">{hasActiveFilters || Object.keys(colFilters).length ? "Под эти фильтры ничего не попало" : "Заявок пока нет"}</p>
+            <p className="tv-empty__title">{hasActiveFilters || Object.keys(colFilters).length ? "Задач по этим фильтрам нет" : "Задач пока нет"}</p>
             <div className="tv-empty__actions">
               {hasActiveFilters || Object.keys(colFilters).length ? (
                 <button type="button" className="btn-ghost" onClick={() => { resetFilters(); setColFilters({}); }}>Сбросить фильтры</button>
@@ -186,7 +186,7 @@ export function TableView() {
                           {card.assignees.length ? card.assignees.map((a, i) => (
                             <span key={a.id}>{i ? ", " : ""}<button type="button" className="tv-person" title={`Показать заявки: ${a.name}`}
                               onClick={(e) => { e.stopPropagation(); setFilters({ assigneeId: a.id }); }}>{a.name}</button></span>
-                          )) : <span className="tv-muted">Не назначен</span>}
+                          )) : <span className="tv-muted">Без исполнителя</span>}
                         </span>
                         {!card.foreign ? <Anchored label="Ответственные" trigger={(t) => <EditButton label="Изменить ответственных" {...t} />}>
                           {() => <MultiPicker label="Ответственные" options={board.users.map((u) => ({ value: u.id, label: u.name }))}
@@ -206,7 +206,7 @@ export function TableView() {
                         ) : null}
                       </span>
                     </td>
-                    <td className={`tv-cell ${due ? `tv-due is-${due}` : "tv-muted"}`} title={due ? DUE_LABEL[due] : undefined}>{values.due || "Без срока"}</td>
+                    <td className={`tv-cell ${due ? `tv-due is-${due}` : "tv-muted"}`} title={due ? DUE_LABEL[due] : undefined}>{due === "overdue" ? "Просрочено " : ""}{values.due || "Без срока"}</td>
                     <td className="tv-cell">
                       {card.foreign ? <span className={`tv-status is-${kind}`} title={`Задачу ведёт ${card.foreign.departmentTitle}`}>{status}</span> : <Anchored label="Статус" trigger={(t) => (
                         <button type="button" className={`tv-status tv-status--btn is-${kind}`} aria-expanded={t.open} onClick={t.onClick}>{status}</button>

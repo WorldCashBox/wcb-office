@@ -3,7 +3,7 @@
 import type { Assignee, CardData, CustomFieldData, ProjectData } from "@/lib/tasks/types";
 import type { CSSProperties } from "react";
 import { PRIORITIES } from "@/lib/tasks/types";
-import { cn, dueState, formatDueDate, getCardProjectIds, initials } from "@/lib/tasks/utils";
+import { cn, columnKind, dueState, formatDueDate, getCardProjectIds, initials } from "@/lib/tasks/utils";
 
 type Props = {
   row: CardData & { columnTitle: string };
@@ -30,7 +30,7 @@ export function PlanTaskRow({
   const projects = getCardProjectIds(row)
     .map((id) => projectById.get(id))
     .filter(Boolean);
-  const due = dueState(row.dueDate);
+  const due = columnKind(row.foreign?.statusTitle ?? row.columnTitle) === "done" ? null : dueState(row.dueDate);
   const dueLabel = formatDueDate(row.dueDate);
   const prio = PRIORITIES[row.priority];
   const assignee: Assignee | undefined = row.assignees[0];
@@ -103,7 +103,7 @@ export function PlanTaskRow({
           })}
         {showColumnTitle ? <span className="board-muted">{row.columnTitle}</span> : null}
         {dueLabel ? (
-          <span className={cn("board-due", due && `is-${due}`)}>{dueLabel}</span>
+          <span className={cn("board-due", due && `is-${due}`)}>{due === "overdue" ? "Просрочено " : ""}{dueLabel}</span>
         ) : null}
         {row.priority >= 4 ? (
           <span

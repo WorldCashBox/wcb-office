@@ -53,7 +53,7 @@ export function BoardApp({
   // Ссылка с главной («Мои просроченные»): применяем пресет один раз при открытии.
   useEffect(() => {
     if (presetMyOverdue && myBoardUserId) {
-      setFilters({ assigneeId: myBoardUserId, overdueOnly: true });
+      setFilters({ assigneeId: myBoardUserId, issue: "overdue" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presetMyOverdue, myBoardUserId]);

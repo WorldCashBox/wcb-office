@@ -6444,7 +6444,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-muted);
 }
 
 .board-column__head {
@@ -6698,9 +6698,39 @@ html[data-theme="dark"] .audit-pill--reveal {
   padding: 0.1rem 0.35rem;
 }
 
-.board-card__meta {
-  display: flex;
+.board-card.is-overdue {
+  border-inline-start: 3px solid var(--danger);
+}
+
+.board-card__people, .board-card__progress {
+  display: inline-flex;
   align-items: center;
+  gap: .4rem;
+  font-size: .75rem;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.board-card__progress progress {
+  width: 2.5rem;
+  height: .35rem;
+  accent-color: var(--btn-primary-bg);
+}
+
+.board-card__missing {
+  color: var(--ink-secondary);
+  border: 1px dashed var(--border-strong);
+  padding: .15rem .4rem;
+  border-radius: var(--radius-sm);
+  font-size: .72rem;
+}
+
+.board-card__meta {
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  padding-top: .55rem;
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.4rem;
   margin-top: 0.5rem;
@@ -7511,8 +7541,19 @@ html[data-theme="dark"] .audit-pill--reveal {
     grid-template-columns: 1fr;
   }
 
+  .board-toolbar__cluster {
+    flex: 0 1 auto;
+    max-width: 100%;
+    justify-content: flex-end;
+  }
+
+  .board-toolbar__cluster .board-filters {
+    left: auto;
+    right: 0;
+  }
+
   .board-toolbar__search {
-    flex: 1 1 100%;
+    flex: 1 1 8rem;
     width: 100%;
     max-width: none;
   }
@@ -9250,7 +9291,7 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 .board-toolbar__icon-btn { width: 1.9rem; height: 1.9rem; }
 .board-toolbar__new {
   display: inline-flex; align-items: center; gap: 0.35rem; height: 1.9rem; padding: 0 0.9rem;
-  border: 0; border-radius: var(--radius); background: #2e9d57; color: #fff; font-weight: 600; font-size: 0.9rem; cursor: pointer;
+  border: 0; border-radius: var(--radius); background: var(--btn-primary-bg); color: var(--btn-primary-fg, #fff); font-weight: 600; font-size: 0.9rem; cursor: pointer;
 }
 .board-toolbar__new:hover { filter: brightness(1.08); }
 .board-toolbar__new:focus-visible { outline: 2px solid #2e9d57; outline-offset: 2px; }

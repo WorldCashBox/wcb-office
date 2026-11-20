@@ -192,7 +192,7 @@ function ScopedTaskList({ storageKey }: { storageKey: string }) {
               {group.rows.map(({ card, column, date }) => {
                 const isMeeting = card.kind === "meeting";
                 const time = isMeeting ? formatMeetingRangeForCard(card) : null;
-                const due = !isMeeting && columnKind(column.title) !== "done" && dueState(date) === "overdue";
+                const due = !isMeeting && columnKind(card.foreign?.statusTitle ?? column.title) !== "done" && dueState(date) === "overdue";
                 return (
                   <li key={card.id}>
                     <button
@@ -204,12 +204,12 @@ function ScopedTaskList({ storageKey }: { storageKey: string }) {
                       <span className={styles.taskTitle}>{card.title}</span>
                       <span className={styles.taskMeta}>
                         <span>{isMeeting ? "Встреча" : (card.foreign?.statusTitle ?? column.title)}</span>
-                        {card.assignees.length ? <span>{card.assignees.map((person) => person.name).join(", ")}</span> : null}
+                        {card.assignees.length ? <span>{card.assignees.map((person) => person.name).join(", ")}</span> : !isMeeting && <span>Без исполнителя</span>}
                         {date ? (
                           <span className={due ? styles.overdue : undefined}>
                             {due ? "Просрочено " : ""}{formatDueDate(date)}{time ? ` ${time}` : ""}
                           </span>
-                        ) : null}
+                        ) : !isMeeting && <span>Без срока</span>}
                       </span>
                     </button>
                   </li>

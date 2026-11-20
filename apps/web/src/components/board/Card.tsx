@@ -8,6 +8,7 @@ import type { CardData } from "@/lib/tasks/types";
 import { PRIORITIES } from "@/lib/tasks/types";
 import {
   cn,
+  columnKind,
   formatDueDate,
   dueState,
   getCardProjectIds,
@@ -35,9 +36,9 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
     .map((id) => board.projects.find((p) => p.id === id))
     .filter(Boolean) as { id: string; title: string; color: string }[];
   const wasDraggingRef = useRef(false);
-  const due = dueState(card.dueDate);
+  const status = card.foreign?.statusTitle ?? board.columns.find((column) => column.id === card.columnId)?.title;
+  const due = columnKind(status ?? "") === "done" ? null : dueState(card.dueDate);
   const dueLabel = formatDueDate(card.dueDate);
-  const priorityWord = priorityMeta.label.split(" — ")[1] ?? "";
 
   useEffect(() => {
     if (isDragging) wasDraggingRef.current = true;
@@ -79,6 +80,7 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
       aria-label={`Задача «${card.title}»`}
       className={cn(
         "board-card",
+        due === "overdue" && "is-overdue",
         isDragging && "is-dragging",
         selectedCardId === card.id && "is-selected",
         overlay && "is-overlay",
@@ -97,7 +99,7 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
             style={{ color: priorityMeta.color, background: priorityMeta.bg }}
             title={`Приоритет ${priorityMeta.label}`}
           >
-            {priorityMeta.short} {priorityWord}
+            P{priorityMeta.short}
           </span>
         </div>
         {cardProjects.length > 0 ? (
@@ -137,16 +139,16 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
         <div className="board-card__meta">
           <div className="board-card__meta-left">
             {dueLabel ? (
-              <span className={cn("board-due", due && `is-${due}`)}>{dueLabel}</span>
-            ) : null}
+              <span className={cn("board-due", due && `is-${due}`)}>{due === "overdue" ? "Просрочено " : ""}{dueLabel}</span>
+            ) : <span className="board-due">Без срока</span>}
             {card.estimateMin ? (
               <span className="board-muted" title="Оценка">
                 {formatEstimate(card.estimateMin)}
               </span>
             ) : null}
             {total > 0 ? (
-              <span className="board-muted">
-                {doneCount}/{total}
+              <span className="board-card__progress" title="Выполнено пунктов чек-листа">
+                <progress aria-label="Выполнено пунктов чек-листа" value={doneCount} max={total} /> {doneCount}/{total}
               </span>
             ) : null}
             {card.attachments.length > 0 ? (
@@ -156,19 +158,13 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
             ) : null}
           </div>
           {card.assignees.length > 0 ? (
-            <div className="board-avatars">
-              {card.assignees.map((a) => (
-                <span
-                  key={a.id}
-                  className="board-avatar"
-                  style={{ background: a.avatarColor }}
-                  title={a.name}
-                >
-                  {initials(a.name)}
-                </span>
-              ))}
+            <div className="board-card__people">
+              <span className="board-avatar" aria-hidden="true" style={{ background: card.assignees[0].avatarColor }}>
+                {initials(card.assignees[0].name)}
+              </span>
+              <span>{card.assignees.map((a) => a.name).join(", ")}</span>
             </div>
-          ) : null}
+          ) : <span className="board-card__missing">Без исполнителя</span>}
         </div>
       </div>
     </div>

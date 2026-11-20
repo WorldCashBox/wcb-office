@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { useSearchParams } from "next/navigation";
+import { ISSUE_LABELS } from "@/lib/tasks/types";
 import { tasksFetch } from "@/lib/tasks/api";
 import type {
   Assignee,
@@ -27,6 +28,7 @@ import type {
   SessionUser,
   Subtask,
   TagData,
+  TaskIssue,
 } from "@/lib/tasks/types";
 import {
   boardUserIdForSession,
@@ -154,7 +156,7 @@ type BoardContextValue = {
   taskScope: TaskScope;
   listPreferencesKey: string;
   hasActiveFilters: boolean;
-  filterStats: { visible: number; total: number };
+  filterStats: { visible: number; total: number; issues: Record<TaskIssue, number> };
   /** ID ответственного на доске для текущего пользователя (Ваня, Дима/logos). */
   myBoardUserId: string | null;
   /** Карточка проходит текущие фильтры тулбара. */
@@ -254,7 +256,7 @@ const EMPTY_FILTERS: Filters = {
   assigneeId: null,
   projectId: null,
   priority: null,
-  overdueOnly: false,
+  issue: null,
   tagIds: [],
   customFieldFilters: {},
 };
@@ -317,7 +319,14 @@ export function BoardProvider({
   children: ReactNode;
 }) {
   const [board, setBoard] = useState<BoardData>(initialBoard);
-  const [filterState, setFiltersState] = useState<Filters>(EMPTY_FILTERS);
+  const issueStorageKey = "office.tasks.issue." + JSON.stringify([organizationId, initialBoard.id, sessionUser?.id]);
+  const [filterState, setFiltersState] = useState<Filters>(() => {
+    try {
+      const issue = localStorage.getItem(issueStorageKey);
+      if (issue && Object.hasOwn(ISSUE_LABELS, issue)) return { ...EMPTY_FILTERS, issue: issue as TaskIssue };
+    } catch { /* Storage may be unavailable. */ }
+    return EMPTY_FILTERS;
+  });
   const searchParams = useSearchParams();
   const projectId = searchParams.get("projectFilter");
   const filters = useMemo(() => ({ ...filterState, projectId }), [filterState, projectId]);
@@ -385,6 +394,12 @@ export function BoardProvider({
   }, []);
 
   const setFilters = useCallback((f: Partial<Filters>) => {
+    if (f.issue !== undefined) {
+      try {
+        if (f.issue) localStorage.setItem(issueStorageKey, f.issue);
+        else localStorage.removeItem(issueStorageKey);
+      } catch { /* Filtering also works without storage. */ }
+    }
     const { projectId, ...rest } = f;
     if (projectId !== undefined) {
       const url = new URL(window.location.href);
@@ -393,11 +408,11 @@ export function BoardProvider({
       if (url.href !== window.location.href) window.history.replaceState(null, "", url);
     }
     if (Object.keys(rest).length) setFiltersState((prev) => ({ ...prev, ...rest }));
-  }, []);
+  }, [issueStorageKey]);
 
   const resetFilters = useCallback(() => {
     setFiltersState(EMPTY_FILTERS);
-    setFilters({ projectId: null });
+    setFilters({ projectId: null, issue: null });
   }, [setFilters]);
 
   const doneColumnIds = useMemo(
@@ -410,7 +425,7 @@ export function BoardProvider({
     [sessionUser],
   );
 
-  const matchesFilters = useCallback(
+  const matchesContext = useCallback(
     (card: CardData): boolean => {
       if (taskScope === "mine" && (!myBoardUserId || !card.assignees.some((a) => a.id === myBoardUserId))) {
         return false;
@@ -425,7 +440,12 @@ export function BoardProvider({
       }
       if (filters.search.trim()) {
         const q = filters.search.trim().toLocaleLowerCase();
-        const fields = [card.title, card.description ?? "", ...card.subtasks.map((item) => item.title)];
+        const fields = [
+          card.id, card.title, card.description ?? "",
+          ...card.assignees.map((person) => person.name),
+          ...board.projects.filter((project) => cardMatchesProjectFilter(card, project.id)).map((project) => project.title),
+          ...card.subtasks.map((item) => item.title),
+        ];
         if (!fields.some((value) => value.toLocaleLowerCase().includes(q))) return false;
       }
       if (filters.assigneeId && !card.assignees.some((a) => a.id === filters.assigneeId))
@@ -460,15 +480,22 @@ export function BoardProvider({
           return false;
         }
       }
-      if (filters.overdueOnly) {
-        if (card.kind === "meeting") return false;
-        if (dueState(card.dueDate) !== "overdue") return false;
-        if (doneColumnIds.has(card.columnId)) return false;
-      }
       return true;
     },
-    [filters, board.customFields, doneColumnIds, taskScope, myBoardUserId],
+    [filters, board.projects, board.customFields, doneColumnIds, taskScope, myBoardUserId],
   );
+
+  const hasIssue = useCallback((card: CardData, issue: TaskIssue) => {
+    const done = card.foreign ? columnKind(card.foreign.statusTitle) === "done" : doneColumnIds.has(card.columnId);
+    if (card.kind === "meeting" || done) return false;
+    if (issue === "unassigned") return card.assignees.length === 0;
+    if (issue === "undated") return !card.dueDate;
+    return dueState(card.dueDate) === "overdue";
+  }, [doneColumnIds]);
+
+  const matchesFilters = useCallback((card: CardData) =>
+    matchesContext(card) && (!filters.issue || hasIssue(card, filters.issue)),
+  [matchesContext, filters.issue, hasIssue]);
 
   const hasActiveFilters = useMemo(
     () =>
@@ -477,7 +504,7 @@ export function BoardProvider({
         filters.assigneeId ||
         filters.projectId ||
         filters.priority ||
-        filters.overdueOnly ||
+        filters.issue ||
         filters.tagIds.length > 0 ||
         Object.keys(filters.customFieldFilters).length > 0
       ),
@@ -485,18 +512,25 @@ export function BoardProvider({
   );
 
   const filterStats = useMemo(() => {
+    const issues = { overdue: 0, unassigned: 0, undated: 0 };
+    const seen = new Set<string>();
     let total = 0;
     let visible = 0;
     for (const col of board.columns) {
       if (isMeetingsColumnTitle(col.title)) continue;
       for (const card of col.cards) {
-        if (card.kind === "meeting") continue;
+        if (card.kind === "meeting" || seen.has(card.id)) continue;
+        seen.add(card.id);
         total += 1;
-        if (matchesFilters(card)) visible += 1;
+        if (!matchesContext(card)) continue;
+        if (!filters.issue || hasIssue(card, filters.issue)) visible += 1;
+        for (const issue of Object.keys(issues) as TaskIssue[]) {
+          if (hasIssue(card, issue)) issues[issue]++;
+        }
       }
     }
-    return { total, visible };
-  }, [board.columns, matchesFilters]);
+    return { total, visible, issues };
+  }, [board.columns, matchesContext, filters.issue, hasIssue]);
 
   const boardColumns = useMemo(
     () =>

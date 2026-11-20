@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { Select } from "@/components/Select";
-import { PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority } from "@/lib/tasks/types";
+import { ISSUE_LABELS, PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority } from "@/lib/tasks/types";
 import { projectFilterOptions } from "@/lib/tasks/utils";
 
 function IconTask({ size = 18 }: { size?: number }) {
@@ -91,7 +91,7 @@ export function BoardToolbar() {
     filters.projectId,
     filters.assigneeId,
     filters.priority,
-    filters.overdueOnly,
+    filters.issue,
     filters.tagIds.length,
     Object.keys(filters.customFieldFilters).length,
   ].filter(Boolean).length;
@@ -133,11 +133,11 @@ export function BoardToolbar() {
         clear: () => setFilters({ priority: null }),
       });
     }
-    if (filters.overdueOnly) {
+    if (filters.issue) {
       items.push({
         key: "overdue",
-        label: "Просроченные",
-        clear: () => setFilters({ overdueOnly: false }),
+        label: ISSUE_LABELS[filters.issue],
+        clear: () => setFilters({ issue: null }),
       });
     }
     for (const tagId of filters.tagIds) {
@@ -215,7 +215,7 @@ export function BoardToolbar() {
         className="input board-toolbar__search"
         value={filters.search}
         onChange={(e) => setFilters({ search: e.target.value })}
-        placeholder="Поиск"
+        placeholder="Найти задачу"
         aria-label="Поиск по задачам"
       />
 
@@ -287,14 +287,12 @@ export function BoardToolbar() {
                 ]}
               />
             </div>
-            <label className="board-filters__toggle">
-              <input
-                type="checkbox"
-                checked={filters.overdueOnly}
-                onChange={(e) => setFilters({ overdueOnly: e.target.checked })}
-              />
-              Только просроченные
-            </label>
+            <div className="board-filters__field">
+              <span>Проблемные задачи</span>
+              <Select aria-label="Проблемные задачи" value={filters.issue ?? ""}
+                options={[{ value: "", label: "Все" }, ...Object.entries(ISSUE_LABELS).map(([value, label]) => ({ value, label }))]}
+                onChange={(value) => setFilters({ issue: value as typeof filters.issue || null })} />
+            </div>
             {board.tags.some((tag) => !tag.archived) ? (
               <fieldset className="board-filters__group">
                 <legend>Теги</legend>
@@ -445,7 +443,7 @@ export function BoardToolbar() {
         </button>
         <button
           type="button"
-          className="board-toolbar__icon-btn is-primary"
+          className="board-toolbar__icon-btn"
           onClick={() => selectProject("__new__")}
           aria-label="Новый проект"
           title="Новый проект"

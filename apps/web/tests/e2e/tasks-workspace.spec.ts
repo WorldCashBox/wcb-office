@@ -340,3 +340,36 @@ test("a slow board response cannot replace the last selected workspace", async (
   await expect(page.getByText("Устаревший ответ")).toHaveCount(0);
   await expect(page.getByRole("tabpanel").getByText(otherTitle)).toBeVisible();
 });
+
+test("risk counts switch lists, survive reloads and exclude closed tasks", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-18T12:00:00"));
+  await stubServices(page, { scheduledTasks: true });
+  await page.goto("/tasks?view=board");
+  const summary = page.getByRole("group", { name: "Требуют внимания" });
+  const late = summary.getByRole("button", { name: "1 Просроченные" });
+  await expect(late).toBeVisible();
+  await expect(summary.getByRole("button", { name: "0 Без срока" })).toBeVisible();
+  await late.click();
+  await expect(page.locator(".board-card")).toHaveCount(1);
+  await expect(page.locator(".board-card")).toContainText("Просрочено");
+  await page.reload();
+  await expect(late).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("tab", { name: "Таблица" }).click();
+  await expect(page.locator(".tv-row")).toHaveCount(1);
+  await summary.getByRole("button", { name: "1 Без исполнителя" }).click();
+  await expect(page.locator(".tv-row")).toContainText(otherTitle);
+  await page.getByRole("tab", { name: "Список" }).click();
+  await expect(page.getByRole("region", { name: "Список задач" })).toContainText(otherTitle);
+  await expect(page.getByRole("region", { name: "Список задач" })).not.toContainText(firstTitle);
+});
+
+test("undated mobile tasks can be opened from the calendar in one click", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubServices(page);
+  await page.goto("/tasks?view=calendar");
+  const summary = page.getByRole("group", { name: "Требуют внимания" });
+  await summary.getByRole("button", { name: "2 Без срока" }).click();
+  await expect(page.getByRole("tab", { name: "Список" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "Список задач" })).toContainText(firstTitle);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
