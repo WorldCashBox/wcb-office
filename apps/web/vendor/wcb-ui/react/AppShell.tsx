@@ -28,6 +28,7 @@ export type AppShellNavItem = {
   icon?: ReactNode
   /** Optional count/status chip after the label (e.g. inbox attention). */
   badge?: ReactNode
+  action?: ReactNode
   active?: boolean
   external?: boolean
   href?: string
@@ -114,7 +115,7 @@ function NavList({
             const useSoftNav = Boolean(LinkComponent) && !item.external
             if (useSoftNav && LinkComponent) {
               return (
-                <li key={item.id}>
+                <li key={item.id} className={item.action ? "side-nav__row" : undefined}>
                   <LinkComponent
                     className={className}
                     href={item.href}
@@ -123,11 +124,12 @@ function NavList({
                   >
                     {body}
                   </LinkComponent>
+                  {item.action}
                 </li>
               )
             }
             return (
-              <li key={item.id}>
+              <li key={item.id} className={item.action ? "side-nav__row" : undefined}>
                 <a
                   className={className}
                   href={item.href}
@@ -143,12 +145,13 @@ function NavList({
                 >
                   {body}
                 </a>
+                {item.action}
               </li>
             )
           }
 
           return (
-            <li key={item.id}>
+            <li key={item.id} className={item.action ? "side-nav__row" : undefined}>
               <button
                 type="button"
                 className={className}
@@ -160,6 +163,7 @@ function NavList({
               >
                 {body}
               </button>
+              {item.action}
             </li>
           )
         })}

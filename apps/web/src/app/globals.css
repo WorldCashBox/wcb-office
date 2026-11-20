@@ -9566,3 +9566,32 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
   padding-inline: .4rem;
   font-size: .875rem;
 }
+.office-classic .side-nav__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.75rem;
+  align-items: center;
+}
+
+.office-classic .office-pin {
+  display: grid;
+  place-items: center;
+  min-height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.office-classic .office-pin:hover,
+.office-classic .office-pin:focus-visible {
+  color: var(--ink);
+  background: var(--nav-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .office-classic .side-nav__row:not(:hover):not(:focus-within) .office-pin[data-pinned="false"] {
+    opacity: 0;
+  }
+}

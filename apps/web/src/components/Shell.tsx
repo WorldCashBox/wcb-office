@@ -12,7 +12,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearLegacyToken, SessionError, type User } from "@/lib/api";
-import { officeNavGroups } from "./officeNavGroups";
+import { usePinnedNav } from "./usePinnedNav";
 import { PreviewShell } from "@/components/PreviewShell";
 import { readOfficeInterface, readOfficePreference, type InterfaceAccount } from "@/lib/office-interface";
 import { topbarGivenName } from "@/lib/displayName";
@@ -503,6 +503,8 @@ function ShellRoot({
     };
   });
 
+  const classicGroups = usePinnedNav(account, navItems);
+
   if (authUnavailable) {
     return (
       <div className="shell-auth-unavailable" style={{ padding: "2rem", margin: "auto", maxWidth: 32 + "rem" }}>
@@ -544,7 +546,7 @@ function ShellRoot({
         className={demoMode ? "office-classic shell--demo" : "office-classic"}
         brand={<BrandLockup showOfficeBadge />}
         nav={navItems}
-        navGroups={officeNavGroups(navItems)}
+        navGroups={classicGroups}
         footerItem={profile && { ...profile, label: "Настройки", href: "/profile#office-interface" }}
         title={pageTitle}
         topbarExtra={effectiveExtra}

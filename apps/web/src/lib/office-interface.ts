@@ -12,9 +12,17 @@ function preferenceKey(account: InterfaceAccount, preference: string) {
   return `wcb-office:${encodeURIComponent(account.org_id)}:${encodeURIComponent(account.id)}:${preference}`;
 }
 
+export function readOfficePreferenceRaw(account: InterfaceAccount, preference: string): string | null {
+  try {
+    return localStorage.getItem(preferenceKey(account, preference));
+  } catch {
+    return null;
+  }
+}
+
 export function readOfficePreference(account: InterfaceAccount, preference: string): unknown {
   try {
-    const value = localStorage.getItem(preferenceKey(account, preference));
+    const value = readOfficePreferenceRaw(account, preference);
     return value === null ? undefined : JSON.parse(value);
   } catch {
     return undefined;
