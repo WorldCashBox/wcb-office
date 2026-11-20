@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { TasksViewTabs } from "./TasksViewTabs";
+import { TaskPresets } from "./TaskPresets";
+import { IssueSummary } from "./IssueSummary";
 import { Select } from "@/components/Select";
-import { PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority } from "@/lib/tasks/types";
+import { PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority, type TasksView } from "@/lib/tasks/types";
 
-export function BoardToolbar({ showLayouts, dueDate, hasColumnFilters, clearColumnFilters }: {
+export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, clearColumnFilters }: {
+  view: TasksView;
   showLayouts: boolean;
   dueDate?: string;
   hasColumnFilters: boolean;
@@ -18,6 +21,7 @@ export function BoardToolbar({ showLayouts, dueDate, hasColumnFilters, clearColu
     setFilters,
     resetFilters,
     hasActiveFilters,
+    taskScope,
     openCreate,
   } = useBoard();
 
@@ -25,61 +29,12 @@ export function BoardToolbar({ showLayouts, dueDate, hasColumnFilters, clearColu
   const filtersRef = useRef<HTMLDivElement>(null);
 
   const extraFilterCount = [
+    taskScope !== "all",
+    filters.projectId,
     filters.assigneeId,
     filters.priority,
     filters.tagIds.length,
-    Object.keys(filters.customFieldFilters).length,
-  ].filter(Boolean).length;
-
-  const selectedAssignee = filters.assigneeId
-    ? board.users.find((u) => u.id === filters.assigneeId)
-    : null;
-
-  const chips = useMemo(() => {
-    const items: { key: string; label: string; clear: () => void }[] = [];
-    if (selectedAssignee) {
-      items.push({
-        key: "assignee",
-        label: selectedAssignee.name,
-        clear: () => setFilters({ assigneeId: null }),
-      });
-    }
-    if (filters.priority) {
-      items.push({
-        key: "priority",
-        label: `Приоритет ${PRIORITIES[filters.priority].short}`,
-        clear: () => setFilters({ priority: null }),
-      });
-    }
-    for (const tagId of filters.tagIds) {
-      const tag = board.tags.find((item) => item.id === tagId);
-      if (!tag) continue;
-      items.push({
-        key: `tag-${tagId}`,
-        label: tag.name,
-        clear: () => setFilters({ tagIds: filters.tagIds.filter((id) => id !== tagId) }),
-      });
-    }
-    for (const [fieldId, filter] of Object.entries(filters.customFieldFilters)) {
-      const field = board.customFields.find((item) => item.id === fieldId);
-      if (!field) continue;
-      const value = filter.operator === "empty"
-        ? "не задано"
-        : filter.operator === "range"
-          ? `${filter.min || "от…"} — ${filter.max || "до…"}`
-          : filter.value ?? "";
-      items.push({
-        key: `field-${fieldId}`,
-        label: `${field.name}: ${value}`,
-        clear: () => {
-          const next = { ...filters.customFieldFilters };
-          delete next[fieldId];
-          setFilters({ customFieldFilters: next });
-        },
-      });
-    }
-    return items;
-  }, [filters, selectedAssignee, board.tags, board.customFields, setFilters]);
+  ].filter(Boolean).length + Object.keys(filters.customFieldFilters).length;
 
   function setFieldFilter(fieldId: string, value: CustomFieldFilter | null) {
     const next = { ...filters.customFieldFilters };
@@ -111,6 +66,7 @@ export function BoardToolbar({ showLayouts, dueDate, hasColumnFilters, clearColu
       if (e.key !== "Escape") return;
       if (document.querySelector(".ui-select__menu")) return;
       setFiltersOpen(false);
+      filtersRef.current?.querySelector("button")?.focus();
     }
     document.addEventListener("mousedown", onDoc);
     window.addEventListener("keydown", onKey);
@@ -148,10 +104,12 @@ export function BoardToolbar({ showLayouts, dueDate, hasColumnFilters, clearColu
             role="group"
             aria-label="Фильтры задач"
           >
+            <TaskPresets view={view} />
             <div className="board-filters__field">
               <span>Кто отвечает</span>
               <Select
                 className="board-filters__select"
+                searchLabel={board.users.length > 7 ? "Найти сотрудника" : undefined}
                 aria-label="Кто отвечает"
                 value={filters.assigneeId ?? ""}
                 placeholder="Все"
@@ -234,6 +192,7 @@ export function BoardToolbar({ showLayouts, dueDate, hasColumnFilters, clearColu
                             ? { operator: "equals", value: next }
                             : null,
                       )}
+                      searchLabel={options.length > 7 ? "Найти значение" : undefined}
                       options={options}
                     />
                   ) : field.type === "text" ? (
@@ -296,23 +255,12 @@ export function BoardToolbar({ showLayouts, dueDate, hasColumnFilters, clearColu
                 </div>
               );
             })}
+
           </div>
         ) : null}
-
-        {chips.map((chip) => (
-          <button
-            key={chip.key}
-            type="button"
-            className="board-filter-chip"
-            onClick={chip.clear}
-            aria-label={`Снять фильтр: ${chip.label}`}
-          >
-            {chip.label}
-            <span aria-hidden="true">×</span>
-          </button>
-        ))}
       </div>
 
+      <IssueSummary view={view} />
       {showLayouts && <TasksViewTabs />}
 
       <div className="board-toolbar__actions" role="group" aria-label="Создать">

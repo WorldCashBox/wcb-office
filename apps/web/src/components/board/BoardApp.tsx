@@ -18,7 +18,6 @@ import analyticsStyles from "./OperationalAnalytics.module.css";
 import { RecurringTasks } from "./RecurringTasks";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
-import { TaskPresets } from "./TaskPresets";
 import { TasksNavigation } from "./TasksNavigation";
 import styles from "./TaskWorkspace.module.css";
 
@@ -77,8 +76,7 @@ export function BoardApp({
   return (
     <div className="board">
       {navigationHost && createPortal(<TasksNavigation view={view} access={access} />, navigationHost)}
-      {hasWorkspace ? <BoardToolbar showLayouts={!isSection} dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
-      {hasWorkspace && <TaskPresets view={view} />}
+      {hasWorkspace ? <BoardToolbar view={view} showLayouts={!isSection} dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
       {hasWorkspace && project ? (
         <div className={styles.projectContext}>
           <div className={styles.listName}>
