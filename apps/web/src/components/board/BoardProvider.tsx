@@ -155,7 +155,6 @@ type BoardContextValue = {
   board: BoardData;
   filters: Filters;
   taskScope: TaskScope;
-  listPreferencesKey: string;
   hasActiveFilters: boolean;
   filterStats: { visible: number; total: number; issues: Record<TaskIssue, number> };
   /** ID ответственного на доске для текущего пользователя (Ваня, Дима/logos). */
@@ -337,7 +336,6 @@ export function BoardProvider({
     requestedScope === "mine" || requestedScope === "today" || requestedScope === "upcoming"
       ? requestedScope
       : "all";
-  const listPreferencesKey = JSON.stringify([organizationId, board.id, sessionUser?.id, taskScope, filters.projectId]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [createIntent, setCreateIntent] = useState<CreateIntent | null>(null);
   const [toast, setToast] = useState<{ message: string; tone: "error" | "success" } | null>(null);
@@ -1538,7 +1536,6 @@ export function BoardProvider({
       board,
       filters,
       taskScope,
-      listPreferencesKey,
       hasActiveFilters,
       filterStats,
       myBoardUserId,
@@ -1590,7 +1587,6 @@ export function BoardProvider({
       board,
       filters,
       taskScope,
-      listPreferencesKey,
       hasActiveFilters,
       filterStats,
       myBoardUserId,

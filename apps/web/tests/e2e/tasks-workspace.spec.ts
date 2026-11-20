@@ -94,9 +94,9 @@ test("project, checklist search and selected task survive switching views", asyn
   await stubServices(page);
   await page.goto("/tasks");
   await page.getByRole("navigation", { name: "Разделы задач" }).getByRole("button", { name: /Пилот касс/ }).click();
-  const list = page.getByRole("region", { name: "Список задач" });
-  await expect(list.getByRole("heading", { name: "Пилот касс" })).toBeVisible();
-  await expect(list.getByText("Подключение первой точки")).toBeVisible();
+  const list = page.getByRole("tabpanel", { name: "Таблица" });
+  await expect(page.getByRole("heading", { name: "Пилот касс" })).toBeVisible();
+  await expect(page.getByText("Подключение первой точки")).toBeVisible();
   await expect(list.getByText(otherTitle)).toHaveCount(0);
 
   const search = page.getByRole("textbox", { name: "Поиск по задачам" });
@@ -107,10 +107,10 @@ test("project, checklist search and selected task survive switching views", asyn
   const details = page.getByRole("region", { name: "Детали задачи" });
   await expect(details.getByRole("textbox", { name: "Название задачи" })).toHaveValue(firstTitle);
   await expect(details).toBeFocused();
-  await page.getByRole("tab", { name: "Таблица" }).click();
+  await page.getByRole("tab", { name: "Доска" }).click();
   await expect(details).toBeVisible();
   await expect(search).toHaveValue("Серийный номер");
-  const table = page.getByRole("tabpanel", { name: "Таблица" });
+  const table = page.getByRole("tabpanel", { name: "Доска" });
   await expect(table.getByText(firstTitle)).toBeVisible();
   await expect(table.getByText(otherTitle)).toHaveCount(0);
 
@@ -138,19 +138,17 @@ test("failed save keeps the edit, retries and survives reloading the direct link
   await expect(title).toHaveValue("Проверить подключение терминала");
 });
 
-test("quick capture keeps the project and list settings survive reload", async ({ page }) => {
-  const { posted } = await stubServices(page);
+test("legacy list preferences open the table and preserve project filters", async ({ page }) => {
+  await stubServices(page);
+  await page.addInitScript(() => localStorage.setItem("office.tasks.layout", "list"));
+  await page.goto("/tasks");
+  await page.getByRole("navigation", { name: "Разделы задач" }).getByRole("button", { name: /Пилот касс/ }).click();
+  await expect(page).toHaveURL(/view=table/);
+  await expect(page.getByRole("tab", { name: "Список" })).toHaveCount(0);
   await page.goto("/tasks?view=list&projectFilter=pilot");
-  const list = page.getByRole("region", { name: "Список задач" });
-  await list.getByLabel("Группировка").selectOption("priority");
-  await list.getByLabel("Сортировка").selectOption("title");
-  await list.getByRole("textbox", { name: "Название новой задачи" }).fill("Назначить дату проверки");
-  await list.getByRole("button", { name: "Добавить", exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "Название задачи" })).toHaveValue("Назначить дату проверки");
-  expect(posted).toEqual([{ columnId: "new", title: "Назначить дату проверки", projectIds: ["pilot"], kind: "task" }]);
-  await page.reload();
-  await expect(list.getByLabel("Группировка")).toHaveValue("priority");
-  await expect(list.getByLabel("Сортировка")).toHaveValue("title");
+  const panel = page.getByRole("tabpanel", { name: "Таблица" });
+  await expect(panel.getByText(firstTitle)).toBeVisible();
+  await expect(panel.getByText(otherTitle)).toHaveCount(0);
 });
 
 test("phone opens details as a dialog and keyboard returns to the selected row", async ({ page }) => {
@@ -160,7 +158,7 @@ test("phone opens details as a dialog and keyboard returns to the selected row",
   const nav = page.getByRole("navigation", { name: "Разделы задач" });
   await nav.getByRole("button", { name: "Все задачи" }).click();
   await nav.getByRole("button", { name: "Мои задачи" }).click();
-  const row = page.getByRole("region", { name: "Список задач" }).getByRole("button", { name: new RegExp(firstTitle) });
+  const row = page.getByRole("tabpanel", { name: "Таблица" }).getByRole("button", { name: new RegExp(firstTitle) });
   await row.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Детали задачи" });
   await expect(dialog).toBeVisible();
@@ -198,8 +196,8 @@ test("today and upcoming use due dates; completed and overdue tasks keep their m
   await stubServices(page, { scheduledTasks: true });
   await page.goto("/tasks?view=list");
   const nav = page.getByRole("navigation", { name: "Разделы задач" });
-  const list = page.getByRole("region", { name: "Список задач" });
-  await expect(list.getByText("Просрочено", { exact: false })).toBeVisible();
+  const list = page.getByRole("tabpanel", { name: "Таблица" });
+  await expect(list.getByText("Просроченная проверка", { exact: true })).toBeVisible();
   await nav.getByRole("button", { name: "Сегодня", exact: true }).click();
   await expect(list.getByText(firstTitle)).toBeVisible();
   await expect(list.getByText(otherTitle)).toHaveCount(0);
@@ -307,7 +305,7 @@ test("workspace switch removes previous tasks from every view and retries a fail
   await expect(page.getByRole("alert").getByText("Временно недоступно")).toBeVisible();
   await expect(page.getByText(otherTitle)).toHaveCount(0);
   await page.getByRole("button", { name: "Повторить" }).click();
-  for (const name of ["Таблица", "Список", "Доска"]) {
+  for (const name of ["Таблица", "Доска"]) {
     await page.getByRole("tab", { name, exact: true }).click();
     const panel = page.getByRole("tabpanel", { name });
     await expect(panel.getByText(firstTitle)).toBeVisible();
@@ -358,9 +356,8 @@ test("risk counts switch lists, survive reloads and exclude closed tasks", async
   await expect(page.locator(".tv-row")).toHaveCount(1);
   await summary.getByRole("button", { name: "1 Без исполнителя" }).click();
   await expect(page.locator(".tv-row")).toContainText(otherTitle);
-  await page.getByRole("tab", { name: "Список" }).click();
-  await expect(page.getByRole("region", { name: "Список задач" })).toContainText(otherTitle);
-  await expect(page.getByRole("region", { name: "Список задач" })).not.toContainText(firstTitle);
+  await expect(page.getByRole("tabpanel", { name: "Таблица" })).toContainText(otherTitle);
+  await expect(page.getByRole("tabpanel", { name: "Таблица" })).not.toContainText(firstTitle);
 });
 
 test("undated mobile tasks can be opened from the calendar in one click", async ({ page }) => {
@@ -369,15 +366,15 @@ test("undated mobile tasks can be opened from the calendar in one click", async 
   await page.goto("/tasks?view=calendar");
   const summary = page.getByRole("group", { name: "Требуют внимания" });
   await summary.getByRole("button", { name: "2 Без срока" }).click();
-  await expect(page.getByRole("tab", { name: "Список" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("region", { name: "Список задач" })).toContainText(firstTitle);
+  await expect(page.getByRole("tab", { name: "Таблица" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", { name: "Таблица" })).toContainText(firstTitle);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("calendar creation keeps the selected date and draft across type changes", async ({ page }) => {
   await stubServices(page);
   await page.goto("/tasks?view=calendar");
-  await expect(page.getByRole("tablist").getByRole("tab")).toHaveCount(4);
+  await expect(page.getByRole("tablist").getByRole("tab")).toHaveCount(3);
   await page.locator('.board-cal__cell:not(.is-outside)').filter({ has: page.getByText("13", { exact: true }) }).click();
   await page.getByRole("button", { name: "Создать", exact: true }).click();
   const form = page.getByRole("dialog");

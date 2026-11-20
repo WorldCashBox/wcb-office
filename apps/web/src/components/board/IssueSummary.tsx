@@ -14,7 +14,7 @@ export function IssueSummary({ view }: { view: TasksView }) {
     setFilters({ issue: next });
     if (next && (view === "calendar" || view === "plan")) {
       const url = new URL(window.location.href);
-      url.searchParams.set("view", "list");
+      url.searchParams.set("view", "table");
       window.history.pushState(null, "", url);
     }
   }

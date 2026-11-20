@@ -28,9 +28,9 @@ export function TasksNavigation({ view, canSeeDigest }: { view: TasksView; canSe
     if (scope === "all") url.searchParams.delete("scope");
     else url.searchParams.set("scope", scope);
     if (section) {
-      let layout = "list";
+      let layout = "table";
       try { layout = localStorage.getItem("office.tasks.layout") ?? layout; } catch { /* Storage is optional. */ }
-      url.searchParams.set("view", ["list", "table", "board", "calendar"].includes(layout) ? layout : "list");
+      url.searchParams.set("view", ["table", "board", "calendar"].includes(layout) ? layout : "table");
     }
     if (url.searchParams.has("filter")) {
       url.searchParams.delete("filter");

@@ -18,7 +18,6 @@ import { RecurringTasks } from "./RecurringTasks";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
 import { TasksNavigation } from "./TasksNavigation";
-import { TaskListView } from "./TaskListView";
 import styles from "./TaskWorkspace.module.css";
 
 const panelMedia = "(min-width: 1100px)";
@@ -74,12 +73,13 @@ export function BoardApp({
   return (
     <div className="board">
       {hasWorkspace ? <BoardToolbar dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
-      {hasWorkspace && view !== "list" && project ? (
+      {hasWorkspace && project ? (
         <div className={styles.projectContext}>
           <div className={styles.listName}>
             <h2>{project.title}</h2>
             <button type="button" className="btn-ghost" onClick={() => selectProject(project.id)}>О проекте</button>
           </div>
+          {project.description && <p className={styles.projectDescription}>{project.description}</p>}
         </div>
       ) : null}
       {missingCard ? (
@@ -98,7 +98,6 @@ export function BoardApp({
           aria-labelledby={`tasks-${isSection ? "section" : "tab"}-${view}`}
         >
           {view === "plan" ? <PlanView /> : null}
-          {view === "list" ? <TaskListView /> : null}
           {view === "table" ? <TableView colFilters={colFilters} setColFilters={setColFilters} /> : null}
           {view === "board" ? <Board /> : null}
           {view === "calendar" ? <CalendarView department={access?.current} selectedIso={calendarDate} setSelectedIso={setCalendarDate} /> : null}

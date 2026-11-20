@@ -9,9 +9,8 @@ import { useTasksAccess } from "./useTasksAccess";
 import styles from "./TasksViewTabs.module.css";
 
 const VIEWS: { id: TasksView; label: string }[] = [
-  { id: "list", label: "Список" },
-  { id: "board", label: "Доска" },
   { id: "table", label: "Таблица" },
+  { id: "board", label: "Доска" },
   { id: "calendar", label: "Календарь" },
 ];
 

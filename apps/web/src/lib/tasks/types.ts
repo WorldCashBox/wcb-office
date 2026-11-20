@@ -164,7 +164,7 @@ export type ActivityItem = {
   createdAt: number;
 };
 
-export type TasksView = "plan" | "list" | "board" | "table" | "calendar" | "digest" | "analytics" | "recurring";
+export type TasksView = "plan" | "board" | "table" | "calendar" | "digest" | "analytics" | "recurring";
 
 export type SessionUser = {
   id: string;
