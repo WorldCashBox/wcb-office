@@ -123,8 +123,6 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((notice.org_id, notice.user_id), ("b", self.peer.id))
         self.assertEqual(notice.entity_url, f"/messages?peer={self.me.id}")
         self.assertEqual(notice.body, "new-b")
-<<<<<<< HEAD
-=======
         later = await messages.send_text(self.peer.id, messages.SendIn(body="later"), user=self.me, db=self.db)
         project_device_context(self.peer, org_slug="b", role="manager", modules=[])
         await messages.mark_thread_read(self.me.id, user=self.peer, db=self.db, through=sent.id)
@@ -132,7 +130,6 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(notice.read_at)
         pending = (await self.db.scalars(select(Notification).where(Notification.read_at.is_(None)))).one()
         self.assertEqual(pending.idempotency_key, f"message:{later.id}:{self.peer.id}")
->>>>>>> 5c6fb7b (Sync message and notification read state)
         self.switch("a")
         thread = await messages.get_thread(self.peer.id, limit=50, user=self.me, db=self.db)
         self.assertEqual([m.body for m in thread.messages], ["a-0", "a-1"])
