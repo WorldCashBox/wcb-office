@@ -113,6 +113,15 @@ export function NotificationBell() {
   }, [open, loadList]);
 
   useEffect(() => {
+    const refresh = () => {
+      void refreshCount();
+      if (open) void loadList();
+    };
+    window.addEventListener("office:messages-changed", refresh);
+    return () => window.removeEventListener("office:messages-changed", refresh);
+  }, [open, refreshCount, loadList]);
+
+  useEffect(() => {
     if (!open || !panelRef.current) return;
     const panel = panelRef.current;
     const focusable = getFocusable(panel);

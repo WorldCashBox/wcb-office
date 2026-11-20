@@ -94,9 +94,9 @@ function MessagesInbox() {
     if (peer) setActiveId(peer);
   }, [peer]);
 
-  const markRead = useCallback(async (userId: string) => {
+  const markRead = useCallback(async (userId: string, through: string) => {
     try {
-      await api(`/api/v1/messages/dm/${userId}/read`, { method: "POST" });
+      await api(`/api/v1/messages/dm/${userId}/read?through=${encodeURIComponent(through)}`, { method: "POST" });
       setContacts((prev) => prev.map((c) => (c.user_id === userId ? { ...c, unread: 0 } : c)));
       notifyChanged();
     } catch {
@@ -143,7 +143,8 @@ function MessagesInbox() {
       .then((t) => {
         if (cancelled) return;
         setMessages(t.messages);
-        void markRead(activeId);
+        const last = t.messages[t.messages.length - 1];
+        if (last) void markRead(activeId, last.id);
       })
       .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "Ошибка загрузки"))
       .finally(() => !cancelled && setThreadLoading(false));
@@ -171,7 +172,7 @@ function MessagesInbox() {
           const fresh = t2.messages.filter((m) => !seen.has(m.id));
           return fresh.length ? [...prev, ...fresh] : prev;
         });
-        if (t2.messages.some((m) => !m.mine)) void markRead(userId);
+        if (t2.messages.some((m) => !m.mine)) void markRead(userId, t2.messages[t2.messages.length - 1].id);
       } catch {
         /* transient */
       }

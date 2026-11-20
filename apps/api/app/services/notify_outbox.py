@@ -51,6 +51,7 @@ async def resend_outbox() -> int:
                         "entity_url": n.entity_url,
                         "idempotency_key": n.idempotency_key or n.id,
                         "created_at": n.created_at.isoformat() if n.created_at else None,
+                        **({"read_at": n.read_at.isoformat(), "silent": True} if n.read_at else {}),
                     }
                 )
             except Exception:  # noqa: BLE001 — Notify still down; try next round

@@ -20,12 +20,13 @@ from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug
 from app.models import (
-    Conversation, ConversationMember, Message, Organization,
+    Conversation, ConversationMember, Message, Notification, Organization,
     OrganizationMembership, StoredFile, User,
 )
 from app.services import files_storage as storage
 from app.services import notification_prefs as prefs_svc
 from app.services import notifications as notif_svc
+from app.services import notify_client
 
 MAX_BODY_CHARS = 4000
 EVENT_MAX_SKEW_SEC = 300
@@ -416,18 +417,44 @@ async def mark_thread_read(
     user_id: str,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    through: str | None = None,
 ) -> UnreadOut:
     await _colleague(db, user, user_id)
     conv = await _find_direct(db, require_org_slug(user), user.id, user_id)
     if conv is not None:
+        cutoff = datetime.now(UTC)
+        if through is not None:
+            seen = await db.get(Message, through)
+            if seen is None or seen.conversation_id != conv.id:
+                raise HTTPException(400, "Message is outside this conversation")
+            cutoff = seen.created_at
+        receipt = datetime.now(UTC)
+        # A receipt may be retried or arrive after one from another tab.
         await db.execute(
             ConversationMember.__table__.update()
             .where(
                 ConversationMember.conversation_id == conv.id,
                 ConversationMember.user_id == user.id,
+                or_(ConversationMember.last_read_at.is_(None), ConversationMember.last_read_at < cutoff),
             )
-            .values(last_read_at=datetime.now(UTC))
+            .values(last_read_at=cutoff)
         )
+        ids = select(Message.id).where(Message.conversation_id == conv.id, Message.author_id == user_id,
+                                       Message.kind.in_(("text", "file", "voice")), Message.created_at <= cutoff)
+        result = await db.stream_scalars(ids)
+        async for batch in result.partitions(200):
+            keys = [f"message:{message_id}:{user.id}" for message_id in batch]
+            await db.execute(Notification.__table__.update().where(
+                Notification.org_id == conv.org_id, Notification.user_id == user.id,
+                Notification.source == "messages", Notification.read_at.is_(None),
+                Notification.idempotency_key.in_(keys),
+            ).values(read_at=receipt))
+            if settings.notify_inbox and notify_client.configured():
+                path = notify_client.user_path(conv.org_id, user.email, "/notifications/read-messages")
+                try:
+                    await notify_client.request("POST", path, {"keys": keys})
+                except Exception:  # noqa: BLE001 — the local receipt must still commit
+                    pass
         await db.commit()
     return await unread_count(user=user, db=db)
 
