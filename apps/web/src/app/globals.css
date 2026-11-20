@@ -6056,7 +6056,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
 }
 
 .board-toolbar__cluster .btn,

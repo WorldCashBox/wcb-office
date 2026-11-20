@@ -91,6 +91,10 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
   return { posted, patches };
 }
 
+function toggleFilters(page: Page) {
+  return page.getByRole("button", { name: /^Фильтры/ }).click();
+}
+
 test("header sections and task layouts navigate independently", async ({ page }) => {
   await stubServices(page);
   await page.route("**/api/tasks/boards/departments", route => route.fulfill({
@@ -124,9 +128,10 @@ test("header sections and task layouts navigate independently", async ({ page })
 test("project, checklist search and selected task survive switching views", async ({ page }) => {
   await stubServices(page);
   await page.goto("/tasks");
-  await page.getByRole("button", { name: "Все проекты", exact: true }).click();
-  await page.getByRole("textbox", { name: "Найти проект" }).fill("касс");
-  await page.getByRole("button", { name: "Пилот касс", exact: true }).click();
+  await toggleFilters(page);
+  await page.getByRole("button", { name: "Проект", exact: true }).click();
+  await page.getByRole("combobox", { name: "Найти проект" }).fill("касс");
+  await page.getByRole("option", { name: "Пилот касс", exact: true }).click();
   const list = page.getByRole("tabpanel", { name: "Таблица" });
   await expect(page.getByRole("heading", { name: "Пилот касс" })).toBeVisible();
   await expect(page.getByText("Подключение первой точки")).toBeVisible();
@@ -174,21 +179,23 @@ test("failed save keeps the edit, retries and survives reloading the direct link
 test("project search combines with scope and keeps management separate", async ({ page }) => {
   await stubServices(page);
   await page.goto("/tasks?view=table&scope=mine");
-  const picker = page.getByRole("button", { name: "Все проекты", exact: true });
+  await toggleFilters(page);
+  const picker = page.getByRole("button", { name: "Проект", exact: true });
   await picker.click();
-  const search = page.getByRole("textbox", { name: "Найти проект" });
+  const search = page.getByRole("combobox", { name: "Найти проект" });
   await search.fill("xyz");
-  await expect(page.getByText("Проекты не найдены")).toBeVisible();
+  await expect(page.getByText("Ничего не найдено")).toBeVisible();
   await search.press("Escape");
   await expect(picker).toBeFocused();
   await picker.click();
   await search.fill("КАСС");
-  await page.getByRole("button", { name: "Пилот касс", exact: true }).click();
+  await page.getByRole("option", { name: "Пилот касс", exact: true }).click();
   await expect(page).toHaveURL(/projectFilter=pilot/);
-  await expect(page.getByLabel("Выборка задач")).toHaveValue("mine");
+  await expect(page.getByLabel("Выборка задач")).toHaveText("Мои задачи");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Сбросить всё" }).click();
-  await expect(page.getByLabel("Выборка задач")).toHaveValue("all");
+  await toggleFilters(page);
+  await expect(page.getByLabel("Выборка задач")).toHaveText("Все задачи");
   await expect(picker).toBeVisible();
   await page.getByRole("button", { name: "Управление проектами" }).click();
   await expect(page.getByRole("dialog")).toContainText("Новый проект");
@@ -198,9 +205,10 @@ test("legacy list preferences open the table and preserve project filters", asyn
   await stubServices(page);
   await page.addInitScript(() => localStorage.setItem("office.tasks.layout", "list"));
   await page.goto("/tasks");
-  await page.getByRole("button", { name: "Все проекты", exact: true }).click();
-  await page.getByRole("textbox", { name: "Найти проект" }).fill("касс");
-  await page.getByRole("button", { name: "Пилот касс", exact: true }).click();
+  await toggleFilters(page);
+  await page.getByRole("button", { name: "Проект", exact: true }).click();
+  await page.getByRole("combobox", { name: "Найти проект" }).fill("касс");
+  await page.getByRole("option", { name: "Пилот касс", exact: true }).click();
   await expect(page).toHaveURL(/view=table/);
   await expect(page.getByRole("tab", { name: "Список" })).toHaveCount(0);
   await page.goto("/tasks?view=list&projectFilter=pilot");
@@ -213,9 +221,11 @@ test("phone opens details as a dialog and keyboard returns to the selected row",
   await page.setViewportSize({ width: 390, height: 844 });
   await stubServices(page);
   await page.goto("/tasks?view=list");
-  const scope = page.getByRole("combobox", { name: "Выборка задач" });
-  await scope.selectOption({ label: "Все задачи" });
-  await scope.selectOption({ label: "Мои задачи" });
+  const scope = page.getByRole("button", { name: "Выборка задач" });
+  await toggleFilters(page);
+  await scope.click();
+  await page.getByRole("option", { name: "Мои задачи", exact: true }).click();
+  await toggleFilters(page);
   const row = page.getByRole("tabpanel", { name: "Таблица" }).getByRole("button", { name: new RegExp(firstTitle) });
   await row.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Детали задачи" });
@@ -253,15 +263,21 @@ test("today and upcoming use due dates; completed and overdue tasks keep their m
   await page.clock.setFixedTime(new Date(2026, 10, 18, 12));
   await stubServices(page, { scheduledTasks: true });
   await page.goto("/tasks?view=list");
-  const scope = page.getByRole("combobox", { name: "Выборка задач" });
+  const scope = page.getByRole("button", { name: "Выборка задач" });
   const list = page.getByRole("tabpanel", { name: "Таблица" });
   await expect(list.getByText("Просроченная проверка", { exact: true })).toBeVisible();
-  await scope.selectOption({ label: "Сегодня" });
+  await toggleFilters(page);
+  await scope.click();
+  await page.getByRole("option", { name: "Сегодня", exact: true }).click();
+  await toggleFilters(page);
   await expect(list.getByText(firstTitle)).toBeVisible();
   await expect(list.getByText(otherTitle)).toHaveCount(0);
   await expect(list.getByText("Закрытая задача")).toHaveCount(0);
   await expect(list.getByText("Просроченная проверка")).toHaveCount(0);
-  await scope.selectOption({ label: "Предстоящие" });
+  await toggleFilters(page);
+  await scope.click();
+  await page.getByRole("option", { name: "Предстоящие", exact: true }).click();
+  await toggleFilters(page);
   await expect(list.getByText(otherTitle)).toBeVisible();
   await expect(list.getByText(firstTitle)).toHaveCount(0);
 });
@@ -497,4 +513,22 @@ test("classic sidebar pins survive reload, respect access and can be removed on 
   await drawer.getByRole("button", { name: "Открепить «Задачи»" }).click();
   await expect(drawer.getByRole("button", { name: "Закрепить «Задачи»" })).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Закреплённые" })).toHaveCount(0);
+});
+test("toolbar and shared menus", async ({ page }) => {
+  await stubServices(page);
+  await page.goto("/tasks?view=table");
+  const toolbar = page.locator(".board-toolbar");
+  const search = toolbar.getByLabel("Поиск по задачам");
+  await expect(search).toBeVisible();
+  await expect(toolbar.getByRole("group", {name:"Требуют внимания"})).toBeVisible();
+  const bounds = await toolbar.locator(":scope > *").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+  expect(Math.max(...bounds.map(r=>r.top))).toBeLessThan(Math.min(...bounds.map(r=>r.bottom)));
+  await toggleFilters(page);
+  await page.getByRole("button",{name:"Проект",exact:true}).click();
+  await page.getByLabel("Найти проект").fill("касс");
+  await page.getByLabel("Найти проект").press("Enter");
+  await expect(page).toHaveURL(/projectFilter=pilot/);
+  await page.setViewportSize({width:390,height:844});
+  const menu = page.getByRole("group",{name:"Фильтры задач"});
+  await expect(menu).toBeInViewport({ratio:.95});
 });

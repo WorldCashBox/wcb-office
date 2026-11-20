@@ -29,6 +29,7 @@ type SelectProps = {
   onChange: (value: string) => void;
   "aria-label"?: string;
   placeholder?: string;
+  searchLabel?: string;
   className?: string;
   disabled?: boolean;
   /** Fire onChange then keep showing placeholder (add-menus). */
@@ -43,6 +44,7 @@ export function Select({
   onChange,
   "aria-label": ariaLabel,
   placeholder = "Выбрать…",
+  searchLabel,
   className,
   clearAfterSelect = false,
   disabled = false,
@@ -50,7 +52,10 @@ export function Select({
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLUListElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<MenuPos | null>(null);
   const [active, setActive] = useState(0);
@@ -63,7 +68,11 @@ export function Select({
     [options, value],
   );
 
-  const enabled = useMemo(() => options.filter((o) => !o.disabled), [options]);
+  const enabled = useMemo(() => {
+    const term = searchLabel ? query.trim().toLocaleLowerCase() : "";
+    return options.filter(option => !option.disabled && option.label.toLocaleLowerCase().includes(term));
+  }, [options, query, searchLabel]);
+
 
   const updatePos = useCallback(() => {
     const el = triggerRef.current;
@@ -85,7 +94,7 @@ export function Select({
   }, []);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) { setPos(null); setQuery(""); return; }
     updatePos();
     const onScroll = () => updatePos();
     window.addEventListener("resize", updatePos);
@@ -130,7 +139,7 @@ export function Select({
     }
   }
 
-  function onMenuKey(e: KeyboardEvent<HTMLUListElement>) {
+  function onMenuKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -148,6 +157,7 @@ export function Select({
       setActive((i) => Math.max(0, i - 1));
       return;
     }
+    if (e.target === searchRef.current && (e.key === "Home" || e.key === "End")) return;
     if (e.key === "Home") {
       e.preventDefault();
       setActive(0);
@@ -171,9 +181,10 @@ export function Select({
     el?.scrollIntoView({ block: "nearest" });
   }, [active, open]);
 
+  const menuVisible = open && !!pos;
   useEffect(() => {
-    if (open) menuRef.current?.focus();
-  }, [open]);
+    if (menuVisible) (searchRef.current ?? listRef.current)?.focus();
+  }, [menuVisible]);
 
   const label =
     clearAfterSelect || !selected ? placeholder : selected.label;
@@ -213,11 +224,9 @@ export function Select({
 
       {mounted && open && pos && !disabled
         ? createPortal(
-            <ul
+            <div
               ref={menuRef}
-              id={listId}
               className="ui-select__menu"
-              role="listbox"
               tabIndex={-1}
               aria-label={ariaLabel}
               style={{
@@ -226,32 +235,40 @@ export function Select({
                 width: pos.width,
                 maxHeight: pos.maxHeight,
               }}
+              onBlur={event => { if (event.relatedTarget !== triggerRef.current && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
               onKeyDown={onMenuKey}
             >
-              {enabled.map((opt, i) => {
-                const isSelected = !clearAfterSelect && opt.value === value;
-                return (
-                  <li
-                    key={opt.value === "" ? `__empty-${i}` : opt.value}
-                    role="option"
-                    data-idx={i}
-                    aria-selected={isSelected}
-                    className={cn(
-                      "ui-select__option",
-                      i === active && "is-active",
-                      isSelected && "is-selected",
-                    )}
-                    onMouseEnter={() => setActive(i)}
-                    onClick={() => commit(opt.value)}
-                  >
-                    {opt.color ? (
-                      <span className="ui-select__swatch" style={{ background: opt.color }} aria-hidden />
-                    ) : null}
-                    <span className="ui-select__option-label">{opt.label}</span>
-                  </li>
-                );
-              })}
-            </ul>,
+              {searchLabel && <input ref={searchRef} className="input" aria-label={searchLabel} role="combobox" aria-expanded="true"
+                aria-controls={listId} aria-activedescendant={enabled[active] ? listId + "-" + active : undefined}
+                placeholder={searchLabel} value={query} onChange={event => setQuery(event.target.value)} />}
+              <ul ref={listRef} tabIndex={-1} aria-activedescendant={enabled[active] ? listId + "-" + active : undefined} id={listId} role="listbox" aria-label={ariaLabel} style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                {enabled.map((opt, i) => {
+                  const isSelected = !clearAfterSelect && opt.value === value;
+                  return (
+                    <li
+                      key={opt.value === "" ? `__empty-${i}` : opt.value}
+                      role="option"
+                      id={listId + "-" + i}
+                      data-idx={i}
+                      aria-selected={isSelected}
+                      className={cn(
+                        "ui-select__option",
+                        i === active && "is-active",
+                        isSelected && "is-selected",
+                      )}
+                      onMouseEnter={() => setActive(i)}
+                      onClick={() => commit(opt.value)}
+                    >
+                      {opt.color ? (
+                        <span className="ui-select__swatch" style={{ background: opt.color }} aria-hidden />
+                      ) : null}
+                      <span className="ui-select__option-label">{opt.label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {searchLabel && !enabled.length && <div role="status">Ничего не найдено</div>}
+            </div>,
             document.body,
           )
         : null}
