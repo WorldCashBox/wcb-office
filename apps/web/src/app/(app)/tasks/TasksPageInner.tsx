@@ -9,8 +9,8 @@ import { DEPARTMENT_STORAGE_KEY, tasksFetch } from "@/lib/tasks/api";
 import type { BoardData, Assignee } from "@/lib/tasks/types";
 import { normalizeCardKind, normalizeMeetingStatus, normalizePriority, sessionFromOfficeUser } from "@/lib/tasks/utils";
 import { BoardProvider } from "@/components/board/BoardProvider";
+import styles from "@/components/board/TaskWorkspace.module.css";
 import { BoardApp } from "@/components/board/BoardApp";
-import { TasksViewTabs } from "@/components/board/TasksViewTabs";
 import { rememberRecent } from "@/lib/recent";
 
 type DirectoryUser = {
@@ -158,12 +158,15 @@ export default function TasksPageInner() {
     return sessionFromOfficeUser(user);
   }, [user]);
 
+  const [navigationHost, setNavigationHost] = useState<HTMLDivElement | null>(null);
   const allowed = hasModule(user, "board");
+
+  const ready = allowed && !loading && !error && !!board && !!sessionUser;
 
   return (
     <Shell
-      title="Задачи"
-      topbarExtra={allowed && !loading && !error ? <TasksViewTabs /> : undefined}
+      title={ready ? "" : "Задачи"}
+      topbarExtra={ready ? <div className={styles.headerHost} data-tasks-header="" ref={setNavigationHost} /> : undefined}
       userName={user?.name}
       userModules={user?.modules}
       userRole={user?.role}
@@ -184,7 +187,7 @@ export default function TasksPageInner() {
         <p className="error">Задачи не найдены</p>
       ) : (
         <BoardProvider key={board.id} initialBoard={board} sessionUser={sessionUser} organizationId={user?.org_id ?? ""}>
-          <BoardApp deepProjectId={deepProjectId} />
+          <BoardApp navigationHost={navigationHost} deepProjectId={deepProjectId} />
         </BoardProvider>
       )}
     </Shell>

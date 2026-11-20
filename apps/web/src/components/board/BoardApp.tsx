@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { parseTasksView, toIsoDate } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
@@ -17,6 +18,7 @@ import analyticsStyles from "./OperationalAnalytics.module.css";
 import { RecurringTasks } from "./RecurringTasks";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
+import { TaskPresets } from "./TaskPresets";
 import { TasksNavigation } from "./TasksNavigation";
 import styles from "./TaskWorkspace.module.css";
 
@@ -33,7 +35,9 @@ const serverPanelSnapshot = () => false;
 
 export function BoardApp({
   deepProjectId,
+  navigationHost,
 }: {
+  navigationHost: HTMLElement | null;
   deepProjectId?: string | null;
 }) {
   const { board, filters, selectedCardId, selectCard, selectProject, toast, clearToast, setFilters, myBoardUserId } = useBoard();
@@ -72,7 +76,9 @@ export function BoardApp({
 
   return (
     <div className="board">
-      {hasWorkspace ? <BoardToolbar dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
+      {navigationHost && createPortal(<TasksNavigation view={view} access={access} />, navigationHost)}
+      {hasWorkspace ? <BoardToolbar showLayouts={!isSection} dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
+      {hasWorkspace && <TaskPresets view={view} />}
       {hasWorkspace && project ? (
         <div className={styles.projectContext}>
           <div className={styles.listName}>
@@ -90,7 +96,6 @@ export function BoardApp({
       ) : null}
 
       <div className={styles.workspace}>
-        <TasksNavigation view={view} canSeeDigest={!!access?.canSeeDigest} />
         <div
           className={"board-canvas " + styles.canvas + (view === "analytics" ? " " + analyticsStyles.analyticsCanvas : "")}
           role={isSection ? "region" : "tabpanel"}

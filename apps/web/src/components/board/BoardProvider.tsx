@@ -410,6 +410,10 @@ export function BoardProvider({
   }, [issueStorageKey]);
 
   const resetFilters = useCallback(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("scope");
+    url.searchParams.delete("filter");
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
     setFiltersState(EMPTY_FILTERS);
     setFilters({ projectId: null, issue: null });
   }, [setFilters]);
@@ -499,6 +503,7 @@ export function BoardProvider({
   const hasActiveFilters = useMemo(
     () =>
       !!(
+        taskScope !== "all" ||
         filters.search.trim() ||
         filters.assigneeId ||
         filters.projectId ||
@@ -507,7 +512,7 @@ export function BoardProvider({
         filters.tagIds.length > 0 ||
         Object.keys(filters.customFieldFilters).length > 0
       ),
-    [filters],
+    [filters, taskScope],
   );
 
   const filterStats = useMemo(() => {

@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
+import { TasksViewTabs } from "./TasksViewTabs";
 import { Select } from "@/components/Select";
-import { ISSUE_LABELS, PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority } from "@/lib/tasks/types";
-import { projectFilterOptions } from "@/lib/tasks/utils";
+import { PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority } from "@/lib/tasks/types";
 
-export function BoardToolbar({ dueDate, hasColumnFilters, clearColumnFilters }: {
+export function BoardToolbar({ showLayouts, dueDate, hasColumnFilters, clearColumnFilters }: {
+  showLayouts: boolean;
   dueDate?: string;
   hasColumnFilters: boolean;
   clearColumnFilters: () => void;
@@ -24,37 +25,18 @@ export function BoardToolbar({ dueDate, hasColumnFilters, clearColumnFilters }: 
   const filtersRef = useRef<HTMLDivElement>(null);
 
   const extraFilterCount = [
-    filters.projectId,
     filters.assigneeId,
     filters.priority,
-    filters.issue,
     filters.tagIds.length,
     Object.keys(filters.customFieldFilters).length,
   ].filter(Boolean).length;
 
-  const selectedProject =
-    filters.projectId && filters.projectId !== "__none__"
-      ? board.projects.find((p) => p.id === filters.projectId)
-      : null;
   const selectedAssignee = filters.assigneeId
     ? board.users.find((u) => u.id === filters.assigneeId)
     : null;
 
   const chips = useMemo(() => {
     const items: { key: string; label: string; clear: () => void }[] = [];
-    if (filters.projectId === "__none__") {
-      items.push({
-        key: "project",
-        label: "Без проекта",
-        clear: () => setFilters({ projectId: null }),
-      });
-    } else if (selectedProject) {
-      items.push({
-        key: "project",
-        label: selectedProject.title,
-        clear: () => setFilters({ projectId: null }),
-      });
-    }
     if (selectedAssignee) {
       items.push({
         key: "assignee",
@@ -67,13 +49,6 @@ export function BoardToolbar({ dueDate, hasColumnFilters, clearColumnFilters }: 
         key: "priority",
         label: `Приоритет ${PRIORITIES[filters.priority].short}`,
         clear: () => setFilters({ priority: null }),
-      });
-    }
-    if (filters.issue) {
-      items.push({
-        key: "overdue",
-        label: ISSUE_LABELS[filters.issue],
-        clear: () => setFilters({ issue: null }),
       });
     }
     for (const tagId of filters.tagIds) {
@@ -104,7 +79,7 @@ export function BoardToolbar({ dueDate, hasColumnFilters, clearColumnFilters }: 
       });
     }
     return items;
-  }, [filters, selectedProject, selectedAssignee, board.tags, board.customFields, setFilters]);
+  }, [filters, selectedAssignee, board.tags, board.customFields, setFilters]);
 
   function setFieldFilter(fieldId: string, value: CustomFieldFilter | null) {
     const next = { ...filters.customFieldFilters };
@@ -174,21 +149,6 @@ export function BoardToolbar({ dueDate, hasColumnFilters, clearColumnFilters }: 
             aria-label="Фильтры задач"
           >
             <div className="board-filters__field">
-              <span>Проект</span>
-              <Select
-                className="board-filters__select"
-                aria-label="Проект"
-                value={filters.projectId ?? ""}
-                placeholder="Все проекты"
-                onChange={(v) => setFilters({ projectId: v || null })}
-                options={[
-                  { value: "", label: "Все проекты" },
-                  { value: "__none__", label: "Без проекта" },
-                  ...projectFilterOptions(board.projects),
-                ]}
-              />
-            </div>
-            <div className="board-filters__field">
               <span>Кто отвечает</span>
               <Select
                 className="board-filters__select"
@@ -222,12 +182,6 @@ export function BoardToolbar({ dueDate, hasColumnFilters, clearColumnFilters }: 
                   })),
                 ]}
               />
-            </div>
-            <div className="board-filters__field">
-              <span>Проблемные задачи</span>
-              <Select aria-label="Проблемные задачи" value={filters.issue ?? ""}
-                options={[{ value: "", label: "Все" }, ...Object.entries(ISSUE_LABELS).map(([value, label]) => ({ value, label }))]}
-                onChange={(value) => setFilters({ issue: value as typeof filters.issue || null })} />
             </div>
             {board.tags.some((tag) => !tag.archived) ? (
               <fieldset className="board-filters__group">
@@ -358,6 +312,8 @@ export function BoardToolbar({ dueDate, hasColumnFilters, clearColumnFilters }: 
           </button>
         ))}
       </div>
+
+      {showLayouts && <TasksViewTabs />}
 
       <div className="board-toolbar__actions" role="group" aria-label="Создать">
         <button

@@ -67,6 +67,8 @@
 .crumb { color: var(--office-muted); min-width: 0; display: flex; align-items: center; gap: 7px; font-size: .8rem; }
 .crumb strong { font-size: .88rem; font-weight: 700; color: var(--office-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .extra { min-width: 0; }
+.crumb:has(+ .extra :global([data-tasks-header])) { display: none; }
+.extra:has(:global([data-tasks-header])) { flex: 1 1 auto; }
 .tools { margin-left: auto; display: flex; align-items: center; gap: .65rem; }
 .account { position: relative; }
 .account summary { display: flex; align-items: center; gap: 7px; list-style: none; cursor: pointer; font-size: .83rem; }

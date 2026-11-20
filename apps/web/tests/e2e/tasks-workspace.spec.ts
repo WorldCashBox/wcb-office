@@ -50,6 +50,7 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
     if (path === "/api/v1/users/directory") return route.fulfill({ json: [person] });
     if (path === "/api/v1/workspaces/current") return route.fulfill({ json: { active_role: null, roles: [], visible_modules: ["board"] } });
     if (path === "/api/v1/clients") return route.fulfill({ json: { items: [] } });
+    if (path === "/api/v1/task-schedules") return route.fulfill({ json: { items: [], total: 0 } });
     if (path === "/api/v1/task-schedules/calendar/month") return route.fulfill({ json: { items: [] } });
     if (path.endsWith("unread-count")) return route.fulfill({ json: { count: 0 } });
     return route.fulfill({ json: {} });
@@ -90,10 +91,36 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
   return { posted, patches };
 }
 
+test("header sections and task layouts navigate independently", async ({ page }) => {
+  await stubServices(page);
+  await page.route("**/api/tasks/boards/departments", route => route.fulfill({
+    json: { canSwitch: false, canSeeDigest: true, current: "engineering", departments: [], submitTo: [] },
+  }));
+  await page.goto("/tasks?view=table&projectFilter=pilot");
+  const header = page.getByRole("banner");
+  const nav = header.getByRole("navigation", { name: "Разделы задач" });
+  const layouts = page.getByRole("tablist", { name: "Вид задач" });
+  await expect(nav.getByRole("button", { name: "Задачи", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(header.getByRole("heading", { name: "Задачи" })).toHaveCount(0);
+  await expect(header.getByRole("tablist")).toHaveCount(0);
+  await layouts.getByRole("tab", { name: "Таблица" }).press("ArrowRight");
+  await expect(layouts.getByRole("tab", { name: "Доска" })).toBeFocused();
+  for (const name of ["План", "Повторяющиеся", "Аналитика", "Итог"]) {
+    await nav.getByRole("button", { name, exact: true }).click();
+    await expect(nav.getByRole("button", { name, exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(layouts).toHaveCount(0);
+  }
+  await nav.getByRole("button", { name: "Задачи", exact: true }).click();
+  await expect(layouts.getByRole("tab", { name: "Доска" })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/projectFilter=pilot/);
+});
+
 test("project, checklist search and selected task survive switching views", async ({ page }) => {
   await stubServices(page);
   await page.goto("/tasks");
-  await page.getByRole("navigation", { name: "Разделы задач" }).getByRole("button", { name: /Пилот касс/ }).click();
+  await page.getByRole("button", { name: "Все проекты", exact: true }).click();
+  await page.getByRole("textbox", { name: "Найти проект" }).fill("касс");
+  await page.getByRole("button", { name: "Пилот касс", exact: true }).click();
   const list = page.getByRole("tabpanel", { name: "Таблица" });
   await expect(page.getByRole("heading", { name: "Пилот касс" })).toBeVisible();
   await expect(page.getByText("Подключение первой точки")).toBeVisible();
@@ -138,11 +165,36 @@ test("failed save keeps the edit, retries and survives reloading the direct link
   await expect(title).toHaveValue("Проверить подключение терминала");
 });
 
+test("project search combines with scope and keeps management separate", async ({ page }) => {
+  await stubServices(page);
+  await page.goto("/tasks?view=table&scope=mine");
+  const picker = page.getByRole("button", { name: "Все проекты", exact: true });
+  await picker.click();
+  const search = page.getByRole("textbox", { name: "Найти проект" });
+  await search.fill("xyz");
+  await expect(page.getByText("Проекты не найдены")).toBeVisible();
+  await search.press("Escape");
+  await expect(picker).toBeFocused();
+  await picker.click();
+  await search.fill("КАСС");
+  await page.getByRole("button", { name: "Пилот касс", exact: true }).click();
+  await expect(page).toHaveURL(/projectFilter=pilot/);
+  await expect(page.getByLabel("Выборка задач")).toHaveValue("mine");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Сбросить всё" }).click();
+  await expect(page.getByLabel("Выборка задач")).toHaveValue("all");
+  await expect(picker).toBeVisible();
+  await page.getByRole("button", { name: "Управление проектами" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Новый проект");
+});
+
 test("legacy list preferences open the table and preserve project filters", async ({ page }) => {
   await stubServices(page);
   await page.addInitScript(() => localStorage.setItem("office.tasks.layout", "list"));
   await page.goto("/tasks");
-  await page.getByRole("navigation", { name: "Разделы задач" }).getByRole("button", { name: /Пилот касс/ }).click();
+  await page.getByRole("button", { name: "Все проекты", exact: true }).click();
+  await page.getByRole("textbox", { name: "Найти проект" }).fill("касс");
+  await page.getByRole("button", { name: "Пилот касс", exact: true }).click();
   await expect(page).toHaveURL(/view=table/);
   await expect(page.getByRole("tab", { name: "Список" })).toHaveCount(0);
   await page.goto("/tasks?view=list&projectFilter=pilot");
@@ -155,9 +207,9 @@ test("phone opens details as a dialog and keyboard returns to the selected row",
   await page.setViewportSize({ width: 390, height: 844 });
   await stubServices(page);
   await page.goto("/tasks?view=list");
-  const nav = page.getByRole("navigation", { name: "Разделы задач" });
-  await nav.getByRole("button", { name: "Все задачи" }).click();
-  await nav.getByRole("button", { name: "Мои задачи" }).click();
+  const scope = page.getByRole("combobox", { name: "Выборка задач" });
+  await scope.selectOption({ label: "Все задачи" });
+  await scope.selectOption({ label: "Мои задачи" });
   const row = page.getByRole("tabpanel", { name: "Таблица" }).getByRole("button", { name: new RegExp(firstTitle) });
   await row.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Детали задачи" });
@@ -195,15 +247,15 @@ test("today and upcoming use due dates; completed and overdue tasks keep their m
   await page.clock.setFixedTime(new Date(2026, 10, 18, 12));
   await stubServices(page, { scheduledTasks: true });
   await page.goto("/tasks?view=list");
-  const nav = page.getByRole("navigation", { name: "Разделы задач" });
+  const scope = page.getByRole("combobox", { name: "Выборка задач" });
   const list = page.getByRole("tabpanel", { name: "Таблица" });
   await expect(list.getByText("Просроченная проверка", { exact: true })).toBeVisible();
-  await nav.getByRole("button", { name: "Сегодня", exact: true }).click();
+  await scope.selectOption({ label: "Сегодня" });
   await expect(list.getByText(firstTitle)).toBeVisible();
   await expect(list.getByText(otherTitle)).toHaveCount(0);
   await expect(list.getByText("Закрытая задача")).toHaveCount(0);
   await expect(list.getByText("Просроченная проверка")).toHaveCount(0);
-  await nav.getByRole("button", { name: "Предстоящие", exact: true }).click();
+  await scope.selectOption({ label: "Предстоящие" });
   await expect(list.getByText(otherTitle)).toBeVisible();
   await expect(list.getByText(firstTitle)).toHaveCount(0);
 });
