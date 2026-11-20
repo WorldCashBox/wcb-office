@@ -61,10 +61,11 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
-  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState<boolean | null>(null);
+  const [pushError, setPushError] = useState("");
 
   useEffect(() => {
-    void currentPushSubscription().then(sub => setPushEnabled(Boolean(sub))).catch(() => {});
+    void currentPushSubscription().then(sub => setPushEnabled(Boolean(sub))).catch(() => setPushEnabled(false));
     api<NotificationPrefs>("/api/v1/notifications/preferences")
       .then(setPrefs)
       .catch((e) => setError(e instanceof Error ? e.message : "Не удалось загрузить настройки"));
@@ -88,6 +89,9 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
   }
 
   async function togglePush(enabled: boolean) {
+    const previous = pushEnabled;
+    setPushEnabled(enabled);
+    setPushError("");
     setSaving(true);
     setError("");
     try {
@@ -96,10 +100,10 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
         const subscription = await currentPushSubscription();
         if (subscription && !(await subscription.unsubscribe())) throw new Error("Не удалось отключить уведомления.");
       }
-      setPushEnabled(enabled);
       if (!enabled && prefs?.attention.desktop) await save({ attention: { desktop: false } });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось изменить настройку уведомлений.");
+      setPushEnabled(previous);
+      setPushError(err instanceof Error ? err.message : "Не удалось изменить настройку уведомлений.");
     } finally {
       setSaving(false);
     }
@@ -131,9 +135,10 @@ export function NotificationSettings({ isAdmin, infraAccess = false }: { isAdmin
           <h3 className="notifset__h">На этом устройстве</h3>
           <label className="notifset__row">
             Уведомления на рабочем столе
-            <input type="checkbox" role="switch" className="switch" disabled={saving}
-              aria-describedby="push-help" checked={pushEnabled || prefs.attention.desktop} onChange={e => void togglePush(e.target.checked)} />
+            <input type="checkbox" role="switch" className="switch" disabled={saving || pushEnabled === null}
+              aria-describedby="push-help" checked={pushEnabled === true} onChange={e => void togglePush(e.target.checked)} />
           </label>
+          {pushError && <p className="error" role="alert">{pushError}</p>}
           <p id="push-help" className="empty-hint">{prefs.attention.desktop && !pushEnabled
             ? "Баннеры приходят при открытой вкладке. Чтобы получать их при закрытом Office, включите настройку заново."
             : "Приходят, даже если все вкладки Office закрыты."}</p>
