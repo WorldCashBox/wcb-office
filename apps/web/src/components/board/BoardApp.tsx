@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { parseTasksView, toIsoDate } from "@/lib/tasks/utils";
@@ -21,17 +21,6 @@ import { useTasksAccess } from "./useTasksAccess";
 import { TasksNavigation } from "./TasksNavigation";
 import styles from "./TaskWorkspace.module.css";
 
-const panelMedia = "(min-width: 1100px)";
-
-function subscribeToPanelMedia(onChange: () => void) {
-  const query = window.matchMedia(panelMedia);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-const showsInlinePanel = () => window.matchMedia(panelMedia).matches;
-const serverPanelSnapshot = () => false;
-
 export function BoardApp({
   deepProjectId,
   navigationHost,
@@ -50,8 +39,6 @@ export function BoardApp({
   const isSection = ["plan", "digest", "analytics", "recurring"].includes(view);
   const presetMyOverdue = searchParams.get("filter") === "my-overdue";
   const hasWorkspace = view !== "digest" && view !== "analytics" && view !== "recurring";
-  const wide = useSyncExternalStore(subscribeToPanelMedia, showsInlinePanel, serverPanelSnapshot);
-  const inlinePanel = wide && hasWorkspace;
   const missingCard = selectedCardId && !board.columns.some((column) => column.cards.some((card) => card.id === selectedCardId));
   const project = board.projects.find((item) => item.id === filters.projectId);
 
@@ -108,7 +95,7 @@ export function BoardApp({
           {view === "digest" ? <DigestView /> : null}
           {view === "analytics" ? <OperationalAnalytics /> : null}
         </div>
-        <CardModal inline={inlinePanel} />
+        <CardModal />
       </div>
 
       <CreateCardModal />

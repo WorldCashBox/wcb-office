@@ -125,7 +125,7 @@ test("header sections and task layouts navigate independently", async ({ page })
   await expect(page).toHaveURL(/projectFilter=pilot/);
 });
 
-test("project, checklist search and selected task survive switching views", async ({ page }) => {
+test("closing task details preserves search and the selected project across views", async ({ page }) => {
   await stubServices(page);
   await page.goto("/tasks");
   await toggleFilters(page);
@@ -142,11 +142,21 @@ test("project, checklist search and selected task survive switching views", asyn
   const taskButton = list.getByRole("button", { name: new RegExp(firstTitle) });
   await expect(taskButton).toBeVisible();
   await taskButton.press("Enter");
-  const details = page.getByRole("region", { name: "Детали задачи" });
+  const details = page.getByRole("dialog", { name: "Детали задачи" });
   await expect(details.getByRole("textbox", { name: "Название задачи" })).toHaveValue(firstTitle);
   await expect(details).toBeFocused();
+  const panelAlignment = await details.evaluate((panel) => {
+    const bounds = panel.getBoundingClientRect();
+    const backdrop = panel.parentElement!.getBoundingClientRect();
+    return Math.abs(bounds.left + bounds.width / 2 - backdrop.left - backdrop.width / 2);
+  });
+  const description = await details.getByRole("region", { name: "Описание" }).boundingBox();
+  const properties = await details.getByRole("region", { name: "Основное" }).boundingBox();
+  expect(panelAlignment).toBeLessThan(2);
+  expect(properties!.x).toBeGreaterThan(description!.x + description!.width);
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
   await page.getByRole("tab", { name: "Доска" }).click();
-  await expect(details).toBeVisible();
   await expect(search).toHaveValue("Серийный номер");
   const table = page.getByRole("tabpanel", { name: "Доска" });
   await expect(table.getByText(firstTitle)).toBeVisible();
@@ -154,15 +164,13 @@ test("project, checklist search and selected task survive switching views", asyn
 
   await page.goBack();
   await expect(taskButton).toBeVisible();
-  await details.getByRole("button", { name: "Закрыть", exact: true }).press("Escape");
-  await expect(details).toHaveCount(0);
   await expect(page).not.toHaveURL(/card=/);
 });
 
 test("failed save keeps the edit, retries and survives reloading the direct link", async ({ page }) => {
   const { patches } = await stubServices(page, { failFirstSave: true });
   await page.goto("/tasks?view=list&card=primary");
-  const panel = page.getByRole("region", { name: "Детали задачи" });
+  const panel = page.getByRole("dialog", { name: "Детали задачи" });
   const title = panel.getByRole("textbox", { name: "Название задачи" });
   await expect(title).toHaveValue(firstTitle);
   await title.fill("Проверить подключение терминала");
@@ -231,6 +239,18 @@ test("phone opens details as a dialog and keyboard returns to the selected row",
   const dialog = page.getByRole("dialog", { name: "Детали задачи" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
+  const sheet = await dialog.evaluate((panel) => {
+    const bounds = panel.getBoundingClientRect();
+    const backdrop = panel.parentElement!.getBoundingClientRect();
+    return {
+      widthGap: Math.abs(bounds.width - backdrop.width),
+      topGap: bounds.top - backdrop.top,
+      bottomGap: Math.abs(bounds.bottom - backdrop.bottom),
+    };
+  });
+  expect(sheet.widthGap).toBeLessThan(2);
+  expect(sheet.topGap).toBeGreaterThan(0);
+  expect(sheet.bottomGap).toBeLessThan(2);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(row).toBeFocused();
@@ -286,21 +306,29 @@ test("moving planned work changes the calendar without changing the task deadlin
   await page.clock.setFixedTime(new Date(2026, 10, 18, 12));
   const { patches } = await stubServices(page, { scheduledTasks: true });
   await page.goto("/tasks?view=calendar&card=primary");
-  const editor = page.getByRole("form", { name: "Рабочий блок" });
+  const details = page.getByRole("dialog", { name: "Детали задачи" });
+  const editor = details.getByRole("form", { name: "Рабочий блок" });
+  const close = details.getByRole("button", { name: "Закрыть", exact: true });
   await expect(editor).toBeHidden();
   await page.getByRole("button", { name: "Запланировать время", exact: true }).click();
   await editor.getByLabel("Начало").fill("2026-11-19T10:00");
   await editor.getByLabel("Конец").fill("2026-11-19T11:00");
   await editor.getByRole("button", { name: "Сохранить время" }).click();
-  await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
+  await expect(details.getByText("Сохранено", { exact: true })).toBeVisible();
+  await close.click();
   await page.getByRole("button", { name: "Неделя", exact: true }).click();
   const week = page.getByRole("region", { name: "Расписание на неделю" });
-  await expect(week.getByRole("button", { name: /10:00–11:00.*Проверить подключение кассы/ })).toBeVisible();
+  const workBlock = week.getByRole("button", { name: /10:00–11:00.*Проверить подключение кассы/ });
+  await expect(workBlock).toBeVisible();
   await expect(week.getByRole("button", { name: /Срок.*Проверить подключение кассы/ })).toBeVisible();
 
+  await workBlock.click();
+  await details.getByRole("button", { name: /^Рабочий блок:/ }).click();
   await editor.getByLabel("Начало").fill("2026-11-20T14:00");
   await editor.getByLabel("Конец").fill("2026-11-20T15:30");
   await editor.getByRole("button", { name: "Сохранить время" }).click();
+  await expect(details.getByText("Сохранено", { exact: true })).toBeVisible();
+  await close.click();
   await expect(week.getByRole("button", { name: /14:00–15:30.*Проверить подключение кассы/ })).toBeVisible();
   await expect(week.getByRole("button", { name: /10:00–11:00.*Проверить подключение кассы/ })).toHaveCount(0);
   expect(patches).toHaveLength(2);
