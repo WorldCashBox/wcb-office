@@ -13,6 +13,7 @@ import hmac
 import json
 import logging
 import time
+from contextlib import asynccontextmanager, nullcontext
 from typing import Any
 from urllib.parse import quote
 
@@ -24,6 +25,21 @@ log = logging.getLogger("office.notify")
 
 PRODUCER = "office"
 _pending: set[asyncio.Task] = set()
+_client: httpx.AsyncClient | None = None
+
+
+@asynccontextmanager
+async def lifespan():
+    global _client
+    async with httpx.AsyncClient(timeout=5) as client:
+        _client = client
+        try:
+            yield
+        finally:
+            try:
+                await asyncio.gather(*tuple(_pending), return_exceptions=True)
+            finally:
+                _client = None
 
 
 def configured() -> bool:
@@ -45,7 +61,9 @@ def _headers(method: str, path_qs: str, body: bytes) -> dict[str, str]:
 async def request(method: str, path: str, payload: dict | None = None) -> Any:
     """Signed call. Raises httpx.HTTPStatusError on non-2xx."""
     body = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else b""
-    async with httpx.AsyncClient(timeout=5) as client:
+    # Standalone callers can also run outside the API lifespan.
+    manager = nullcontext(_client) if _client is not None else httpx.AsyncClient(timeout=5)
+    async with manager as client:
         resp = await client.request(
             method,
             settings.notify_url.rstrip("/") + path,

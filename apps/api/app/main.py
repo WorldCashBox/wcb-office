@@ -56,18 +56,19 @@ async def lifespan(app: FastAPI):
         logging.getLogger("office.startup").exception("signup offering scrub failed")
     import asyncio
 
-    from app.services import notify_outbox
+    from app.services import maintenance_worker, notify_client, notify_outbox
 
-    outbox = asyncio.create_task(notify_outbox.run_forever())
-    from app.services import maintenance_worker
-    maintenance = asyncio.create_task(maintenance_worker.run_forever()) if settings.maintenance_worker_enabled else None
-    try:
-        yield
-    finally:
-        tasks = [outbox, *([maintenance] if maintenance else [])]
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+    async with notify_client.lifespan():
+        outbox = asyncio.create_task(notify_outbox.run_forever())
+        maintenance = asyncio.create_task(maintenance_worker.run_forever()) if settings.maintenance_worker_enabled else None
+        try:
+            yield
+        finally:
+            tasks = [outbox, *([maintenance] if maintenance else [])]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
 
 
 _docs = None if settings.is_production else "/docs"

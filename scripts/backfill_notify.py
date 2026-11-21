@@ -26,6 +26,7 @@ from app.models import Notification, User  # noqa: E402
 from app.services import notify_client  # noqa: E402
 
 
+@notify_client.lifespan()
 async def main() -> None:
     if not notify_client.configured():
         raise SystemExit("NOTIFY_URL / NOTIFY_PRODUCER_SECRET are not set")
