@@ -5,6 +5,7 @@ import type { BoardData, CardData } from "../../src/lib/tasks/types";
 const person = { id: "fixture-user", email: "test@example.invalid", name: "Анна", avatarColor: "#64748b" };
 const firstTitle = "Проверить подключение кассы";
 const otherTitle = "Обновить памятку для клиентов";
+const longDescription = Array.from({ length: 70 }, (_, n) => `Строка описания ${n + 1}`).join("\n");
 
 function task(overrides: Partial<CardData>): CardData {
   return {
@@ -18,7 +19,7 @@ function task(overrides: Partial<CardData>): CardData {
   };
 }
 
-async function stubServices(page: Page, options: { failFirstSave?: boolean; noModule?: boolean; scheduledTasks?: boolean; rejectFirstCreate?: boolean } = {}) {
+async function stubServices(page: Page, options: { failFirstSave?: boolean; noModule?: boolean; scheduledTasks?: boolean; rejectFirstCreate?: boolean; taskDescription?: string } = {}) {
   await page.context().addCookies([{ name: "wcb_access", value: "playwright-fixture", url: "http://127.0.0.1:3219/" }]);
   const board: BoardData = {
     id: "engineering", title: "Инженеры", users: [person],
@@ -26,7 +27,7 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
     customFields: [{ id: "test-field", boardId: "engineering", name: "Площадка", type: "text", options: [], order: 0, archived: false }],
     projects: [{ id: "pilot", boardId: "engineering", title: "Пилот касс", description: "Подключение первой точки", url: null, color: "#506680", order: 0, status: "active", taskCount: 1 }],
     columns: [
-      { id: "new", boardId: "engineering", title: "Новое", order: 0, color: null, cards: [task({})] },
+      { id: "new", boardId: "engineering", title: "Новое", order: 0, color: null, cards: [task({ description: options.taskDescription ?? null })] },
       { id: "doing", boardId: "engineering", title: "В процессе", order: 1, color: null, cards: [task({ id: "other", title: otherTitle, columnId: "doing", projectId: null, projectIds: [], assignees: [], subtasks: [] })] },
     ],
   };
@@ -41,6 +42,7 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
   }
   const posted: Array<{ title: string; projectIds: string[]; columnId: string }> = [];
   const patches: Array<Partial<CardData>> = [];
+  let activityAvailable = false;
 
   await page.route("**/api/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -64,7 +66,26 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
       return route.fulfill({ json: { canSwitch: false, canSeeDigest: false, current: "engineering", departments: [], submitTo: [] } });
     }
     if (path === "users/sync") return route.fulfill({ json: { users: [person] } });
-    if (path.endsWith("/comments")) return route.fulfill({ json: [] });
+    if (path === "activity" && new URL(route.request().url()).searchParams.get("cardId") === "primary") {
+      if (!activityAvailable) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({
+        json: [{
+          id: "event-1", cardId: "primary", boardId: board.id, actorId: person.id,
+          actorName: person.name, message: "Анна обновила срок", action: "card_updated",
+          meta: null, createdAt: 1795000000,
+        }],
+      });
+    }
+    if (path.endsWith("/comments")) {
+      if (method !== "POST") return route.fulfill({ json: [] });
+      return route.fulfill({
+        status: 201,
+        json: {
+          id: "comment-1", cardId: "primary", authorId: person.id, authorName: person.name,
+          body: route.request().postDataJSON().body, createdAt: 1795000000,
+        },
+      });
+    }
     if (path === "cards/reorder") return route.fulfill({ json: { ok: true } });
     if (path === "cards" && method === "POST") {
       const input = route.request().postDataJSON() as (typeof posted)[number];
@@ -88,7 +109,7 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
     }
     return route.fulfill({ status: 404, json: { error: "Unknown fixture route" } });
   });
-  return { posted, patches };
+  return { posted, patches, allowActivity: () => { activityAvailable = true; } };
 }
 
 function toggleFilters(page: Page) {
@@ -126,7 +147,8 @@ test("header sections and task layouts navigate independently", async ({ page })
 });
 
 test("closing task details preserves search and the selected project across views", async ({ page }) => {
-  await stubServices(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { allowActivity } = await stubServices(page, { taskDescription: longDescription });
   await page.goto("/tasks");
   await toggleFilters(page);
   await page.getByRole("button", { name: "Проект", exact: true }).click();
@@ -145,15 +167,40 @@ test("closing task details preserves search and the selected project across view
   const details = page.getByRole("dialog", { name: "Детали задачи" });
   await expect(details.getByRole("textbox", { name: "Название задачи" })).toHaveValue(firstTitle);
   await expect(details).toBeFocused();
-  const panelAlignment = await details.evaluate((panel) => {
+  const rightGap = await details.evaluate((panel) => {
     const bounds = panel.getBoundingClientRect();
     const backdrop = panel.parentElement!.getBoundingClientRect();
-    return Math.abs(bounds.left + bounds.width / 2 - backdrop.left - backdrop.width / 2);
+    return Math.abs(bounds.right - backdrop.right);
   });
-  const description = await details.getByRole("region", { name: "Описание" }).boundingBox();
-  const properties = await details.getByRole("region", { name: "Основное" }).boundingBox();
-  expect(panelAlignment).toBeLessThan(2);
-  expect(properties!.x).toBeGreaterThan(description!.x + description!.width);
+  expect(rightGap).toBeLessThan(2);
+  const description = details.getByRole("tabpanel", { name: "Описание" });
+  await expect(description).toContainText("Строка описания 70");
+  await expect.poll(() => description.evaluate((pane) => pane.scrollHeight - pane.clientHeight)).toBeGreaterThan(100);
+  await description.getByRole("button", { name: "Изменить" }).click();
+  await expect(description.getByRole("textbox", { name: "Описание" })).toBeFocused();
+  await description.getByRole("textbox", { name: "Описание" }).fill(longDescription + "\nПроверить итог");
+  await description.getByRole("button", { name: "Готово" }).click();
+  await expect(description).toContainText("Проверить итог");
+  const descriptionTab = details.getByRole("tab", { name: "Описание" });
+  await descriptionTab.press("ArrowRight");
+  const properties = details.getByRole("tabpanel", { name: "Свойства" });
+  await expect(properties.getByRole("button", { name: "Стадия" })).toBeVisible();
+  await expect(properties.getByText("Проекты")).toBeVisible();
+  await details.getByRole("tab", { name: /^Чек-лист/ }).click();
+  await expect(details.getByLabel("Новый пункт чек-листа")).toBeInViewport();
+  await details.getByRole("tab", { name: "Комментарии" }).click();
+  const comment = details.getByRole("textbox", { name: "Комментарий", exact: true });
+  await expect(comment).toBeInViewport();
+  await comment.fill("Проверка комментария");
+  await details.getByRole("tab", { name: "Лента" }).click();
+  await expect(details.getByRole("alert")).toHaveText("Не удалось загрузить ленту");
+  allowActivity();
+  await details.getByRole("button", { name: "Повторить" }).click();
+  await expect(details.getByText("Анна обновила срок")).toBeVisible();
+  await details.getByRole("tab", { name: "Комментарии" }).click();
+  await expect(comment).toHaveValue("Проверка комментария");
+  await details.getByRole("button", { name: "Отправить", exact: true }).click();
+  await expect(details.getByText("Проверка комментария", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);
   await page.getByRole("tab", { name: "Доска" }).click();
@@ -227,6 +274,7 @@ test("legacy list preferences open the table and preserve project filters", asyn
 
 test("phone opens details as a dialog and keyboard returns to the selected row", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await stubServices(page);
   await page.goto("/tasks?view=list");
   const scope = page.getByRole("button", { name: "Выборка задач" });
@@ -249,7 +297,7 @@ test("phone opens details as a dialog and keyboard returns to the selected row",
     };
   });
   expect(sheet.widthGap).toBeLessThan(2);
-  expect(sheet.topGap).toBeGreaterThan(0);
+  expect(Math.abs(sheet.topGap)).toBeLessThan(2);
   expect(sheet.bottomGap).toBeLessThan(2);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -309,6 +357,8 @@ test("moving planned work changes the calendar without changing the task deadlin
   const details = page.getByRole("dialog", { name: "Детали задачи" });
   const editor = details.getByRole("form", { name: "Рабочий блок" });
   const close = details.getByRole("button", { name: "Закрыть", exact: true });
+  const properties = details.getByRole("tab", { name: "Свойства" });
+  await properties.click();
   await expect(editor).toBeHidden();
   await page.getByRole("button", { name: "Запланировать время", exact: true }).click();
   await editor.getByLabel("Начало").fill("2026-11-19T10:00");
@@ -323,6 +373,7 @@ test("moving planned work changes the calendar without changing the task deadlin
   await expect(week.getByRole("button", { name: /Срок.*Проверить подключение кассы/ })).toBeVisible();
 
   await workBlock.click();
+  await properties.click();
   await details.getByRole("button", { name: /^Рабочий блок:/ }).click();
   await editor.getByLabel("Начало").fill("2026-11-20T14:00");
   await editor.getByLabel("Конец").fill("2026-11-20T15:30");

@@ -20,15 +20,12 @@ export function CardComments({
   const [body, setBody] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState(false);
 
   const load = useCallback(async () => {
     const cached = commentsCache.get(cardId);
-    if (cached) {
-      setComments(cached);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+    if (cached) setComments(cached);
+    setLoading(true);
     try {
       const res = await tasksFetch(`cards/${cardId}/comments`);
       if (res.ok) {
@@ -36,6 +33,8 @@ export function CardComments({
         commentsCache.set(cardId, data);
         setComments(data);
       }
+    } catch {
+      // Keep the cached comments available during a temporary network failure.
     } finally {
       setLoading(false);
     }
@@ -47,23 +46,25 @@ export function CardComments({
 
   async function submit() {
     const trimmed = body.trim();
-    if (!trimmed || sending) return;
+    if (!trimmed || sending || loading) return;
     setSending(true);
+    setSendError(false);
     try {
       const res = await tasksFetch(`cards/${cardId}/comments`, {
         method: "POST",
         body: JSON.stringify({ body: trimmed }),
       });
-      if (res.ok) {
-        const created = (await res.json()) as CommentData;
-        setComments((prev) => {
-          const next = [...prev, created];
-          commentsCache.set(cardId, next);
-          return next;
-        });
-        setBody("");
-        onCommentAdded?.();
-      }
+      if (!res.ok) throw new Error("Comment request failed");
+      const created = (await res.json()) as CommentData;
+      setComments((prev) => {
+        const next = [...prev, created];
+        commentsCache.set(cardId, next);
+        return next;
+      });
+      setBody("");
+      onCommentAdded?.();
+    } catch {
+      setSendError(true);
     } finally {
       setSending(false);
     }
@@ -71,7 +72,31 @@ export function CardComments({
 
   return (
     <section className="board-comments">
-      <h3 className="board-modal__section-title">Комментарии</h3>
+      <div className="board-comments__compose">
+        <textarea
+          className="input"
+          rows={2}
+          aria-label="Комментарий"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder="Написать комментарий…"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={sending || loading || !body.trim()}
+          onClick={() => void submit()}
+        >
+          Отправить
+        </button>
+      </div>
+      {sendError ? <p className="error" role="alert">Не удалось отправить комментарий</p> : null}
       {loading && comments.length === 0 ? (
         <p className="muted">Загрузка…</p>
       ) : comments.length === 0 ? (
@@ -100,29 +125,6 @@ export function CardComments({
           })}
         </ul>
       )}
-      <div className="board-comments__compose">
-        <textarea
-          className="input"
-          rows={3}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="Написать комментарий…"
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={sending || !body.trim()}
-          onClick={() => void submit()}
-        >
-          Отправить
-        </button>
-      </div>
     </section>
   );
 }

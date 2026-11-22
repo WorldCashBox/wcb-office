@@ -3,11 +3,12 @@
 import Link from "next/link";
 
 import { describeEstimate, formatEstimate, parseEstimate } from "@/lib/tasks/estimate";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { ChecklistEditor } from "./ChecklistEditor";
 import checklistStyles from "./ChecklistEditor.module.css";
 import workspaceStyles from "./TaskWorkspace.module.css";
+import { CardActivity } from "./CardActivity";
 import { CardComments } from "./CardComments";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
@@ -40,12 +41,21 @@ import {
 } from "@/lib/tasks/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
+const CARD_TABS = [
+  ["description", "Описание"],
+  ["properties", "Свойства"],
+  ["checklist", "Чек-лист"],
+  ["comments", "Комментарии"],
+  ["activity", "Лента"],
+] as const;
+type CardTab = (typeof CARD_TABS)[number][0];
+
 function formatCreated(unixSec: number): string {
   return new Date(unixSec * 1000).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
 }
 
 const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([tabindex="-1"]):not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function CardModal() {
   const {
@@ -83,6 +93,9 @@ export function CardModal() {
   const [fileDrag, setFileDrag] = useState(false);
   const fileDragDepth = useRef(0);
   const [desc, setDesc] = useState("");
+  const [editingDescription, setEditingDescription] = useState(false);
+  const [tab, setTab] = useState<CardTab>("description");
+  const tabPrefix = useId();
   const [priority, setPriority] = useState<Priority>(PRIORITY_DEFAULT);
   const [dueDate, setDueDate] = useState("");
   const [estimateText, setEstimateText] = useState("");
@@ -161,6 +174,8 @@ export function CardModal() {
     setAssigneeError("");
     setSaveState("idle");
     setConfirmDelete(false);
+    setEditingDescription(false);
+    setTab("description");
   }, [found?.card.id]);
 
   useEffect(() => {
@@ -467,426 +482,500 @@ export function CardModal() {
           </div>
         ) : null}
 
-        <div className={`board-modal__body ${workspaceStyles.cardBody}`}>
-          {card.foreign ? (
-            <p className="board-muted">
-              Задачу ведёт «{card.foreign.departmentTitle}», сейчас: {card.foreign.statusTitle}. Здесь можно следить за ходом и писать в обсуждении.
+        <div className={workspaceStyles.cardTabs} role="tablist" aria-label="Разделы задачи">
+          {CARD_TABS.map(([id, label], index) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={tabPrefix + "-tab-" + id}
+              aria-controls={tabPrefix + "-panel-" + id}
+              aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => setTab(id)}
+              onKeyDown={(event) => {
+                const last = CARD_TABS.length - 1;
+                const tabsByKey: Partial<Record<string, number>> = {
+                  ArrowLeft: index === 0 ? last : index - 1,
+                  ArrowRight: index === last ? 0 : index + 1,
+                  Home: 0,
+                  End: last,
+                };
+                const target = tabsByKey[event.key];
+                if (target === undefined) return;
+                event.preventDefault();
+                const [next] = CARD_TABS[target]!;
+                setTab(next);
+                document.getElementById(tabPrefix + "-tab-" + next)?.focus();
+              }}
+            >
+              {label}
+              {id === "checklist" && card.subtasks.length > 0 ? (
+                <span className={workspaceStyles.tabCount}>{doneCount}/{card.subtasks.length}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+
+        {card.foreign ? (
+          <p className={workspaceStyles.foreignNotice}>
+            Задачу ведёт «{card.foreign.departmentTitle}», сейчас: {card.foreign.statusTitle}. Здесь можно следить за ходом и писать в обсуждении.
+          </p>
+        ) : null}
+        <section
+          className={workspaceStyles.cardPane}
+          role="tabpanel"
+          id={tabPrefix + "-panel-description"}
+          aria-labelledby={tabPrefix + "-tab-description"}
+          hidden={tab !== "description"}
+          tabIndex={0}
+        >
+          <div className={workspaceStyles.descriptionHeader}>
+            <h3 className="cm-title">Описание</h3>
+            {!card.foreign ? (
+              <button type="button" className="btn-ghost" onClick={() => setEditingDescription(!editingDescription)}>
+                {editingDescription ? "Готово" : "Изменить"}
+              </button>
+            ) : null}
+          </div>
+          {editingDescription ? (
+            <VoiceTextarea
+              className={`input ${workspaceStyles.cardDescription}`}
+              rows={5}
+              aria-label="Описание"
+              autoFocus
+              value={desc}
+              onChange={setDesc}
+              onBlur={() => {
+                const next = desc.trim() || null;
+                if (next !== (card.description ?? null)) void persist({ description: next });
+              }}
+              placeholder={isMeeting ? "Тема, ссылка на созвон, заметки" : "Что нужно сделать и что известно"}
+            />
+          ) : (
+            <p className={desc.trim() ? workspaceStyles.descriptionText : "muted"}>
+              {desc.trim() ? desc : "Описания пока нет"}
             </p>
+          )}
+          {!card.foreign || card.attachments.length ? (
+            <section className={workspaceStyles.cardFiles}>
+              <div className="board-field">
+                <h3 className="cm-title">Файлы</h3>
+                <ul className="board-files">
+                  {card.attachments.map((a) => (
+                    <li key={a.id}>
+                      <a href={`/api/tasks/attachments/${a.id}`} target="_blank" rel="noreferrer">
+                        {a.originalName}
+                      </a>
+                      {!card.foreign ? <button
+                        type="button"
+                        className="board-icon-btn"
+                        aria-label={`Удалить файл «${a.originalName}»`}
+                        onClick={() => void deleteAttachment(a.id)}
+                      >
+                        ×
+                      </button> : null}
+                    </li>
+                  ))}
+                </ul>
+                {!card.foreign ? <label className="board-file-input">
+                  <span className="btn-ghost">Прикрепить файл</span>
+                  <input
+                    type="file"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void uploadAttachment(card.id, file);
+                      e.target.value = "";
+                    }}
+                  />
+                </label> : null}
+              </div>
+            </section>
           ) : null}
-          <div
-            className={workspaceStyles.cardDetails}
-            {...(card.foreign ? ({ inert: "" } as Record<string, unknown>) : {})}
-          >
-            <div className={workspaceStyles.cardColumn}>
-              <section className="cm-card" aria-label="Описание">
-                <h3 className="cm-title">Описание</h3>
-                <VoiceTextarea
-                  className={`input ${workspaceStyles.cardDescription}`}
-                  rows={5}
-                  aria-label="Описание"
-                  value={desc}
-                  onChange={setDesc}
-                  onBlur={() => {
-                    const next = desc.trim() || null;
-                    if (next !== (card.description ?? null)) void persist({ description: next });
-                  }}
-                  placeholder={isMeeting ? "Тема, ссылка на созвон, заметки" : "Что нужно сделать и что известно"}
-                />
-              </section>
+        </section>
+        <section
+          className={workspaceStyles.cardPane}
+          role="tabpanel"
+          id={tabPrefix + "-panel-properties"}
+          aria-labelledby={tabPrefix + "-tab-properties"}
+          hidden={tab !== "properties"}
+          tabIndex={0}
+          {...(card.foreign ? ({ inert: "" } as Record<string, unknown>) : {})}
+        >
+          <section className={workspaceStyles.cardProperties} aria-label="Основное">
+            <div className="cm-row">
+              <span className="cm-row__label">Статус</span>
+              <div className="cm-row__value">
+                {isMeeting ? (
+                  <Select
+                    aria-label="Статус встречи"
+                    value={meetingStatus}
+                    onChange={(v) => {
+                      const s = v as MeetingStatus;
+                      setMeetingStatus(s);
+                      void persist({ meetingStatus: s });
+                    }}
+                    options={(Object.keys(MEETING_STATUS_LABEL) as MeetingStatus[]).map((s) => ({
+                      value: s,
+                      label: MEETING_STATUS_LABEL[s],
+                    }))}
+                  />
+                ) : (
+                  <Select
+                    aria-label="Стадия"
+                    value={column.id}
+                    onChange={(v) => {
+                      if (v === column.id) return;
+                      const target = board.columns.find((c) => c.id === v);
+                      void moveCard(card.id, v, target?.cards.length ?? 0);
+                    }}
+                    options={boardColumns.map((c) => ({ value: c.id, label: c.title }))}
+                  />
+                )}
+              </div>
+            </div>
 
-              <section className={`cm-card ${checklistStyles.section}`} aria-label="Чек-лист">
-                <div className="cm-check-head">
-                  <h3 className="cm-title">Чек-лист</h3>
-                  {card.subtasks.length ? (
-                    <span className="cm-check-count">{doneCount} из {card.subtasks.length}</span>
-                  ) : null}
-
+            {clientOptions ? (
+              <div className="cm-row">
+                <span className="cm-row__label">Клиент из базы</span>
+                <div className="cm-row__value">
+                  <ClientSelect
+                    options={clientOptions}
+                    value={card.clientId ?? null}
+                    onChange={(id) => void persist({ clientId: id })}
+                  />
                 </div>
-                <p className={checklistStyles.hint}>Отмечайте выполненное. Текст можно изменить в поле, Enter сохраняет правку.</p>
-                <ChecklistTemplates titles={card.subtasks.map((s) => s.title)} disabled={checklistBusy}
-                  onApply={async (titles) => {
-                    setChecklistBusy(true);
-                    try { return await addChecklist(card.id, titles); } finally { setChecklistBusy(false); }
-                  }} />
-                {card.subtasks.length ? (
-                  <div className="cm-progress" role="progressbar" aria-valuemin={0} aria-valuemax={card.subtasks.length} aria-valuenow={doneCount} aria-label="Выполнено пунктов">
-                    <span style={{ width: `${(doneCount / card.subtasks.length) * 100}%` }} />
-                  </div>
-                ) : null}
-                <ChecklistEditor items={card.subtasks} disabled={checklistBusy}
-                  onRename={(id, title) => updateSubtask(id, { title })}
-                  onToggle={(id, done) => updateSubtask(id, { done })}
-                  onDelete={deleteSubtask}
-                  onMove={async (id, offset) => {
-                    const ids = card.subtasks.map((s) => s.id);
-                    const index = ids.indexOf(id);
-                    const next = index + offset;
-                    if (index < 0 || next < 0 || next >= ids.length) return false;
-                    [ids[index], ids[next]] = [ids[next]!, ids[index]!];
-                    return reorderChecklist(card.id, ids);
-                  }} />
-                <div className="board-inline-actions">
+              </div>
+            ) : null}
+
+            {clientField ? (
+              <div className="cm-row">
+                <span className="cm-row__label">{clientField.name}</span>
+                <div className="cm-row__value">
                   <input
                     className="input"
-                    value={subtaskInput}
-                    onChange={(e) => setSubtaskInput(e.target.value)}
-                    placeholder="Новый пункт"
-                    aria-label="Новый пункт чек-листа"
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter") return;
-                      e.preventDefault();
-                      const t = subtaskInput.trim();
-                      if (!t) return;
-                      void addSubtask(card.id, t).then(() => setSubtaskInput(""));
-                    }}
+                    list="cm-clients"
+                    value={customFieldValues[clientField.id] ?? ""}
+                    placeholder="Не указан"
+                    aria-label={clientField.name}
+                    onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [clientField.id]: e.target.value }))}
+                    onBlur={(e) => commitField(clientField.id, e.target.value.trim())}
+                    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                   />
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      const t = subtaskInput.trim();
-                      if (!t) return;
-                      void addSubtask(card.id, t).then(() => setSubtaskInput(""));
-                    }}
-                  >
-                    Добавить
-                  </button>
+                  <datalist id="cm-clients">{knownValues(clientField.id).map((v) => <option key={v} value={v} />)}</datalist>
                 </div>
-              </section>
+              </div>
+            ) : null}
 
-              {card.kind === "task" && !card.foreign && card.workBlock !== undefined ? (
-                <WorkBlockEditor key={card.id} block={card.workBlock} saving={saveState === "saving"} onSave={(workBlock) => void persist({ workBlock })} />
-              ) : null}
-            </div>
-            <div className={workspaceStyles.cardColumn}>
-              <section className="cm-card cm-props" aria-label="Основное">
-                <div className="cm-row">
-                  <span className="cm-row__label">Статус</span>
-                  <div className="cm-row__value">
-                    {isMeeting ? (
-                      <Select
-                        aria-label="Статус встречи"
-                        value={meetingStatus}
-                        onChange={(v) => {
-                          const s = v as MeetingStatus;
-                          setMeetingStatus(s);
-                          void persist({ meetingStatus: s });
-                        }}
-                        options={(Object.keys(MEETING_STATUS_LABEL) as MeetingStatus[]).map((s) => ({
-                          value: s,
-                          label: MEETING_STATUS_LABEL[s],
-                        }))}
-                      />
-                    ) : (
-                      <Select
-                        aria-label="Стадия"
-                        value={column.id}
-                        onChange={(v) => {
-                          if (v === column.id) return;
-                          const target = board.columns.find((c) => c.id === v);
-                          void moveCard(card.id, v, target?.cards.length ?? 0);
-                        }}
-                        options={boardColumns.map((c) => ({ value: c.id, label: c.title }))}
-                      />
-                    )}
-                  </div>
+            {objectField ? (
+              <div className="cm-row">
+                <span className="cm-row__label">{objectField.name}</span>
+                <div className="cm-row__value">
+                  <input
+                    className="input"
+                    list="cm-objects"
+                    value={customFieldValues[objectField.id] ?? ""}
+                    placeholder="Не указан"
+                    aria-label={objectField.name}
+                    onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [objectField.id]: e.target.value }))}
+                    onBlur={(e) => commitField(objectField.id, e.target.value.trim())}
+                    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                  />
+                  <datalist id="cm-objects">{knownValues(objectField.id).map((v) => <option key={v} value={v} />)}</datalist>
                 </div>
+              </div>
+            ) : null}
 
-                {clientOptions ? (
-                  <div className="cm-row">
-                    <span className="cm-row__label">Клиент из базы</span>
-                    <div className="cm-row__value">
-                      <ClientSelect
-                        options={clientOptions}
-                        value={card.clientId ?? null}
-                        onChange={(id) => void persist({ clientId: id })}
-                      />
-                    </div>
-                  </div>
-                ) : null}
-
-                {clientField ? (
-                  <div className="cm-row">
-                    <span className="cm-row__label">{clientField.name}</span>
-                    <div className="cm-row__value">
-                      <input
-                        className="input"
-                        list="cm-clients"
-                        value={customFieldValues[clientField.id] ?? ""}
-                        placeholder="Не указан"
-                        aria-label={clientField.name}
-                        onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [clientField.id]: e.target.value }))}
-                        onBlur={(e) => commitField(clientField.id, e.target.value.trim())}
-                        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                      />
-                      <datalist id="cm-clients">{knownValues(clientField.id).map((v) => <option key={v} value={v} />)}</datalist>
-                    </div>
-                  </div>
-                ) : null}
-
-                {objectField ? (
-                  <div className="cm-row">
-                    <span className="cm-row__label">{objectField.name}</span>
-                    <div className="cm-row__value">
-                      <input
-                        className="input"
-                        list="cm-objects"
-                        value={customFieldValues[objectField.id] ?? ""}
-                        placeholder="Не указан"
-                        aria-label={objectField.name}
-                        onChange={(e) => setCustomFieldValues((prev) => ({ ...prev, [objectField.id]: e.target.value }))}
-                        onBlur={(e) => commitField(objectField.id, e.target.value.trim())}
-                        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                      />
-                      <datalist id="cm-objects">{knownValues(objectField.id).map((v) => <option key={v} value={v} />)}</datalist>
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="cm-row">
-                  <span className="cm-row__label">{isMeeting ? "Участники" : "Ответственные"}</span>
-                  <div className="cm-row__value">
-                    <div className="board-assignees">
-                      {card.assignees.map((a) => (
-                        <button
-                          key={a.id}
-                          type="button"
-                          className="board-assignee"
-                          onClick={() => void removeAssignee(card.id, a.id)}
-                          aria-label={`Снять ${a.name}`}
-                        >
-                          <span className="board-avatar" style={{ background: a.avatarColor }}>
-                            {initials(a.name)}
-                          </span>
-                          <span>{a.name}</span>
-                          <span aria-hidden="true">×</span>
-                        </button>
-                      ))}
-                      {canAddAssignee ? (
-                        <Select
-                          className="board-assignee-select"
-                          aria-label={isMeeting ? "Добавить участника" : "Добавить ответственного"}
-                          value=""
-                          placeholder={card.assignees.length ? "Добавить" : "Не назначен"}
-                          clearAfterSelect
-                          onChange={async (id) => {
-                            if (!id) return;
-                            const ok = await addAssignee(card.id, id);
-                            setAssigneeError(ok ? "" : "Не удалось добавить");
-                          }}
-                          options={availableAssignees.map((u) => ({ value: u.id, label: u.name }))}
-                        />
-                      ) : null}
-                    </div>
-                    {assigneeError ? <p className="error">{assigneeError}</p> : null}
-                  </div>
-                </div>
-
-                <div className="cm-row">
-                  <span className="cm-row__label">{isMeeting ? "Дата" : "Срок"}</span>
-                  <div className="cm-row__value">
-                    <input
-                      type="date"
-                      className="input"
-                      value={dueDate}
-                      onChange={(e) => {
-                        const next = e.target.value;
-                        setDueDate(next);
-                        if (isMeeting && next) void persist(meetingPatch(next, startTime, endTime));
-                        else void persist({ dueDate: next || null });
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {isMeeting ? (
-                  <div className="cm-row">
-                    <span className="cm-row__label">Время</span>
-                    <div className="cm-row__value cm-row__value--inline">
-                      <input type="time" className="input" aria-label="Начало" value={startTime} onChange={(e) => applyStart(e.target.value)} />
-                      <input type="time" className="input" aria-label="Конец" value={endTime} onChange={(e) => applyEnd(e.target.value)} />
-                      <input type="number" className="input" aria-label="Длительность, мин" min={15} step={15} value={durationMin} onChange={(e) => applyDuration(e.target.value)} />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="cm-row">
-                    <span className="cm-row__label">Приоритет</span>
-                    <div className="cm-row__value">
-                      <Select
-                        aria-label="Приоритет"
-                        value={String(priority)}
-                        onChange={(v) => {
-                          const p = Number(v) as Priority;
-                          setPriority(p);
-                          void persist({ priority: p });
-                        }}
-                        options={PRIORITY_LEVELS.map((p) => ({ value: String(p), label: PRIORITIES[p].label }))}
-                      />
-                    </div>
-                  </div>
-                )}
-              </section>
-
-              {!clientOptions && card.clientId ? (
-                <EngineerClientCard cardId={card.id} clientId={card.clientId} />
-              ) : null}
-
-              <details className="cm-more">
-                <summary>Дополнительно</summary>
-                <div className="cm-more__body">
-                  <label className="board-field">
-                    <span>Тип</span>
+            <div className="cm-row">
+              <span className="cm-row__label">{isMeeting ? "Участники" : "Ответственные"}</span>
+              <div className="cm-row__value">
+                <div className="board-assignees">
+                  {card.assignees.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className="board-assignee"
+                      onClick={() => void removeAssignee(card.id, a.id)}
+                      aria-label={`Снять ${a.name}`}
+                    >
+                      <span className="board-avatar" style={{ background: a.avatarColor }}>
+                        {initials(a.name)}
+                      </span>
+                      <span>{a.name}</span>
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  ))}
+                  {canAddAssignee ? (
                     <Select
-                      aria-label="Тип карточки"
-                      value={kind}
-                      onChange={(v) => {
-                        const next = v as CardKind;
-                        setKind(next);
-                        if (next === "meeting") {
-                          const due = dueDate || new Date().toISOString().slice(0, 10);
-                          if (!dueDate) setDueDate(due);
-                          void persist({ kind: "meeting", meetingStatus, ...meetingPatch(due, startTime, endTime) });
-                        } else {
-                          void persist({ kind: "task" });
-                        }
+                      className="board-assignee-select"
+                      aria-label={isMeeting ? "Добавить участника" : "Добавить ответственного"}
+                      value=""
+                      placeholder={card.assignees.length ? "Добавить" : "Не назначен"}
+                      clearAfterSelect
+                      onChange={async (id) => {
+                        if (!id) return;
+                        const ok = await addAssignee(card.id, id);
+                        setAssigneeError(ok ? "" : "Не удалось добавить");
                       }}
-                      options={[
-                        { value: "task", label: "Задача" },
-                        { value: "meeting", label: "Встреча" },
-                      ]}
+                      options={availableAssignees.map((u) => ({ value: u.id, label: u.name }))}
                     />
-                  </label>
-
-                  {!isMeeting && (
-                    <label className="board-field">
-                      <span>Оценка</span>
-                      <input
-                        className="input"
-                        value={estimateText}
-                        onChange={(e) => setEstimateText(e.target.value)}
-                        onBlur={saveEstimate}
-                        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                        placeholder="3д, 2ч 30м, 45м"
-                        aria-invalid={parseEstimate(estimateText) === undefined}
-                        autoComplete="off"
-                      />
-                      {(() => {
-                        const hint = describeEstimate(estimateText);
-                        return hint ? (
-                          <small className={hint.ok ? "board-muted" : "board-field__error"} role="status">
-                            {hint.text}
-                          </small>
-                        ) : null;
-                      })()}
-                    </label>
-                  )}
-
-                  {board.projects.length > 0 ? (
-                    <div className="board-field">
-                      <span>Проекты</span>
-                      <div className="board-projects">
-                        {projectIds.map((id) => {
-                          const p = board.projects.find((x) => x.id === id);
-                          if (!p) return null;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              className="board-project-tag"
-                              style={{ backgroundColor: `${p.color}22`, color: p.color }}
-                              onClick={() => {
-                                const next = projectIds.filter((pid) => pid !== p.id);
-                                setProjectIds(next);
-                                void persist({ projectIds: next });
-                              }}
-                              aria-label={`Убрать проект «${p.title}»`}
-                            >
-                              <span>
-                                {p.title}
-                                {isProjectArchived(p.status) ? " (архив)" : ""}
-                              </span>
-                              <span aria-hidden="true">×</span>
-                            </button>
-                          );
-                        })}
-                        {visibleProjects(board.projects).some((p) => !projectIds.includes(p.id)) ? (
-                          <Select
-                            className="board-assignee-select"
-                            aria-label="Добавить проект"
-                            value=""
-                            placeholder={projectIds.length === 0 ? "Выбрать проект" : "Добавить"}
-                            clearAfterSelect
-                            onChange={(id) => {
-                              if (!id) return;
-                              const next = [...projectIds, id];
-                              setProjectIds(next);
-                              void persist({ projectIds: next });
-                            }}
-                            options={visibleProjects(board.projects)
-                              .filter((p) => !projectIds.includes(p.id))
-                              .map((p) => ({ value: p.id, label: p.title, color: p.color }))}
-                          />
-                        ) : null}
-                      </div>
-                    </div>
                   ) : null}
-
-                  <CardMetadataFields
-                    tags={board.tags}
-                    fields={otherFields}
-                    tagIds={tagIds}
-                    values={customFieldValues}
-                    onTagsChange={(ids) => {
-                      setTagIds(ids);
-                      void persist({ tagIds: ids });
-                    }}
-                    onValueChange={(fieldId, value) =>
-                      setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))
-                    }
-                    onValueCommit={(fieldId, value) => commitField(fieldId, value)}
-                  />
-
-                  <div className="board-field">
-                    <span>Файлы</span>
-                    <ul className="board-files">
-                      {card.attachments.map((a) => (
-                        <li key={a.id}>
-                          <a href={`/api/tasks/attachments/${a.id}`} target="_blank" rel="noreferrer">
-                            {a.originalName}
-                          </a>
-                          <button
-                            type="button"
-                            className="board-icon-btn"
-                            aria-label={`Удалить файл «${a.originalName}»`}
-                            onClick={() => void deleteAttachment(a.id)}
-                          >
-                            ×
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    <label className="board-file-input">
-                      <span className="btn-ghost">Прикрепить файл</span>
-                      <input
-                        type="file"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) void uploadAttachment(card.id, file);
-                          e.target.value = "";
-                        }}
-                      />
-                    </label>
-                  </div>
                 </div>
-              </details>
+                {assigneeError ? <p className="error">{assigneeError}</p> : null}
+              </div>
             </div>
-          </div>
 
-          <section className="cm-card cm-comments" aria-label="Комментарии">
-            <h3 className="cm-title">Комментарии</h3>
-            <CardComments cardId={card.id} />
+            <div className="cm-row">
+              <span className="cm-row__label">{isMeeting ? "Дата" : "Срок"}</span>
+              <div className="cm-row__value">
+                <input
+                  type="date"
+                  className="input"
+                  value={dueDate}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setDueDate(next);
+                    if (isMeeting && next) void persist(meetingPatch(next, startTime, endTime));
+                    else void persist({ dueDate: next || null });
+                  }}
+                />
+              </div>
+            </div>
+
+            {isMeeting ? (
+              <div className="cm-row">
+                <span className="cm-row__label">Время</span>
+                <div className="cm-row__value cm-row__value--inline">
+                  <input type="time" className="input" aria-label="Начало" value={startTime} onChange={(e) => applyStart(e.target.value)} />
+                  <input type="time" className="input" aria-label="Конец" value={endTime} onChange={(e) => applyEnd(e.target.value)} />
+                  <input type="number" className="input" aria-label="Длительность, мин" min={15} step={15} value={durationMin} onChange={(e) => applyDuration(e.target.value)} />
+                </div>
+              </div>
+            ) : (
+              <div className="cm-row">
+                <span className="cm-row__label">Приоритет</span>
+                <div className="cm-row__value">
+                  <Select
+                    aria-label="Приоритет"
+                    value={String(priority)}
+                    onChange={(v) => {
+                      const p = Number(v) as Priority;
+                      setPriority(p);
+                      void persist({ priority: p });
+                    }}
+                    options={PRIORITY_LEVELS.map((p) => ({ value: String(p), label: PRIORITIES[p].label }))}
+                  />
+                </div>
+              </div>
+            )}
           </section>
-        </div>
+
+          {!clientOptions && card.clientId ? (
+            <EngineerClientCard cardId={card.id} clientId={card.clientId} />
+          ) : null}
+          {card.kind === "task" && !card.foreign && card.workBlock !== undefined ? (
+            <WorkBlockEditor key={card.id} block={card.workBlock} saving={saveState === "saving"} onSave={(workBlock) => void persist({ workBlock })} />
+          ) : null}
+          <div className={workspaceStyles.cardExtra}>
+            <label className="board-field">
+              <span>Тип</span>
+              <Select
+                aria-label="Тип карточки"
+                value={kind}
+                onChange={(v) => {
+                  const next = v as CardKind;
+                  setKind(next);
+                  if (next === "meeting") {
+                    const due = dueDate || new Date().toISOString().slice(0, 10);
+                    if (!dueDate) setDueDate(due);
+                    void persist({ kind: "meeting", meetingStatus, ...meetingPatch(due, startTime, endTime) });
+                  } else {
+                    void persist({ kind: "task" });
+                  }
+                }}
+                options={[
+                  { value: "task", label: "Задача" },
+                  { value: "meeting", label: "Встреча" },
+                ]}
+              />
+            </label>
+
+            {!isMeeting && (
+              <label className="board-field">
+                <span>Оценка</span>
+                <input
+                  className="input"
+                  value={estimateText}
+                  onChange={(e) => setEstimateText(e.target.value)}
+                  onBlur={saveEstimate}
+                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                  placeholder="3д, 2ч 30м, 45м"
+                  aria-invalid={parseEstimate(estimateText) === undefined}
+                  autoComplete="off"
+                />
+                {(() => {
+                  const hint = describeEstimate(estimateText);
+                  return hint ? (
+                    <small className={hint.ok ? "board-muted" : "board-field__error"} role="status">
+                      {hint.text}
+                    </small>
+                  ) : null;
+                })()}
+              </label>
+            )}
+
+            {board.projects.length > 0 ? (
+              <div className="board-field">
+                <span>Проекты</span>
+                <div className="board-projects">
+                  {projectIds.map((id) => {
+                    const p = board.projects.find((x) => x.id === id);
+                    if (!p) return null;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="board-project-tag"
+                        style={{ backgroundColor: `${p.color}22`, color: p.color }}
+                        onClick={() => {
+                          const next = projectIds.filter((pid) => pid !== p.id);
+                          setProjectIds(next);
+                          void persist({ projectIds: next });
+                        }}
+                        aria-label={`Убрать проект «${p.title}»`}
+                      >
+                        <span>
+                          {p.title}
+                          {isProjectArchived(p.status) ? " (архив)" : ""}
+                        </span>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    );
+                  })}
+                  {visibleProjects(board.projects).some((p) => !projectIds.includes(p.id)) ? (
+                    <Select
+                      className="board-assignee-select"
+                      aria-label="Добавить проект"
+                      value=""
+                      placeholder={projectIds.length === 0 ? "Выбрать проект" : "Добавить"}
+                      clearAfterSelect
+                      onChange={(id) => {
+                        if (!id) return;
+                        const next = [...projectIds, id];
+                        setProjectIds(next);
+                        void persist({ projectIds: next });
+                      }}
+                      options={visibleProjects(board.projects)
+                        .filter((p) => !projectIds.includes(p.id))
+                        .map((p) => ({ value: p.id, label: p.title, color: p.color }))}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            <CardMetadataFields
+              tags={board.tags}
+              fields={otherFields}
+              tagIds={tagIds}
+              values={customFieldValues}
+              onTagsChange={(ids) => {
+                setTagIds(ids);
+                void persist({ tagIds: ids });
+              }}
+              onValueChange={(fieldId, value) =>
+                setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))
+              }
+              onValueCommit={(fieldId, value) => commitField(fieldId, value)}
+            />
+          </div>
+        </section>
+        <section
+          className={workspaceStyles.cardPane}
+          role="tabpanel"
+          id={tabPrefix + "-panel-checklist"}
+          aria-labelledby={tabPrefix + "-tab-checklist"}
+          hidden={tab !== "checklist"}
+          tabIndex={0}
+          {...(card.foreign ? ({ inert: "" } as Record<string, unknown>) : {})}
+        >
+          <div className="cm-check-head">
+            <h3 className="cm-title">Чек-лист</h3>
+            {card.subtasks.length ? (
+              <span className="cm-check-count">{doneCount} из {card.subtasks.length}</span>
+            ) : null}
+
+          </div>
+          <ChecklistTemplates titles={card.subtasks.map((s) => s.title)} disabled={checklistBusy}
+            onApply={async (titles) => {
+              setChecklistBusy(true);
+              try { return await addChecklist(card.id, titles); } finally { setChecklistBusy(false); }
+            }} />
+          {card.subtasks.length ? (
+            <div className="cm-progress" role="progressbar" aria-valuemin={0} aria-valuemax={card.subtasks.length} aria-valuenow={doneCount} aria-label="Выполнено пунктов">
+              <span style={{ width: `${(doneCount / card.subtasks.length) * 100}%` }} />
+            </div>
+          ) : null}
+          <ChecklistEditor items={card.subtasks} disabled={checklistBusy}
+            onRename={(id, title) => updateSubtask(id, { title })}
+            onToggle={(id, done) => updateSubtask(id, { done })}
+            onDelete={deleteSubtask}
+            onMove={async (id, offset) => {
+              const ids = card.subtasks.map((s) => s.id);
+              const index = ids.indexOf(id);
+              const next = index + offset;
+              if (index < 0 || next < 0 || next >= ids.length) return false;
+              [ids[index], ids[next]] = [ids[next]!, ids[index]!];
+              return reorderChecklist(card.id, ids);
+            }} />
+          <div className="board-inline-actions">
+            <input
+              className="input"
+              value={subtaskInput}
+              onChange={(e) => setSubtaskInput(e.target.value)}
+              placeholder="Новый пункт"
+              aria-label="Новый пункт чек-листа"
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                const t = subtaskInput.trim();
+                if (!t) return;
+                void addSubtask(card.id, t).then(() => setSubtaskInput(""));
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                const t = subtaskInput.trim();
+                if (!t) return;
+                void addSubtask(card.id, t).then(() => setSubtaskInput(""));
+              }}
+            >
+              Добавить
+            </button>
+          </div>
+        </section>
+        <section
+          className={workspaceStyles.cardPane}
+          role="tabpanel"
+          id={tabPrefix + "-panel-comments"}
+          aria-labelledby={tabPrefix + "-tab-comments"}
+          hidden={tab !== "comments"}
+          tabIndex={0}
+        >
+          <CardComments key={card.id} cardId={card.id} />
+        </section>
+        <section
+          className={workspaceStyles.cardPane}
+          role="tabpanel"
+          id={tabPrefix + "-panel-activity"}
+          aria-labelledby={tabPrefix + "-tab-activity"}
+          hidden={tab !== "activity"}
+          tabIndex={0}
+        >
+          {tab === "activity" ? <CardActivity key={card.id} cardId={card.id} /> : null}
+        </section>
       </div>
     </div>
   );

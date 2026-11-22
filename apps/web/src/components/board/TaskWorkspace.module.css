@@ -133,79 +133,226 @@
 }
 
 .cardBackdrop:global(.board-modal-backdrop) {
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
+  align-items: stretch;
+  justify-content: flex-end;
+  background: rgb(0 0 0 / 20%);
+  padding: 0;
 }
 
 .cardBackdrop .cardPanel:global(.board-modal) {
-  width: min(60rem, 100%);
-  height: auto;
-  max-height: min(90dvh, 54rem);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 12px 28px rgb(0 0 0 / 20%);
+  width: min(40rem, 100%);
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: -6px 0 24px rgb(0 0 0 / 12%);
+  animation: cardEnter 220ms cubic-bezier(.23, 1, .32, 1) backwards;
+}
+
+@keyframes cardEnter {
+  from { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardBackdrop .cardPanel:global(.board-modal) { animation: none; }
 }
 
 .cardPanel :global(.cm-head) {
-  flex-wrap: wrap;
-  align-items: flex-start;
   flex-shrink: 0;
-  border-radius: var(--radius) var(--radius) 0 0;
+  padding: .875rem 1rem .625rem;
+  border-bottom: 0;
 }
 
+.cardBackdrop .cardPanel:focus-visible { outline: none; }
+
 .cardPanel :global(.board-modal__title) {
-  font-size: clamp(1.125rem, 2.4vw, 1.5rem);
+  font-size: 1.25rem;
+  max-height: 7lh;
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 
-.cardBackdrop .cardPanel .cardBody {
+.cardTabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: .25rem;
+  padding-inline: .75rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+
+.cardTabs button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  min-height: 2.5rem;
+  padding-inline: .5rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-secondary);
+  background: transparent;
+  font: inherit;
+  font-size: .875rem;
+  cursor: pointer;
+}
+
+.cardTabs button:hover { background: var(--nav-hover); }
+
+.cardTabs button[aria-selected="true"] {
+  border-bottom-color: var(--brand-600);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tabCount {
+  color: var(--ink-secondary);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cardPane:not([hidden]) {
+  flex: 1;
   min-height: 0;
-  padding: clamp(0.625rem, 2vw, 1.25rem);
-  gap: 1rem;
+  overflow-y: auto;
   overscroll-behavior: contain;
+  padding: .875rem 1rem max(1rem, env(safe-area-inset-bottom));
+  background: var(--page);
 }
 
-.cardDetails,
-.cardColumn {
-  display: grid;
-  align-content: start;
-  gap: 0.75rem;
-  min-width: 0;
+.foreignNotice {
+  flex-shrink: 0;
+  margin: .5rem 1rem;
+  color: var(--ink-secondary);
+  font-size: .875rem;
 }
 
-.cardColumn :global(.cm-row) {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.25rem;
+.descriptionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-bottom: .375rem;
 }
 
-.cardColumn :global(.cm-row__value--inline) > * {
-  min-width: 0;
+.descriptionHeader h3 { margin: 0; }
+
+.descriptionText {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
 }
 
-.cardDescription {
+.cardPanel .cardDescription {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  min-height: 4lh;
   field-sizing: content;
-  min-height: 5lh;
+  border-color: transparent;
+  background: transparent;
+  padding-inline-start: 0;
 }
 
-@media (min-width: 900px) {
-  .cardDetails {
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 0.52fr);
-  }
+.cardFiles,
+.cardExtra {
+  margin-top: 1rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--border);
 }
 
-@media (max-width: 720px) {
-  .cardBackdrop:global(.board-modal-backdrop) {
-    align-items: flex-end;
-    padding: 0;
+.cardPane .cardProperties :global(.cm-row),
+.cardExtra > :global(.board-field) {
+  display: grid;
+  grid-template-columns: minmax(6rem, 8rem) minmax(0, 1fr);
+  align-items: center;
+  gap: .375rem .75rem;
+  padding: .375rem 0;
+}
+
+.cardProperties :global(.cm-row__value--inline) > * { min-width: 0; }
+
+.cardExtra > label > small { grid-column: 2; }
+
+.cardPane :global(.ui-select__trigger),
+.cardPane :global(.board-inline-actions .btn),
+.cardPane :global(.board-comments__compose .btn) {
+  min-height: 2rem;
+  padding-block: .25rem;
+}
+
+.cardPane :global(.board-assignee-select .ui-select__trigger) { min-height: 2.35rem; }
+
+.cardProperties :global(.ui-select),
+.cardExtra :global(.ui-select) { width: fit-content; max-width: 100%; }
+
+.cardProperties :global(.input),
+.cardExtra :global(.input) {
+  min-height: 2.125rem;
+  max-width: 15rem;
+  padding-block: .25rem;
+}
+
+.cardProperties input[type="date"] { max-width: 11rem; }
+
+.cardPane :global(.board-comments__compose) {
+  margin: 0 0 1rem;
+  align-items: flex-end;
+}
+
+.cardPane :global(.board-comments__compose .btn) { width: auto; }
+.cardPane :global(.board-comments__compose textarea) { width: 100%; }
+
+.cardPane :global(.board-comments__list) { max-height: none; overflow: visible; }
+
+@media (max-width: 480px) {
+  .cardTabs {
+    flex-wrap: wrap;
+    gap: 0 .125rem;
+    padding-inline: .5rem;
   }
 
-  .cardBackdrop .cardPanel:global(.board-modal) {
-    max-height: 92dvh;
-    border-radius: var(--radius) var(--radius) 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
+  .cardTabs button { font-size: .8125rem; padding-inline: .375rem; }
+  .tabCount { display: none; }
+
+  .cardPane .cardProperties :global(.cm-row),
+  .cardExtra > :global(.board-field) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .25rem;
   }
+
+  .cardExtra > label > small { grid-column: auto; }
 }
+
+.activityList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.activityItem {
+  position: relative;
+  margin-inline-start: .25rem;
+  padding: 0 0 .875rem 1rem;
+  border-inline-start: 1px solid var(--border-strong);
+  overflow-wrap: anywhere;
+}
+
+.activityItem::before {
+  content: "";
+  position: absolute;
+  inset: .45rem auto auto -.24rem;
+  width: .42rem;
+  height: .42rem;
+  border-radius: 50%;
+  background: var(--ink-secondary);
+}
+
+.activityItem:last-child { border-color: transparent; padding-bottom: 0; }
+.activityItem p { margin: 0; }
+.activityItem time { color: var(--ink-secondary); font-size: .8rem; }
 
 .saveError {
   display: flex;
