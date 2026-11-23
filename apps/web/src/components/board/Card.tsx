@@ -10,18 +10,30 @@ import {
   cn,
   columnKind,
   formatDueDate,
+  formatMeetingRangeForCard,
   dueState,
   getCardProjectIds,
   initials,
 } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
 
-export function Card({ card, overlay = false }: { card: CardData; overlay?: boolean }) {
+export function Card({
+  card,
+  overlay = false,
+  staticView = false,
+  metaLabel,
+}: {
+  card: CardData;
+  overlay?: boolean;
+  /** Display with Kanban styling without allowing the card to move. */
+  staticView?: boolean;
+  metaLabel?: string;
+}) {
   const { board, selectCard, selectedCardId } = useBoard();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
     data: { type: "card", card },
-    disabled: overlay || !!card.foreign,
+    disabled: overlay || staticView || !!card.foreign,
   });
 
   const style = {
@@ -63,7 +75,7 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
       ref={setNodeRef}
       style={style}
       {...attributes}
-      {...(overlay ? {} : listeners)}
+      {...(overlay || staticView ? {} : listeners)}
       role="button"
       tabIndex={overlay ? -1 : 0}
       onClick={overlay ? undefined : openCard}
@@ -77,9 +89,10 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
               }
             }
       }
-      aria-label={`Задача «${card.title}»`}
+      aria-label={`${card.kind === "meeting" ? "Встреча" : "Задача"} «${card.title}»`}
       className={cn(
         "board-card",
+        staticView && "board-card--static",
         due === "overdue" && "is-overdue",
         isDragging && "is-dragging",
         selectedCardId === card.id && "is-selected",
@@ -141,6 +154,9 @@ export function Card({ card, overlay = false }: { card: CardData; overlay?: bool
             {dueLabel ? (
               <span className={cn("board-due", due && `is-${due}`)}>{due === "overdue" ? "Просрочено " : ""}{dueLabel}</span>
             ) : <span className="board-due">Без срока</span>}
+            {metaLabel || (card.kind === "meeting" ? formatMeetingRangeForCard(card) : null) ? (
+              <span className="board-muted">{metaLabel ?? formatMeetingRangeForCard(card)}</span>
+            ) : null}
             {card.estimateMin ? (
               <span className="board-muted" title="Оценка">
                 {formatEstimate(card.estimateMin)}

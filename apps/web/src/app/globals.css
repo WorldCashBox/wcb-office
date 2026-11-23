@@ -5526,6 +5526,13 @@ html[data-theme="dark"] .audit-pill--reveal {
   overflow: hidden;
 }
 
+.board-plan__actions {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  padding: 0 0.45rem 0.3rem;
+}
+
 .board-plan__scroll {
   flex: 1;
   min-height: 0;
@@ -5649,6 +5656,59 @@ html[data-theme="dark"] .audit-pill--reveal {
   font-size: 0.68rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.board-plan__metric {
+  display: inline-flex;
+  min-width: 2.25rem;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.08rem 0.22rem 0.08rem 0.08rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.board-plan__metric-icon {
+  display: inline-grid;
+  width: 1.3rem;
+  height: 1.3rem;
+  flex: 0 0 1.3rem;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 12%, var(--surface));
+}
+
+.board-plan__metric.is-total { color: var(--muted); }
+.board-plan__metric.is-doing { color: var(--brand-600); }
+.board-plan__metric.is-review { color: var(--warning, #a87300); }
+.board-plan__metric.is-overdue { color: var(--danger, #b42318); }
+.board-plan__metric.is-no-due { color: var(--muted); }
+
+.board-plan__metric:hover,
+.board-plan__metric.is-active {
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  background: color-mix(in srgb, currentColor 8%, var(--surface));
+}
+
+.board-plan__metric:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+}
+
+.board-plan__next-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.15rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .board-plan__load-stats .is-overdue {
@@ -6675,6 +6735,11 @@ html[data-theme="dark"] .audit-pill--reveal {
   cursor: grab;
   touch-action: none;
   transition: border-color 0.15s var(--ease-color), background 0.15s var(--ease-color);
+}
+
+.board-card--static {
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
 .board-card:hover {

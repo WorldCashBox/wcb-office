@@ -1,380 +1,246 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState } from "react";
+import { DndContext } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import type { Assignee, CardData } from "@/lib/tasks/types";
 import {
   cn,
-  formatMeetingRangeForCard,
-  initials,
-  isBackgroundTask,
-  isMeetingInPlan,
-  planStage,
-  sortCardsByPriority,
-  sortMeetingsByTime,
-  toIsoDate,
-  type PlanHorizon,
   columnKind,
+  initials,
   isMeetingsColumnTitle,
+  meetingLocalDate,
+  sortCardsByPriority,
+  toIsoDate,
 } from "@/lib/tasks/utils";
 import { useBoard } from "./BoardProvider";
-import { PlanTaskRow } from "./PlanTaskRow";
+import { Card } from "./Card";
 
-type PlanRow = CardData & {
-  columnTitle: string;
-};
-
-type BackgroundRow = CardData & {
-  columnTitle: string;
-};
-
-type MeetingRow = CardData & {
+type PlanEntry = {
+  card: CardData;
   columnTitle: string;
 };
 
 type PlanColumn = {
   user: Assignee | null;
-  rows: PlanRow[];
+  entries: PlanEntry[];
 };
 
 type LoadMetric = "total" | "doing" | "review" | "overdue" | "noDue";
-type AssigneeLoad = Record<LoadMetric, number> & { nextDue: string | null; tasks: PlanRow[] };
+type LoadCounts = Record<LoadMetric, number> & { nextDue: string | null };
+
+function MetricGlyph({ metric }: { metric: LoadMetric | "nextDue" }) {
+  const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
+      {metric === "total" ? <><circle cx="12" cy="12" r="8.5" {...common} /><path d="M8.5 12h7M12 8.5v7" {...common} /></> : null}
+      {metric === "doing" ? <><circle cx="12" cy="12" r="8.5" {...common} /><path d="m10 8.5 5.5 3.5-5.5 3.5z" {...common} /></> : null}
+      {metric === "review" ? <><path d="M2.8 12s3.2-6 9.2-6 9.2 6 9.2 6-3.2 6-9.2 6-9.2-6-9.2-6Z" {...common} /><circle cx="12" cy="12" r="2.5" {...common} /></> : null}
+      {metric === "overdue" ? <><path d="M12 3.5 21 20H3z" {...common} /><path d="M12 9v4.5M12 17h.01" {...common} /></> : null}
+      {metric === "noDue" ? <><rect x="4" y="5.5" width="16" height="14" rx="2" {...common} /><path d="M8 3.5v4M16 3.5v4M4 10h16M7 16l10-8" {...common} /></> : null}
+      {metric === "nextDue" ? <><rect x="3.5" y="5.5" width="17" height="15" rx="2" {...common} /><path d="M8 3.5v4M16 3.5v4M3.5 10h17" {...common} /><circle cx="15.5" cy="15.5" r="3.5" {...common} /><path d="M15.5 13.5v2.2l1.4.8" {...common} /></> : null}
+    </svg>
+  );
+}
+
+const metricDefinitions: {
+  key: LoadMetric;
+  label: string;
+  tone: string;
+}[] = [
+  { key: "total", label: "Открытые задачи", tone: "total" },
+  { key: "doing", label: "В работе", tone: "doing" },
+  { key: "review", label: "На проверке", tone: "review" },
+  { key: "overdue", label: "Просрочено", tone: "overdue" },
+  { key: "noDue", label: "Без срока", tone: "no-due" },
+];
 
 export function PlanView() {
-  const { board, matchesFilters, selectCard, selectedCardId, openCreate } = useBoard();
-  const [horizon, setHorizon] = useState<PlanHorizon>("today");
+  const { board, matchesFilters, openCreate } = useBoard();
   const [loadFilter, setLoadFilter] = useState<{ assigneeId: string; metric: LoadMetric } | null>(null);
 
-  const projectById = useMemo(
-    () => new Map(board.projects.map((p) => [p.id, p])),
-    [board.projects],
-  );
-  const customFieldById = useMemo(
-    () => new Map(board.customFields.map((field) => [field.id, field])),
-    [board.customFields],
-  );
-
-  const loadByAssignee = useMemo(() => {
+  const { columns, loadByAssignee } = useMemo(() => {
     const today = toIsoDate(new Date());
-    const rows = board.columns.flatMap((column) => {
-      if (isMeetingsColumnTitle(column.title)) return [];
-      return column.cards
-        .filter((card) => card.kind !== "meeting" && columnKind(column.title) !== "done")
-        .map((card) => ({ card, columnTitle: column.title, kind: columnKind(column.title) }));
-    });
-    const result = new Map<string, AssigneeLoad>();
-    const add = (key: string, card: CardData, columnTitle: string, kind: ReturnType<typeof columnKind>) => {
-      const counts = result.get(key) ?? { total: 0, doing: 0, review: 0, overdue: 0, noDue: 0, nextDue: null, tasks: [] };
-      counts.total++;
-      if (kind === "doing") counts.doing++;
-      if (kind === "review") counts.review++;
-      if (card.dueDate && card.dueDate < today) counts.overdue++;
-      if (!card.dueDate) counts.noDue++;
-      if (card.dueDate && card.dueDate >= today && (!counts.nextDue || card.dueDate < counts.nextDue)) {
-        counts.nextDue = card.dueDate;
+    const counts = new Map<string, LoadCounts>();
+    const entries = new Map<string, PlanEntry[]>();
+
+    function add(assigneeId: string, card: CardData, columnTitle: string) {
+      const entry = { card, columnTitle };
+      entries.set(assigneeId, [...(entries.get(assigneeId) ?? []), entry]);
+      if (card.kind === "meeting") return;
+
+      const kind = columnKind(columnTitle);
+      const current = counts.get(assigneeId) ?? {
+        total: 0,
+        doing: 0,
+        review: 0,
+        overdue: 0,
+        noDue: 0,
+        nextDue: null,
+      };
+      current.total++;
+      if (kind === "doing") current.doing++;
+      if (kind === "review") current.review++;
+      if (card.dueDate && card.dueDate < today) current.overdue++;
+      if (!card.dueDate) current.noDue++;
+      if (card.dueDate && card.dueDate >= today && (!current.nextDue || card.dueDate < current.nextDue)) {
+        current.nextDue = card.dueDate;
       }
-      counts.tasks.push({ ...card, columnTitle });
-      result.set(key, counts);
-    };
-    for (const { card, columnTitle, kind } of rows) {
-      if (!matchesFilters(card)) continue;
-      if (card.assignees.length === 0) add("__none__", card, columnTitle, kind);
-      else for (const assignee of card.assignees) add(assignee.id, card, columnTitle, kind);
+      counts.set(assigneeId, current);
     }
-    return result;
-  }, [board.columns, matchesFilters]);
 
-  const { columns, total } = useMemo(() => {
-    const all: PlanRow[] = [];
-
-    for (const col of board.columns) {
-      for (const card of col.cards) {
+    for (const column of board.columns) {
+      const isMeetingColumn = isMeetingsColumnTitle(column.title);
+      for (const card of column.cards) {
         if (!matchesFilters(card)) continue;
-        const stage = planStage(col.title, card.dueDate, horizon, undefined, card.kind);
-        if (!stage) continue;
-        all.push({ ...card, columnTitle: col.title });
+
+        const isMeeting = card.kind === "meeting" || isMeetingColumn;
+        if (isMeeting) {
+          if (card.meetingStatus && card.meetingStatus !== "scheduled") continue;
+          const date = meetingLocalDate(card);
+          if (date && date < today) continue;
+        } else if (columnKind(column.title) === "done") {
+          continue;
+        }
+
+        if (card.assignees.length === 0) add("__none__", card, column.title);
+        else for (const assignee of card.assignees) add(assignee.id, card, column.title);
       }
     }
 
-    const sorted = sortCardsByPriority(all);
-
-    function buildColumn(user: Assignee | null, rows: PlanRow[]): PlanColumn {
-      return { user, rows };
+    function sortEntries(rows: PlanEntry[]) {
+      const tasks = sortCardsByPriority(rows.filter((row) => row.card.kind !== "meeting").map((row) => row.card));
+      const priority = new Map(tasks.map((card, index) => [card.id, index]));
+      return [...rows].sort((a, b) => {
+        const dateA = a.card.kind === "meeting" ? meetingLocalDate(a.card) : a.card.dueDate;
+        const dateB = b.card.kind === "meeting" ? meetingLocalDate(b.card) : b.card.dueDate;
+        if (dateA !== dateB) {
+          if (!dateA) return 1;
+          if (!dateB) return -1;
+          return dateA.localeCompare(dateB);
+        }
+        const timeA = a.card.startsAt ?? a.card.startTime ?? "";
+        const timeB = b.card.startsAt ?? b.card.startTime ?? "";
+        if (timeA !== timeB) return timeA.localeCompare(timeB);
+        return (priority.get(a.card.id) ?? 9999) - (priority.get(b.card.id) ?? 9999)
+          || a.card.title.localeCompare(b.card.title, "ru");
+      });
     }
 
-    const next: PlanColumn[] = [];
+    const columns: PlanColumn[] = [];
     for (const user of board.users) {
-      const rows = sorted.filter((row) => row.assignees.some((a) => a.id === user.id));
-      if (rows.length === 0 && !loadByAssignee.get(user.id)?.total) continue;
-      next.push(buildColumn(user, rows));
+      const rows = entries.get(user.id);
+      if (rows?.length) columns.push({ user, entries: sortEntries(rows) });
     }
-    const unassigned = sorted.filter((row) => row.assignees.length === 0);
-    if (unassigned.length > 0 || loadByAssignee.get("__none__")?.total) {
-      next.push(buildColumn(null, unassigned));
-    }
+    const unassigned = entries.get("__none__");
+    if (unassigned?.length) columns.push({ user: null, entries: sortEntries(unassigned) });
 
-    return { columns: next, total: sorted.length };
-  }, [board.columns, board.users, horizon, matchesFilters, loadByAssignee]);
-
-  const meetingRows = useMemo(() => {
-    const all: MeetingRow[] = [];
-    for (const col of board.columns) {
-      for (const card of col.cards) {
-        if (!matchesFilters(card)) continue;
-        if (!isMeetingInPlan(card, horizon)) continue;
-        all.push({ ...card, columnTitle: col.title });
-      }
-    }
-    return sortMeetingsByTime(all);
-  }, [board.columns, horizon, matchesFilters]);
-
-  const backgroundRows = useMemo(() => {
-    const all: BackgroundRow[] = [];
-    for (const col of board.columns) {
-      for (const card of col.cards) {
-        if (!matchesFilters(card)) continue;
-        if (!isBackgroundTask(col.title, card.dueDate, horizon, undefined, card.kind)) continue;
-        all.push({ ...card, columnTitle: col.title });
-      }
-    }
-    return sortCardsByPriority(all);
-  }, [board.columns, horizon, matchesFilters]);
+    return { columns, loadByAssignee: counts };
+  }, [board.columns, board.users, matchesFilters]);
 
   return (
-    <div className="board-plan">
-      <div className="board-plan__horizon" role="group" aria-label="Горизонт плана">
-        <button
-          type="button"
-          className={cn("board-chip-btn", horizon === "today" && "is-active")}
-          aria-pressed={horizon === "today"}
-          onClick={() => { setHorizon("today"); setLoadFilter(null); }}
-        >
-          Сегодня
-        </button>
-        <button
-          type="button"
-          className={cn("board-chip-btn", horizon === "week" && "is-active")}
-          aria-pressed={horizon === "week"}
-          onClick={() => { setHorizon("week"); setLoadFilter(null); }}
-        >
-          Неделя
-        </button>
-        <span className="muted board-plan__count">
-          {total === 0
-            ? horizon === "today"
-              ? "Нет задач на сегодня"
-              : "Нет задач на эту неделю"
-            : horizon === "today"
-              ? `${total} на сегодня`
-              : `${total} на неделю`}
-          {meetingRows.length > 0 ? `, ${meetingRows.length} встреч` : ""}
-        </span>
-        {loadFilter ? (
-          <button type="button" className="btn-ghost" onClick={() => setLoadFilter(null)}>
-            Показать задачи на срок
-          </button>
-        ) : null}
-      </div>
-
+    <div className="board-plan board-plan--people">
       <div className="board-plan__main">
+        <div className="board-plan__actions">
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => openCreate({ kind: "meeting", dueDate: toIsoDate(new Date()) })}
+          >
+            Новая встреча
+          </button>
+        </div>
         {columns.length === 0 ? (
-          <p className="empty-hint board-plan__empty-all">
-            {horizon === "today"
-              ? "Поставьте срок «сегодня» у задач, которые планируете закрыть"
-              : "Поставьте срок на эту неделю у задач плана"}
-          </p>
+          <p className="empty-hint board-plan__empty-all">Нет задач и встреч по выбранным фильтрам</p>
         ) : (
-          <div className="board-plan__scroll board-scroll">
-            {columns.map((col) => {
-              const key = col.user?.id ?? "__none__";
-              const title = col.user?.name ?? "Без исполнителя";
-              const load = loadByAssignee.get(key) ?? { total: 0, doing: 0, review: 0, overdue: 0, noDue: 0, nextDue: null, tasks: [] };
-              const metricLabels: [LoadMetric, string][] = [["total", "Задач"], ["doing", "В работе"], ["review", "На проверке"], ["overdue", "Просрочено"], ["noDue", "Без срока"]];
-              const visibleRows = loadFilter?.assigneeId === key
-                ? load.tasks.filter((row) => {
-                    const kind = columnKind(row.columnTitle);
-                    if (loadFilter.metric === "doing") return kind === "doing";
-                    if (loadFilter.metric === "review") return kind === "review";
-                    if (loadFilter.metric === "overdue") return !!row.dueDate && row.dueDate < toIsoDate(new Date());
-                    if (loadFilter.metric === "noDue") return !row.dueDate;
+            <div className="board-plan__scroll board-scroll">
+            {columns.map((column) => {
+              const assigneeId = column.user?.id ?? "__none__";
+              const title = column.user?.name ?? "Без исполнителя";
+              const load = loadByAssignee.get(assigneeId) ?? {
+                total: 0,
+                doing: 0,
+                review: 0,
+                overdue: 0,
+                noDue: 0,
+                nextDue: null,
+              };
+              const visibleEntries = loadFilter?.assigneeId === assigneeId
+                ? column.entries.filter(({ card, columnTitle }) => {
+                    if (card.kind === "meeting") return false;
+                    const status = columnKind(columnTitle);
+                    if (loadFilter.metric === "doing") return status === "doing";
+                    if (loadFilter.metric === "review") return status === "review";
+                    if (loadFilter.metric === "overdue") return !!card.dueDate && card.dueDate < toIsoDate(new Date());
+                    if (loadFilter.metric === "noDue") return !card.dueDate;
                     return true;
                   })
-                : col.rows;
+                : column.entries;
+
               return (
-                <div key={key} className="board-col-wrap board-plan__col-wrap">
-                  <section
-                    className="board-column board-plan__column"
-                    aria-labelledby={`plan-col-${key}`}
-                  >
+                <div key={assigneeId} className="board-col-wrap board-plan__col-wrap">
+                  <section className="board-column board-plan__column" aria-labelledby={`plan-col-${assigneeId}`}>
                     <div className="board-column__inner">
                       <header className="board-column__head board-plan__col-head board-plan__load-head">
-                        {col.user ? (
-                          <span
-                            className="board-avatar"
-                            style={{ background: col.user.avatarColor }}
-                            aria-hidden
-                          >
-                            {initials(col.user.name)}
+                        {column.user ? (
+                          <span className="board-avatar" style={{ background: column.user.avatarColor }} aria-hidden>
+                            {initials(column.user.name)}
                           </span>
                         ) : (
-                          <span className="board-avatar board-avatar--empty" aria-hidden>
-                            —
-                          </span>
+                          <span className="board-avatar board-avatar--empty" aria-hidden>—</span>
                         )}
-                        <h2 id={`plan-col-${key}`} className="board-column__title">
-                          {title}
-                        </h2>
-                        <span className="board-column__count" title="Всего открытых задач">{load.total}</span>
-                        <span className="board-plan__load-stats" aria-label="Сводка задач">
-                          {metricLabels.map(([metric, label]) => (
+                        <h2 id={`plan-col-${assigneeId}`} className="board-column__title">{title}</h2>
+                        <div className="board-plan__load-stats" aria-label={`Загрузка: ${title}`}>
+                          {metricDefinitions.map(({ key, label, tone }) => (
                             <button
-                              key={metric}
+                              key={key}
                               type="button"
-                              className={cn("board-plan__load-filter", metric === "overdue" && load.overdue > 0 && "is-overdue")}
-                              aria-pressed={loadFilter?.assigneeId === key && loadFilter.metric === metric}
-                              onClick={() => setLoadFilter((current) => current?.assigneeId === key && current.metric === metric ? null : { assigneeId: key, metric })}
+                              className={cn(
+                                "board-plan__metric",
+                                `is-${tone}`,
+                                loadFilter?.assigneeId === assigneeId && loadFilter.metric === key && "is-active",
+                              )}
+                              title={`${label}: ${load[key]}`}
+                              aria-label={`${title}, ${label}: ${load[key]}`}
+                              aria-pressed={loadFilter?.assigneeId === assigneeId && loadFilter.metric === key}
+                              onClick={() => setLoadFilter((current) => current?.assigneeId === assigneeId && current.metric === key ? null : { assigneeId, metric: key })}
                             >
-                              {label} <strong>{load[metric]}</strong>
+                              <span className="board-plan__metric-icon"><MetricGlyph metric={key} /></span>
+                              <span>{load[key]}</span>
                             </button>
                           ))}
-                          <span title="Ближайший срок">
-                            {load.nextDue
-                              ? `Ближайший срок ${load.nextDue.split("-").reverse().slice(0, 2).join(".")}`
-                              : "Нет ближайших сроков"}
+                          <span className="board-plan__next-due" title="Ближайший срок">
+                            <MetricGlyph metric="nextDue" />
+                            {load.nextDue ? load.nextDue.split("-").reverse().slice(0, 2).join(".") : "—"}
                           </span>
-                        </span>
+                        </div>
                       </header>
 
-                      <div className="board-column__cards board-plan__cards">
-                        <ul className="board-plan__list board-plan__list--flat">
-                          {visibleRows.length ? visibleRows.map((row) => (
-                            <li key={`${key}-${row.id}`}>
-                              <PlanTaskRow
-                                row={row}
-                                projectById={projectById}
-                                customFieldById={customFieldById}
-                                selected={selectedCardId === row.id}
-                                showColumnTitle
-                                onSelect={selectCard}
-                              />
-                            </li>
-                          )) : (
-                            <li className="board-muted">Нет задач по этому показателю</li>
-                          )}
-                        </ul>
-                      </div>
+                      <DndContext sensors={[]}>
+                        <SortableContext items={visibleEntries.map(({ card }) => card.id)} strategy={verticalListSortingStrategy}>
+                          <div className="board-column__cards board-plan__cards">
+                            <div className="board-column__stack">
+                              {visibleEntries.length ? visibleEntries.map(({ card }) => (
+                                <Card key={card.id} card={card} staticView />
+                              )) : (
+                                <p className="board-muted">Нет задач по этому показателю</p>
+                              )}
+                            </div>
+                          </div>
+                        </SortableContext>
+                      </DndContext>
                     </div>
                   </section>
                 </div>
               );
             })}
-          </div>
+            </div>
         )}
-
-        {backgroundRows.length > 0 ? (
-          <details className="board-plan__background">
-            <summary className="board-plan__background-summary">
-              <span>
-                На фоне
-                <span className="muted"> {backgroundRows.length}</span>
-              </span>
-            </summary>
-            <ul className="board-plan__list board-plan__list--compact board-plan__background-list">
-              {backgroundRows.map((row) => (
-                <li key={`bg-${row.id}`}>
-                  <PlanTaskRow
-                    row={row}
-                    projectById={projectById}
-                    customFieldById={customFieldById}
-                    selected={selectedCardId === row.id}
-                    compact
-                    showAssignee
-                    showColumnTitle
-                    onSelect={selectCard}
-                  />
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-
-        <details className="board-plan__meetings">
-          <summary className="board-plan__meetings-summary">
-            Встречи <span className="muted">{meetingRows.length}</span>
-          </summary>
-          <button
-            type="button"
-            className="board-toolbar__icon-btn"
-            aria-label="Новая встреча"
-            title="Новая встреча"
-            onClick={() => openCreate({ kind: "meeting", dueDate: horizon === "today" ? toIsoDate(new Date()) : null })}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-            </svg>
+        {loadFilter ? (
+          <button type="button" className="btn-ghost board-plan__clear-filter" onClick={() => setLoadFilter(null)}>
+            Показать все задачи
           </button>
-          {meetingRows.length === 0 ? (
-            <p className="empty-hint">Нет встреч на выбранный срок</p>
-          ) : (
-          <ul className="board-plan__list">
-            {meetingRows.map((row) => (
-              <li key={`mtg-${row.id}`}>
-                <button
-                  type="button"
-                  className={cn(
-                    "board-plan__row board-plan__row--meeting",
-                    selectedCardId === row.id && "is-selected",
-                  )}
-                  onClick={() => selectCard(row.id)}
-                >
-                  <span className="board-plan__row-title">
-                    <span className="board-plan__meeting-time">
-                      {formatMeetingRangeForCard(row) ?? "—"}
-                    </span>{" "}
-                    {row.title}
-                  </span>
-                  <span className="board-plan__row-meta">
-                    {row.assignees[0] ? (
-                      <span className="board-plan__row-assignee" title={row.assignees[0].name}>
-                        <span
-                          className="board-avatar board-avatar--sm"
-                          style={{ background: row.assignees[0].avatarColor }}
-                          aria-hidden
-                        >
-                          {initials(row.assignees[0].name)}
-                        </span>
-                        <span>{row.assignees[0].name}</span>
-                      </span>
-                    ) : (
-                      <span className="board-muted">Без участника</span>
-                    )}
-                    {row.tags.map((tag) => (
-                      <span
-                        key={tag.id}
-                        className="board-chip board-metadata-chip"
-                        style={{ "--tag-color": tag.color } as CSSProperties}
-                      >
-                        {tag.name}
-                      </span>
-                    ))}
-                    {Object.entries(row.customFieldValues)
-                      .filter(([, value]) => value !== "")
-                      .slice(0, 2)
-                      .map(([fieldId, value]) => {
-                        const field = customFieldById.get(fieldId);
-                        if (!field) return null;
-                        return (
-                          <span key={fieldId} className="board-chip board-metadata-value">
-                            <span>{field.name}:</span> {value}
-                          </span>
-                        );
-                      })}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        </details>
+        ) : null}
       </div>
     </div>
   );
