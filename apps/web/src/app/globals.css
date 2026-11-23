@@ -5537,7 +5537,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr));
   align-content: start;
   gap: 0.75rem;
   overflow-x: hidden;
@@ -5662,21 +5662,37 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board-plan__load-head {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   row-gap: 0.35rem;
 }
 
 .board-plan__load-stats {
-  flex: 1 0 100%;
+  flex: 1 1 auto;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.65rem;
-  padding-left: 2.1rem;
+  justify-content: flex-end;
+  gap: 0.12rem;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 0;
   color: var(--muted);
   font-size: 0.68rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 34rem) {
+  .board-plan__load-head {
+    flex-wrap: wrap;
+  }
+
+  .board-plan__load-stats {
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+    padding-left: 2.1rem;
+  }
 }
 
 .board-plan__metric {
