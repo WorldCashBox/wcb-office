@@ -5633,6 +5633,54 @@ html[data-theme="dark"] .audit-pill--reveal {
   gap: 0.45rem;
 }
 
+.board-plan__load-head {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 0.35rem;
+}
+
+.board-plan__load-stats {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  padding-left: 2.1rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-plan__load-stats .is-overdue {
+  color: var(--danger, #b42318);
+}
+
+.board-plan__load-filter {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.board-plan__load-filter strong {
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-plan__load-filter:hover,
+.board-plan__load-filter[aria-pressed="true"] {
+  color: var(--brand-700, var(--brand-600));
+}
+
+.board-plan__load-filter:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 .board-plan__cards {
   display: flex;
   flex-direction: column;
@@ -5666,6 +5714,26 @@ html[data-theme="dark"] .audit-pill--reveal {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+}
+
+.board-plan__list--flat {
+  gap: 0;
+}
+
+.board-plan__list--flat > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.board-plan__list--flat .board-plan__row {
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.45rem 0.4rem;
+}
+
+.board-plan__list--flat .board-plan__row:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 
 .board-plan__row,
@@ -5977,11 +6045,23 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board-plan__meetings {
-  margin: 0 0 1rem;
-  padding: 0.75rem 0.85rem;
-  border: 1px solid color-mix(in srgb, #0ea5e9 22%, var(--border, #e5e7eb));
-  border-radius: var(--radius);
-  background: color-mix(in srgb, #0ea5e9 6%, transparent);
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0.35rem 0.45rem;
+  border-top: 1px solid var(--border);
+  background: transparent;
+}
+
+.board-plan__meetings-summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.board-plan__meetings[open] {
+  max-height: 12rem;
+  overflow-y: auto;
 }
 
 .board-plan__meetings-head {
