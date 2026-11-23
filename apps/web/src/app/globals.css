@@ -5580,6 +5580,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   width: 100%;
   height: auto;
   min-height: 18rem;
+  container-type: inline-size;
 }
 
 .board-plan__column .board-column__inner {
@@ -5694,10 +5695,22 @@ html[data-theme="dark"] .audit-pill--reveal {
   row-gap: 0.35rem;
 }
 
+.board-plan__load-head .board-avatar {
+  flex: 0 0 auto;
+}
+
+.board-plan__load-head .board-column__title {
+  flex: 0 1 9rem;
+  min-width: 5.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .board-plan__load-stats {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 0.12rem;
   min-width: 0;
@@ -5709,16 +5722,17 @@ html[data-theme="dark"] .audit-pill--reveal {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 34rem) {
+@container (max-width: 29rem) {
   .board-plan__load-head {
     flex-wrap: wrap;
   }
 
   .board-plan__load-stats {
     flex: 1 0 100%;
-    justify-content: flex-start;
+    flex-wrap: nowrap;
+    justify-content: space-between;
     margin-left: 0;
-    padding-left: 2.1rem;
+    padding-left: 0;
   }
 }
 
