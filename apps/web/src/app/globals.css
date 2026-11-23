@@ -5761,12 +5761,6 @@ html[data-theme="dark"] .audit-pill--reveal {
   background: color-mix(in srgb, currentColor 12%, var(--surface));
 }
 
-.board-plan__metric.is-total { color: var(--muted); }
-.board-plan__metric.is-doing { color: var(--brand-600); }
-.board-plan__metric.is-review { color: var(--warning, #a87300); }
-.board-plan__metric.is-overdue { color: var(--danger, #b42318); }
-.board-plan__metric.is-no-due { color: var(--muted); }
-
 .board-plan__metric:hover,
 .board-plan__metric.is-active {
   border-color: color-mix(in srgb, currentColor 28%, transparent);
@@ -5787,10 +5781,6 @@ html[data-theme="dark"] .audit-pill--reveal {
   font-size: 0.68rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.board-plan__load-stats .is-overdue {
-  color: var(--danger, #b42318);
 }
 
 .board-plan__load-filter {
