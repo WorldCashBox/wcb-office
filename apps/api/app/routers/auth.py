@@ -1,5 +1,8 @@
+import logging
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -28,8 +31,10 @@ from app.services.identity.signup import (
 from app.session_context import apply_session_context, apply_legacy_access
 from app.sessions import (
     assert_cookie_csrf,
+    cookie_csrf_allowed_origins,
     find_active_session_by_refresh,
     issue_session,
+    normalize_origin,
     revoke_by_refresh,
     rotate_session,
 )
@@ -37,6 +42,25 @@ from app.user_out import user_out
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
+
+
+def _refresh_origin_label(request: Request) -> str:
+    origin = normalize_origin(request.headers.get("origin") or "")
+    if origin is None:
+        return "missing"
+    if origin not in cookie_csrf_allowed_origins(allow_hub=True):
+        return "untrusted"
+    return origin.removeprefix("https://").removeprefix("http://")
+
+
+def _log_refresh_rejection(request: Request, reason: str) -> None:
+    """Log only a reason code and allowlisted origin; never log cookie/token/user data."""
+    logger.warning(
+        "auth_refresh_rejected reason=%s origin=%s",
+        reason,
+        _refresh_origin_label(request),
+    )
 
 _LOGIN_LIMIT = 10
 _LOGIN_WINDOW_SEC = 60.0
@@ -166,22 +190,75 @@ async def refresh(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
-    # Hub may call credentialed refresh; exact Origins via COOKIE_CSRF_EXTRA_ORIGINS.
-    assert_cookie_csrf(request, allow_hub=True)
+    # Hub and Sites may call credentialed refresh; exact Origins via COOKIE_CSRF_EXTRA_ORIGINS.
+    try:
+        assert_cookie_csrf(request, allow_hub=True)
+    except HTTPException as exc:
+        reason = "missing_origin" if exc.detail == "Missing Origin" else "origin_not_allowed"
+        _log_refresh_rejection(request, reason)
+        raise
     token = request.cookies.get(refresh_cookie_name())
     if not token:
+        _log_refresh_rejection(request, "missing_refresh_cookie")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
 
     if settings.auth_server_sessions:
         session = await find_active_session_by_refresh(db, token)
         if session is None:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh")
+            # One-time compatibility window: exchange a still-valid JWT refresh token
+            # issued before AUTH_SERVER_SESSIONS was enabled for an opaque session.
+            # AUTH_ALLOW_LEGACY_REFRESH closes this import path at the end of rollout.
+            if not settings.auth_allow_legacy_refresh:
+                _log_refresh_rejection(request, "invalid_server_session_refresh")
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh")
+            try:
+                legacy_payload = decode_token(token, expected_type="refresh")
+            except ValueError:
+                _log_refresh_rejection(request, "invalid_server_session_refresh")
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid refresh",
+                ) from None
+            result = await db.execute(
+                select(User).where(
+                    User.id == legacy_payload.get("sub"),
+                    User.deleted_at.is_(None),
+                )
+            )
+            user = result.scalar_one_or_none()
+            if user is None:
+                _log_refresh_rejection(request, "refresh_user_unavailable")
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+            try:
+                session, _legacy_refresh = await issue_session(
+                    db,
+                    user,
+                    device_meta=_device_meta(request),
+                    raw_refresh_token=token,
+                )
+            except IntegrityError:
+                # Another concurrent request already consumed this legacy token.
+                await db.rollback()
+                _log_refresh_rejection(request, "legacy_refresh_already_exchanged")
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid refresh",
+                ) from None
+            except HTTPException:
+                _log_refresh_rejection(request, "legacy_refresh_membership_unavailable")
+                raise
         user = await db.get(User, session.user_id)
         if user is None or user.deleted_at is not None:
+            _log_refresh_rejection(request, "refresh_user_unavailable")
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-        new_session, new_refresh = await rotate_session(
-            db, session, device_meta=_device_meta(request)
-        )
+        try:
+            new_session, new_refresh = await rotate_session(
+                db, session, device_meta=_device_meta(request)
+            )
+        except HTTPException as exc:
+            if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+                _log_refresh_rejection(request, "refresh_rotation_conflict")
+            raise
         await apply_session_context(db, user=user, session=new_session)
         access = create_access_token(user, sid=new_session.id)
         _set_auth_cookies(response, access, new_refresh)
@@ -191,10 +268,12 @@ async def refresh(
     try:
         payload = decode_token(token, expected_type="refresh")
     except ValueError:
+        _log_refresh_rejection(request, "invalid_jwt_refresh")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh") from None
     result = await db.execute(select(User).where(User.id == payload["sub"], User.deleted_at.is_(None)))
     user = result.scalar_one_or_none()
     if not user:
+        _log_refresh_rejection(request, "refresh_user_unavailable")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     await apply_legacy_access(db, user)
     access = create_access_token(user)

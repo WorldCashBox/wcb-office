@@ -139,10 +139,11 @@ async def issue_session(
     user: User,
     *,
     device_meta: dict | None = None,
+    raw_refresh_token: str | None = None,
 ) -> tuple[Session, str]:
     """Create active session; returns (session, raw_refresh_token)."""
     org, membership = await _resolve_membership(db, user)
-    raw = new_refresh_token()
+    raw = raw_refresh_token or new_refresh_token()
     now = datetime.now(UTC)
     session = Session(
         id=str(uuid4()),

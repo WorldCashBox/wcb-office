@@ -78,20 +78,26 @@ Legacy module id `site` (worldcashbox.ru/admin) **retired**: grants must use `si
 
 ### Access revocation / sid enforcement
 
-Флаги (defaults безопасны для этого lane — **не включать в production env здесь**):
+Флаги и production rollout:
 
 | Env | Default | Смысл |
 |-----|---------|--------|
-| `AUTH_SERVER_SESSIONS` | false (prod уже true) | opaque refresh + sid в access |
+| `AUTH_SERVER_SESSIONS` | false locally; **true in production** | opaque refresh + sid в access |
+| `AUTH_ALLOW_LEGACY_REFRESH` | false | временно обменивает ещё действующие JWT refresh cookies при включении серверных сессий |
 | `AUTH_ENFORCE_ACCESS_SESSION` | **false** | access JWT с `sid` сверяется с active Session + membership/org |
 | `AUTH_ALLOW_SIDLESS_ACCESS` | **true** | migration grace: sid-less access принимается при enforce=on |
 
 Rollout Office → Hub:
 
-1. Office уже выдаёт sid при sessions on.
-2. Интегратор включает `AUTH_ENFORCE_ACCESS_SESSION=true` на Office после того, как Hub готов звать `GET /api/v1/auth/session-context`.
+1. Deploy Office, Hub and Sites clients that can refresh the Office cookie; then enable `AUTH_SERVER_SESSIONS=true`.
+   Set `AUTH_ALLOW_LEGACY_REFRESH=true` during migration so a still-valid JWT refresh cookie is exchanged
+   once for an opaque server session. The old JWT hash is stored as rotated, so concurrent reuse cannot
+   create duplicate sessions. After the seven-day legacy refresh lifetime, set it to false.
+2. Integrator enables `AUTH_ENFORCE_ACCESS_SESSION=true` on Office after Hub is ready to call
+   `GET /api/v1/auth/session-context`.
 3. Hub включает `OFFICE_SESSION_CHECK_ENABLED=true` (S2S check; timeout `OFFICE_SESSION_CHECK_TIMEOUT_SEC`, default 2.5s).
-4. После окна миграции: `AUTH_ALLOW_SIDLESS_ACCESS=false`.
+4. После окна миграции: `AUTH_ALLOW_LEGACY_REFRESH=false`; `AUTH_ALLOW_SIDLESS_ACCESS=false` applies only
+   after access-session enforcement is enabled and its own migration window ends.
 
 Rollback: выключить `AUTH_ENFORCE_ACCESS_SESSION` / `OFFICE_SESSION_CHECK_ENABLED` — старый access снова принимается до exp (как до enforcement). Opaque refresh остаётся.
 
@@ -103,7 +109,7 @@ Rollback: выключить `AUTH_ENFORCE_ACCESS_SESSION` / `OFFICE_SESSION_CHE
 
 - **Обязателен Origin.** Missing / `null` / opaque → 403. Referer **не** спасает плохой Origin.
 - **Login / signup / switch-org / reset-password / org create / invite accept:** только Origins Office (`PUBLIC_URL` + matching `CORS_ORIGINS` host). Hub Origin **запрещён**.
-- **Refresh / logout / logout-all:** Office + exact list `COOKIE_CSRF_EXTRA_ORIGINS` (например `https://hub.worldcashbox.ru,http://localhost:5173`). Без wildcard `*.worldcashbox.ru`.
+- **Refresh / logout / logout-all:** Office + exact list `COOKIE_CSRF_EXTRA_ORIGINS` (например `https://hub.worldcashbox.ru,https://sites.worldcashbox.ru`). Без wildcard `*.worldcashbox.ru`.
 
 Credentialed CORS — exact origins из `CORS_ORIGINS` (+ integrator добавляет Hub origin). Без `*`.
 
@@ -149,8 +155,8 @@ Hub browser refresh: credentialed `POST {OFFICE_URL}/api/v1/auth/refresh` с Ori
 Office:
 
 ```
-COOKIE_CSRF_EXTRA_ORIGINS=https://hub.worldcashbox.ru
-CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru
+COOKIE_CSRF_EXTRA_ORIGINS=https://hub.worldcashbox.ru,https://sites.worldcashbox.ru
+CORS_ORIGINS=https://office.worldcashbox.ru,https://hub.worldcashbox.ru,https://sites.worldcashbox.ru
 AUTH_ENFORCE_ACCESS_SESSION=true   # after Hub ready
 AUTH_ALLOW_SIDLESS_ACCESS=false    # after migration window
 ```
