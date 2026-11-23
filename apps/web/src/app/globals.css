@@ -5451,6 +5451,33 @@ html[data-theme="dark"] .audit-pill--reveal {
   outline-offset: 2px;
 }
 
+/* В форме создания тип карточки занимает всю ширину и не выглядит
+   вложенным сегментом в отдельной рамке. */
+.board-modal__details > .board-view-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.board-modal__details > .board-view-tabs button {
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+.board-modal__details > .board-view-tabs button.is-active {
+  border-color: color-mix(in srgb, var(--btn-primary-bg) 45%, var(--border));
+}
+
 .board-chip-btn {
   border: 1px solid var(--border);
   background: transparent;
