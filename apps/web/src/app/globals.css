@@ -5536,6 +5536,27 @@ html[data-theme="dark"] .audit-pill--reveal {
 .board-plan__scroll {
   flex: 1;
   min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  align-content: start;
+  gap: 0.75rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.board-plan__col-wrap {
+  height: auto;
+  min-width: 0;
+}
+
+.board-plan__column {
+  width: 100%;
+  height: auto;
+  min-height: 18rem;
+}
+
+.board-plan__column .board-column__inner {
+  height: 100%;
 }
 
 .board-plan__background {

@@ -56,7 +56,7 @@ const metricDefinitions: {
 ];
 
 export function PlanView() {
-  const { board, matchesFilters, openCreate } = useBoard();
+  const { board, matchesFilters } = useBoard();
   const [loadFilter, setLoadFilter] = useState<{ assigneeId: string; metric: LoadMetric } | null>(null);
 
   const { columns, loadByAssignee } = useMemo(() => {
@@ -141,15 +141,6 @@ export function PlanView() {
   return (
     <div className="board-plan board-plan--people">
       <div className="board-plan__main">
-        <div className="board-plan__actions">
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={() => openCreate({ kind: "meeting", dueDate: toIsoDate(new Date()) })}
-          >
-            Новая встреча
-          </button>
-        </div>
         {columns.length === 0 ? (
           <p className="empty-hint board-plan__empty-all">Нет задач и встреч по выбранным фильтрам</p>
         ) : (
