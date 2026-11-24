@@ -1,0 +1,1775 @@
+const MARKUP = "<div class=\"app\">\n  <aside class=\"side\">\n    <div class=\"brand\"><div class=\"logo\">WC</div><span>WorldCashbox CRM</span></div>\n    <nav class=\"nav\" id=\"nav\"></nav>\n    <div class=\"foot\" id=\"sideFoot\"></div>\n  </aside>\n  <main class=\"main\">\n    <div class=\"top\">\n      <button class=\"btn ghost mob-only\" id=\"menuBtn\" aria-label=\"\u041c\u0435\u043d\u044e\">\u2630</button>\n      <h1 id=\"title\">\u0412\u043e\u0440\u043e\u043d\u043a\u0430</h1>\n      <span class=\"clock\" id=\"clock\" title=\"\u0412\u043d\u0443\u0442\u0440\u0435\u043d\u043d\u0438\u0435 \u0447\u0430\u0441\u044b CRM. \u041a\u043d\u043e\u043f\u043a\u0430 \u00ab\u0421\u0434\u0432\u0438\u043d\u0443\u0442\u044c\u00bb \u0434\u0432\u0438\u0433\u0430\u0435\u0442 \u0432\u0440\u0435\u043c\u044f, \u0447\u0442\u043e\u0431\u044b \u043f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u0442\u0430\u0439\u043c\u0435\u0440\u044b.\"></span>\n      <span id=\"ffWrap\" style=\"display:inline-flex;gap:0\"><select id=\"ffSel\" class=\"btn sm\" style=\"border-radius:8px 0 0 8px;border-right:0\" title=\"\u041d\u0430 \u0441\u043a\u043e\u043b\u044c\u043a\u043e \u0441\u0434\u0432\u0438\u043d\u0443\u0442\u044c \u0432\u043d\u0443\u0442\u0440\u0435\u043d\u043d\u0438\u0435 \u0447\u0430\u0441\u044b\"><option value=\"1\">+1 \u0434\u0435\u043d\u044c</option><option value=\"7\">+7 \u0434\u043d\u0435\u0439</option><option value=\"30\">+30 \u0434\u043d\u0435\u0439</option></select><button class=\"btn sm\" id=\"ffBtn\" style=\"border-radius:0 8px 8px 0\" title=\"\u0421\u0434\u0432\u0438\u043d\u0443\u0442\u044c \u0432\u0440\u0435\u043c\u044f \u0438 \u043f\u0440\u043e\u0433\u043d\u0430\u0442\u044c \u0442\u0430\u0439\u043c\u0435\u0440\u044b\">\u0421\u0434\u0432\u0438\u043d\u0443\u0442\u044c</button></span>\n      <button class=\"btn\" id=\"simCallBtn\"><span class=\"bl\">\u0417\u0432\u043e\u043d\u043e\u043a</span></button>\n      <button class=\"btn pri\" id=\"simLeadBtn\"><span class=\"bl\">\u0412\u0445\u043e\u0434\u044f\u0449\u0438\u0439 \u043b\u0438\u0434</span></button>\n    </div>\n    <div class=\"content\" id=\"content\"></div>\n  </main>\n</div>\n\n<div class=\"overlay\" id=\"overlay\"></div>\n<div class=\"drawer\" id=\"drawer\"></div>\n<div class=\"modal\" id=\"modal\"><div class=\"mbox\" id=\"mbox\"></div></div>\n<div class=\"toast\" id=\"toast\"></div>\n<div id=\"sideOverlay\"></div>\n<nav id=\"bnav\"></nav>";
+"use strict";
+/* ============================ CONFIG: WorldCashbox ============================ */
+const STAGES = [
+  {id:'new',      name:'Новое обращение',        auto:true},
+  {id:'qual',     name:'Квалификация',           auto:true},
+  {id:'solution', name:'Подбор решения / демо',  auto:true},
+  {id:'proposal', name:'КП отправлено',          auto:true},
+  {id:'invoice',  name:'Счёт / договор',         auto:true},
+  {id:'deploy',   name:'Оплачено · внедрение',   auto:true},
+  {id:'won',      name:'Запущено · на сервисе',  auto:true},
+  {id:'ticket',   name:'Техподдержка',           auto:true},
+  {id:'lost',     name:'Отказ',                  auto:true},
+];
+const STAGE = Object.fromEntries(STAGES.map((s,i)=>[s.id,{...s,i}]));
+const CH = {max:{n:'MAX',s:'MX'},tg:{n:'Telegram',s:'TG'},wa:{n:'WhatsApp',s:'WA'},site:{n:'Сайт',s:'WWW'},call:{n:'Телефон',s:'ТЛ'}};
+const DIRS = ['Кассы и оборудование','Эвотор','СБИС лицензии (Saby)','Digital: CRM, боты, ИИ','Сервис и техподдержка'];
+const DIR_SHORT = {'Кассы и оборудование':'Кассы','Эвотор':'Эвотор','СБИС лицензии (Saby)':'Saby','Digital: CRM, боты, ИИ':'Digital','Сервис и техподдержка':'Сервис'};
+const isKassa = l=>['Кассы и оборудование','Эвотор'].includes(l.direction);
+const isDigital = l=>l.direction==='Digital: CRM, боты, ИИ';
+const isSaby = l=>l.direction==='СБИС лицензии (Saby)';
+
+const RULES = [
+  {id:'r_autoreply', ico:'', t:'Мгновенный ответ ИИ во всех каналах', d:'Сообщение из MAX, Telegram, WhatsApp или заявка с сайта создаёт лида или находит его по контакту. ИИ отвечает за секунды, круглосуточно, в том же канале.', f:'Входящее → лид → ответ ИИ'},
+  {id:'r_qualify', ico:'', t:'Автоквалификация и скоринг', d:'ИИ определяет направление (кассы, Эвотор, СБИС лицензии, Digital, техподдержка) и заполняет карточку: тип бизнеса, число точек/касс, текущее ПО, требования (ЕГАИС, маркировка, 1С, iiko, эквайринг), город, сроки, бюджет. Ставит скоринг 0–100.', f:'Диалог → направление и поля → скоринг'},
+  {id:'r_route', ico:'', t:'Маршрутизация по направлениям', d:'Кассы и Эвотор распределяются между менеджерами по продажам: кому меньше всего открытых сделок и задач. CRM, боты и ИИ уходят менеджеру Digital, сервисные обращения — в техподдержку. Выезды делят между инженерами по загрузке.', f:'Направление → свободный сотрудник'},
+  {id:'r_support', ico:'', t:'Техподдержка 24/7: первая линия ИИ', d:'Если клиент пишет о неисправности («касса не пробивает», «ошибка ОФД», «закончился ФН»), ИИ сразу даёт первичную диагностику и заводит тикет на техподдержку (30 минут). Руководитель техотдела получает задачу проконтролировать, что тикет решён в течение 2 часов.', f:'Неисправность → подсказки ИИ → тикет инженеру'},
+  {id:'r_meeting', ico:'', t:'Автозапись на демо, аудит или выезд', d:'Когда клиент согласовал время, ИИ переводит сделку в «Подбор решения / демо». Варианты: демонстрация касс в офисе на Толстого, 32а, выезд инженера или созвон-аудит для Digital. Ставит задачу исполнителю.', f:'Согласие на время → стадия → задача'},
+  {id:'r_handoff', ico:'', t:'Передача менеджеру по триггерам', d:'Если клиент просит человека, недоволен, речь о госзакупке (44-ФЗ/223-ФЗ) или бюджет выше порога, ИИ выключает автопилот и ставит срочную задачу ответственному за эскалации (по умолчанию — гендиректор, меняется на вкладке «Команда»).', f:'Триггер → автопилот выкл. → задача руководителю'},
+  {id:'r_missed', ico:'', t:'Пропущенный звонок → перезвон', d:'Если клиент есть в мессенджере, ИИ пишет ему туда. Менеджеру ставится задача перезвонить за 15 минут.', f:'Пропущенный → сообщение → задача 15 мин'},
+  {id:'r_callsum', ico:'', t:'Расшифровка и резюме звонков', d:'Запись звонка расшифровывается. ИИ делает резюме, обновляет карточку и предлагает следующий шаг.', f:'Звонок → расшифровка → резюме → поля'},
+  {id:'r_estimate', ico:'', t:'Подбор комплекта и смета от ИИ', d:'Для касс ИИ собирает комплект: касса, ФН, ОФД, сканер, ПО, регистрация, ЕГАИС и маркировка. Для Digital — состав работ по внедрению. Цены берёт только из прайса, неизвестные оставляет менеджеру.', f:'Стадия → комплект и смета → проверка'},
+  {id:'r_proposal', ico:'', t:'Отправка КП и дожим', d:'ИИ отправляет КП с сопроводительным сообщением. Если ответа нет 3 дня — пишет напоминание.', f:'КП → 3 дня тишины → напоминание'},
+  {id:'r_invoice', ico:'', t:'Счёт → контроль оплаты', d:'Ставит задачу выставить счёт в 1С. Если за 2 дня нет оплаты — ИИ мягко напоминает клиенту.', f:'Счёт → 2 дня без оплаты → напоминание'},
+  {id:'r_deploy', ico:'', t:'Оплата → внедрение', d:'Кассы: резерв оборудования, регистрация ККТ в ФНС, подключение ОФД, ЕГАИС и маркировка, выезд инженера, обучение кассиров. Digital: стартовый созвон, ТЗ, внедрение примерно за 4 недели.', f:'Оплачено → чек-лист задач по направлению'},
+  {id:'r_won', ico:'', t:'Запуск → отзыв и сервис', d:'ИИ просит отзыв, ставит задачу предложить абонентскую техподдержку и запоминает сроки ОФД и ФН клиента.', f:'Запуск → отзыв → сроки ФН/ОФД'},
+  {id:'r_renewal', ico:'', t:'Продление ОФД, ФН и лицензий СБИС', d:'За 30 дней до окончания ключа ОФД, срока ФН или лицензий СБИС (Saby) ИИ пишет клиенту и предлагает продление или замену. Менеджеру ставится задача выставить счёт. Это повторные продажи без участия человека.', f:'−30 дней до окончания → сообщение → счёт'},
+  {id:'r_reactivate', ico:'', t:'Реактивация зависших лидов', d:'7 дней без движения в «Новом обращении» или «Квалификации» — ИИ пишет клиенту.', f:'7 дней тишины → сообщение ИИ'},
+  {id:'r_lost', ico:'', t:'Отказ → причина и повтор через 90 дней', d:'ИИ уточняет причину отказа. Через 90 дней ставится задача повторного контакта.', f:'Отказ → причина → задача через 90 дней'},
+];
+
+const DEFAULT_SETTINGS = {
+  companyName:'WorldCashbox (ООО «Ворлдкэшбокс»)',
+  profile:'Владивосток, ул. Толстого, 32а, офис 308. Более 10 лет на рынке. Продажа и настройка кассового оборудования, POS-систем и ПО для розницы, общепита, аптек и сферы услуг. Официальный партнёр Эвотор (направление EVOBOX). Направление Digital: CRM, сайты, чат-боты, ИИ-ассистенты, интеграции. Поставки и поддержка по Приморскому краю и Дальнему Востоку, все задачи «в одном окне». Тел. +7 (423) 2-799-759, vl@worldcashbox.ru, пн–пт 9:00–18:00 (Владивосток).',
+  services:'Онлайн-кассы и смарт-терминалы Эвотор (официальный партнёр), АТОЛ, POSCenter — подбор под бизнес. Цены и акции производителя (например, «касса за 100 ₽») уточняет менеджер\nФискальные регистраторы, POS-терминалы, сканеры, принтеры чеков и этикеток, ТСД (DataMobile — официальный партнёр, Mindeo), весы, денежные ящики — цена по прайсу\nРегистрация ККТ в ФНС и подключение ОФД (ключ ОФД — 450 ₽/мес)\nМаркировка «Честный знак», ЕГАИС, установка модуля ТС ПИоТ\nТовароучёт: 1С:Розница 8 базовая — 3 685 ₽; iiko для общепита; интеграция касс с учётными системами и сервисами\nТехническая поддержка 24/7, сервис оборудования\nСБИС (Saby) лицензии — официальные права использования: ЭДО (Saby Docs), электронная отчётность, EDI, Saby OFD, Saby Retail / Presto (кассовое ПО), Saby Report, TMS / ЭПД, Saby CRM и Desk (контакт-центр); подключение, продление, электронная подпись (КЭП), настройка кабинета и обучение — цены по прайсу и каталогу\nDigital: внедрение Битрикс24 (партнёр 1С-Битрикс, статус «Бизнес»), amoCRM, RetailCRM, Мегаплан; сайты и лендинги; чат-боты; ИИ-ассистенты; интеграции с 1С, телефонией, маркетплейсами. Первая консультация бесплатно, стоимость фиксируется в ТЗ, типовое внедрение CRM — около 4 недель\nРасходники: чековая лента 80×70 — 154 ₽, термоэтикетки 94×80 — 278 ₽',
+  // Команда из Saby (СБИС) WorldCashbox, раздел «Сотрудники», 19.11.2026. routing: кому что распределять
+  team:[
+    {name:'Мацкова Александра Сергеевна', role:'Генеральный директор', group:'Центральный офис', ext:'', routing:'head', active:true},
+    {name:'Суханова Олеся Геннадьевна', role:'Главный бухгалтер', group:'Центральный офис', ext:'', routing:'accounting', active:true},
+    {name:'Ворохобко Татьяна Александровна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'1000', routing:'sales', active:true},
+    {name:'Иванова Александра Валерьевна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'6682', routing:'sales', active:true},
+    {name:'Бондарь Ангелина Витальевна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'1009', routing:'sales', active:true},
+    {name:'Квашнин Никита Александрович', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'1011', routing:'sales', active:true},
+    {name:'Чеботарь Даниил Дмитриевич', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'6645', routing:'sales', active:true},
+    {name:'Чернова Дарина Олеговна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'6644', routing:'sales', active:true},
+    {name:'Борисова Алина Юрьевна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'', routing:'sales', active:false},
+    {name:'Володько Ксения Сергеевна', role:'Специалист по сбыту ИКТ (отпуск по уходу за ребёнком до 16.05.28)', group:'Филиал г. Владивосток', ext:'6661', routing:'sales', active:false},
+    {name:'Анищенко Карина Александровна', role:'ИТ-специалист', group:'Филиал г. Владивосток', ext:'6658', routing:'digital', active:true},
+    {name:'Канаева Валерия Дмитриевна', role:'Маркетолог', group:'Филиал г. Владивосток', ext:'', routing:'none', active:true},
+    {name:'Арзамасцев Александр Евгеньевич', role:'Руководитель инженерного отдела', group:'Тех отдел', ext:'6666', routing:'techlead', active:true},
+    {name:'Барбэскумпэ Владислав Ионович', role:'Инженер', group:'Тех отдел', ext:'6676', routing:'engineer', active:true},
+    {name:'Персидский Дмитрий Сергеевич', role:'Инженер', group:'Тех отдел', ext:'1007', routing:'engineer', active:true},
+    {name:'Стронгин Максим Викторович', role:'Инженер', group:'Тех отдел', ext:'1004', routing:'engineer', active:true},
+    {name:'Тонникова Ксения Александровна', role:'Инженер', group:'Тех отдел', ext:'1002', routing:'engineer', active:true},
+    {name:'Маслобородов Алексей Иванович', role:'Инженер', group:'Филиал г. Владивосток', ext:'1010', routing:'engineer', active:true},
+    {name:'Самойлов Сергей Валентинович', role:'Инженер (работает по 26.11.26)', group:'Тех отдел', ext:'1014', routing:'engineer', active:false},
+    {name:'Борисов Максим Артемович', role:'Программист', group:'Тех отдел', ext:'1005', routing:'dev', active:true},
+    {name:'Лаумец Дмитрий Михайлович', role:'Программист', group:'Тех отдел', ext:'1006', routing:'dev', active:true},
+    {name:'Техническая Поддержка', role:'Общий аккаунт техподдержки', group:'Тех отдел', ext:'', routing:'support', active:true},
+    {name:'Новолодский Никита Владиславович', role:'должность не указана', group:'Тех отдел', ext:'1012', routing:'none', active:true},
+    {name:'Шутов Иван Павлович', role:'должность не указана', group:'Тех отдел', ext:'1003', routing:'none', active:true},
+    {name:'Яшнев Аркадий Павлович', role:'должность не указана', group:'Тех отдел', ext:'6680', routing:'none', active:true},
+    {name:'Парфёнов Степан Павлович', role:'должность не указана', group:'Филиал г. Владивосток', ext:'1008', routing:'none', active:true},
+  ],
+  escalation:'Мацкова Александра Сергеевна',
+  handoffBudget:500000,
+  tone:'Вежливо, по делу, на «Вы», коротко. Как опытный специалист по кассам и автоматизации, без канцелярита',
+  autopilot:true,
+  rules:Object.fromEntries(RULES.map(r=>[r.id,true])),
+  clockOffset:0,
+};
+
+/* ============================ STATE ============================ */
+const S = {
+  leads:[], settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+  db:null, sample:null, aiState:'pending',
+  openId:null, inboxId:null, inboxFilter:'all', busy:{}, view:'pipeline',
+  role:'manager', mtab:'chat', loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[],
+};
+const NAV = [
+  {id:'pipeline', n:'Воронка', i:''},
+  {id:'inbox', n:'Мессенджеры', i:''},
+  {id:'calls', n:'Телефония', i:''},
+  {id:'clients', n:'Клиенты (Saby)', i:''},
+  {id:'catalog', n:'Каталог', i:''},
+  {id:'tasks', n:'Задачи', i:''},
+  {id:'renewals', n:'Продления ФН/ОФД/СБИС', i:''},
+  {id:'team', n:'Команда', i:''},
+  {id:'automation', n:'Автоматизации', i:''},
+  {id:'dashboard', n:'Аналитика', i:''},
+  {id:'integrations', n:'Интеграции', i:''},
+  {id:'settings', n:'Настройки', i:''},
+];
+
+/* ============================ UTILS ============================ */
+function crmRoot(){ return document.getElementById("desk-crm-root"); }
+const $ = s => crmRoot().querySelector(s);
+function byId(id){ return crmRoot().querySelector("#"+id); }
+function deskFetch(input, init){
+  const next = Object.assign({}, init || {});
+  next.credentials = "include";
+  if(next.headers){
+    const headers = new Headers(next.headers);
+    headers.delete("Authorization");
+    headers.delete("X-Org-Id");
+    next.headers = headers;
+  }
+  return window.fetch(input, next);
+}
+
+const esc = s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DAY = 86400000;
+const now = ()=>Date.now() + (Number(S.settings.clockOffset)||0)*DAY;
+const uid = p=>(p||'x')+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const rule = id=>S.settings.rules ? S.settings.rules[id]!==false : true;
+const fmtT = t=>{const d=new Date(t);return d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});};
+const fmtD = t=>new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'});
+const fmtDY = t=>new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'});
+const money = n=>{n=Number(n)||0; if(!n) return '—'; if(n>=1e6) return (n/1e6).toFixed(n%1e6?1:0).replace('.',',')+' млн ₽'; if(n>=1e4) return Math.round(n/1000)+' тыс ₽'; return n.toLocaleString('ru-RU')+' ₽';};
+const clone = o=>JSON.parse(JSON.stringify(o));
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),2800);}
+function parseBudget(v){
+  if(typeof v==='number') return v;
+  const s=String(v||'').toLowerCase().replace(/\s/g,'').replace(',', '.');
+  const m=s.match(/(\d+(?:\.\d+)?)(млн|m|тыс|к|k)?/);
+  if(!m) return 0;
+  let n=parseFloat(m[1]); const u=m[2]||'';
+  if(u==='млн'||u==='m') n*=1e6; else if(u==='тыс'||u==='к'||u==='k') n*=1e3;
+  return Math.round(n);
+}
+function lastMsg(l){const m=(l.messages||[]).filter(x=>x.from!=='system');return m[m.length-1];}
+function lastClientTs(l){const m=(l.messages||[]).filter(x=>x.from==='client');return m.length?m[m.length-1].ts:l.createdAt;}
+
+/* ============================ STORAGE ============================ */
+const writeChain = {}, pending = {};
+function saveLead(lead){
+  lead.updatedAt = now();
+  if(lead.log && lead.log.length>120) lead.log = lead.log.slice(-120);
+  const i = S.leads.findIndex(x=>x.id===lead.id);
+  if(i<0) S.leads.push(lead); else S.leads[i]=lead;
+  render();
+  if(!S.db || S.readOnly) return;
+  pending[lead.id] = clone(lead);
+  writeChain[lead.id] = (writeChain[lead.id]||Promise.resolve()).then(async()=>{
+    const body = pending[lead.id]; if(!body) return; delete pending[lead.id];
+    const data = {...body}; delete data.id;
+    try{ await S.db.collection('leads').doc(lead.id).set(data); }
+    catch(e){ handleWriteErr(e); }
+  });
+}
+let settingsChain = Promise.resolve(), settingsPending=null;
+function saveSettings(){
+  render();
+  if(!S.db || S.readOnly) return;
+  settingsPending = clone(S.settings);
+  settingsChain = settingsChain.then(async()=>{
+    const b=settingsPending; if(!b) return; settingsPending=null;
+    try{ await S.db.doc('settings/main').set(b);}catch(e){handleWriteErr(e);}
+  });
+}
+function handleWriteErr(e){
+  const c=e&&e.code;
+  if(c==='invalid_argument'){ S.readOnly=true; toast('Нет прав на запись — CRM открыта только для просмотра'); }
+  else if(c==='quota_exceeded'){ toast('Хранилище заполнено: удалите старые лиды'); }
+  else toast('Не удалось сохранить: '+(e&&e.message||c||'ошибка'));
+  render();
+}
+async function deleteLead(id){
+  S.leads = S.leads.filter(l=>l.id!==id);
+  closeDrawer(); render();
+  if(S.db && !S.readOnly){ try{await S.db.collection('leads').doc(id).delete();}catch(e){handleWriteErr(e);} }
+}
+
+/* ============================ LEAD HELPERS ============================ */
+const FIELD_KEYS = ['name','company','inn','phone','direction','businessType','points','task','currentSystem','requirements','city','deadline','budget','decisionMaker'];
+const FIELD_N = {name:'Имя',company:'Компания / ИП',inn:'ИНН',phone:'Телефон',direction:'Направление',businessType:'Тип бизнеса',points:'Точек / касс / пользователей',task:'Задача',currentSystem:'Сейчас стоит (касса, ПО)',requirements:'Требования (ЕГАИС, маркировка, 1С…)',city:'Город / адрес',deadline:'Сроки',budget:'Бюджет',decisionMaker:'Кто принимает решение'};
+function newLead(channel, contact){
+  const l = {id:uid('L'), channel, engineer:'', clientIdx:-1, stage:'new', createdAt:now(), updatedAt:now(),
+    score:0, aiSummary:'', nextAction:'', autopilot:true, handoff:false, unread:true, owner:'',
+    messages:[], calls:[], tasks:[], log:[], docs:null, lostReason:'', flags:{}, draft:'', handle:contact.handle||''};
+  FIELD_KEYS.forEach(k=>l[k]= k==='budget'?0:'');
+  l.name=contact.name||''; l.company=contact.company||''; l.phone=contact.phone||'';
+  return l;
+}
+function addMsg(l, from, text, extra){ l.messages = l.messages||[]; l.messages.push({id:uid('m'),from,text,ts:now(),...(extra||{})}); }
+function addLog(l, text, who){ l.log=l.log||[]; l.log.push({ts:now(), text, who:who||'auto'}); }
+function addTask(l, title, dueInMin, who, auto){ l.tasks=l.tasks||[]; l.tasks.push({id:uid('t'),title,due:now()+dueInMin*60000,who:who||'Менеджер',done:false,auto:auto!==false,createdAt:now()}); }
+function completeness(l){ const k=['name','businessType','task','points','city','requirements','phone']; return k.filter(x=>l[x]&&String(l[x]).trim()).length/k.length; }
+function findLeadByContact(channel, handle, phone){
+  return S.leads.find(l=>(handle && l.handle===handle && l.channel===channel) || (phone && l.phone && l.phone.replace(/\D/g,'').slice(-10)===String(phone).replace(/\D/g,'').slice(-10)));
+}
+const ROUTING = {sales:'Продажи: кассы и Эвотор',saby:'Лицензии СБИС (Saby)',digital:'Менеджер Digital',dev:'Внедрение Digital (программист)',engineer:'Инженер (выезды, ККТ, ЕГАИС, маркировка)',support:'Техподдержка (тикеты)',techlead:'Руководитель тех. отдела (эскалация тикетов)',accounting:'Бухгалтерия (счета, УПД)',head:'Руководство',none:'Не распределять'};
+const team = ()=>(S.settings.team||[]);
+const shortName = n=>{const p=String(n||'').split(' '); return p.length>=2 && p[1] ? p[0]+' '+p[1][0]+'.'+(p[2]?p[2][0]+'.':'') : n;};
+function members(routing){ return team().filter(m=>m.active!==false && m.routing===routing).map(m=>m.name); }
+function openLoad(name){ return S.leads.reduce((s,l)=>s+(l.owner===name&&!['won','lost'].includes(l.stage)?1:0)+(l.tasks||[]).filter(t=>!t.done&&t.who===name).length,0); }
+function leastLoaded(routing, fb){ const arr=members(routing); if(!arr.length) return fb||'Не назначен'; return arr.slice().sort((a,b)=>openLoad(a)-openLoad(b))[0]; }
+const rop = ()=>S.settings.escalation || members('head')[0] || 'Руководитель';
+const accountant = ()=>members('accounting')[0] || 'Бухгалтерия';
+function pickMgr(l){ return isSaby(l) ? leastLoaded('saby', leastLoaded('sales')) : isDigital(l) ? leastLoaded('digital') : l.direction==='Сервис и техподдержка' ? (members('support')[0]||leastLoaded('engineer')) : leastLoaded('sales'); }
+function pickEng(l){
+  if(isDigital(l)) return leastLoaded('dev', leastLoaded('digital'));
+  if(isSaby(l)) return leastLoaded('saby', leastLoaded('sales'));
+  if(l.direction==='Сервис и техподдержка') return members('support')[0] || leastLoaded('engineer');
+  return (l.engineer && members('engineer').includes(l.engineer)) ? l.engineer : leastLoaded('engineer'); }
+function teamForPrompt(){ return Object.keys(ROUTING).filter(k=>k!=='none').map(k=>{const m=members(k); return m.length? ROUTING[k]+': '+m.map(shortName).join(', ') : '';}).filter(Boolean).join('\n'); }
+
+/* ============================ AI AGENT ============================ */
+const leadFacts = l=>Object.fromEntries(FIELD_KEYS.map(k=>[k,l[k]||'']));
+function convo(l, n){
+  return (l.messages||[]).slice(-(n||24)).map(m=>{
+    const who = m.from==='client'?'Клиент':m.from==='ai'?'ИИ-менеджер':m.from==='manager'?'Менеджер':'Система';
+    return who+': '+(m.kind==='call' ? '[звонок] '+(m.summary||m.text) : m.text);
+  }).join('\n');
+}
+function agentPrompt(l, trigger){
+  const st=S.settings;
+  return `Ты — ИИ-менеджер компании ${st.companyName}.
+О компании: ${st.profile}
+Услуги, товары и известные цены:
+${st.services}
+Команда (называй клиенту только имя ответственного, если уместно):
+${teamForPrompt()}
+Тон: ${st.tone}
+
+Направления (поле direction): "Кассы и оборудование", "Эвотор", "СБИС лицензии (Saby)", "Digital: CRM, боты, ИИ", "Сервис и техподдержка".
+1) Определи intent: "sales" (хочет купить или внедрить) или "support" (неисправность или вопрос по уже работающей кассе/системе).
+2) Если sales — квалифицируй и доведи до следующего шага:
+   • кассы/Эвотор: демонстрация в офисе (Толстого, 32а) или выезд инженера на точку;
+   • Digital: бесплатный созвон-аудит;
+   • СБИС лицензии: уточни модули (ЭДО, отчётность, EDI, ОФД, Retail/Presto, TMS, CRM), число юрлиц и пользователей, когда истекает текущая лицензия, нужна ли КЭП — и предложи выставить счёт или созвон с менеджером.
+   Чек-лист: имя, компания/ИП, ИНН (если готов дать), тип бизнеса, сколько точек/касс (для Digital — пользователей), что стоит сейчас, требования (ЕГАИС/алкоголь, маркировка «Честный знак», 1С, iiko, эквайринг, ТСД, весы; для Digital — CRM, телефония, боты, интеграции), город, сроки, бюджет, кто принимает решение, телефон.
+   Когда данных достаточно — предложи 2 варианта времени. Если клиент согласился — meetingAgreed=true, meetingDate и meetingType ("демо в офисе" | "выезд инженера" | "созвон-аудит").
+3) Если support — дай короткую безопасную первую помощь (перезагрузка, проверка интернета и связи с ОФД, бумаги, срока ФН и ключа ОФД в меню кассы), попроси фото ошибки и скажи, что инженер техподдержки свяжется в течение 30 минут.
+Правила:
+- Ты сотрудник WorldCashbox. Клиенту нельзя понять, что отвечает программа: никаких слов «ИИ», «бот», «нейросеть», «ассистент».
+- Здоровайся только если в переписке ещё нет твоих сообщений. Иначе без «Здравствуйте», «Добрый день» и «Привет» — сразу по делу.
+- По-русски, до 700 символов, 1 вопрос за раз, если данных ещё не хватает. Канал: ${CH[l.channel].n}.
+- Цены только из блока «Каталог worldcashbox.ru» в конце запроса. Не пиши «уточнит менеджер», если позиция есть в каталоге. Нет в каталоге — не выдумывай сумму.
+- Если клиент спрашивает цену, срок или готов забирать — reply начинается словами «Коммерческое предложение». Состав, количество, цена и итог положи в items. В комплект кассы добавь фискальный накопитель и ключ ОФД, только если они есть в каталоге.
+- Если клиент согласен купить — reply начинается словом «Счёт», items заполни теми же позициями. Бланк PDF собирает система, таблицу в reply не расписывай.
+- Поле stage — куда сделка стоит по смыслу переписки, а не где она числится сейчас. new — только первое сообщение. qual — ещё нет состава и цены. solution — подбираем комплект или договорились о демо. proposal — клиенту уже названы позиции и сумма. invoice — клиент согласился купить или речь о счёте, договоре, реквизитах. deploy — оплата получена. won — уже работает у клиента. ticket — поломка купленного. lost — отказ. Не оставляй qual, если в переписке уже предложение или счёт.
+- handoff=true только если клиент просит человека, недоволен или речь о госзакупке (44-ФЗ/223-ФЗ). Тогда скажи, что подключаешь коллегу из офиса.
+- notTarget=true для спама и вакансий.
+
+Стадия: ${STAGE[l.stage].name}
+Известно о клиенте (JSON): ${JSON.stringify(leadFacts(l))}
+Событие: ${trigger}
+Переписка:
+${convo(l)}
+
+Верни ТОЛЬКО JSON:
+{"reply":"","intent":"sales","fields":{"name":"","company":"","inn":"","phone":"","direction":"","businessType":"","points":"","task":"","currentSystem":"","requirements":"","city":"","deadline":"","budget":0,"decisionMaker":""},
+ "score":0,"summary":"2-3 предложения о клиенте и этапе","nextAction":"",
+ "meetingAgreed":false,"meetingDate":"","meetingType":"",
+ "items":[{"name":"","unit":"шт","qty":1,"price":0}],
+ "stage":"qual",
+ "handoff":false,"handoffReason":"","notTarget":false}
+stage — один из id: new, qual, solution, proposal, invoice, deploy, won, ticket, lost.
+В fields — только то, что точно известно (budget — число в рублях или 0).`;
+}
+async function askAI(prompt, leadId){
+  if(!S.sample) throw {code:'no_ai'};
+  try{ const v = await S.sample.json(prompt,{modelTier:'default', leadId:leadId||''}); S.aiState='on'; return v; }
+  catch(e){
+    if(e && e.code==='not_granted'){ S.sample=null; S.aiState='off'; renderSide(); }
+    if(e && e.code==='rate_limited'){ toast('ИИ: слишком много запросов, пауза'); }
+    throw e;
+  }
+}
+
+/* -------- rule-based fallback when Claude is unavailable -------- */
+const KW_BIZ = [['продукт','Продуктовый магазин'],['пив','Магазин (пиво/алкоголь)'],['алкогол','Магазин (пиво/алкоголь)'],['аптек','Аптека'],['кофейн','Кофейня'],['кафе','Кафе'],['ресторан','Ресторан'],['бар','Бар'],['столов','Столовая'],['пекарн','Пекарня'],['одежд','Магазин одежды'],['обув','Магазин обуви'],['строй','Магазин стройматериалов'],['салон','Салон красоты'],['автосервис','Автосервис'],['маркетплейс','Продавец маркетплейсов'],['отдел продаж','B2B / отдел продаж'],['логист','Логистика'],['магазин','Магазин'],['школ','Госучреждение']];
+const KW_REQ = [['эдо','ЭДО (Saby Docs)'],['отчетност','Отчётность'],['отчётност','Отчётность'],['edi','EDI'],['кэп','КЭП'],['подпис','КЭП'],['presto','Saby Presto'],['tms','Saby TMS'],['егаис','ЕГАИС'],['пив','ЕГАИС'],['алкогол','ЕГАИС'],['маркиров','Маркировка «Честный знак»'],['честный знак','Маркировка «Честный знак»'],['лекарств','Маркировка «Честный знак»'],['1с','1С'],['iiko','iiko'],['айко','iiko'],['эквайр','Эквайринг'],['тсд','ТСД'],['сканер','Сканер'],['весы','Весы'],['этикет','Принтер этикеток'],['кухонн','Кухонный принтер'],['битрикс','Битрикс24'],['amo','amoCRM'],['амо','amoCRM'],['телефон','Телефония'],['бот','Чат-бот'],['сайт','Сайт'],['ии','ИИ-ассистент'],['маркетплейс','Интеграция с маркетплейсами']];
+const RE_SUPPORT = /(не печата|не пробива|не работа|ошибк|слома|завис|не уход|не отправля|не включа|не видит|закончил(ся|ась)? ?(фн|накопител)|истек|истёк|помогите срочно|техподдерж)/;
+function heuristic(l){
+  const txt = (l.messages||[]).filter(m=>m.from==='client').map(m=>m.text).join(' \n ');
+  const low = txt.toLowerCase(); const f={};
+  const nm = txt.match(/меня зовут\s+([А-ЯЁA-Z][а-яёa-z]+)/i) || txt.match(/(?:^|\n)\s*(?:это\s+)?([А-ЯЁ][а-яё]+)[,.]?\s+(?:из|ИП|здравствуйте)/) || txt.match(/\bя\s+([А-ЯЁ][а-яё]+)[,.]/);
+  if(nm) f.name=nm[1];
+  const co = txt.match(/(ООО|АО|ИП|ПАО)\s*[«"]?([^»",.\n]+)/); if(co) f.company=co[1]+' «'+co[2].trim()+'»';
+  const inn = txt.match(/ИНН\s*:?\s*(\d{10}|\d{12})/i); if(inn) f.inn=inn[1];
+  const ph = txt.match(/(\+7|8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/); if(ph) f.phone=ph[0];
+  for(const [k,v] of KW_BIZ) if(low.includes(k)){f.businessType=v;break;}
+  const req=[...new Set(KW_REQ.filter(([k])=>new RegExp('(^|[^а-яё])'+k).test(low)).map(x=>x[1]))]; if(req.length) f.requirements=req.join(', ');
+  const pt = txt.match(/(\d+|одн\S*|один|две|два|три|четыре|пять)\s?(точ\S*|касс\S*|магазин\S*|терминал\S*|человек|менеджер\S*|пользовател\S*|юрлиц\S*|ККТ)/i); if(pt) f.points=pt[0];
+  const bd = low.match(/(\d+[.,]?\d*)\s?(млн|тыс|к\b)/); if(bd) f.budget=parseBudget(bd[0]);
+  const ct = txt.match(/(Владивосток\S*|Уссурийск\S*|Находк\S*|Арт[её]м\S*|Хабаровск\S*|Больш\S+ Камн\S*|Спасск\S*|Партизанск\S*|Арсеньев\S*|Благовещенск\S*|Южно-Сахалинск\S*|Втор\S+ Речк\S*|Светланск\S*|Эгершельд\S*|Чуркин\S*|Седанк\S*|Патрокл\S*|[Уу]л\.\s?[^,\n]+)/); if(ct) f.city=ct[0].replace(/[,.;!]+$/,'');
+  const cs = txt.match(/(?:сейчас|стоит|стоят|есть|старая|старой|переход\S* с|был\S*)\s+(?:касса\s+|кассы\s+)?(АТОЛ|Эвотор|Штрих\S*|Меркури\S*|iiko|1С|МойСклад|r_keeper|Frontol|amoCRM|Битрикс\S*|Excel)/i); if(cs) f.currentSystem=cs[1];
+  const dl = low.match(/(до конца \S+|к \S+ числу|за \d+ (недел\S+|месяц\S+|дн\S+)|в течение \S+ \S+|срочно|на этой неделе|в этом месяце|к открытию|в следующем месяце|к новому году|в \S+ квартале)/); if(dl) f.deadline=dl[0];
+  // direction & intent
+  const lastClient = (lastMsg(l)||{}).text||''; const lc=lastClient.toLowerCase();
+  const support = RE_SUPPORT.test(low) && !/(открыва|хотим|нужн\S* (новую|касс|внедр))/.test(lc.slice(0,40));
+  if(support) f.direction='Сервис и техподдержка';
+  else if(/(сбис|saby|эдо\b|электронн\S* документооборот|отчетност|отчётност|кэп|эцп|электронн\S* подпис|edi\b|tms|эпд|presto|лицензи)/.test(low)) f.direction='СБИС лицензии (Saby)';
+  else if(/(crm|битрикс|amo|амо|бот|сайт|лендинг|ии-|ии |нейросет|интеграц.*(телефон|маркетплейс)|отдел продаж|автоматизац.*(заяв|продаж))/.test(low)) f.direction='Digital: CRM, боты, ИИ';
+  else if(/эвотор|evotor/.test(low)) f.direction='Эвотор';
+  else if(/(касс|ккт|егаис|маркиров|фн|офд|сканер|весы|тсд|iiko|1с:? ?розниц|принтер)/.test(low)) f.direction='Кассы и оборудование';
+  const merged = {...leadFacts(l), ...Object.fromEntries(Object.entries(f).filter(([,v])=>v))};
+  if(!merged.task){ const firstClient=(l.messages||[]).find(m=>m.from==='client'); if(firstClient) f.task=firstClient.text.replace(/^(здравствуйте|добрый (день|вечер)|привет)[!,.]?\s*/i,'').slice(0,110); }
+  const handoff = /(живого|человек[ау]|позовите|оператор|жалоб|ужасн|недовол|тендер|аукцион|44-фз|223-фз|госзакуп|нмцк)/.test(lc) || (merged.budget && merged.budget>S.settings.handoffBudget);
+  const agreed = /(давайте|подходит|согласен|согласна|договорились|ок[,.! ]|хорошо|удобно|приеду|подъеду)/.test(lc) && /(понедельник|вторник|сред|четверг|пятниц|суббот|завтра|послезавтра|\d{1,2}[:.]\d{2}|в \d{1,2}\b|\d{1,2}\s?(числа|ноября|декабря|января))/.test(lc);
+  const notTarget = /(ищу работу|ваканси|резюме|реклам[ау] предлага)/.test(lc);
+  const dig = merged.direction==='Digital: CRM, боты, ИИ';
+  const sab = merged.direction==='СБИС лицензии (Saby)';
+  const want = sab
+    ? [['name','Подскажите, как к Вам обращаться?'],['company','На какую организацию (ИП/ООО) оформляем?'],['requirements','Какие модули СБИС нужны: ЭДО, отчётность, EDI, ОФД, Retail/Presto, TMS?'],['points','Сколько юрлиц и пользователей будет работать?'],['deadline','Когда истекает текущая лицензия — или подключаемся впервые?']]
+    : dig
+    ? [['name','Подскажите, как к Вам обращаться?'],['businessType','Чем занимается компания?'],['points','Сколько сотрудников будет работать в системе?'],['currentSystem','Что используете сейчас для учёта клиентов и заявок?'],['requirements','Что важно подключить: телефонию, мессенджеры, 1С, сайт?'],['deadline','Когда хотите запуститься?']]
+    : [['name','Подскажите, как к Вам обращаться?'],['businessType','Какой у Вас бизнес: магазин, кафе, аптека, услуги?'],['points','Сколько точек и касс нужно?'],['requirements','Нужны ли ЕГАИС (алкоголь/пиво), маркировка, 1С или эквайринг?'],['city','В каком городе точка?'],['currentSystem','Что стоит сейчас — или открываетесь с нуля?'],['deadline','К какому сроку нужно запуститься?']];
+  const filled = want.filter(([k])=>merged[k]).length;
+  const score = support ? 50 : Math.min(100, Math.round(filled/want.length*75 + (merged.phone?10:0) + (merged.budget?10:0) + (merged.inn?5:0)));
+  const greet = (l.messages||[]).filter(m=>m.from==='ai').length===0 ? `Здравствуйте${merged.name?', '+merged.name:''}! ` : '';
+  let reply='', meetingType = sab?'созвон с менеджером':dig?'созвон-аудит':(merged.city && !/владивосток|речк|светлан|эгершельд|чуркин|седанк|патрокл|ул\./i.test(merged.city)?'выезд инженера':'демо в офисе');
+  if(handoff) reply = greet+'Спасибо! Подключаю к диалогу руководителя отдела продаж — он свяжется с Вами в ближайшее время.';
+  else if(notTarget) reply = 'Спасибо за сообщение! Этот канал — для заявок по кассам, Эвотор и автоматизации. По другим вопросам напишите на vl@worldcashbox.ru.';
+  else if(support) reply = greet+'Сочувствуем, сейчас поможем. Пока подключается инженер техподдержки (до 30 минут), попробуйте:\n1) перезагрузить кассу;\n2) проверить интернет — без него чеки не уходят в ОФД;\n3) в меню кассы проверить срок ФН и ключа ОФД.\nЕсли ошибка останется — пришлите фото экрана сюда.';
+  else if(agreed) reply = `Отлично, записал! ${meetingType==='демо в офисе'?'Ждём Вас в офисе: Владивосток, Толстого, 32а, офис 308.':meetingType==='созвон-аудит'?'Специалист Digital позвонит в согласованное время.':'Инженер приедет в согласованное время.'} Накануне пришлю напоминание.`;
+  else {
+    const miss = want.filter(([k])=>!merged[k]);
+    const offer = sab ? `Подготовлю счёт на нужные лицензии СБИС. Удобно созвониться ${fmtD(now()+DAY)} в 11:00 или ${fmtD(now()+DAY)} в 15:00, чтобы подтвердить состав?` : dig ? `Предлагаю бесплатный созвон-аудит на 30 минут: ${fmtD(now()+DAY)} в 11:00 или ${fmtD(now()+2*DAY)} в 15:00 — как удобнее?` : meetingType==='выезд инженера' ? `Предлагаю выезд инженера: ${fmtD(now()+DAY)} в 11:00 или ${fmtD(now()+2*DAY)} в 15:00 — как удобнее?` : `Приглашаю на демонстрацию касс в офис на Толстого, 32а: ${fmtD(now()+DAY)} в 11:00 или ${fmtD(now()+2*DAY)} в 15:00. Или можем приехать к Вам — как удобнее?`;
+    if(miss.length>2) reply = greet+miss.slice(0,2).map(x=>x[1]).join(' ');
+    else if(miss.length) reply = greet+'Спасибо, почти всё понятно. '+miss[0][1];
+    else reply = greet+'Спасибо, картина ясна — подберём комплект под Вашу задачу. '+offer;
+  }
+  return {reply, intent:support?'support':'sales', fields:f, score, summary:`${merged.name||'Клиент'}${merged.company?' ('+merged.company+')':''}${merged.direction?' · '+merged.direction:''}: ${(merged.task||'запрос уточняется').slice(0,90)}${merged.businessType?'; '+merged.businessType:''}${merged.city?', '+merged.city:''}.`,
+    nextAction: support?'Инженеру: связаться с клиентом в течение 30 минут':agreed?'Подтвердить встречу исполнителю':handoff?'Срочно подключиться к диалогу':'Дособрать данные квалификации',
+    meetingAgreed:agreed && !support, meetingDate: agreed?lastClient.slice(0,80):'', meetingType,
+    handoff, handoffReason: handoff?'Сработал триггер передачи (запрос человека / госзакупка / крупный бюджет)':'', notTarget};
+}
+
+/* -------- main agent run -------- */
+async function assignBb(leadId){
+  const l = S.leads.find(x=>x.id===leadId); if(!l) return;
+  const auth = platformAuth(); if(!auth){ toast('Войдите в стол'); return; }
+  const sel = crmRoot().querySelector('#bbProv');
+  const provider = sel ? sel.value : '';
+  if(!provider){ toast('В bb нет вошедшего агента'); return; }
+  const note = ((crmRoot().querySelector('#cmpText')||{}).value||'').trim();
+  const prompt = [`Сделка: ${l.name||l.phone||l.id}`, l.company?`Компания: ${l.company}`:'', l.task?`Задача клиента: ${l.task}`:'', note?`Поручение менеджера: ${note}`:'Вести сделку по переписке.', 'Переписка:', convo(l)].filter(Boolean).join('\n');
+  const r = await deskFetch('/api/v1/desk/bb/threads', {
+    method:'POST',
+    headers:{'Content-Type':'application/json', Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id},
+    body: JSON.stringify({provider_id: provider, title: String(l.name||'Сделка').slice(0,120), prompt}),
+  });
+  if(!r.ok){ toast((await r.text()).slice(0,180)); return; }
+  const data = await r.json();
+  const x = clone(l);
+  const name = (S.bbProviders.find(p=>p.id===provider)||{}).name || data.providerId || 'bb';
+  addLog(x, 'Поручено агенту bb: '+name, 'Менеджер');
+  saveLead(x);
+  toast('Задача ушла в bb');
+}
+async function runAgent(leadId, trigger, opts){
+  opts=opts||{};
+  if(S.busy[leadId]) return;
+  let l = S.leads.find(x=>x.id===leadId); if(!l) return;
+  S.busy[leadId]=true; render();
+  let r, src='claude';
+  const attempts = S.platform ? 2 : 1;
+  for(let i=0;i<attempts;i++){
+    try{ r = await askAI(agentPrompt(l, trigger), leadId); break; }
+    catch(e){ r=null; if(i+1<attempts) await new Promise(res=>setTimeout(res, 600)); }
+  }
+  S.busy[leadId]=false;
+  l = clone(S.leads.find(x=>x.id===leadId)||l);
+  if(!r || typeof r!=='object'){
+    if(S.platform){
+      addMsg(l,'system','Александр не успел ответить. Напишите ещё раз — ответит он, не заготовка.');
+      saveLead(l); render(); return;
+    }
+    r = heuristic(l); src='rules';
+  }
+  await applyAgent(l, r, src, opts);
+}
+async function applyAgent(l, r, src, opts){
+  const f = r.fields||{}; const changed=[];
+  for(const k of FIELD_KEYS){
+    if(k==='budget') continue;
+    if(k==='direction' && f.direction && !DIRS.includes(f.direction)) continue;
+    if(f[k] && String(f[k]).trim() && String(f[k])!==String(l[k]||'')){ l[k]=String(f[k]).trim(); changed.push(k); }
+  }
+  if(f.budget){ const b=parseBudget(f.budget); if(b && b!==l.budget){ l.budget=b; changed.push('budget'); } }
+  if(r.intent==='support' && rule('r_support')) l.direction='Сервис и техподдержка';
+  if(rule('r_qualify')){
+    if(typeof r.score==='number') l.score=Math.max(0,Math.min(100,Math.round(r.score)));
+    if(r.summary) l.aiSummary=r.summary;
+    if(r.nextAction) l.nextAction=r.nextAction;
+    if(changed.length) addLog(l, 'ИИ заполнил поля: '+changed.map(k=>FIELD_N[k]||k).join(', '), 'ai');
+  }
+  if(rule('r_route') && l.direction && !l.owner){ l.owner=pickMgr(l); addLog(l,`Направление «${l.direction}» → ответственный: ${l.owner}`); }
+  const canSend = !opts.draftOnly && S.settings.autopilot && l.autopilot && rule('r_autoreply');
+  const doc = r.document && r.document.url ? {file:r.document.url, fileName:r.document.name} : null;
+  if(r.reply && String(r.reply).trim()){
+    if(canSend){ addMsg(l,'ai',String(r.reply).trim(), Object.assign({src, who:r.agentName||''}, doc||{})); l.draft=''; l.pendingFile=''; l.pendingName=''; }
+    else { l.draft=String(r.reply).trim(); l.pendingFile=doc?doc.file:''; l.pendingName=doc?doc.fileName:''; }
+  }
+  if(r.notTarget){ l.flags=l.flags||{}; l.flags.notTarget=true; addLog(l,'ИИ пометил обращение как нецелевое','ai'); }
+  if(r.handoff && rule('r_handoff') && !l.handoff){
+    l.handoff=true; l.autopilot=false;
+    addTask(l, 'Срочно подключиться к диалогу: '+(r.handoffReason||'запрос клиента'), 10, rop());
+    addMsg(l,'system','Подключаю коллегу из офиса: '+(r.handoffReason||'запрос клиента'));
+    addLog(l,'Эскалация руководителю: '+(r.handoffReason||''),'ai');
+  }
+  const who = r.agentName || 'Александр';
+  if(Array.isArray(r.items) && r.items.some(i=>Number(i.price)>0)){
+    l.docs = {tz: r.summary || 'Коммерческое предложение', items: r.items.map(i=>({name:String(i.name||''), unit:String(i.unit||'шт'), qty:Number(i.qty)||1, price:Number(i.price)||0})), note:'Цены с worldcashbox.ru', createdAt:now()};
+  }
+  const stageIds = new Set(STAGES.map(s=>s.id));
+  let next = stageIds.has(r.stage) ? r.stage : '';
+  if(r.document && r.document.kind==='invoice' && !['invoice','deploy','won','lost'].includes(next)) next='invoice';
+  if(r.document && r.document.kind==='proposal' && !['proposal','invoice','deploy','won','lost'].includes(next)) next='proposal';
+  if(next && next!==l.stage && rule('r_qualify')){
+    await moveStage(l, next, who, {silent:true, quiet:true});
+  } else if(r.intent==='support' && rule('r_support') && ['new','qual'].includes(l.stage)){
+    await moveStage(l,'ticket',who);
+  } else if(!next) {
+    if(rule('r_qualify') && l.stage==='new' && !r.notTarget){ await moveStage(l,'qual',who,{silent:true}); }
+    if(r.meetingAgreed && rule('r_meeting') && ['new','qual'].includes(l.stage)){
+      await moveStage(l,'solution',who,{date:r.meetingDate||'', type:r.meetingType||''});
+    }
+  }
+  saveLead(l);
+}
+
+/* -------- solution & estimate generation -------- */
+async function generateEstimate(l){
+  const prompt = `Ты — технический специалист компании ${S.settings.companyName}. ${S.settings.profile}
+Товары, услуги и известные цены:
+${S.settings.services}
+Клиент (JSON): ${JSON.stringify(leadFacts(l))}
+Резюме: ${l.aiSummary||''}
+Переписка и звонки:
+${convo(l,30)}
+
+${isDigital(l)?'Составь концепцию внедрения (CRM/боты/ИИ/интеграции): цели, воронки, интеграции, этапы, сроки. Смета — по этапам работ.':'Подбери комплект: касса/смарт-терминал (Эвотор или АТОЛ — по задаче), ФН (15 или 36 мес. — по типу бизнеса: подакцизка/ОСН — 15), ключ ОФД, сканер/весы/принтер этикеток/ТСД по необходимости, ПО (1С:Розница, iiko и т.п.), услуги: регистрация ККТ в ФНС, подключение ЕГАИС/маркировки, выезд и обучение. Количество — по числу точек/касс.'}
+ВАЖНО: если в конце запроса есть каталог worldcashbox.ru, ставь цены оттуда. Иначе price=0. Ничего не выдумывай.
+Верни ТОЛЬКО JSON:
+{"tz":"Подбор решения: задача, состав комплекта/работ и почему, этапы и сроки — простым текстом с пунктами",
+ "items":[{"name":"","unit":"шт|компл|мес|усл","qty":1,"price":0}],
+ "note":"что уточнить и какие цены подставить из прайса"}`;
+  let r;
+  try{ r = await askAI(prompt); }catch(e){ r=null; }
+  if(!r || !Array.isArray(r.items)){
+    const wn={одн:1,оди:1,дв:2,тр:3,че:4,пя:5}; const pm=String(l.points||'').toLowerCase(); const n = Math.max(1, parseInt((pm.match(/\d+/)||[])[0]||'',10) || wn[pm.slice(0,3)] || wn[pm.slice(0,2)] || 1);
+    const req=(l.requirements||'').toLowerCase();
+    if(isSaby(l)){
+      const mods=(l.requirements||'ЭДО').split(/,\s*/).filter(Boolean);
+      r={tz:`Подбор лицензий СБИС (шаблон)\n1. Организация: ${l.company||'уточнить'}${l.inn?' (ИНН '+l.inn+')':''}.\n2. Модули: ${mods.join(', ')}.\n3. Юрлиц / пользователей: ${l.points||'уточнить'}.\n4. Срок: 12 месяцев${l.deadline?'; текущая лицензия — '+l.deadline:''}.\n5. Подключение, настройка кабинета, обучение. Продление напомним за 30 дней.`,
+        items:[...mods.map(m=>{ const k=m.toLowerCase(); const nm=/эдо|docs/.test(k)?'Docs':/отч/.test(k)?'Отчётность':/edi/.test(k)?'EDI':/офд|ofd/.test(k)?'OFD':/presto/.test(k)?'Presto':/retail/.test(k)?'Retail':/tms|эпд/.test(k)?'TMS':/кэп|подпис/.test(k)?'электронная подпись':m.replace(/\s*\(.*\)/,''); return {name:'Права использования Saby '+nm,unit:'шт',qty:1,price:0}; }),{name:'Настройка кабинета Saby и обучение',unit:'усл',qty:1,price:0}],
+        note:'Цены подставляются из каталога («Права использования Saby…») или прайса.'};
+    } else if(isDigital(l)){
+      r={tz:`Подбор решения (шаблон)\n1. Задача: ${l.task||'автоматизация продаж'}.\n2. Платформа: Битрикс24 или amoCRM — по итогам аудита.\n3. Состав: воронки и роботы, подключение мессенджеров и телефонии, чат-бот, ИИ-ассистент, интеграция с 1С, обучение.\n4. Пользователей: ${l.points||'уточнить'}.\n5. Срок типового внедрения — около 4 недель.`,
+        items:[{name:'Аудит процессов и ТЗ',unit:'усл',qty:1,price:0},{name:'Внедрение CRM: воронки, роботы, права',unit:'усл',qty:1,price:0},{name:'Подключение мессенджеров и телефонии',unit:'усл',qty:1,price:0},{name:'Чат-бот / ИИ-ассистент',unit:'усл',qty:1,price:0},{name:'Интеграция с 1С',unit:'усл',qty:1,price:0},{name:'Обучение и сопровождение первого месяца',unit:'усл',qty:1,price:0}],
+        note:'Шаблон (ИИ недоступен). Первая консультация бесплатно, стоимость фиксируется в ТЗ — менеджер Digital заполняет цены.'};
+    } else {
+      const fn15 = /егаис|пив|алкогол/.test(req+' '+(l.businessType||'').toLowerCase());
+      const items=[{name:(l.direction==='Эвотор'?'Смарт-терминал Эвотор':'Онлайн-касса (Эвотор / АТОЛ — по задаче)'),unit:'шт',qty:n,price:0},{name:`Фискальный накопитель на ${fn15?15:36} мес.`,unit:'шт',qty:n,price:0},{name:'Ключ ОФД',unit:'мес',qty:12*n,price:450},{name:'Регистрация ККТ в ФНС',unit:'усл',qty:n,price:0}];
+      if(/сканер|маркиров|егаис/.test(req)) items.push({name:'Сканер 2D',unit:'шт',qty:n,price:0});
+      if(/егаис/.test(req)) items.push({name:'Подключение ЕГАИС',unit:'усл',qty:1,price:0});
+      if(/маркиров/.test(req)) items.push({name:'Настройка маркировки «Честный знак», модуль ТС ПИоТ',unit:'усл',qty:1,price:0});
+      if(/тсд/.test(req)) items.push({name:'ТСД DataMobile / Mindeo',unit:'шт',qty:1,price:0});
+      if(/весы/.test(req)) items.push({name:'Весы',unit:'шт',qty:1,price:0});
+      if(/1с/.test(req)) items.push({name:'1С:Розница 8 (базовая)',unit:'шт',qty:1,price:3685});
+      if(/iiko/.test(req)) items.push({name:'iiko: лицензии и настройка',unit:'компл',qty:1,price:0});
+      items.push({name:'Чековая лента 80×70',unit:'шт',qty:10*n,price:154},{name:'Выезд инженера, установка, обучение кассиров',unit:'усл',qty:1,price:0});
+      r={tz:`Подбор решения (шаблон)\n1. Бизнес: ${l.businessType||'—'}, ${l.city||'город уточнить'}; точек/касс: ${l.points||'1'}.\n2. Задача: ${l.task||'автоматизация кассовой зоны'}.\n3. Требования: ${l.requirements||'уточнить'}.\n4. Сейчас стоит: ${l.currentSystem||'открытие с нуля'}.\n5. Работы: поставка, регистрация ККТ в ФНС, ОФД${/егаис/.test(req)?', ЕГАИС':''}${/маркиров/.test(req)?', маркировка':''}, установка и обучение. Техподдержка 24/7.`,items,note:'Шаблон (ИИ недоступен). Позиции с ценой 0 — подставить из актуального прайса и акций производителя.'};
+    }
+  }
+  r.items = priceFromCatalog(r.items.map(i=>({name:String(i.name||''),unit:String(i.unit||'шт'),qty:Number(i.qty)||1,price:Number(i.price)||0})));
+  if(LOCALDATA.catalog.length){ const n=r.items.filter(i=>i.fromCatalog).length; r.note=(r.note?r.note+' ':'')+`Цены из каталога Saby: ${n} из ${r.items.length} поз.`; }
+  return {tz:String(r.tz||''), items:r.items, note:String(r.note||''), createdAt:now()};
+}
+const estTotal = d=>d&&d.items?d.items.reduce((s,i)=>s+i.qty*i.price,0):0;
+
+/* ============================ AUTOMATION ENGINE ============================ */
+async function moveStage(l, to, by, ctx){
+  ctx=ctx||{};
+  if(l.stage===to) return;
+  const from=l.stage; l.stage=to; l.stageAt=now();
+  addLog(l, `Стадия: ${STAGE[from].name} → ${STAGE[to].name}`, by||'auto');
+  if(!ctx.silent) addMsg(l,'system',`Сделка переведена в «${STAGE[to].name}»${by?' · '+by:''}`);
+  await onEnter(l, to, ctx);
+}
+function clientNotify(l, text){
+  if(S.settings.autopilot && l.autopilot && l.channel!=='call') addMsg(l,'ai',text,{src:'auto'});
+  else if(l.channel!=='call') l.draft = text;
+}
+async function onEnter(l, to, ctx){
+  if(ctx.quiet) return;
+  if(to==='solution'){
+    if(rule('r_meeting')){
+      const type = ctx.type || (isDigital(l)?'созвон-аудит':'демо в офисе');
+      const who = type==='созвон-аудит' ? pickEng(l) : type==='выезд инженера' ? pickEng(l) : (l.owner||pickMgr(l));
+      if(ctx.date || ctx.type) addTask(l, `${type[0].toUpperCase()+type.slice(1)}${ctx.date?' — '+ctx.date:''}${type==='выезд инженера'?'. Адрес: '+(l.city||'уточнить'):''}`, 24*60, who);
+      addTask(l, 'Напомнить клиенту о встрече за 24 ч (авто)', 12*60, 'ИИ-агент');
+      l.engineer = pickEng(l);
+    }
+    if(rule('r_estimate')){
+      S.busy[l.id]=true; render();
+      l.docs = await generateEstimate(l);
+      S.busy[l.id]=false;
+      addTask(l, 'Проверить подбор от ИИ и подставить цены из прайса', 4*60, l.owner||pickMgr(l));
+      addMsg(l,'system',`ИИ подготовил подбор решения и смету (${l.docs.items.length} поз.${estTotal(l.docs)?', '+money(estTotal(l.docs))+' по известным ценам':''})`);
+      addLog(l,'Сгенерированы подбор решения и смета','ai');
+    }
+  }
+  if(to==='proposal' && rule('r_proposal')){
+    const sum = estTotal(l.docs);
+    clientNotify(l, `${l.name?l.name+', ':''}направляем коммерческое предложение${sum?` на ${money(sum)}`:''}: ${isDigital(l)?'состав работ по внедрению, этапы и сроки':'комплект оборудования, регистрация и настройка под ключ, техподдержка 24/7'}. Если удобно — разберём КП по телефону за 10 минут.`);
+    l.followupAt = now()+3*DAY; l.flags=l.flags||{}; l.flags.followupDone=false;
+    if(sum && !l.budget) l.budget=sum;
+    addTask(l,'Созвониться с клиентом по КП',2*24*60, l.owner||pickMgr(l));
+  }
+  if(to==='invoice' && rule('r_invoice')){
+    addTask(l, isDigital(l)?'Подготовить договор и ТЗ, выставить счёт на предоплату (1С)':'Выставить счёт в 1С и зарезервировать оборудование на складе', 30, accountant());
+    clientNotify(l, isDigital(l)?'Спасибо за решение! Сегодня пришлём договор с ТЗ и счёт на предоплату.':'Спасибо за решение! Счёт отправим в течение часа, оборудование уже резервируем на складе. Для регистрации кассы понадобится КЭП руководителя.');
+    l.invoiceAt=now(); l.flags=l.flags||{}; l.flags.invoiceReminded=false;
+  }
+  if(to==='deploy' && rule('r_deploy')){
+    if(isSaby(l)){
+      addTask(l,'Активировать лицензии Saby в кабинете клиента',4*60,l.owner||pickMgr(l));
+      if(/кэп|подпис/i.test(l.requirements||'')) addTask(l,'Выпустить КЭП: записать клиента на идентификацию',24*60,l.owner||pickMgr(l));
+      addTask(l,'Настроить кабинет (ЭДО/отчётность), провести обучение',2*24*60,pickEng(l));
+      clientNotify(l,'Оплату получили, спасибо! Активируем лицензии СБИС сегодня, затем поможем настроить кабинет. Если нужна электронная подпись — подскажем, как её получить.');
+    } else if(isDigital(l)){
+      const e=pickEng(l);
+      addTask(l,'Стартовый созвон, доступы, календарный план',24*60,e);
+      addTask(l,'Внедрение: воронки, роботы, интеграции',14*24*60,e);
+      addTask(l,'Обучение команды клиента и запуск',28*24*60,e);
+      clientNotify(l,'Оплату получили, спасибо! Специалист Digital свяжется сегодня, чтобы согласовать стартовый созвон и доступы. Типовое внедрение — около 4 недель, буду присылать статусы сюда.');
+    } else {
+      const e=pickEng(l), req=(l.requirements||'').toLowerCase();
+      addTask(l,'Отгрузка оборудования / резерв со склада',4*60,'Склад');
+      addTask(l,'Регистрация ККТ в ФНС (КЭП клиента) и подключение ОФД',24*60,e);
+      if(/егаис/.test(req)) addTask(l,'Подключение ЕГАИС',2*24*60,e);
+      if(/маркиров/.test(req)) addTask(l,'Настройка маркировки «Честный знак» и ТС ПИоТ',2*24*60,e);
+      addTask(l,'Выезд: установка, настройка, обучение кассиров',3*24*60,e);
+      clientNotify(l,'Оплату получили, спасибо! Инженер свяжется, чтобы согласовать время установки. Подготовьте, пожалуйста, КЭП руководителя — он нужен для регистрации кассы в ФНС.');
+    }
+  }
+  if(to==='won' && rule('r_won')){
+    addTask(l,'Закрывающие документы (УПД / акт) через ЭДО Saby',24*60,accountant());
+    addTask(l, isDigital(l)?'Предложить договор сопровождения CRM':'Предложить абонентскую техподдержку 24/7',14*24*60, l.owner||pickMgr(l));
+    if(isSaby(l) && rule('r_renewal')){ l.licUntil = now()+365*DAY; addLog(l,`Лицензии Saby до ${fmtDY(l.licUntil)} — продление напомним за 30 дней`); }
+    if(isKassa(l) && rule('r_renewal')){
+      const fn15 = /егаис|пив|алкогол/.test(((l.requirements||'')+' '+(l.businessType||'')).toLowerCase());
+      l.ofdUntil = now()+365*DAY; l.fnUntil = now()+(fn15?15:36)*30*DAY;
+      addLog(l,`Сроки для продлений: ОФД до ${fmtDY(l.ofdUntil)}, ФН до ${fmtDY(l.fnUntil)}`);
+    }
+    clientNotify(l,'Всё запущено — спасибо, что выбрали WorldCashbox! Будем благодарны за короткий отзыв. Техподдержка — в этом чате, круглосуточно. О сроках ФН и ОФД напомним заранее.');
+  }
+  if(to==='ticket' && rule('r_support')){
+    l.direction='Сервис и техподдержка';
+    addTask(l,'Тикет: связаться с клиентом и устранить неисправность',30,members('support')[0]||leastLoaded('engineer'));
+    addTask(l,'Контроль SLA тикета (эскалация, если не решён за 2 ч)',120,members('techlead')[0]||rop());
+    addLog(l,'Создан сервисный тикет (SLA 30 мин)');
+  }
+  if(to==='lost' && rule('r_lost')){
+    clientNotify(l,'Жаль, что в этот раз не сложилось. Подскажите, что повлияло на решение — цена, сроки или выбрали другое решение? Это поможет нам стать лучше.');
+    addTask(l,'Повторный контакт: актуальна ли задача',90*24*60, l.owner||pickMgr(l));
+  }
+}
+async function runTimers(manual){
+  let n=0;
+  for(const orig of S.leads.slice()){
+    let l=null; const get=()=>l||(l=clone(orig));
+    const t=now(), fl=orig.flags||{};
+    if(rule('r_proposal') && orig.stage==='proposal' && orig.followupAt && t>=orig.followupAt && !fl.followupDone && lastClientTs(orig)<(orig.stageAt||0)){
+      const x=get(); x.flags=x.flags||{}; x.flags.followupDone=true;
+      clientNotify(x, `${x.name?x.name+', ':''}добрый день! Удалось посмотреть КП? Если нужно — скорректируем комплект под бюджет или покажем кассы вживую в офисе на Толстого, 32а.`);
+      addLog(x,'Дожим КП: напоминание через 3 дня'); n++;
+    }
+    if(rule('r_invoice') && orig.stage==='invoice' && orig.invoiceAt && t-orig.invoiceAt>=2*DAY && !fl.invoiceReminded){
+      const x=get(); x.flags=x.flags||{}; x.flags.invoiceReminded=true;
+      clientNotify(x,'Добрый день! Напоминаем о счёте. Как только поступит оплата, сразу назначим установку. Если нужен счёт на другое юрлицо или ИП — напишите.');
+      addTask(x,'Проверить оплату по счёту',60,x.owner||pickMgr(x)); addLog(x,'Контроль оплаты: напоминание через 2 дня'); n++;
+    }
+    if(rule('r_reactivate') && ['new','qual'].includes(orig.stage) && t-(orig.updatedAt||t)>=7*DAY && !fl.reactivated){
+      const x=get(); x.flags=x.flags||{}; x.flags.reactivated=true;
+      clientNotify(x, `Здравствуйте${x.name?', '+x.name:''}! Напоминаю о Вашем запросе${x.task?' («'+x.task.slice(0,60)+'»)':''}. Задача ещё актуальна? Могу подобрать решение и записать на демонстрацию.`);
+      addLog(x,'Реактивация: 7 дней без активности'); n++;
+    }
+    if(rule('r_renewal') && orig.stage==='won'){
+      if(orig.ofdUntil && t>=orig.ofdUntil-30*DAY && !fl.ofdNotified){
+        const x=get(); x.flags=x.flags||{}; x.flags.ofdNotified=true; const d=Math.max(0,Math.round((x.ofdUntil-t)/DAY));
+        clientNotify(x,`Здравствуйте${x.name?', '+x.name:''}! Через ${d} дн. заканчивается ключ ОФД на Вашей кассе — без него чеки перестанут уходить в налоговую. Продлить на 12 месяцев? Выставим счёт и активируем удалённо.`);
+        addTask(x,'Продление ОФД: выставить счёт и активировать ключ',24*60,x.owner||pickMgr(x)); addLog(x,'Продление ОФД: клиент уведомлён за 30 дней'); n++;
+      }
+      if(orig.licUntil && t>=orig.licUntil-30*DAY && !fl.licNotified){
+        const x=get(); x.flags=x.flags||{}; x.flags.licNotified=true; const d=Math.max(0,Math.round((x.licUntil-t)/DAY));
+        clientNotify(x,`Здравствуйте${x.name?', '+x.name:''}! Через ${d} дн. заканчивается лицензия СБИС${x.requirements?' ('+x.requirements+')':''}. Продлить на 12 месяцев? Выставим счёт, продление без перерыва в работе.`);
+        addTask(x,'Продление лицензий Saby: выставить счёт',24*60,x.owner||pickMgr(x)); addLog(x,'Продление Saby: клиент уведомлён за 30 дней'); n++;
+      }
+      if(orig.fnUntil && t>=orig.fnUntil-30*DAY && !fl.fnNotified){
+        const x=get(); x.flags=x.flags||{}; x.flags.fnNotified=true; const d=Math.max(0,Math.round((x.fnUntil-t)/DAY));
+        clientNotify(x,`Здравствуйте${x.name?', '+x.name:''}! Через ${d} дн. истекает срок фискального накопителя. Предлагаем заранее заменить ФН и перерегистрировать кассу — инженер приедет в удобное время, работа точки не остановится.`);
+        addTask(x,'Замена ФН и перерегистрация ККТ: счёт и выезд',3*24*60,pickEng(x)); addLog(x,'Замена ФН: клиент уведомлён за 30 дней'); n++;
+      }
+    }
+    (orig.tasks||[]).forEach((tk,i)=>{ if(!tk.done && /Напомнить клиенту о встрече/.test(tk.title) && t>=tk.due){ const x=get(); x.tasks[i].done=true; clientNotify(x,`Напоминаем о завтрашней встрече${isDigital(x)?' (созвон-аудит)':''}. Если планы изменились — напишите, перенесём.`); addLog(x,'Напоминание о встрече отправлено'); n++; } });
+    if(l) saveLead(l);
+  }
+  if(manual) toast(n?`Автоматизации по таймерам: ${n} действий`:'Таймеры проверены — действий нет');
+}
+
+/* ============================ INCOMING (simulated webhooks) ============================ */
+const PRESETS = [
+  {ch:'max', name:'Алексей', handle:'max:alexey_market', text:'Здравствуйте! Открываю продуктовый магазин на Второй Речке, будет пиво — нужна касса с ЕГАИС и маркировкой. Что посоветуете?'},
+  {ch:'tg', name:'Марина', handle:'@marina_coffee', text:'Добрый день, меня зовут Марина. У нас кофейня, 2 точки во Владивостоке. Хотим Эвотор, чтобы видеть продажи с телефона. Сейчас стоит старая касса АТОЛ.'},
+  {ch:'wa', name:'Ирина', handle:'+7 914 700-31-22', text:'Касса Эвотор не пробивает чеки, пишет ошибку ОФД. Помогите срочно, очередь стоит!'},
+  {ch:'site', name:'Дмитрий', handle:'site:dv-logistic', text:'Заявка с сайта digital.worldcashbox.ru: нужно внедрить Битрикс24 для отдела продаж 8 человек, подключить телефонию и чат-бота в Telegram. ООО «ДВ-Логистик», Дмитрий.'},
+  {ch:'max', name:'Ольга', handle:'max:olga_pharm', text:'Здравствуйте, это Ольга из ООО «Фарма-Плюс». Аптека в Уссурийске, 3 кассы, нужна маркировка лекарств и ТСД для приёмки. Бюджет около 300 тыс.'},
+  {ch:'max', name:'Наталья', handle:'max:natalia_buh', text:'Добрый день! У нас заканчивается лицензия СБИС на отчётность и ЭДО в декабре, ООО «Приморье-Трейд», 2 пользователя. Хотим продлить и добавить EDI для сетей.'},
+  {ch:'tg', name:'Игорь', handle:'@igor_zakupki', text:'Здравствуйте, у нас аукцион по 44-ФЗ на поставку 15 ККТ для школьных столовых, нужно КП для обоснования НМЦК.'},
+];
+function incomingMessage(ch, contact, text){
+  let l = findLeadByContact(ch, contact.handle, contact.phone);
+  let isNew=false;
+  if(!l){ l=newLead(ch, contact); isNew=true; addMsg(l,'system',`Новый лид: ${CH[ch].n}${contact.handle?' · '+contact.handle:''}`); addLog(l,`Лид создан автоматически: ${CH[ch].n}`); }
+  else l=clone(l);
+  addMsg(l,'client',text); l.unread=true;
+  if(LOCAL) attachClient(l);
+  saveLead(l);
+  if(rule('r_autoreply') || rule('r_qualify')) runAgent(l.id, isNew?'Новое обращение клиента':'Новое сообщение клиента');
+  return l;
+}
+const CALL_PRESETS = [
+  {name:'Олег', phone:'+7 924 310-44-18', dur:204, transcript:'Менеджер: WorldCashbox, здравствуйте!\nКлиент: Добрый день, это Олег, ИП Кравцов, магазин стройматериалов в Артёме. ФН на старой кассе АТОЛ заканчивается, думаю перейти на Эвотор, чтобы сразу со сканером и 1С:Розница.\nМенеджер: Сколько касс?\nКлиент: Две. И маркировка у нас тоже есть, часть товара маркированная.\nМенеджер: Сроки?\nКлиент: До конца месяца, пока ФН не кончился. Бюджет — тысяч 150 на всё.\nМенеджер: Предлагаю выезд инженера, посмотрит точку. Четверг в 11 удобно?\nКлиент: Да, четверг в 11 подходит.'},
+  {name:'Наталья', phone:'+7 902 771-09-55', dur:96, transcript:'Менеджер: Здравствуйте!\nКлиент: Здравствуйте, я Наталья, ресторан во Владивостоке на Светланской. Хотим iiko и кассы Эвотор, 3 терминала и кухонный принтер, сейчас всё на бумаге.\nМенеджер: Когда открытие?\nКлиент: Через месяц. По бюджету пока не знаю.\nМенеджер: Хорошо, пришлю информацию в мессенджер и предложу время демонстрации.'},
+];
+async function incomingCall(preset, missed){
+  let l = findLeadByContact('call', null, preset.phone);
+  const isNew=!l;
+  l = isNew ? newLead('call',{name:preset.name, phone:preset.phone}) : clone(l);
+  if(isNew){ addMsg(l,'system','Новый лид из телефонии · '+preset.phone); addLog(l,'Лид создан автоматически из телефонии'); }
+  const call = {id:uid('c'), ts:now(), dir:'in', missed:!!missed, duration:missed?0:preset.dur, phone:preset.phone, transcript:missed?'':preset.transcript, summary:''};
+  l.calls=l.calls||[]; l.calls.push(call);
+  if(LOCAL) attachClient(l);
+  if(missed){
+    addMsg(l,'client','Пропущенный входящий звонок',{kind:'call',callId:call.id,missed:true,summary:'Пропущенный звонок'});
+    if(rule('r_missed')){
+      addTask(l,'Перезвонить клиенту (пропущенный)',15, l.owner||leastLoaded('sales'));
+      if(l.handle && l.channel!=='call') clientNotify(l,'Здравствуйте! Видим Ваш звонок — перезвоним в течение 15 минут. Можете также написать вопрос здесь.');
+      else addMsg(l,'system','Автоматизация: задача «перезвонить за 15 мин». Сообщение в MAX/SMS по номеру — после подключения шлюза.');
+      addLog(l,'Пропущенный звонок → задача перезвонить');
+    }
+    l.unread=true; saveLead(l); return l;
+  }
+  addMsg(l,'client',preset.transcript,{kind:'call',callId:call.id,duration:call.duration,summary:'Входящий звонок, '+Math.round(call.duration/60)+' мин'});
+  l.unread=true; saveLead(l);
+  if(rule('r_callsum')) await summarizeCall(l.id, call.id);
+  return l;
+}
+async function summarizeCall(leadId, callId){
+  const l0=S.leads.find(x=>x.id===leadId); if(!l0) return;
+  const call=(l0.calls||[]).find(c=>c.id===callId); if(!call) return;
+  S.busy[leadId]=true; render();
+  let r, src='claude';
+  const prompt = agentPrompt(l0, 'Завершён телефонный звонок. Расшифровка:\n'+call.transcript+'\nСделай резюме звонка (summary), обнови поля. В reply — короткое сообщение клиенту с итогами, или пустая строка, если у клиента нет мессенджера.');
+  try{ r=await askAI(prompt); }catch(e){
+    const tmp=clone(l0); tmp.messages=[...(tmp.messages||[]),{from:'client',text:call.transcript}]; r=heuristic(tmp); r.reply=''; src='rules';
+  }
+  S.busy[leadId]=false;
+  const l=clone(S.leads.find(x=>x.id===leadId));
+  const c=l.calls.find(c=>c.id===callId); c.summary=(r&&r.summary)||'';
+  const m=l.messages.find(m=>m.callId===callId); if(m) m.summary='Звонок '+Math.round(c.duration/60)+' мин · '+(c.summary||'');
+  addLog(l,'ИИ сделал резюме звонка','ai');
+  if(l.channel==='call') r.reply='';
+  await applyAgent(l, r||{}, src, {});
+}
+
+/* ============================ RENDER ============================ */
+function render(){
+  renderSide(); renderTop();
+  const v=S.view, c=$('#content'), keep=c.scrollTop;
+  const views={pipeline:viewPipeline,inbox:viewInbox,calls:viewCalls,tasks:viewTasks,renewals:viewRenewals,clients:viewClients,catalog:viewCatalog,team:viewTeam,automation:viewAutomation,dashboard:viewDashboard,integrations:viewIntegrations,settings:viewSettings};
+  c.innerHTML = (views[v]||viewPipeline)();
+  c.scrollTop = keep;
+  if(v==='pipeline') bindKanban();
+  if(v==='inbox' && S.inboxId) mountWorkspace(S.inboxId, $('#ipane'));
+  if(S.openId) mountWorkspace(S.openId, null);
+}
+function renderTop(){
+  $('#title').textContent = (NAV.find(n=>n.id===S.view)||{}).n||'';
+  $('#clock').textContent = fmtT(now())+(S.settings.clockOffset?` (+${S.settings.clockOffset} дн.)`:'');
+}
+function renderSide(){
+  const unread = S.leads.filter(l=>l.unread).length;
+  const tasksDue = S.leads.reduce((s,l)=>s+(l.tasks||[]).filter(t=>!t.done&&t.due<=now()+3600000).length,0);
+  const hand = S.leads.filter(l=>(l.handoff||l.stage==='ticket') && !['won','lost'].includes(l.stage) && (l.tasks||[]).some(t=>!t.done)).length;
+  const ren = renewalRows().filter(r=>r.days<=30).length;
+  $('#nav').innerHTML = NAV.map(n=>{
+    let cnt='';
+    if(n.id==='inbox'&&unread) cnt=`<span class="cnt hot">${unread}</span>`;
+    if(n.id==='tasks'&&tasksDue) cnt=`<span class="cnt">${tasksDue}</span>`;
+    if(n.id==='pipeline'&&hand) cnt=`<span class="cnt hot" title="Ждут человека: эскалации и тикеты">${hand}</span>`;
+    if(n.id==='renewals'&&ren) cnt=`<span class="cnt">${ren}</span>`;
+    return `<a href="#${n.id}" class="${S.view===n.id?'on':''}"><span class="lbl">${n.n}</span>${cnt}</a>`;
+  }).join('');
+  renderBnav(unread, tasksDue);
+  const ai = S.platform ? ['#22c55e','Ответы подключены'] : LOCAL ? ['#9ca3af','Ответы по правилам'] : S.aiState==='on'||S.sample ? ['#22c55e','Ответы подключены'] : S.aiState==='pending' ? ['#eab308','Подключение…'] : ['#ef4444','Ответы по правилам'];
+  const db = S.platform ? ['#22c55e','База платформы'] : LOCAL ? (S.db?['#22c55e','Только этот компьютер']:['#ef4444','Хранилище недоступно']) : S.db ? (S.readOnly?['#eab308','Только чтение']:['#22c55e','Данные сохраняются']) : ['#eab308','Без сохранения'];
+  $('#sideFoot').innerHTML = `<div><span class="dot" style="background:${ai[0]}"></span>${ai[1]}</div><div><span class="dot" style="background:${db[0]}"></span>${db[1]}</div><div><span class="dot" style="background:${S.settings.autopilot?'#22c55e':'#9ca3af'}"></span>Автоответ ${S.settings.autopilot?'включён':'выключен'}</div>${S.platform?'<div><a href="/" target="_top" style="color:inherit">← Стол сотрудника</a></div>':''}`;
+}
+function renderBnav(unread, tasksDue){
+  const el=byId('bnav'); if(!el) return;
+  const items=[['pipeline','Воронка',0],['inbox','Чаты',unread],['tasks','Задачи',tasksDue],[NAV.some(n=>n.id==='clients')?'clients':'calls',NAV.some(n=>n.id==='clients')?'Клиенты':'Звонки',0]];
+  el.innerHTML = items.map(([id,n,c])=>`<a href="#${id}" class="${S.view===id?'on':''}">${n}${c?`<span class="cnt">${c}</span>`:''}</a>`).join('') + `<a id="bnavMore" class="${items.some(x=>x[0]===S.view)?'':'on'}">Ещё</a>`;
+}
+function openSide(on){ crmRoot().querySelector('.side').classList.toggle('open',on); byId('sideOverlay').classList.toggle('on',on); }
+document.addEventListener('click',e=>{
+  if(e.target.closest('#menuBtn')||e.target.closest('#bnavMore')){ openSide(true); return; }
+  if(e.target.id==='sideOverlay'||e.target.closest('.side .nav a')){ openSide(false); }
+  const mt=e.target.closest('[data-mtab]'); if(mt){ S.mtab=mt.dataset.mtab; crmRoot().querySelectorAll('.ws').forEach(w=>{ w.classList.remove('mt-chat','mt-card'); w.classList.add('mt-'+S.mtab); }); crmRoot().querySelectorAll('[data-mtab]').forEach(b=>b.classList.toggle('on',b.dataset.mtab===S.mtab)); if(S.mtab==='chat'){ const m=crmRoot().querySelector('.ws .msgs'); if(m) m.scrollTop=m.scrollHeight; } return; }
+  if(e.target.closest('[data-inbox-back]')){ S.inboxId=null; render(); return; }
+  const ft=e.target.closest('[data-ftoggle]'); if(ft){ OPEN_F[ft.dataset.ftoggle]=!OPEN_F[ft.dataset.ftoggle]; render(); return; }
+});
+const OPEN_F={};
+function chBadge(ch){ return `<span class="ch ${ch}" title="${CH[ch].n}">${CH[ch].s}</span>`; }
+function dirTag(l){ return l.direction?`<span class="tag dir-${(DIR_SHORT[l.direction]||'').toLowerCase()}">${esc(DIR_SHORT[l.direction]||l.direction)}</span>`:''; }
+function leadTitle(l){ return esc(l.name||l.handle||l.phone||'Без имени')+(l.company?` <span class="muted" style="font-weight:400">· ${esc(l.company)}</span>`:''); }
+
+function viewPipeline(){
+  const banner = !S.leads.length ? `<div class="banner info">Воронка пуста. Нажмите <b>«Входящий лид»</b> или <b>«Звонок»</b>.</div>` : '';
+  const list = S.leads.filter(l=>leadPass(l,'p_'));
+  const filt = fbar([['q','q','Имя, компания, телефон, ИНН, задача…'],['s','dir','Все направления',dirOpts()],['s','owner','Все ответственные',ownerOpts()],['s','ch','Все каналы',chOpts()],['s','period','За всё время',PERIODS.slice(1)],['s','flag','Все сделки',FLAG_OPTS]],'p_') + (list.length!==S.leads.length?`<div class="small muted" style="margin:-4px 0 10px">Показано ${list.length} из ${S.leads.length}</div>`:'');
+  return banner + filt + `<div class="kanban">${STAGES.map(s=>{
+    const ls = list.filter(l=>l.stage===s.id).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+    const sum = ls.reduce((a,l)=>a+(Number(l.budget)||estTotal(l.docs)||0),0);
+    return `<div class="col" data-stage="${s.id}">
+      <div class="colh">${esc(s.name)} <span class="n">${ls.length}</span><span class="sum">${sum?money(sum):''}</span></div>
+      <div class="cards">${ls.map(cardHtml).join('')}</div></div>`;
+  }).join('')}</div>`;
+}
+function cardHtml(l){
+  const lm = lastMsg(l);
+  const openT = (l.tasks||[]).filter(t=>!t.done).sort((a,b)=>a.due-b.due)[0];
+  return `<div class="card" draggable="true" data-id="${l.id}">
+    <div class="r1">${chBadge(l.channel)}<span class="nm">${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread"></span>':''}</div>
+    <div class="tx">${esc(l.task||l.aiSummary||(lm&&lm.text)||'')}</div>
+    <div class="r3">${dirTag(l)}${l.clientIdx>=0?'<span class="tag ok">клиент Saby</span>':''}${S.busy[l.id]?'<span class="tag busy">пишет…</span>':''}${l.handoff?'<span class="tag hand">ждёт руководителя</span>':''}${l.budget?`<span class="tag">${money(l.budget)}</span>`:''}${l.flags&&l.flags.notTarget?'<span class="tag">нецелевой</span>':''}${openT?`<span class="tag" title="${esc(openT.title)}">${fmtD(openT.due)}</span>`:''}</div>
+    <div class="score" title="Скоринг ${l.score||0}/100"><i style="width:${l.score||0}%"></i></div>
+  </div>`;
+}
+function bindKanban(){
+  crmRoot().querySelectorAll('.card').forEach(el=>{
+    el.addEventListener('click',()=>openLead(el.dataset.id));
+    el.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',el.dataset.id);});
+  });
+  crmRoot().querySelectorAll('.col').forEach(col=>{
+    col.addEventListener('dragover',e=>{e.preventDefault();col.classList.add('over');});
+    col.addEventListener('dragleave',()=>col.classList.remove('over'));
+    col.addEventListener('drop',async e=>{e.preventDefault();col.classList.remove('over');const id=e.dataTransfer.getData('text/plain');const l0=S.leads.find(x=>x.id===id);if(!l0||l0.stage===col.dataset.stage)return;const l=clone(l0);await moveStage(l,col.dataset.stage,'Менеджер');saveLead(l);});
+  });
+}
+
+/* ---------- workspace (lead card) ---------- */
+function openLead(id){
+  S.openId=id; S.mtab='chat'; const l=S.leads.find(x=>x.id===id); if(l&&l.unread){const x=clone(l);x.unread=false;saveLead(x);}
+  $('#overlay').classList.add('on'); $('#drawer').classList.add('on'); mountWorkspace(id,null);
+}
+function closeDrawer(){ S.openId=null; $('#overlay').classList.remove('on'); $('#drawer').classList.remove('on'); $('#drawer').innerHTML=''; }
+$('#overlay').addEventListener('click',closeDrawer);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){ if($('#modal').classList.contains('on')) closeModal(); else closeDrawer(); }});
+
+const draftsTyped = {};
+function mountWorkspace(id, container){
+  const l=S.leads.find(x=>x.id===id); const host = container || $('#drawer');
+  if(!l){ host.innerHTML='<div class="empty">Лид не найден</div>'; return; }
+  const prevMsgs = host.querySelector('.msgs'); const atBottom = !prevMsgs || (prevMsgs.scrollHeight-prevMsgs.scrollTop-prevMsgs.clientHeight<60);
+  const ta = host.querySelector('#cmpText'); if(ta) draftsTyped[id]=ta.value;
+  const focused = document.activeElement && host.contains(document.activeElement) ? document.activeElement.id : null;
+  const sidePrev = host.querySelector('.side-pane'); const sideScroll = sidePrev?sidePrev.scrollTop:0;
+  const busy = S.busy[id];
+  const head = `<div class="dhead">
+    ${container?'<button class="btn sm mob-only" data-inbox-back aria-label="Назад">←</button>':''}${chBadge(l.channel)}<h2>${leadTitle(l)}</h2>${dirTag(l)}
+    <select id="stageSel" class="btn sm">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
+    ${busy?'<span class="tag busy">пишет…</span>':''}
+    <span style="margin-left:auto"></span>
+    <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
+    <button class="btn sm" id="callBtn">Позвонить</button>
+    ${container?'':'<button class="btn sm ghost" id="closeBtn">Закрыть</button>'}
+    <div class="mtabs"><button class="btn sm ${S.mtab==='chat'?'on':''}" data-mtab="chat">Чат</button><button class="btn sm ${S.mtab==='card'?'on':''}" data-mtab="card">Карточка${(l.tasks||[]).some(t=>!t.done)?' · '+(l.tasks||[]).filter(t=>!t.done).length:''}</button></div>
+  </div>`;
+  const msgs = (l.messages||[]).map(m=>msgHtml(l,m)).join('') || '<div class="empty">Сообщений пока нет</div>';
+  const roleSel = `<select id="roleSel" class="btn sm" title="Тест: можно писать от имени клиента, чтобы проверить сотрудника"><option value="manager" ${S.role==='manager'?'selected':''}>Я — менеджер</option><option value="client" ${S.role==='client'?'selected':''}>Я — клиент (тест)</option></select>`;
+  const bbOpts = (S.bbProviders||[]).filter(p=>p.available!==false);
+  const bbSel = bbOpts.length ? `<select id="bbProv" class="btn sm" title="Агент bb на этом компьютере">${bbOpts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button class="btn sm" id="bbBtn" ${busy?'disabled':''}>Поручить bb</button>` : '';
+  const outCh = l.channel==='call'||l.channel==='site' ? 'MAX' : CH[l.channel].n;
+  const chat = `<div class="chat"><div class="msgs">${msgs}</div>
+    <div class="composer">
+      ${l.draft?`<div class="draft"><b>Черновик ИИ:</b>\n${esc(l.draft)}${l.pendingName?`\n${esc(l.pendingName)}`:''}<div class="row"><button class="btn sm pri" id="sendDraft">Отправить</button><button class="btn sm" id="editDraft">В редактор</button><button class="btn sm ghost" id="dropDraft">Удалить</button></div></div>`:''}
+      <textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':'Сообщение клиенту в '+outCh+'…'}"></textarea>
+      <div class="row">${roleSel}<button class="btn sm" id="aiDraftBtn" ${busy?'disabled':''}>Черновик</button>${bbSel}<span style="margin-left:auto" class="small muted">${l.channel==='call'?'Клиент из телефонии: ответ уйдёт в MAX/SMS после подключения шлюза':l.channel==='site'?'Заявка с сайта: ответ — на почту или в MAX по телефону':CH[l.channel].n}</span><button class="btn sm pri" id="sendBtn">Отправить</button></div>
+    </div></div>`;
+  const fld = (k,full,ph)=>`<div class="fld ${full?'full':''}"><label>${FIELD_N[k]}</label><input data-f="${k}" value="${esc(k==='budget'?(l.budget||''):l[k])}" placeholder="${ph||''}"></div>`;
+  const dirSel = `<div class="fld"><label>${FIELD_N.direction}</label><select data-f="direction"><option value="">— не выбрано —</option>${DIRS.map(d=>`<option ${l.direction===d?'selected':''}>${esc(d)}</option>`).join('')}</select></div>`;
+  const tasks = (l.tasks||[]).slice().sort((a,b)=>(a.done-b.done)||(a.due-b.due));
+  const priced = l.docs ? l.docs.items.filter(i=>!i.price).length : 0;
+  const docs = l.docs ? `<div class="box"><h3>Подбор решения и смета <span class="tag">черновик</span><span class="act">${LOCALDATA.catalog.length?`<button class="btn sm" data-cat-pick="${l.id}">Из каталога</button> `:''}<button class="btn sm" id="sendKP">Отправить КП</button></span></h3>
+      <div class="tz">${esc(l.docs.tz)}</div>
+      <table class="est" style="margin-top:8px"><tr><th>Позиция</th><th>Ед.</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма</th></tr>
+      ${l.docs.items.map((it,i)=>`<tr><td><input data-est="${i}" data-k="name" value="${esc(it.name)}"></td><td>${esc(it.unit)}${it.fromCatalog?' <span class="tag ok" title="Цена из каталога Saby">кат.</span>':''}</td><td class="num"><input data-est="${i}" data-k="qty" value="${it.qty}" style="text-align:right;width:56px"></td><td class="num"><input data-est="${i}" data-k="price" value="${it.price||''}" placeholder="из прайса" style="text-align:right;width:90px;${it.price?'':'background:#fff7e6'}"></td><td class="num">${it.price?money(it.qty*it.price):'—'}</td></tr>`).join('')}
+      <tr><td colspan="4"><b>Итого</b>${priced?` <span class="small muted">(${priced} поз. без цены)</span>`:''}</td><td class="num"><b>${money(estTotal(l.docs))}</b></td></tr></table>
+      ${l.docs.note?`<div class="small muted" style="margin-top:6px">${esc(l.docs.note)}</div>`:''}</div>` : '';
+  const svc = (l.ofdUntil||l.fnUntil||l.licUntil) ? `<div class="box"><h3>Сервис и продления</h3><div class="small" style="line-height:1.7">${l.licUntil?`Лицензии СБИС до <b>${fmtDY(l.licUntil)}</b> (через ${Math.round((l.licUntil-now())/DAY)} дн.)<br>`:''}${l.ofdUntil?`Ключ ОФД до <b>${fmtDY(l.ofdUntil)}</b> (через ${Math.round((l.ofdUntil-now())/DAY)} дн.)<br>`:''}${l.fnUntil?`ФН до <b>${fmtDY(l.fnUntil)}</b> (через ${Math.round((l.fnUntil-now())/DAY)} дн.)`:''}<div class="muted">Напоминание клиенту за 30 дней и задача на счёт.</div></div></div>` : '';
+  const cc = (l.clientIdx>=0) ? LOCALDATA.clients[l.clientIdx] : null;
+  const clientBox = cc ? `<div class="box"><h3>Клиент из базы Saby <span class="act"><button class="btn sm" data-client="${l.clientIdx}">Карточка</button></span></h3><div class="small" style="line-height:1.6"><b>${esc(cc.name)}</b>${cc.inn?' · ИНН '+esc(cc.inn):''}<br>${cc.director?'Руководитель: '+esc(cc.director)+'<br>':''}${cc.phone?'Тел.: '+esc(cc.phone)+'<br>':''}${cc.email?'Email: '+esc(cc.email)+'<br>':''}${cc.edoOp?'ЭДО: '+esc(cc.edoOp)+'<br>':''}${cc.kassa?'Касса: '+esc(cc.kassa)+'<br>':''}${cc.responsible?'Ответственный в Saby: '+esc(cc.responsible)+'<br>':''}${cc.folder||cc.tags?esc([cc.folder,cc.tags].filter(Boolean).join(' · '))+'<br>':''}${cc.last?'<span class="muted">'+esc(cc.last)+'</span>':''}</div></div>` : '';
+  const side = `<div class="side-pane">
+    <div class="box"><h3>Разбор <span class="act"><button class="btn sm" id="reAnalyze" ${busy?'disabled':''}>Обновить</button></span></h3>
+      <div style="display:flex;gap:14px;align-items:center"><div><div class="big-score">${l.score||0}</div><div class="small muted">скоринг</div></div>
+      <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}</div></div></div>
+      <div class="ai-sum" style="margin-top:8px">${esc(l.aiSummary||'Разбора ещё нет.')}</div>
+      ${l.nextAction?`<div class="small" style="margin-top:6px"><b>Следующий шаг:</b> ${esc(l.nextAction)}</div>`:''}
+      ${l.handoff?`<div class="small" style="margin-top:6px;color:var(--bad)"><b>Передан руководителю.</b> <button class="btn sm" id="takeBack">Вернуть ИИ</button></div>`:''}
+    </div>
+    <div class="box"><h3>Карточка клиента</h3><div class="grid2">
+      ${fld('name')}${fld('company')}${fld('phone')}${fld('inn')}${dirSel}${fld('businessType')}${fld('points')}${fld('currentSystem')}${fld('task',true)}${fld('requirements',true)}${fld('city')}${fld('deadline')}${fld('budget',false,'₽')}${fld('decisionMaker')}
+      <div class="fld full"><label>Источник</label><input value="${esc(CH[l.channel].n+(l.handle?' · '+l.handle:''))}" disabled></div>
+    </div></div>
+    ${clientBox}${partyBox(l)}${svc}${docs}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
+    <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
+      ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
+    </div>
+    ${(l.calls||[]).length?`<div class="box"><h3>Звонки</h3>${l.calls.slice().reverse().map(c=>`<div class="task"><div style="flex:1"><div class="tt">${c.missed?'Пропущенный':c.dir==='out'?'Исходящий':'Входящий'} · ${fmtT(c.ts)}${c.duration?' · '+Math.round(c.duration/60)+' мин':''}</div>${c.summary?`<div class="small muted">${esc(c.summary)}</div>`:''}</div></div>`).join('')}</div>`:''}
+    <div class="box"><h3>История</h3><div class="log">${(l.log||[]).slice().reverse().map(x=>`<div>${fmtT(x.ts)} · <b>${x.who==='ai'?'Агент':x.who==='auto'?'Авто':esc(x.who)}</b> ${esc(x.text)}</div>`).join('')}</div></div>
+    <div><button class="btn sm ghost" id="delLead" style="color:var(--bad)">Удалить лида</button></div>
+  </div>`;
+  host.innerHTML = head + `<div class="ws mt-${S.mtab||'chat'}">${chat}${side}</div>`;
+  if(container){ host.style.display='flex'; host.style.flexDirection='column'; }
+  const mEl = host.querySelector('.msgs'); if(atBottom) mEl.scrollTop=mEl.scrollHeight; else if(prevMsgs) mEl.scrollTop=prevMsgs.scrollTop;
+  host.querySelector('.side-pane').scrollTop=sideScroll;
+  const t2=host.querySelector('#cmpText'); if(draftsTyped[id]) t2.value=draftsTyped[id];
+  if(focused){ const fe=host.querySelector('#'+focused); if(fe) fe.focus(); }
+  bindWorkspace(host, id);
+}
+function msgHtml(l,m){
+  if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
+  if(m.kind==='call') return `<div class="m callm"><b>${m.missed?'Пропущенный звонок':esc(m.summary||'Звонок')}</b>${m.missed?'':`<details><summary>Расшифровка разговора</summary><div style="margin-top:6px;font-size:12.5px">${esc(m.text)}</div></details>`}<div class="meta">${fmtT(m.ts)}</div></div>`;
+  const who = m.from==='client'? esc(l.name||'Клиент') : m.from==='ai' ? esc(m.who||'Сотрудник')+(m.src==='rules'?' · правила':m.src==='auto'?' · авто':'') : 'Менеджер';
+  const file = m.file ? `<a class="doc" href="#" data-doc="${esc(m.file)}" data-docname="${esc(m.fileName||'document.pdf')}">${esc(m.fileName||'PDF')}</a>` : '';
+  return `<div class="m ${m.from}">${esc(m.text)}${file}<div class="meta">${who} · ${fmtT(m.ts)}</div></div>`;
+}
+async function openDoc(path, name){
+  const auth = platformAuth();
+  if(!auth || !auth.access_token){ toast('Нет входа в платформу'); return; }
+  const res = await deskFetch(''+path, {headers:{Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id}});
+  if(!res.ok){ toast('Документ не открылся'); return; }
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url);
+}
+function bindWorkspace(host,id){
+  const q=s=>host.querySelector(s);
+  const cur=()=>clone(S.leads.find(x=>x.id===id));
+  q('#closeBtn') && q('#closeBtn').addEventListener('click',closeDrawer);
+  q('#stageSel').addEventListener('change',async e=>{const l=cur();await moveStage(l,e.target.value,'Менеджер');saveLead(l);});
+  q('#apTgl').addEventListener('change',e=>{const l=cur();l.autopilot=e.target.checked;if(l.autopilot)l.handoff=false;addLog(l,'Автопилот '+(l.autopilot?'включён':'выключен'),'Менеджер');saveLead(l);});
+  q('#roleSel').addEventListener('change',e=>{S.role=e.target.value;mountWorkspace(id,host===$('#drawer')?null:host);});
+  const send=()=>{const ta=q('#cmpText');const txt=ta.value.trim();if(!txt)return;ta.value='';draftsTyped[id]='';
+    const l=cur(); if(S.role==='client'){ addMsg(l,'client',txt); saveLead(l); runAgent(l.id,'Новое сообщение клиента'); }
+    else { addMsg(l,'manager',txt); l.unread=false; saveLead(l); }};
+  q('#sendBtn').addEventListener('click',send);
+  q('#cmpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send();}});
+  q('#aiDraftBtn').addEventListener('click',()=>runAgent(id,'Менеджер просит подготовить ответ клиенту',{draftOnly:true}));
+  q('#bbBtn') && q('#bbBtn').addEventListener('click',()=>assignBb(id));
+  q('#reAnalyze').addEventListener('click',()=>runAgent(id,'Повторный анализ диалога. Ответ клиенту не нужен — верни reply пустым.',{draftOnly:true}));
+  host.querySelectorAll('a.doc').forEach(a=>a.addEventListener('click', e=>{ e.preventDefault(); openDoc(a.dataset.doc, a.dataset.docname); }));
+  q('#sendDraft') && q('#sendDraft').addEventListener('click',()=>{const l=cur();addMsg(l,'ai',l.draft,{src:'claude', file:l.pendingFile||'', fileName:l.pendingName||''});l.draft='';l.pendingFile='';l.pendingName='';addLog(l,'Менеджер отправил черновик','Менеджер');saveLead(l);});
+  q('#editDraft') && q('#editDraft').addEventListener('click',()=>{const l=cur();draftsTyped[id]=l.draft;l.draft='';saveLead(l);});
+  q('#dropDraft') && q('#dropDraft').addEventListener('click',()=>{const l=cur();l.draft='';l.pendingFile='';l.pendingName='';saveLead(l);});
+  q('#takeBack') && q('#takeBack').addEventListener('click',()=>{const l=cur();l.handoff=false;l.autopilot=true;addLog(l,'Диалог возвращён ИИ','Менеджер');saveLead(l);});
+  host.querySelectorAll('[data-f]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const k=inp.dataset.f;l[k]=k==='budget'?parseBudget(inp.value):inp.value;if(k==='direction'&&rule('r_route')){l.owner=pickMgr(l);} if(LOCAL&&(k==='phone'||k==='inn')) attachClient(l);addLog(l,`Поле «${FIELD_N[k]}» изменено`,'Менеджер');saveLead(l); if(k==='inn') lookupParty(l);}));
+  host.querySelectorAll('input[data-task]').forEach(cb=>cb.addEventListener('change',()=>{const l=cur();const t=l.tasks.find(t=>t.id===cb.dataset.task);t.done=cb.checked;addLog(l,(t.done?'Выполнена':'Возобновлена')+' задача: '+t.title,'Менеджер');saveLead(l);}));
+  host.querySelectorAll('input[data-est]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const it=l.docs.items[+inp.dataset.est];const k=inp.dataset.k;it[k]=k==='name'?inp.value:(Number(String(inp.value).replace(/\s/g,''))||0);saveLead(l);}));
+  q('#sendKP') && q('#sendKP').addEventListener('click',async()=>{const l=cur();await moveStage(l,'proposal','Менеджер');saveLead(l);});
+  q('#addTaskBtn').addEventListener('click',()=>taskModal(id));
+  q('#callBtn').addEventListener('click',()=>callModal(id));
+  q('#delLead').addEventListener('click',()=>confirmModal('Удалить лида и всю переписку?',()=>deleteLead(id)));
+}
+
+/* ---------- inbox ---------- */
+function viewInbox(){
+  const f=S.inboxFilter;
+  const ls=S.leads.filter(l=>(f==='all'||l.channel===f||(f==='unread'&&l.unread))&&leadPass(l,'i_')).sort((a,b)=>((lastMsg(b)||{}).ts||b.createdAt)-((lastMsg(a)||{}).ts||a.createdAt));
+  const btn=(k,n)=>`<button data-if="${k}" class="${f===k?'on':''}">${n}</button>`;
+  return `<div class="inbox ${S.inboxId?'has-sel':''}"><div class="ilist"><div style="padding:8px 8px 0">${fbar([['q','q','Поиск по диалогам…'],['s','owner','Все ответственные',ownerOpts()],['s','dir','Все направления',dirOpts()]],'i_')}</div><div class="ifilter">${btn('all','Все')}${btn('unread','Непрочит.')}${btn('max','MAX')}${btn('tg','Telegram')}${btn('wa','WhatsApp')}${btn('site','Сайт')}${btn('call','Звонки')}</div>
+  ${ls.length?ls.map(l=>{const m=lastMsg(l);return `<div class="iitem ${S.inboxId===l.id?'on':''}" data-ii="${l.id}">${chBadge(l.channel)}<div class="b"><div class="t"><span>${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread" style="margin-top:4px"></span>':''}<span class="small muted" style="font-weight:400">${m?fmtD(m.ts):''}</span></div><div class="p">${m?esc(m.kind==='call'?(m.summary||'Звонок'):m.text):''}</div></div></div>`;}).join(''):'<div class="empty small">Диалогов нет</div>'}
+  </div><div class="ipane" id="ipane">${S.inboxId?'':'<div class="empty">Выберите диалог слева.<br><span class="small">MAX, Telegram, WhatsApp, заявки с сайта и звонки — в одной ленте.</span></div>'}</div></div>`;
+}
+/* ---------- calls ---------- */
+function viewCalls(){
+  const rows0=[]; S.leads.forEach(l=>(l.calls||[]).forEach(c=>rows0.push({l,c})));
+  rows0.sort((a,b)=>b.c.ts-a.c.ts);
+  const cq=fnorm(F.c_q||''), cd=(F.c_q||'').replace(/\D/g,'');
+  const rows=rows0.filter(({l,c})=>(!F.c_type||(F.c_type==='missed'?c.missed:(!c.missed&&c.dir===F.c_type)))&&inPeriod(c.ts,F.c_period||'')&&(!F.c_owner||(F.c_owner==='none'?!l.owner:l.owner===F.c_owner))&&(!F.c_dir||l.direction===F.c_dir)&&(!F.c_sum||(F.c_sum==='yes'?!!c.summary:!c.summary))&&(!cq||fnorm((l.name||'')+' '+(l.company||'')+' '+(c.summary||'')+' '+(c.transcript||'')).includes(cq)||(cd.length>=4&&String(c.phone||l.phone||'').replace(/\D/g,'').includes(cd))));
+  const missed=rows.filter(r=>r.c.missed).length, tot=rows.length, talk=rows.reduce((s,r)=>s+(r.c.duration||0),0);
+  return `<div class="kpis"><div class="kpi"><div class="l">Звонков</div><div class="v">${tot}</div></div><div class="kpi"><div class="l">Пропущено</div><div class="v" style="color:${missed?'var(--bad)':'inherit'}">${missed}</div><div class="s">на каждый — авто-задача «перезвонить за 15 мин»</div></div><div class="kpi"><div class="l">Время разговоров</div><div class="v">${Math.round(talk/60)} мин</div></div><div class="kpi"><div class="l">С ИИ-резюме</div><div class="v">${rows.filter(r=>r.c.summary).length}</div></div></div>
+  <div class="panel"><h2>Журнал звонков · +7 (423) 2-799-759</h2>
+  <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap"><button class="btn sm" data-sim="call0">Входящий: Артём, замена кассы, маркировка</button><button class="btn sm" data-sim="call1">Входящий: ресторан, iiko и Эвотор</button><button class="btn sm" data-sim="missed">Пропущенный</button></div>
+  ${fbar([['q','q','Клиент, телефон, текст разговора…'],['s','type','Все звонки',[['in','Входящие'],['out','Исходящие'],['missed','Пропущенные']]],['s','period','За всё время',PERIODS.slice(1)],['s','owner','Все ответственные',ownerOpts()],['s','dir','Все направления',dirOpts()],['s','sum','Резюме ИИ: любые',[['yes','С резюме'],['no','Без резюме']]]],'c_')}
+  ${rows.length?`<table><tr><th>Время</th><th>Клиент</th><th>Тип</th><th class="num">Длит.</th><th>Резюме ИИ</th></tr>${rows.map(({l,c})=>`<tr style="cursor:pointer" data-open="${l.id}"><td>${fmtT(c.ts)}</td><td>${chBadge(l.channel)} ${esc(l.name||c.phone)}<div class="small muted">${esc(c.phone||l.phone||'')}</div></td><td>${c.missed?'<span class="tag hand">пропущен</span>':c.dir==='out'?'исходящий':'входящий'}</td><td class="num">${c.duration?Math.floor(c.duration/60)+':'+String(c.duration%60).padStart(2,'0'):'—'}</td><td class="small">${esc(c.summary||'—')}</td></tr>`).join('')}</table>`:rows0.length?'<div class="small muted">Нет звонков по выбранным фильтрам.</div>':'<div class="small muted">Звонков пока нет. Сымитируйте звонок кнопками выше — так в CRM будут приходить события от АТС.</div>'}
+  </div>`;
+}
+/* ---------- tasks ---------- */
+function viewTasks(){
+  const rows0=[]; S.leads.forEach(l=>(l.tasks||[]).forEach(t=>rows0.push({l,t})));
+  const tq=fnorm(F.t_q||''); const endToday=(()=>{const d=new Date(now()); d.setHours(23,59,59,999); return d.getTime();})();
+  const whoOpts=[...new Set(rows0.map(r=>r.t.who).filter(Boolean))].sort().map(w=>[w,w]);
+  const rows=rows0.filter(({l,t})=>(!F.t_who||t.who===F.t_who)&&(!F.t_src||(F.t_src==='auto'?t.auto:!t.auto))&&(!F.t_dir||l.direction===F.t_dir)&&(!F.t_stage||l.stage===F.t_stage)&&(!tq||fnorm(t.title+' '+(l.name||'')+' '+(l.company||'')).includes(tq))&&(!F.t_due||(F.t_due==='late'?(!t.done&&t.due<now()):F.t_due==='today'?(t.due<=endToday):F.t_due==='week'?(t.due<=now()+7*DAY):F.t_due==='later'?(t.due>now()+7*DAY):true)));
+  const open=rows.filter(r=>!r.t.done).sort((a,b)=>a.t.due-b.t.due), done=rows.filter(r=>r.t.done).sort((a,b)=>b.t.due-a.t.due).slice(0,30);
+  const late=open.filter(r=>r.t.due<now()).length;
+  const tr=({l,t})=>`<tr><td><input type="checkbox" data-gt="${l.id}|${t.id}" ${t.done?'checked':''}></td><td>${esc(t.title)} ${t.auto?'<span class="tag">авто</span>':''}</td><td>${esc(t.who)}</td><td style="${!t.done&&t.due<now()?'color:var(--bad)':''}">${fmtT(t.due)}</td><td style="cursor:pointer" data-open="${l.id}">${chBadge(l.channel)} ${esc(l.name||l.handle||l.phone||'—')} ${dirTag(l)}</td><td><span class="tag">${esc(STAGE[l.stage].name)}</span></td></tr>`;
+  return `<div class="kpis"><div class="kpi"><div class="l">Открытых задач</div><div class="v">${open.length}</div></div><div class="kpi"><div class="l">Просрочено</div><div class="v" style="color:${late?'var(--bad)':'inherit'}">${late}</div></div><div class="kpi"><div class="l">Создано автоматически</div><div class="v">${rows.length?Math.round(rows.filter(r=>r.t.auto).length/rows.length*100):0}%</div></div></div>
+  ${fbar([['q','q','Задача или клиент…'],['s','who','Все исполнители',whoOpts],['s','due','Любой срок',[['late','Просроченные'],['today','До конца дня'],['week','Ближайшие 7 дней'],['later','Позже 7 дней']]],['s','src','Авто и ручные',[['auto','Только авто'],['manual','Только ручные']]],['s','dir','Все направления',dirOpts()],['s','stage','Все стадии',stageOpts()]],'t_')}
+  <div class="panel"><h2>Открытые</h2>${open.length?`<table><tr><th></th><th>Задача</th><th>Исполнитель</th><th>Срок</th><th>Клиент</th><th>Стадия</th></tr>${open.map(tr).join('')}</table>`:'<div class="small muted">Всё сделано</div>'}</div>
+  ${done.length?`<div class="panel"><h2>Выполненные</h2><table>${done.map(tr).join('')}</table></div>`:''}`;
+}
+/* ---------- renewals ---------- */
+function renewalRows(){
+  const rows=[]; const t=now();
+  S.leads.forEach(l=>{ if(l.licUntil) rows.push({l,kind:'Лицензия СБИС (Saby)',until:l.licUntil,days:Math.round((l.licUntil-t)/DAY),sent:(l.flags||{}).licNotified}); if(l.ofdUntil) rows.push({l,kind:'Ключ ОФД',until:l.ofdUntil,days:Math.round((l.ofdUntil-t)/DAY),sent:(l.flags||{}).ofdNotified}); if(l.fnUntil) rows.push({l,kind:'Фискальный накопитель',until:l.fnUntil,days:Math.round((l.fnUntil-t)/DAY),sent:(l.flags||{}).fnNotified}); });
+  return rows.sort((a,b)=>a.until-b.until);
+}
+function viewRenewals(){
+  const rowsAll=renewalRows(); const rows=rowsAll.filter(r=>(!F.r_kind||r.kind===F.r_kind)&&(!F.r_win||r.days<=+F.r_win)&&(!F.r_status||(F.r_status==='sent'?r.sent:!r.sent))&&(!F.r_owner||r.l.owner===F.r_owner)&&(!F.r_q||fnorm((r.l.name||'')+' '+(r.l.company||'')+' '+(r.l.inn||'')).includes(fnorm(F.r_q)))); const soon=rows.filter(r=>r.days<=30), q=rows.filter(r=>r.days>30&&r.days<=90);
+  const ofdSum = soon.filter(r=>r.kind==='Ключ ОФД').length*450*12;
+  return `<div class="banner info">Повторные продажи без участия менеджера. Когда кассу запускают, CRM запоминает сроки ключа ОФД и ФН. За 30 дней до окончания ИИ пишет клиенту в мессенджер и ставит менеджеру задачу выставить счёт. В боевой версии сроки подтягиваются из ЛК ОФД или облака Эвотор. Проверить можно кнопкой «Сдвинуть» в шапке.</div>
+  <div class="kpis"><div class="kpi"><div class="l">Касс на сервисе</div><div class="v">${new Set(rows.map(r=>r.l.id)).size}</div></div><div class="kpi"><div class="l">Истекает ≤ 30 дней</div><div class="v" style="color:${soon.length?'var(--warn)':'inherit'}">${soon.length}</div><div class="s">${ofdSum?'продление ОФД ≈ '+money(ofdSum):''}</div></div><div class="kpi"><div class="l">Истекает за 31–90 дней</div><div class="v">${q.length}</div></div></div>
+  ${fbar([['q','q','Клиент или ИНН…'],['s','kind','Все виды',[['Ключ ОФД','Ключ ОФД'],['Фискальный накопитель','Фискальный накопитель'],['Лицензия СБИС (Saby)','Лицензия СБИС (Saby)']]],['s','win','Любой срок',[['0','Уже истекло'],['30','≤ 30 дней'],['90','≤ 90 дней'],['365','≤ года']]],['s','status','Любой статус',[['sent','ИИ уведомил'],['pending','Ещё не уведомлён']]],['s','owner','Все ответственные',ownerOpts()]],'r_')}
+  <div class="panel"><h2>Сроки ФН, ОФД и лицензий СБИС</h2>${rows.length?`<table><tr><th>Клиент</th><th>Что</th><th>До</th><th class="num">Осталось</th><th>Статус</th></tr>${rows.map(r=>`<tr style="cursor:pointer" data-open="${r.l.id}"><td>${chBadge(r.l.channel)} ${esc(r.l.name||r.l.phone||'—')}${r.l.company?' <span class="muted">· '+esc(r.l.company)+'</span>':''}</td><td>${r.kind}</td><td>${fmtDY(r.until)}</td><td class="num" style="${r.days<=30?'color:var(--warn);font-weight:600':''}">${r.days} дн.</td><td>${r.sent?'<span class="tag ok">ИИ уведомил клиента</span>':r.days<=30?'<span class="tag hand">ждёт таймера</span>':'<span class="tag">на контроле</span>'}</td></tr>`).join('')}</table>`:'<div class="small muted">Пока нет запущенных касс. Сроки появятся, когда сделка по кассам перейдёт в «Запущено · на сервисе».</div>'}</div>`;
+}
+/* ---------- team ---------- */
+function viewTeam(){
+  const t=team();
+  const opts=k=>Object.entries(ROUTING).map(([v,n])=>`<option value="${v}" ${v===k?'selected':''}>${esc(n)}</option>`).join('');
+  const groups=[...new Set(t.map(m=>m.group))];
+  const counts=Object.keys(ROUTING).filter(k=>k!=='none').map(k=>`<div class="kpi"><div class="l">${esc(ROUTING[k])}</div><div class="v">${members(k).length}</div></div>`).join('');
+  return `<div class="banner info">Состав взят из Saby (СБИС) WorldCashbox → «Сотрудники» 19.11.2026: Центральный офис и Филиал г. Владивосток с техотделом. Заблокированные и сотрудники сторонних организаций не перенесены. Колонка «Распределение» определяет, кому CRM отдаёт сделки и задачи. Неактивные сотрудники (отпуск, увольнение) ничего не получают.</div>
+  <div class="kpis">${counts}</div>
+  <div class="panel"><h2>Эскалации</h2><div class="grid2"><div class="fld"><label>Кому уходят эскалации ИИ (запрос человека, госзакупки, крупный бюджет, конфликт)</label><select id="escSel">${t.filter(m=>m.active!==false).map(m=>`<option ${m.name===rop()?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div><div class="small muted" style="align-self:end">По умолчанию — генеральный директор: в Saby не нашлось отдельного руководителя отдела продаж. Если сделки ведёт старший менеджер, выберите его.</div></div></div>
+  ${groups.map(g=>`<div class="panel"><h2>${esc(g)}</h2><table><tr><th>Сотрудник</th><th>Должность</th><th>Вн. номер</th><th>Распределение</th><th class="num">В работе</th><th>Активен</th></tr>
+  ${t.map((m,i)=>m.group!==g?'':`<tr style="${m.active===false?'opacity:.55':''}"><td><b>${esc(m.name)}</b></td><td class="small">${esc(m.role)}</td><td>${esc(m.ext||'—')}</td><td><select class="btn sm" data-tm="${i}" data-k="routing">${opts(m.routing)}</select></td><td class="num">${openLoad(m.name)}</td><td><label class="sw"><input type="checkbox" data-tm="${i}" data-k="active" ${m.active!==false?'checked':''}><span></span></label></td></tr>`).join('')}
+  </table></div>`).join('')}
+  <div class="panel"><h2>Добавить сотрудника</h2><div class="grid2"><div class="fld"><label>ФИО</label><input id="tmName"></div><div class="fld"><label>Должность</label><input id="tmRole"></div><div class="fld"><label>Внутренний номер</label><input id="tmExt"></div><div class="fld"><label>Распределение</label><select id="tmRouting">${opts('sales')}</select></div></div><div class="mrow"><button class="btn pri" id="tmAdd">Добавить</button></div></div>`;
+}
+/* ---------- automation ---------- */
+function viewAutomation(){
+  return `<div class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h2 style="margin:0">Автоответ</h2><div class="small muted">Когда выключен, готовится черновик, а отправляет менеджер.</div></div><label class="sw"><input type="checkbox" id="gAuto" ${S.settings.autopilot?'checked':''}><span></span></label><button class="btn" id="runTimersBtn">Проверить таймеры</button></div></div>
+  <div class="panel"><h2>Сценарии автоматизации</h2>
+  ${RULES.map(r=>`<div class="rule"><div><div class="ti">${esc(r.t)}</div><div class="de">${esc(r.d)}</div><div class="flow">${esc(r.f)}</div></div><label class="sw"><input type="checkbox" data-rule="${r.id}" ${rule(r.id)?'checked':''}><span></span></label></div>`).join('')}
+  </div>
+  <div class="banner info">Сценарии с таймерами (3 дня без ответа на КП, 2 дня без оплаты, 7 дней тишины, 30 дней до конца ОФД/ФН) в боевой версии запускает планировщик на сервере. Здесь их можно проверить кнопкой <b>Сдвинуть</b> в шапке — она двигает внутренние часы CRM.</div>`;
+}
+/* ---------- dashboard ---------- */
+function viewDashboard(){
+  const L=S.leads.filter(l=>leadPass(l,'d_')), n=L.length;
+  const by=k=>L.filter(l=>l.channel===k).length;
+  const reached=id=>L.filter(l=>!['lost','ticket'].includes(l.stage)&&STAGE[l.stage].i>=STAGE[id].i).length + L.filter(l=>l.stage==='lost'&&(l.log||[]).some(x=>x.text.includes('→ '+STAGE[id].name))).length;
+  const sales=L.filter(l=>l.stage!=='ticket'), act=sales.filter(l=>!['won','lost'].includes(l.stage));
+  const pipe=act.reduce((s,l)=>s+(Number(l.budget)||estTotal(l.docs)||0),0);
+  const msgs=L.flatMap(l=>l.messages||[]); const aiM=msgs.filter(m=>m.from==='ai').length, manM=msgs.filter(m=>m.from==='manager').length;
+  const frt=[]; L.forEach(l=>{const ms=l.messages||[];const c=ms.findIndex(m=>m.from==='client');if(c<0)return;const r=ms.slice(c+1).find(m=>m.from==='ai'||m.from==='manager');if(r)frt.push((r.ts-ms[c].ts)/1000);});
+  const avgFrt=frt.length?Math.round(frt.reduce((a,b)=>a+b,0)/frt.length):0;
+  const funnel=['new','qual','solution','proposal','invoice','deploy','won'];
+  const maxF=Math.max(1,reached('new'));
+  const tasks=L.flatMap(l=>l.tasks||[]);
+  const tickets=L.filter(l=>l.stage==='ticket'||l.direction==='Сервис и техподдержка').length;
+  const bar=(label,v,max,color)=>`<div class="br"><span>${label}</span><div class="tr"><i style="width:${max?v/max*100:0}%;${color?'background:'+color:''}"></i></div><span class="num">${v}</span></div>`;
+  return fbar([['s','period','За всё время',PERIODS.slice(1)],['s','dir','Все направления',dirOpts()],['s','owner','Все ответственные',ownerOpts()],['s','ch','Все каналы',chOpts()]],'d_')+`<div class="kpis">
+    <div class="kpi"><div class="l">Обращений всего</div><div class="v">${n}</div><div class="s">продажи ${sales.length} · сервис ${tickets}</div></div>
+    <div class="kpi"><div class="l">Сумма в воронке</div><div class="v">${money(pipe)}</div><div class="s">по бюджетам и сметам</div></div>
+    <div class="kpi"><div class="l">Конверсия в оплату</div><div class="v">${sales.length?Math.round(reached('deploy')/sales.length*100):0}%</div><div class="s">${reached('deploy')} из ${sales.length}</div></div>
+    <div class="kpi"><div class="l">Ответов от ИИ</div><div class="v">${aiM+manM?Math.round(aiM/(aiM+manM)*100):0}%</div><div class="s">${aiM} ИИ · ${manM} менеджер</div></div>
+    <div class="kpi"><div class="l">Время первого ответа</div><div class="v">${avgFrt<60?avgFrt+' с':Math.round(avgFrt/60)+' мин'}</div><div class="s">среднее</div></div>
+    <div class="kpi"><div class="l">Авто-задач</div><div class="v">${tasks.length?Math.round(tasks.filter(t=>t.auto).length/tasks.length*100):0}%</div><div class="s">${tasks.length} задач всего</div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px">
+  <div class="panel"><h2>Воронка продаж (дошли до этапа)</h2><div class="bars">${funnel.map(id=>bar(esc(STAGE[id].name),reached(id),maxF)).join('')}</div></div>
+  <div class="panel"><h2>Направления</h2><div class="bars">${DIRS.map(d=>bar(esc(DIR_SHORT[d]),L.filter(l=>l.direction===d).length,n,'#8b8bf5')).join('')}${bar('Не определено',L.filter(l=>!l.direction).length,n,'#cfd3dc')}</div></div>
+  <div class="panel"><h2>Источники</h2><div class="bars">${['max','tg','wa','site','call'].map(k=>bar(chBadge(k)+' '+CH[k].n,by(k),n,`var(--${k})`)).join('')}</div></div>
+  </div>`;
+}
+/* ---------- integrations ---------- */
+function viewIntegrations(){
+  const card=(t,b)=>`<div class="panel" style="margin:0"><h2>${t}</h2><div class="small" style="line-height:1.6">${b}</div></div>`;
+  const code=s=>`<code style="white-space:pre-wrap;display:block;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px">${s}</code>`;
+  return `<div class="banner">Прототип работает целиком: воронка, ИИ-агент, автоматизации, хранение данных. Каналы и АТС здесь <b>симулируются</b>, потому что веб-страница не принимает вебхуки. Для боевого запуска нужен шлюз — схема ниже.</div>
+  <div class="panel"><h2>Архитектура для WorldCashbox</h2>
+  <div class="arch">
+    <div class="colA">
+      <div class="anode"><b>${chBadge('max')} MAX</b>Bot API, webhook-подписка. Организация верифицируется на business.max.ru. Основной канал в РФ</div>
+      <div class="anode"><b>${chBadge('tg')} Telegram</b>Bot API или Telegram Business — ответы от аккаунта компании</div>
+      <div class="anode"><b>${chBadge('wa')} WhatsApp</b>Через провайдера (Wazzup, Green-API). В РФ заблокирован с февраля 2026 — только дополнительный канал</div>
+      <div class="anode"><b>${chBadge('site')} Сайты</b>Формы worldcashbox.ru, digital.worldcashbox.ru, evoboxvl.ru → webhook</div>
+      <div class="anode"><b>${chBadge('call')} Телефония</b>Номер +7 (423) 2-799-759 у оператора с API (Mango Office, UIS, Sipuni, Asterisk): события и записи звонков</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="colA">
+      <div class="anode core"><b>Своя CRM WorldCashbox</b>Это приложение — без Битрикс24 и подписок. Фронтенд как в прототипе, плюс свой backend (Node.js + PostgreSQL) на VPS в РФ (152-ФЗ): лиды, сделки, задачи, команда, движок автоматизаций, вход сотрудников</div>
+      <div class="anode core"><b>ИИ-агент (Claude API)</b>Инструменты: update_lead, route, create_ticket, book_meeting, make_estimate, handoff. Промпт и прайс — во вкладке «ИИ-агент»</div>
+      <div class="anode core"><b>Планировщик</b>Таймеры: дожим КП, контроль оплаты, реактивация, продление ОФД и замена ФН</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="colA">
+      <div class="anode"><b>1С</b>Счета, оплаты (смена стадии по факту оплаты), остатки склада для резерва</div>
+      <div class="anode"><b>Эвотор / ЛК ОФД</b>Данные о кассах клиентов и сроках ФН и ключей ОФД — для автопродлений (через API, где доступно)</div>
+      <div class="anode"><b>Распознавание речи</b>Yandex SpeechKit или Whisper — расшифровка звонков</div>
+      <div class="anode"><b>Saby (СБИС)</b>Компания уже работает в Saby: ЭДО (договоры, УПД), проверка контрагента по ИНН, записи звонков контакт-центра, сотрудники — через API Saby</div>
+    </div>
+  </div></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px">
+  ${card('Вебхук сообщения → CRM',code(`POST /api/incoming
+{ "channel": "max" | "tg" | "wa" | "site",
+  "contact": { "handle": "...", "phone": "...", "name": "..." },
+  "text": "Открываю магазин, нужна касса с ЕГАИС…" }`)+'Шлюз находит клиента по handle или телефону, добавляет сообщение и запускает агента — так же, как кнопка «Входящий лид».')}
+  ${card('Вебхук звонка → CRM',code(`POST /api/call
+{ "phone": "+7…", "direction": "in",
+  "status": "answered" | "missed",
+  "duration": 204, "record_url": "…" }`)+'Запись отправляется в SpeechKit, расшифровка — агенту. Click-to-call: CRM вызывает API АТС, и та соединяет менеджера с клиентом.')}
+  ${card('Вебхук оплаты из 1С → CRM',code(`POST /api/payment
+{ "invoice": "…", "inn": "2540…", "amount": 48500, "status": "paid" }`)+'Сделка сама переходит в «Оплачено · внедрение» и запускает чек-лист: резерв, регистрация ККТ, ОФД, ЕГАИС и маркировка, выезд инженера.')}
+  ${card('Своя CRM: из чего состоит',`• <b>Фронтенд</b> — этот интерфейс: воронка, мессенджеры, телефония, задачи, продления, команда.<br>• <b>Backend</b> — Node.js (NestJS/Fastify) + PostgreSQL, REST API и WebSocket для живых обновлений. Те же сущности, что в прототипе: lead, message, call, task, team, settings.<br>• <b>Шлюз каналов</b> — модуль backend'а: вебхуки MAX и Telegram, провайдер WhatsApp, формы сайтов, АТС.<br>• <b>Планировщик</b> — cron/BullMQ: дожим КП, оплаты, реактивация, ОФД и ФН.<br>• <b>ИИ-агент</b> — Claude API с инструментами (update_lead, create_task, route…).<br>• <b>Вход</b> — по корпоративной почте, роли: менеджер, инженер, руководитель.`)}
+  ${card('Порядок запуска своей CRM',`1. VPS в РФ, домен crm.worldcashbox.ru, PostgreSQL.<br>2. Backend: перенести модель данных и 16 сценариев из прототипа (≈2–3 недели силами программистов техотдела).<br>3. Каналы: бот MAX (business.max.ru), бот Telegram, формы трёх сайтов, вебхуки АТС, внутренние номера сотрудников — для маршрутизации звонков.<br>4. Интеграции: 1С (счета, оплаты, остатки), Saby (ЭДО, проверка по ИНН), ЛК ОФД / Эвотор (сроки ФН и ОФД).<br>5. Claude API для агента, SpeechKit для звонков.<br>6. Импорт клиентов и сроков касс из 1С или Saby.<br>7. 2 недели режим второго пилота, затем автопилот.`)}
+  </div>`;
+}
+/* ---------- settings ---------- */
+function viewSettings(){
+  const st=S.settings;
+  const ta=(k,l,rows,hint)=>`<div class="fld full" style="margin-bottom:10px"><label>${l}</label><textarea data-s="${k}" rows="${rows}">${esc(st[k])}</textarea>${hint?`<div class="small muted">${hint}</div>`:''}</div>`;
+  return `<div class="panel"><h2>Настройки ИИ-агента</h2><div class="small muted" style="margin-bottom:12px">Из этих данных собирается промпт агента. Изменения сразу применяются ко всем новым ответам.</div>
+  <div class="grid2"><div class="fld"><label>Компания</label><input data-s="companyName" value="${esc(st.companyName)}"></div><div class="fld"><label>Порог бюджета для эскалации руководителю, ₽</label><input data-s="handoffBudget" value="${esc(st.handoffBudget)}"></div></div><br>
+  ${ta('profile','О компании',4)}
+  ${ta('services','Товары, услуги и известные цены (по строке)',10,'ИИ называет клиенту только цены из этого списка. Позиции без цены в смете менеджер заполняет из актуального прайса.')}
+  <div class="small muted" style="margin-bottom:10px">Сотрудники, распределение и эскалации настраиваются на вкладке <a href="#team">«Команда»</a>.</div>
+  <div class="fld full"><label>Тон общения</label><input data-s="tone" value="${esc(st.tone)}"></div>
+  </div>
+  ${LOCAL?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div class="small muted" style="margin-bottom:10px">Всё хранится только в этом браузере на этом компьютере. Если очистить данные браузера, CRM опустеет. Поэтому регулярно делайте резервную копию и храните файл у себя.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div></div>`:''}
+  <div class="panel"><h2>Сервис</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="resetClock">Сбросить внутренние часы</button><button class="btn" id="resetSettings">Вернуть настройки WorldCashbox по умолчанию</button></div></div>`;
+}
+
+/* ============================ MODALS ============================ */
+function openModal(html){ $('#mbox').innerHTML=html; $('#modal').classList.add('on'); }
+function closeModal(){ $('#modal').classList.remove('on'); $('#mbox').innerHTML=''; }
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal();});
+function confirmModal(text,fn){ openModal(`<h2>${esc(text)}</h2><div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mYes" style="background:var(--bad);border-color:var(--bad)">Удалить</button></div>`); $('#mNo').onclick=closeModal; $('#mYes').onclick=()=>{closeModal();fn();}; }
+function leadModal(){
+  openModal(`<h2>Входящее обращение (симуляция вебхука)</h2>
+  <div class="small muted" style="margin-bottom:10px">Выберите типовой сценарий WorldCashbox или напишите своё сообщение. CRM создаст лида, а ИИ-агент ответит в том же канале.</div>
+  <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px">${PRESETS.map((p,i)=>`<button class="btn" style="justify-content:flex-start;white-space:normal;text-align:left" data-pr="${i}">${chBadge(p.ch)} <span><b>${esc(p.name)}</b> — ${esc(p.text.slice(0,95))}…</span></button>`).join('')}</div>
+  <div class="grid2"><div class="fld"><label>Канал</label><select id="nCh"><option value="max">MAX</option><option value="tg">Telegram</option><option value="wa">WhatsApp</option><option value="site">Сайт</option></select></div><div class="fld"><label>Имя / контакт</label><input id="nName" placeholder="Например, Андрей"></div>
+  <div class="fld full"><label>Сообщение клиента</label><textarea id="nText" rows="3" placeholder="Здравствуйте, нужна касса для…"></textarea></div></div>
+  <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mGo">Отправить как клиент</button></div>`);
+  $('#mNo').onclick=closeModal;
+  crmRoot().querySelectorAll('[data-pr]').forEach(b=>b.onclick=()=>{const p=PRESETS[+b.dataset.pr];closeModal();const l=incomingMessage(p.ch,{name:p.name,handle:p.handle+(S.leads.some(x=>x.handle===p.handle)?'_'+Date.now().toString(36).slice(-4):'')},p.text);toast(`Новое обращение: ${CH[p.ch].n} — ИИ отвечает`);openLead(l.id);});
+  $('#mGo').onclick=()=>{const t=$('#nText').value.trim();if(!t)return;const nm=$('#nName').value.trim()||'Клиент';const ch=$('#nCh').value;closeModal();const l=incomingMessage(ch,{name:nm,handle:ch+':'+nm.toLowerCase().replace(/\s+/g,'_')+'_'+Date.now().toString(36).slice(-4)},t);openLead(l.id);};
+}
+function callSimModal(){
+  openModal(`<h2>Событие телефонии (симуляция АТС)</h2>
+  <div style="display:flex;flex-direction:column;gap:6px">
+  ${CALL_PRESETS.map((p,i)=>`<button class="btn" style="justify-content:flex-start;white-space:normal;text-align:left" data-cp="${i}">${chBadge('call')} <span><b>Входящий: ${esc(p.name)}</b> — ${esc(p.transcript.split('\n')[1].slice(8,115))}…</span></button>`).join('')}
+  <button class="btn" style="justify-content:flex-start" data-cp="missed">${chBadge('call')} <b>Пропущенный звонок</b>&nbsp;с нового номера</button>
+  </div><div class="mrow"><button class="btn" id="mNo">Закрыть</button></div>`);
+  $('#mNo').onclick=closeModal;
+  crmRoot().querySelectorAll('[data-cp]').forEach(b=>b.onclick=()=>{closeModal();simCall(b.dataset.cp);});
+}
+async function simCall(k){
+  if(k==='missed'){ const r=()=>Math.floor(10+Math.random()*89); const ph=`+7 9${r()} ${Math.floor(100+Math.random()*899)}-${r()}-${r()}`; const l=await incomingCall({name:'',phone:ph},true); toast('Пропущенный звонок → задача «перезвонить за 15 мин»'); return l; }
+  const p=CALL_PRESETS[+k.replace('call','')]; toast('Входящий звонок: '+p.name+' — ИИ расшифровывает и анализирует'); return incomingCall(p,false);
+}
+function callModal(id){
+  const l=S.leads.find(x=>x.id===id);
+  openModal(`<h2>Звонок: ${esc(l.name||l.phone||'клиент')}</h2>
+  <div class="small muted" style="margin-bottom:10px">В боевой версии кнопка вызывает API АТС (click-to-call), а запись разговора расшифровывается автоматически. Здесь впишите итог разговора — ИИ сделает резюме и обновит карточку.</div>
+  <div class="fld"><label>Телефон</label><input id="cPh" value="${esc(l.phone||'')}" placeholder="+7…"></div>
+  <div class="fld"><label>Расшифровка / заметки</label><textarea id="cTr" rows="7" placeholder="2 точки, нужны Эвотор + сканеры, пиво — ЕГАИС, открытие 1 декабря, решение за владельцем…"></textarea></div>
+  <div class="grid2"><div class="fld"><label>Длительность, мин</label><input id="cDur" value="5"></div><div class="fld"><label>Результат</label><select id="cRes"><option value="ok">Состоялся</option><option value="missed">Не дозвонились</option></select></div></div>
+  <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mGo">Сохранить и проанализировать</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#mGo').onclick=async()=>{
+    const x=clone(S.leads.find(y=>y.id===id)); const res=$('#cRes').value; const tr=$('#cTr').value.trim(); const ph=$('#cPh').value.trim(); if(ph) x.phone=ph;
+    const c={id:uid('c'),ts:now(),dir:'out',missed:res==='missed',duration:res==='missed'?0:Math.round((parseFloat($('#cDur').value)||1)*60),phone:x.phone,transcript:tr,summary:''};
+    x.calls=x.calls||[]; x.calls.push(c); closeModal();
+    if(res==='missed'){ addMsg(x,'system','Исходящий звонок: не дозвонились'); addTask(x,'Повторный звонок',120,x.owner||pickMgr(x)); clientNotify(x,'Здравствуйте! Не смогли до Вас дозвониться. Когда удобно поговорить? Можно ответить здесь.'); saveLead(x); return; }
+    addMsg(x,'manager',tr||'(без заметок)',{kind:'call',callId:c.id,duration:c.duration,summary:'Исходящий звонок, '+Math.round(c.duration/60)+' мин'});
+    saveLead(x); if(tr && rule('r_callsum')) await summarizeCall(id,c.id);
+  };
+}
+function taskModal(id){
+  openModal(`<h2>Новая задача</h2><div class="fld"><label>Что сделать</label><input id="tT"></div><div class="grid2"><div class="fld"><label>Исполнитель</label><select id="tW">${[...team().filter(m=>m.active!==false&&m.routing!=='none').map(m=>m.name),'Склад'].map(x=>`<option>${esc(x)}</option>`).join('')}</select></div><div class="fld"><label>Через, часов</label><input id="tH" value="2"></div></div><div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mGo">Создать</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#mGo').onclick=()=>{const t=$('#tT').value.trim();if(!t)return;const l=clone(S.leads.find(x=>x.id===id));addTask(l,t,(parseFloat($('#tH').value)||1)*60,$('#tW').value,false);closeModal();saveLead(l);};
+}
+
+/* ============================ GLOBAL EVENTS ============================ */
+$('#simLeadBtn').onclick=leadModal;
+$('#simCallBtn').onclick=callSimModal;
+$('#ffBtn').onclick=async()=>{const d=Number($('#ffSel').value)||1;S.settings.clockOffset=(Number(S.settings.clockOffset)||0)+d;saveSettings();await runTimers(true);};
+document.addEventListener('click',e=>{
+  const df=e.target.closest('[data-df]'); if(df){S.dirFilter=df.dataset.df;render();return;}
+  const t=e.target.closest('[data-if]'); if(t){S.inboxFilter=t.dataset.if;render();return;}
+  const ii=e.target.closest('[data-ii]'); if(ii){S.inboxId=ii.dataset.ii;const l=S.leads.find(x=>x.id===S.inboxId);if(l&&l.unread){const x=clone(l);x.unread=false;saveLead(x);}else render();return;}
+  const op=e.target.closest('[data-open]'); if(op && !e.target.matches('input')){openLead(op.dataset.open);return;}
+  const sim=e.target.closest('[data-sim]'); if(sim){simCall(sim.dataset.sim);return;}
+  if(e.target.id==='runTimersBtn'){runTimers(true);return;}
+  if(e.target.id==='tmAdd'){const n=$('#tmName').value.trim(); if(!n) return; S.settings.team=[...team(),{name:n,role:$('#tmRole').value.trim()||'—',group:'Филиал г. Владивосток',ext:$('#tmExt').value.trim(),routing:$('#tmRouting').value,active:true}]; saveSettings(); toast('Сотрудник добавлен'); return;}
+  if(e.target.id==='resetClock'){S.settings.clockOffset=0;saveSettings();toast('Часы сброшены');return;}
+  if(e.target.id==='resetSettings'){S.settings={...clone(DEFAULT_SETTINGS),clockOffset:S.settings.clockOffset||0};saveSettings();toast('Настройки WorldCashbox восстановлены');return;}
+});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.dataset.rule){S.settings.rules={...S.settings.rules,[el.dataset.rule]:el.checked};saveSettings();toast((el.checked?'Включено: ':'Выключено: ')+RULES.find(r=>r.id===el.dataset.rule).t);}
+  if(el.dataset.tm!==undefined){const t=clone(team()); const m=t[+el.dataset.tm]; if(el.dataset.k==='active') m.active=el.checked; else m.routing=el.value; S.settings.team=t; saveSettings(); toast(m.name+': '+(el.dataset.k==='active'?(m.active?'активен':'не получает сделки'):ROUTING[m.routing]));}
+  if(el.id==='escSel'){S.settings.escalation=el.value; saveSettings(); toast('Эскалации: '+el.value);}
+  if(el.id==='gAuto'){S.settings.autopilot=el.checked;saveSettings();}
+  if(el.dataset.s){S.settings[el.dataset.s]=el.dataset.s==='handoffBudget'?(parseBudget(el.value)||0):el.value;saveSettings();toast('Настройки агента сохранены');}
+  if(el.dataset.gt){const [lid,tid]=el.dataset.gt.split('|');const l=clone(S.leads.find(x=>x.id===lid));const t=l.tasks.find(t=>t.id===tid);t.done=el.checked;addLog(l,(t.done?'Выполнена':'Возобновлена')+' задача: '+t.title,'Менеджер');saveLead(l);}
+});
+function route(){
+  const h = window.__deskCrmView || (location.hash||'').slice(1);
+  S.view = NAV.some(n=>n.id===h)?h:'pipeline';
+  render();
+}
+window.__deskCrmSetView = function(view){
+  window.__deskCrmView = view;
+  if(typeof S === 'undefined') return;
+  const next = NAV.some(n=>n.id===view)?view:'pipeline';
+  if(S.view!==next || (crmRoot() && crmRoot().querySelector('#content') && !crmRoot().querySelector('#content').innerHTML)){
+    S.view = next;
+    if(crmRoot() && crmRoot().querySelector('#content')) render();
+  }
+};
+window.addEventListener('hashchange',route);
+setInterval(renderTop,30000);
+
+
+/* ============================ LOCAL MODE (offline, data never leaves this computer) ============================ */
+const LOCAL = !(window.claude && typeof window.claude.use==='function');
+CH.base = {n:'База Saby', s:'DB'};
+const LOCALDATA = {clients:[], catalog:[], meta:{}};
+
+/* ---- IndexedDB store ---- */
+const IDB = (()=>{
+  let dbp=null;
+  function open(){ if(dbp) return dbp; dbp=new Promise((res,rej)=>{ const r=indexedDB.open('worldcashbox_crm',1); r.onupgradeneeded=()=>{const d=r.result; ['leads','settings','bulk'].forEach(n=>{ if(!d.objectStoreNames.contains(n)) d.createObjectStore(n); });}; r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); return dbp; }
+  async function tx(store, mode, fn){ const d=await open(); return new Promise((res,rej)=>{ const t=d.transaction(store,mode); const st=t.objectStore(store); let out; Promise.resolve(fn(st)).then(v=>out=v); t.oncomplete=()=>res(out); t.onerror=()=>rej(t.error); }); }
+  const put=async(store,key,val)=>{ await tx(store,'readwrite',st=>{st.put(val,key);}); if(store==='bulk' && typeof window.__wcbPushBulk==='function'){ try{ await window.__wcbPushBulk(key,val);}catch(e){ toast('Платформа не сохранила '+key); } } };
+  const del=(store,key)=>tx(store,'readwrite',st=>{st.delete(key);});
+  const clear=(store)=>tx(store,'readwrite',st=>{st.clear();});
+  async function getAll(store){ const d=await open(); return new Promise((res,rej)=>{ const t=d.transaction(store,'readonly'); const st=t.objectStore(store); const out={}; const c=st.openCursor(); c.onsuccess=()=>{const cur=c.result; if(cur){ out[cur.key]=cur.value; cur.continue(); } else res(out);}; c.onerror=()=>rej(c.error); }); }
+  return {put,del,clear,getAll};
+})();
+
+/* ---- adapter with the same surface the CRM uses from the cloud db ---- */
+function makeLocalDb(initialLeads, initialSettings){
+  const leads=new Map(Object.entries(initialLeads||{})); let settings=initialSettings||null;
+  const subsL=[], subsS=[];
+  const snapL=()=>({metadata:{fromCache:false,hasPendingWrites:false}, docs:[...leads.entries()].map(([id,d])=>({id,exists:true,data:()=>d}))});
+  const snapS=()=>({exists:!!settings, data:()=>settings, metadata:{fromCache:false}});
+  const emitL=()=>setTimeout(()=>subsL.forEach(cb=>cb(snapL())),0);
+  const emitS=()=>setTimeout(()=>subsS.forEach(cb=>cb(snapS())),0);
+  return {
+    collection(name){ return {
+      doc(id){ return { async set(d){ leads.set(id,d); await IDB.put('leads',id,d); emitL(); }, async delete(){ leads.delete(id); await IDB.del('leads',id); emitL(); } }; },
+      onSnapshot(cb){ subsL.push(cb); setTimeout(()=>cb(snapL()),0); return ()=>{}; }
+    }; },
+    doc(path){ return { async set(d){ settings=d; await IDB.put('settings','main',d); emitS(); }, onSnapshot(cb){ subsS.push(cb); setTimeout(()=>cb(snapS()),0); return ()=>{}; } }; },
+    async replaceAll(newLeads, newSettings){ await IDB.clear('leads'); leads.clear(); for(const [id,d] of Object.entries(newLeads||{})){ leads.set(id,d); await IDB.put('leads',id,d); } if(newSettings){ settings=newSettings; await IDB.put('settings','main',newSettings); emitS(); } emitL(); }
+  };
+}
+async function initLocal(){
+  try{
+    const [L,St,B] = await Promise.all([IDB.getAll('leads'), IDB.getAll('settings'), IDB.getAll('bulk')]);
+    LOCALDATA.clients = B.clients||[]; LOCALDATA.catalog = B.catalog||[]; LOCALDATA.meta = B.meta||{};
+    buildClientIndex();
+    return makeLocalDb(L, St.main||null);
+  }catch(e){ toast('Локальное хранилище недоступно: '+(e&&e.message||e)); return null; }
+}
+
+/* ---- client index & matching ---- */
+let CLIENT_BY_PHONE=new Map(), CLIENT_BY_INN=new Map();
+const digits10 = s=>String(s||'').replace(/\D/g,'').slice(-10);
+function buildClientIndex(){
+  CLIENT_BY_PHONE=new Map(); CLIENT_BY_INN=new Map();
+  LOCALDATA.clients.forEach((c,i)=>{ String(c.phone||'').split(/[,;\n]/).map(digits10).filter(p=>p.length===10).forEach(p=>CLIENT_BY_PHONE.set(p,i)); if(c.inn) CLIENT_BY_INN.set(String(c.inn).trim(),i); });
+}
+function matchClient(l){
+  const tryPh = [l.phone, l.handle].map(digits10).filter(p=>p.length===10);
+  for(const p of tryPh) if(CLIENT_BY_PHONE.has(p)) return CLIENT_BY_PHONE.get(p);
+  if(l.inn && CLIENT_BY_INN.has(String(l.inn).trim())) return CLIENT_BY_INN.get(String(l.inn).trim());
+  return -1;
+}
+function teamMemberByName(n){ if(!n) return null; const s=String(n).toLowerCase().replace(/\s+/g,' ').trim(); const sur=s.split(' ')[0]; return team().find(m=>m.active!==false && (m.name.toLowerCase()===s || (sur.length>3 && m.name.toLowerCase().startsWith(sur)))); }
+function attachClient(l){
+  if(!LOCALDATA.clients.length || l.clientIdx>=0) return false;
+  const i=matchClient(l); if(i<0) return false;
+  const c=LOCALDATA.clients[i]; l.clientIdx=i; l.clientKey=c.inn||c.name;
+  if(!l.company && c.name) l.company=c.name; if(!l.phone && c.phone) l.phone=String(c.phone).split(/[,;]/)[0].trim(); if(!l.inn && c.inn) l.inn=String(c.inn);
+  if(!l.city && c.address) l.city=c.address; if(!l.decisionMaker && (c.contacts||[]).find(p=>p.pos)){ const p=c.contacts.find(p=>p.pos); l.decisionMaker=p.fio+' ('+p.pos+')'; }
+  if(!l.decisionMaker && c.director) l.decisionMaker=c.director+(c.directorPos?' ('+c.directorPos.toLowerCase()+')':'');
+  const m=teamMemberByName(c.responsible);
+  if(m && !l.owner){ l.owner=m.name; addLog(l,`Клиент найден в базе Saby (${c.name}) → закреплён за ${m.name}`); }
+  else addLog(l,`Клиент найден в базе Saby: ${c.name}${c.inn?' (ИНН '+c.inn+')':''}`);
+  return true;
+}
+
+/* ---- catalog matching for estimates ---- */
+const norm = s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
+function tokens(s){ return norm(s).split(' ').filter(t=>t.length>1 && !['для','на','мес','шт','и','с','по','в','права','использования','saby','сбис','12'].includes(t)); }
+function catalogSearch(q, limit){
+  const qt=tokens(q); if(!qt.length) return LOCALDATA.catalog.slice(0,limit||50).map((c,i)=>({c,i,score:0}));
+  const out=[];
+  LOCALDATA.catalog.forEach((c,i)=>{ const n=' '+norm(c.name+' '+(c.sku||'')+' '+(c.group||''))+' '; let sc=0; qt.forEach(t=>{ if(n.includes(' '+t+' ')) sc+=2; else if(n.includes(t)) sc+=1; }); if(sc>0) out.push({c,i,score:sc/ (qt.length*2)}); });
+  return out.sort((a,b)=>b.score-a.score || (a.c.name.length-b.c.name.length)).slice(0,limit||50);
+}
+function priceFromCatalog(items){
+  if(!LOCALDATA.catalog.length) return items;
+  return items.map(it=>{ if(it.price) return it; const best=catalogSearch(it.name,1)[0]; if(best && best.score>=0.5 && best.c.price){ return {...it, name:best.c.name, price:Number(best.c.price)||0, sku:best.c.sku||'', fromCatalog:true}; } return it; });
+}
+
+/* ---- offline XLSX / CSV reader (no libraries, no network) ---- */
+async function readTable(file){
+  const name=file.name.toLowerCase();
+  if(name.endsWith('.csv')||name.endsWith('.txt')) return parseCsv(await file.text());
+  if(name.endsWith('.xls')) throw new Error('Старый формат .xls не поддерживается — выгрузите из Saby в XLSX или CSV');
+  return readXlsx(new Uint8Array(await file.arrayBuffer()));
+}
+function parseCsv(text){
+  const first=text.split('\n')[0]; const sep=(first.match(/;/g)||[]).length>=(first.match(/,/g)||[]).length?';':(first.includes('\t')?'\t':',');
+  const rows=[]; let row=[], cell='', q=false;
+  for(let i=0;i<text.length;i++){ const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){cell+='"';i++;} else q=false; } else cell+=ch; }
+    else if(ch==='"') q=true; else if(ch===sep){ row.push(cell); cell=''; } else if(ch==='\n'){ row.push(cell.replace(/\r$/,'')); rows.push(row); row=[]; cell=''; } else cell+=ch; }
+  if(cell||row.length){ row.push(cell); rows.push(row); }
+  return rows;
+}
+async function readXlsx(buf){
+  const dv=new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let eocd=-1; for(let i=buf.length-22;i>=Math.max(0,buf.length-65600);i--){ if(dv.getUint32(i,true)===0x06054b50){eocd=i;break;} }
+  if(eocd<0) throw new Error('Файл не похож на XLSX');
+  const count=dv.getUint16(eocd+10,true); let p=dv.getUint32(eocd+16,true); const files={}; const td=new TextDecoder();
+  for(let k=0;k<count;k++){ const method=dv.getUint16(p+10,true), csize=dv.getUint32(p+20,true), nlen=dv.getUint16(p+28,true), elen=dv.getUint16(p+30,true), clen=dv.getUint16(p+32,true), off=dv.getUint32(p+42,true); files[td.decode(buf.subarray(p+46,p+46+nlen))]={method,csize,off}; p+=46+nlen+elen+clen; }
+  async function get(n){ const f=files[n]; if(!f) return null; const ln=dv.getUint16(f.off+26,true), le=dv.getUint16(f.off+28,true); const s=f.off+30+ln+le; const data=buf.subarray(s,s+f.csize); if(f.method===0) return td.decode(data); const out=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(); return td.decode(out); }
+  const xml = s=>new DOMParser().parseFromString(s,'application/xml');
+  const ssx = await get('xl/sharedStrings.xml'); const shared=[];
+  if(ssx){ const d=xml(ssx); d.querySelectorAll('si').forEach(si=>{ let t=''; si.querySelectorAll('t').forEach(x=>t+=x.textContent); shared.push(t); }); }
+  let sheetPath='xl/worksheets/sheet1.xml';
+  try{ const wb=xml(await get('xl/workbook.xml')); const first=wb.querySelector('sheet'); const rid=first&&(first.getAttribute('r:id')||first.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id')); const rels=xml(await get('xl/_rels/workbook.xml.rels')); const rel=[...rels.querySelectorAll('Relationship')].find(r=>r.getAttribute('Id')===rid); if(rel){ let t=rel.getAttribute('Target'); t=t.replace(/^\//,''); sheetPath=t.startsWith('xl/')?t:'xl/'+t; } }catch(e){}
+  const sx=await get(sheetPath) || await get(Object.keys(files).find(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n)));
+  if(!sx) throw new Error('В файле не найден лист');
+  const d=xml(sx); const rows=[];
+  const colIdx = r=>{ const m=String(r||'').match(/^[A-Z]+/); if(!m) return -1; let n=0; for(const ch of m[0]) n=n*26+(ch.charCodeAt(0)-64); return n-1; };
+  d.querySelectorAll('sheetData > row').forEach(rw=>{ const arr=[]; let auto=0; rw.querySelectorAll(':scope > c').forEach(c=>{ let ci=colIdx(c.getAttribute('r')); if(ci<0) ci=auto; auto=ci+1; const t=c.getAttribute('t'); let v=''; if(t==='s'){ const x=c.querySelector('v'); v=x?(shared[+x.textContent]||''):''; } else if(t==='inlineStr'){ c.querySelectorAll('is t').forEach(x=>v+=x.textContent); } else { const x=c.querySelector('v'); v=x?x.textContent:''; } arr[ci]=v; }); for(let i=0;i<arr.length;i++) if(arr[i]===undefined) arr[i]=''; rows.push(arr); });
+  return rows;
+}
+
+/* ---- column mapping ---- */
+const MAP_CLIENTS = {name:['наименование','название','компания','контрагент','организация','клиент','фио'], inn:['инн'], kpp:['кпп'], phone:['телефон'], email:['email','e-mail','почта','эл. почта'], address:['адрес','регион','город','местонахождение'], responsible:['ответственн','менеджер','куратор'], folder:['папка','группа','тип','категория','статус'], tags:['тег','метк'], last:['последн','дата','событие'], comment:['комментар','примечан','описание','заметк']};
+const MAP_CATALOG = {name:['наименование','название','номенклатура','товар','позиция','услуга'], sku:['артикул','код товара','код'], price:['цена продажи','розничн','цена','стоимость','прайс'], unit:['ед. изм','ед.изм','единиц','ед'], stock:['остаток','в наличии','кол-во','количество'], group:['раздел','группа','папка','категория','код раздела'], barcode:['штрихкод','штрих-код','ean']};
+const MAP_LABELS = {fax:'Факс',contacts:'Контактные лица',social:'Соцсети',webAt:'Найдено в интернете',webSource:'Источники',director:'Руководитель (ФИО)',directorPos:'Должность',messengers:'Мессенджеры',site:'Сайт',edoId:'Идентификатор ЭДО',edoOp:'Оператор ЭДО',okved:'Основной ОКВЭД',kpp2:'КПП',kassa:'Онлайн-касса',software:'Программное обеспечение',devices:'Принтер этикеток, сканер, весы',ofd:'ОФД',acquiring:'Эквайринг',supportContract:'Договор тех. сопровождения',egais:'ЕГАИС',shopAddress:'Адрес торговой точки',name:'Название',inn:'ИНН',kpp:'КПП',phone:'Телефон',email:'Email',address:'Адрес / регион',responsible:'Ответственный',folder:'Папка / тип',tags:'Теги',last:'Последнее событие',comment:'Комментарий',sku:'Артикул / код',price:'Цена',unit:'Ед. изм.',stock:'Остаток',group:'Группа',barcode:'Штрихкод'};
+function detectHeader(rows, map){
+  let best={row:0,score:-1};
+  for(let r=0;r<Math.min(15,rows.length);r++){ const h=rows[r].map(x=>norm(x)); let sc=0; Object.values(map).forEach(keys=>{ if(h.some(c=>keys.some(k=>c.startsWith(norm(k))||c.includes(norm(k))))) sc++; }); if(sc>best.score) best={row:r,score:sc}; }
+  const header=rows[best.row].map(x=>String(x||'').trim()); const mapping={}; const used=new Set();
+  const pick=(k,mode)=>header.findIndex((h,ix)=>!used.has(ix) && (mode===0?norm(h)===norm(k):mode===1?norm(h).startsWith(norm(k)):(' '+norm(h)+' ').includes(' '+norm(k))));
+  Object.entries(map).forEach(([f,keys])=>{ for(const mode of [0,1,2]){ let found=-1; for(const k of keys){ const i=pick(k,mode); if(i>=0){ found=i; break; } } if(found>=0){ mapping[f]=found; used.add(found); return; } } });
+  return {headerRow:best.row, header, mapping};
+}
+const EDO_OPS = {'2BE':'Saby (Тензор)','2BM':'Диадок (Контур)','2AE':'Астрал (Калуга Астрал)'};
+function edoOperator(ids){ const out=new Set(); String(ids||'').split(/[\s,;]+/).forEach(id=>{ const m=id.trim().toUpperCase().match(/^([0-9][A-Z0-9]{2})-/); if(m) out.add(EDO_OPS[m[1]]||('оператор '+m[1])); }); return [...out].join(', '); }
+function clientExtras(det){
+  const H=det.header.map(h=>fnorm(h)); const idx=re=>H.map((h,i)=>re.test(h)?i:-1).filter(i=>i>=0); const one=re=>idx(re)[0];
+  return { phones:idx(/телефон/), emails:idx(/почта|e ?mail/), dirF:one(/^фамилия руководител/), dirI:one(/^имя руководител/), dirO:one(/^отчество руководител/), edo:idx(/эдо/), msg:idx(/^(telegram|max|whatsapp|viber|skype)$/), soc:idx(/^(вконтакте|одноклассники|facebook|twitter|linkedin|instagram)$/), fF:one(/^фамилия$/), fI:one(/^имя$/), fO:one(/^отчество$/), fax:one(/^факс/), site:one(/^сайт/), okved:one(/оквэд/), fact:one(/фактическ/),
+    kassa:one(/онлайн касс/), software:one(/^пр[оa]?г?р?а?м+н/), devices:one(/принтер этикеток/), ofd:one(/^офд$/), acquiring:one(/эквайринг/), supportContract:one(/договор тех/), egais:one(/^егаис$/), shopAddress:one(/адрес торговой/) };
+}
+function rowsToObjects(rows, det, map){
+  const out=[]; const isCat = map===MAP_CATALOG; let curGroup='';
+  const skipRe = /^(архив|тест)/i;
+  for(let r=det.headerRow+1;r<rows.length;r++){ const row=rows[r]; if(!row || !row.some(x=>String(x).trim())) continue; const o={}; Object.keys(map).forEach(f=>{ const i=det.mapping[f]; if(i!==undefined && i!=='' && i>=0) o[f]=String(row[i]==null?'':row[i]).trim(); });
+    if(!o.name && isCat) continue;
+    if(!isCat){
+      const X=det.extras||(det.extras=clientExtras(det)); const cell=i=>(i===undefined||i<0)?'':String(row[i]==null?'':row[i]).trim();
+      const uniq=arr=>[...new Set(arr.flatMap(v=>String(v).split(/[,;\n]+/)).map(v=>v.trim()).filter(Boolean))];
+      const ph=uniq(X.phones.map(cell)); if(ph.length) o.phone=ph.join(', ');
+      const em=uniq(X.emails.map(cell)); if(em.length) o.email=em.join(', ');
+      const dir=[cell(X.dirF),cell(X.dirI),cell(X.dirO)].filter(Boolean).join(' '); if(dir){ o.director=dir; o.directorPos='Руководитель'; }
+      else if(/^ип\b|,\s*ип$|\bип$/i.test(o.name||'')){ o.director=String(o.name).replace(/(^ИП\s+|,\s*ИП$|\s+ИП$)/i,'').trim(); o.directorPos='Индивидуальный предприниматель'; }
+      const ed=uniq(X.edo.map(cell)); if(ed.length){ o.edoId=ed.join(', '); o.edoOp=edoOperator(o.edoId); }
+      const ms=X.msg.map(i=>cell(i)?(det.header[i]+': '+cell(i)):'').filter(Boolean); if(ms.length) o.messengers=ms.join('; ');
+      const so=X.soc.map(i=>cell(i)?(det.header[i]+': '+cell(i)):'').filter(Boolean); if(so.length) o.social=so.join('; ');
+      if(!o.director){ const fio=[cell(X.fF),cell(X.fI),cell(X.fO)].filter(Boolean).join(' '); if(fio){ o.director=fio; o.directorPos=/\bип\b/i.test(o.name||'')?'Индивидуальный предприниматель':'Физическое лицо'; } }
+      if(cell(X.fax)) o.fax=cell(X.fax);
+      if(!X.usedSet){ X.usedSet=new Set([...Object.values(det.mapping),...X.phones,...X.emails,...X.edo,...X.msg,...X.soc,X.dirF,X.dirI,X.dirO,X.site,X.okved,X.fact,X.kassa,X.software,X.devices,X.ofd,X.acquiring,X.supportContract,X.egais,X.shopAddress,X.fF,X.fI,X.fO,X.fax].filter(i=>i!==undefined&&i>=0)); }
+      const ex={}; det.header.forEach((h,i)=>{ if(!X.usedSet.has(i) && h && cell(i)) ex[h]=cell(i); }); if(Object.keys(ex).length) o.extra=ex;
+      ['site','okved','kassa','software','devices','ofd','acquiring','supportContract','egais','shopAddress'].forEach(k=>{ const v=cell(X[k]); if(v) o[k]=v; });
+      if(!o.address && cell(X.fact)) o.address=cell(X.fact);
+      if(!o.name){ // строка-продолжение: доп. телефоны/почта той же компании
+        const last=out[out.length-1]; if(!last) continue;
+        ['phone','email','edoId','messengers'].forEach(k=>{ if(o[k]) last[k]=[...new Set([...(last[k]?String(last[k]).split(/,\s*|;\s*/):[]), ...String(o[k]).split(/,\s*|;\s*/)])].filter(Boolean).join(k==='messengers'?'; ':', '); });
+        if(o.edoId) last.edoOp=edoOperator(last.edoId); if(!last.director && o.director){ last.director=o.director; last.directorPos=o.directorPos; }
+        continue;
+      }
+    }
+    if(isCat){
+      const filled=['price','sku','unit','stock','barcode'].some(f=>det.mapping[f]!==undefined && o[f]);
+      if(!filled){ curGroup=o.name; continue; }            // строка-раздел каталога
+      if(!o.group && curGroup) o.group=curGroup;
+      if(IMPORT_SKIP_ARCHIVE && (skipRe.test(o.group||'') || skipRe.test(o.name))) continue;
+    } if(o.price!==undefined) o.price=Number(String(o.price).replace(/\s/g,'').replace(',','.'))||0; if(o.stock!==undefined) o.stock=Number(String(o.stock).replace(/\s/g,'').replace(',','.'))||0; out.push(o); }
+  return out;
+}
+
+/* ---- import modal ---- */
+let IMPORT_STATE=null; let IMPORT_SKIP_ARCHIVE=true;
+function importModal(kind){
+  if(!LOCAL){ toast('Импорт доступен только в локальной версии CRM'); return; }
+  const map = kind==='clients'?MAP_CLIENTS:MAP_CATALOG;
+  openModal(`<h2>Импорт ${kind==='clients'?'клиентской базы':'каталога (номенклатуры)'} из Saby</h2>
+  <div class="banner info" style="margin-bottom:10px">Файл читается прямо в этом браузере. Данные сохраняются только на этом компьютере и никуда не отправляются.</div>
+  <div class="small muted" style="margin-bottom:8px">${kind==='clients'?'Saby → Компании → папка «Клиенты» → «Выгрузить» → «Колонки по шаблону» → «CRM контакты». В выгрузке будут телефоны, почта, руководитель, ЭДО и поля кассы.':'Saby → каталог товаров и услуг → «Выгрузить» → XLSX (или CSV). Нужны колонки: наименование и цена, по возможности артикул, единица, остаток, группа.'}</div>
+  <input type="file" id="impFile" accept=".xlsx,.csv,.txt" class="btn" style="width:100%">
+  <div id="impBody" style="margin-top:10px"></div>
+  <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="impGo" disabled>Импортировать</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#impFile').onchange=async e=>{
+    const f=e.target.files[0]; if(!f) return; $('#impBody').innerHTML='<div class="small muted busy">Читаю файл…</div>';
+    try{
+      const rows=await readTable(f); const det=detectHeader(rows,map);
+      IMPORT_STATE={kind,rows,det,map,fileName:f.name,fileDate:f.lastModified,fileSize:f.size};
+      renderImportMapping();
+    }catch(err){ $('#impBody').innerHTML=`<div class="banner">Не удалось прочитать файл: ${esc(err.message||err)}</div>`; }
+  };
+  $('#impGo').onclick=doImport;
+}
+function columnStats(rows, det){
+  return det.header.map((h,i)=>{ let n=0; for(let r=det.headerRow+1;r<rows.length;r++){ const v=rows[r]&&rows[r][i]; if(v!=null&&String(v).trim()) n++; } return {h:h||('Колонка '+(i+1)), n}; });
+}
+const CONTACT_RE=/телефон|почта|mail|руководител|эдо|telegram|max|whatsapp|сайт/i;
+function statsTable(stats, total){
+  const contact=stats.filter(s=>CONTACT_RE.test(s.h)), other=stats.filter(s=>!CONTACT_RE.test(s.h));
+  const row=s=>`<tr><td class="small">${esc(s.h)}</td><td class="num small" style="${s.n?'':'color:var(--bad)'}">${s.n.toLocaleString('ru-RU')}${total?' <span class="muted">('+Math.round(s.n/total*100)+'%)</span>':''}</td></tr>`;
+  return `<table><tr><th>Колонка в файле</th><th class="num">Заполнено</th></tr>${contact.length?`<tr><td colspan="2" class="small"><b>Контакты</b></td></tr>${contact.map(row).join('')}`:`<tr><td colspan="2" class="small" style="color:var(--bad)"><b>В файле нет колонок с телефоном, почтой, руководителем или ЭДО.</b> Скорее всего, это старая выгрузка без шаблона «CRM контакты».</td></tr>`}<tr><td colspan="2" class="small"><b>Остальные</b></td></tr>${other.map(row).join('')}</table>`;
+}
+function renderImportMapping(){
+  const {rows,det,map,kind}=IMPORT_STATE;
+  const opts=sel=>`<option value="">— нет —</option>`+det.header.map((h,i)=>`<option value="${i}" ${String(sel)===String(i)?'selected':''}>${esc(h||'Колонка '+(i+1))}</option>`).join('');
+  const objs=rowsToObjects(rows,det,map);
+  const stats=columnStats(rows,det); IMPORT_STATE.stats=stats;
+  const total=rows.length-det.headerRow-1;
+  $('#impBody').innerHTML = `<div class="small" style="margin-bottom:6px">Файл: <b>${esc(IMPORT_STATE.fileName)}</b>${IMPORT_STATE.fileDate?' · изменён '+fmtT(IMPORT_STATE.fileDate):''} · ${Math.round((IMPORT_STATE.fileSize||0)/1024)} КБ</div>
+   <details ${kind==='clients'?'open':''} style="margin-bottom:8px"><summary class="small" style="cursor:pointer"><b>Колонки в файле и их заполненность</b> (только названия и цифры)</summary><div style="max-height:220px;overflow:auto;margin-top:6px">${statsTable(stats,total)}</div></details>
+   <div class="small" style="margin-bottom:6px">Строк в файле: <b>${rows.length-det.headerRow-1}</b> · будет загружено: <b>${objs.length}</b>. Проверьте соответствие колонок:</div>
+   <div class="grid2">${Object.keys(map).map(f=>`<div class="fld"><label>${MAP_LABELS[f]}${f==='name'?' *':''}</label><select data-imp="${f}">${opts(det.mapping[f])}</select></div>`).join('')}</div>
+   <div class="small muted" style="margin:8px 0 4px">Первые строки (видны только вам):</div>
+   <div style="max-height:160px;overflow:auto;border:1px solid var(--line);border-radius:8px"><table>${objs.slice(0,5).map(o=>`<tr>${Object.keys(map).filter(f=>det.mapping[f]!==undefined).map(f=>`<td class="small">${esc(o[f]||'')}</td>`).join('')}</tr>`).join('')}</table></div>
+   ${kind==='catalog'?`<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="impSkip" ${IMPORT_SKIP_ARCHIVE?'checked':''}> Не загружать разделы «АРХИВ» и «ТЕСТ»</label>`:''}
+   <div class="small muted" style="margin-top:6px">Импорт заменит текущий ${kind==='clients'?'список клиентов':'каталог'} в CRM. Сделки не затрагиваются.</div>`;
+  crmRoot().querySelectorAll('[data-imp]').forEach(s=>s.onchange=()=>{ const v=s.value; if(v==='') delete IMPORT_STATE.det.mapping[s.dataset.imp]; else IMPORT_STATE.det.mapping[s.dataset.imp]=+v; renderImportMapping(); });
+  const sk=byId('impSkip'); if(sk) sk.onchange=()=>{ IMPORT_SKIP_ARCHIVE=sk.checked; renderImportMapping(); };
+  $('#impGo').disabled = !objs.length;
+}
+async function doImport(){
+  const {rows,det,map,kind,fileName}=IMPORT_STATE; const objs=rowsToObjects(rows,det,map);
+  LOCALDATA[kind]=objs; LOCALDATA.meta={...LOCALDATA.meta,[kind]:{file:fileName,fileDate:IMPORT_STATE.fileDate||null,count:objs.length,at:Date.now(),stats:IMPORT_STATE.stats||[],total:rows.length-det.headerRow-1}};
+  try{ await IDB.put('bulk',kind,objs); await IDB.put('bulk','meta',LOCALDATA.meta); }catch(e){ toast('Не удалось сохранить: '+(e.message||e)); return; }
+  if(kind==='clients'){ buildClientIndex(); let n=0; for(const l of S.leads.slice()){ const x=clone(l); if(attachClient(x)){ saveLead(x); n++; } } toast(`Загружено клиентов: ${objs.length}${n?` · привязано к сделкам: ${n}`:''}`); }
+  else toast(`Загружено позиций каталога: ${objs.length}`);
+  IMPORT_STATE=null; closeModal(); const nextView = kind==='clients'?'clients':'catalog'; if(window.__deskCrmGo) window.__deskCrmGo(nextView); else { S.view=nextView; render(); }
+}
+
+/* ---- backup ---- */
+function downloadBlob(name, text){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:'application/json'})); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000); }
+async function backupExport(){
+  const data={version:1, exportedAt:new Date().toISOString(), leads:Object.fromEntries(S.leads.map(l=>{const d={...l}; delete d.id; return [l.id,d];})), settings:S.settings, clients:LOCALDATA.clients, catalog:LOCALDATA.catalog, meta:LOCALDATA.meta};
+  downloadBlob('worldcashbox-crm-backup-'+new Date().toISOString().slice(0,10)+'.json', JSON.stringify(data));
+  toast('Резервная копия сохранена в «Загрузки». Храните её только у себя.');
+}
+function backupImport(){
+  openModal(`<h2>Восстановление из резервной копии</h2><div class="small muted" style="margin-bottom:8px">Выберите файл worldcashbox-crm-backup-….json. Все текущие данные CRM на этом компьютере будут заменены.</div><input type="file" id="bkFile" accept=".json" class="btn" style="width:100%"><div class="mrow"><button class="btn" id="mNo">Отмена</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#bkFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{ const d=JSON.parse(await f.text()); LOCALDATA.clients=d.clients||[]; LOCALDATA.catalog=d.catalog||[]; LOCALDATA.meta=d.meta||{}; await IDB.put('bulk','clients',LOCALDATA.clients); await IDB.put('bulk','catalog',LOCALDATA.catalog); await IDB.put('bulk','meta',LOCALDATA.meta); buildClientIndex(); await S.db.replaceAll(d.leads||{}, d.settings||null); closeModal(); toast('Данные восстановлены'); }catch(err){ toast('Не удалось восстановить: '+(err.message||err)); } };
+}
+
+/* ---- contact persons import (Saby → Контактные лица) ---- */
+function contactsModal(){
+  if(!LOCALDATA.clients.length){ toast('Сначала загрузите клиентов'); return; }
+  openModal(`<h2>Импорт контактных лиц из Saby</h2><div class="banner info" style="margin-bottom:10px">Файл читается только в этом браузере.</div><div class="small muted" style="margin-bottom:8px">Saby → Бизнес → Клиенты → вкладка «Контактные лица» → «Выгрузить» → XLSX. Контакты привяжутся к клиентам по ИНН компании, а если ИНН нет — по названию.</div><input type="file" id="ctFile" accept=".xlsx,.csv" class="btn" style="width:100%"><div id="ctBody" class="small" style="margin-top:8px"></div><div class="mrow"><button class="btn" id="mNo">Закрыть</button><button class="btn pri" id="ctGo" disabled>Импортировать</button></div>`);
+  $('#mNo').onclick=closeModal; let st=null;
+  $('#ctFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; $('#ctBody').innerHTML='<span class="busy">Читаю файл…</span>'; try{
+    const rows=await readTable(f);
+    let hr=0,best=-1; for(let r=0;r<Math.min(15,rows.length);r++){ const sc=rows[r].filter(h=>/фио|телефон|почта|должност|компан|организац|инн|клиент/i.test(String(h||''))).length; if(sc>best){best=sc;hr=r;} }
+    const H=rows[hr].map(h=>String(h||'').trim()), Hn=H.map(h=>fnorm(h)); const one=re=>Hn.findIndex(h=>re.test(h)); const all=re=>Hn.map((h,i)=>re.test(h)?i:-1).filter(i=>i>=0);
+    const ci={fio:one(/^(фио|название фио|контактное лицо|контакт|имя)$/), fam:one(/^фамилия$/), nm:one(/^имя$/), ot:one(/^отчество$/), pos:one(/должност/), comp:one(/компани|организац|клиент|контрагент|место работы/), inn:one(/инн/), phones:all(/телефон/), emails:all(/почта|mail/), msg:all(/^(telegram|max|whatsapp|viber|skype)$/), note:one(/примечан|коммент/)};
+    st={rows,hr,H,ci};
+    const stats=columnStats(rows,{header:H,headerRow:hr});
+    $('#ctBody').innerHTML=`Файл: <b>${esc(f.name)}</b> · строк: ${rows.length-hr-1}<br>ФИО: <b>${ci.fio>=0?esc(H[ci.fio]):ci.fam>=0?'Фамилия+Имя+Отчество':'не найдено'}</b> · компания: <b>${ci.comp>=0?esc(H[ci.comp]):'не найдено'}</b> · ИНН: <b>${ci.inn>=0?esc(H[ci.inn]):'не найдено'}</b> · должность: <b>${ci.pos>=0?esc(H[ci.pos]):'—'}</b> · телефонов: ${ci.phones.length} кол. · email: ${ci.emails.length} кол.<details style="margin-top:6px"><summary style="cursor:pointer">Колонки и заполненность</summary><div style="max-height:200px;overflow:auto">${statsTable(stats,rows.length-hr-1)}</div></details>`;
+    $('#ctGo').disabled = (ci.comp<0 && ci.inn<0);
+  }catch(err){ $('#ctBody').innerHTML=`<span style="color:var(--bad)">Не удалось прочитать: ${esc(err.message||err)}</span>`; } };
+  $('#ctGo').onclick=async()=>{ if(!st) return; const {rows,hr,H,ci}=st; const cell=(row,i)=>(i===undefined||i<0)?'':String(row[i]==null?'':row[i]).trim();
+    const byName=new Map(); LOCALDATA.clients.forEach((c,i)=>byName.set(fnorm(c.name),i));
+    LOCALDATA.clients.forEach(c=>{ c.contacts=[]; });
+    let linked=0, orphan=0;
+    for(let r=hr+1;r<rows.length;r++){ const row=rows[r]; if(!row||!row.some(x=>String(x||'').trim())) continue;
+      let idx; const inn=cell(row,ci.inn).replace(/\D/g,''); if(inn && CLIENT_BY_INN.has(inn)) idx=CLIENT_BY_INN.get(inn); if(idx===undefined && ci.comp>=0) idx=byName.get(fnorm(cell(row,ci.comp)));
+      if(idx===undefined){ orphan++; continue; }
+      const fio=(ci.fio>=0?cell(row,ci.fio):[cell(row,ci.fam),cell(row,ci.nm),cell(row,ci.ot)].filter(Boolean).join(' ')).replace(/^[.\-?\s]+$/,'');
+      const ph=[...new Set(ci.phones.map(i=>cell(row,i)).flatMap(v=>v.split(/[,;\n]+/)).map(v=>v.trim()).filter(Boolean))];
+      const em=[...new Set(ci.emails.map(i=>cell(row,i)).flatMap(v=>v.split(/[,;\n]+/)).map(v=>v.trim()).filter(Boolean))];
+      const ms=ci.msg.map(i=>cell(row,i)?H[i]+': '+cell(row,i):'').filter(Boolean);
+      const p={fio:fio||'(без ФИО)', pos:cell(row,ci.pos), phone:ph.join(', '), email:em.join(', '), msg:ms.join('; '), note:cell(row,ci.note)};
+      if(!p.phone && !p.email && !p.msg && !fio) continue;
+      LOCALDATA.clients[idx].contacts.push(p); linked++; }
+    // сводные контакты клиента: телефоны контактных лиц идут первыми, как в Saby CRM
+    LOCALDATA.clients.forEach(c=>{ if(!c.contacts.length) return; const ph=[...new Set([...c.contacts.flatMap(p=>p.phone?p.phone.split(/,\s*/):[]), ...(c.orgPhone?c.orgPhone.split(/,\s*/):[])])]; if(c.orgPhone===undefined) c.orgPhone=c.phone||''; c.phone=[...new Set([...c.contacts.flatMap(p=>p.phone?p.phone.split(/,\s*/):[]), ...String(c.orgPhone||'').split(/,\s*/)])].filter(Boolean).join(', '); const em=[...new Set([...c.contacts.flatMap(p=>p.email?p.email.split(/,\s*/):[]), ...String(c.email||'').split(/,\s*/)])].filter(Boolean); c.email=em.join(', '); });
+    LOCALDATA.meta={...LOCALDATA.meta, contacts:{count:linked, orphan, at:Date.now()}};
+    await IDB.put('bulk','clients',LOCALDATA.clients); await IDB.put('bulk','meta',LOCALDATA.meta); buildClientIndex();
+    closeModal(); toast(`Контактных лиц привязано: ${linked}${orphan?` · без клиента в базе: ${orphan}`:''}`); render(); };
+}
+/* ---- web enrichment: export INN list / import found contacts ---- */
+let LAST_CLIENT_LIST=[];
+function csvEsc(v){ v=String(v==null?'':v); return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }
+function exportInnList(){
+  const rows=LAST_CLIENT_LIST.filter(({c})=>c.inn);
+  if(!rows.length){ toast('В текущем списке нет клиентов с ИНН'); return; }
+  const text='﻿ИНН;Название\n'+rows.map(({c})=>csvEsc(c.inn)+';'+csvEsc(c.name)).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'})); a.download='inn_dlya_poiska_'+rows.length+'.csv'; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+  toast(`Выгружено ${rows.length} ИНН (только ИНН и название). Файл — в «Загрузках».`);
+}
+function enrichModal(){
+  openModal(`<h2>Загрузить контакты, найденные в интернете</h2><div class="small muted" style="margin-bottom:8px">Файл с колонками: ИНН, Телефон, Email, Сайт, Мессенджеры, Соцсети, Руководитель, Источник. Контакты добавятся к клиентам с тем же ИНН: существующие данные не стираются, новые дописываются.</div><input type="file" id="enFile" accept=".csv,.xlsx,.txt" class="btn" style="width:100%"><div id="enBody" class="small" style="margin-top:8px"></div><div class="mrow"><button class="btn" id="mNo">Закрыть</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#enFile').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; try{
+    const rows=await readTable(f); const H=(rows[0]||[]).map(h=>fnorm(h)); const col=re=>H.findIndex(h=>re.test(h));
+    const ci={inn:col(/^инн/),phone:col(/телефон/),email:col(/почт|mail/),site:col(/сайт/),messengers:col(/мессенджер/),social:col(/соц/),director:col(/руковод/),src:col(/источ/)};
+    if(ci.inn<0) throw new Error('нет колонки ИНН');
+    let upd=0, notFound=0; const now0=Date.now();
+    for(let r=1;r<rows.length;r++){ const row=rows[r]; const inn=String(row[ci.inn]||'').replace(/\D/g,''); if(!inn) continue; const idx=CLIENT_BY_INN.get(inn); if(idx===undefined){ notFound++; continue; } const c=LOCALDATA.clients[idx]; let ch=false;
+      const merge=(k,v,sep)=>{ v=String(v||'').trim(); if(!v||v==='—'||v==='-') return; const cur=c[k]?String(c[k]).split(/,\s*|;\s*/):[]; const add=v.split(/,\s*|;\s*/).filter(x=>x&&!cur.some(y=>fnorm(y)===fnorm(x))); if(add.length){ c[k]=[...cur,...add].join(sep||', '); ch=true; } };
+      merge('phone',row[ci.phone]); merge('email',row[ci.email]); merge('site',row[ci.site]); merge('messengers',row[ci.messengers],'; '); merge('social',row[ci.social]);
+      if(ci.director>=0 && row[ci.director] && !c.director){ c.director=String(row[ci.director]).trim(); c.directorPos=c.directorPos||'Руководитель'; ch=true; }
+      if(ch){ c.webAt=now0; if(ci.src>=0&&row[ci.src]) c.webSource=String(row[ci.src]).trim(); upd++; } }
+    await IDB.put('bulk','clients',LOCALDATA.clients); buildClientIndex();
+    $('#enBody').innerHTML=`Обновлено клиентов: <b>${upd}</b>${notFound?` · ИНН не найдено в базе: ${notFound}`:''}`; render();
+  }catch(err){ $('#enBody').innerHTML=`<span style="color:var(--bad)">Не удалось загрузить: ${esc(err.message||err)}</span>`; } };
+}
+/* ---- views: clients & catalog ---- */
+let CL_Q='', CL_RESP='', CL_PAGE=0, CAT_Q='', CAT_G='', CAT_PAGE=0;
+function viewClients(){
+  const all=LOCALDATA.clients, meta=LOCALDATA.meta.clients;
+  if(!all.length) return `<div class="banner info">Клиентская база хранится только на этом компьютере.</div><div class="panel"><h2>Клиентская база пуста</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите клиентов из Saby: Компании → «Клиенты» → «Выгрузить» → XLSX. Файл «Компании.xlsx» появится в папке «Загрузки». Затем нажмите кнопку ниже и выберите этот файл.</div><button class="btn pri" data-imp-open="clients">Импортировать из файла Saby</button></div>`;
+  const Q=F.cl_q||''; const q=fnorm(Q); const qd=Q.replace(/\D/g,'');
+  const linked=new Set(S.leads.filter(l=>l.clientIdx>=0).map(l=>l.clientIdx));
+  let list=all.map((c,i)=>({c,i}));
+  if(F.cl_resp) list=list.filter(x=>F.cl_resp==='none'?!x.c.responsible:(x.c.responsible||'')===F.cl_resp);
+  if(F.cl_folder) list=list.filter(x=>(x.c.folder||'')===F.cl_folder);
+  if(F.cl_tag) list=list.filter(x=>String(x.c.tags||'').split(/[,;]/).map(t=>t.trim()).includes(F.cl_tag));
+  if(F.cl_region) list=list.filter(x=>fnorm(x.c.address||'').includes(fnorm(F.cl_region)));
+  if(F.cl_deal) list=list.filter(x=>F.cl_deal==='yes'?linked.has(x.i):!linked.has(x.i));
+  if(F.cl_contact) list=list.filter(x=>F.cl_contact==='phone'?!!x.c.phone:F.cl_contact==='nophone'?!x.c.phone:F.cl_contact==='email'?!!x.c.email:F.cl_contact==='director'?!!x.c.director:F.cl_contact==='inn'?!!x.c.inn:(!x.c.phone&&!x.c.email));
+  if(F.cl_edo) list=list.filter(x=>F.cl_edo==='none'?!x.c.edoOp:String(x.c.edoOp||'').split(', ').includes(F.cl_edo));
+  if(F.cl_kassa) list=list.filter(x=>(x.c.kassa||'')===F.cl_kassa);
+  if(q) list=list.filter(({c})=>fnorm(c.name+' '+(c.director||'')+' '+(c.address||'')+' '+(c.email||'')+' '+(c.tags||'')+' '+(c.folder||'')+' '+(c.comment||'')).includes(q) || (qd.length>=4 && ((c.inn||'')+' '+String(c.phone||'').replace(/\D/g,'')).includes(qd)));
+  LAST_CLIENT_LIST=list;
+  const per=100, pages=Math.max(1,Math.ceil(list.length/per)); if(CL_PAGE>=pages) CL_PAGE=0;
+  const resp=[...new Set(all.map(c=>c.responsible).filter(Boolean))].sort();
+  const freq=(arr)=>{const m=new Map(); arr.forEach(v=>{ if(v) m.set(v,(m.get(v)||0)+1); }); return [...m.entries()].sort((a,b)=>b[1]-a[1]);};
+  const folders=freq(all.map(c=>c.folder)).slice(0,100).map(([v,n])=>[v,v+' ('+n+')']);
+  const tags=freq(all.flatMap(c=>String(c.tags||'').split(/[,;]/).map(t=>t.trim()))).slice(0,100).map(([v,n])=>[v,v+' ('+n+')']);
+  const edoOpts=freq(all.flatMap(c=>String(c.edoOp||'').split(', ').filter(Boolean))).map(([v,n])=>[v,v+' ('+n+')']);
+  const kassaOpts=freq(all.map(c=>c.kassa)).slice(0,60).map(([v,n])=>[v,v+' ('+n+')']);
+  const regions=freq(all.map(c=>String(c.address||'').split(',')[0].trim())).slice(0,80).map(([v,n])=>[v,v+' ('+n+')']);
+  const stPh=all.filter(c=>c.phone).length, stEm=all.filter(c=>c.email).length, stEdo=all.filter(c=>c.edoOp).length, stDir=all.filter(c=>c.director).length;
+  return `<div class="kpis"><div class="kpi"><div class="l">С телефоном</div><div class="v">${stPh.toLocaleString('ru-RU')}</div><div class="s">из ${all.length.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С email</div><div class="v">${stEm.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С руководителем</div><div class="v">${stDir.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">Известен оператор ЭДО</div><div class="v">${stEdo.toLocaleString('ru-RU')}</div></div></div><div class="banner info">${all.length.toLocaleString('ru-RU')} клиентов из Saby${meta?` (файл «${esc(meta.file)}», загружен ${fmtT(meta.at)})`:''}. Данные хранятся только в этом браузере на этом компьютере. <a href="#" data-imp-open="clients">Обновить из нового файла</a></div>
+  ${fbar([['q','q','Название, ИНН, телефон, город, тег, комментарий…'],['s','resp','Все ответственные',[['none','— Без ответственного —'],...resp.map(r=>[r,r])]],['s','region','Все города / регионы',regions],['s','folder','Все папки / типы',folders],['s','tag','Все теги',tags],['s','deal','Сделки: все',[['yes','Есть сделка в CRM'],['no','Нет сделки']]],['s','contact','Контакты: любые',[['phone','Есть телефон'],['nophone','Нет телефона'],['email','Есть email'],['director','Есть руководитель'],['inn','Есть ИНН'],['none','Нет телефона и email']]],['s','edo','ЭДО: любой',[...edoOpts,['none','Нет данных об ЭДО']]],['s','kassa','Касса: любая',kassaOpts]],'cl_')}
+  ${meta&&meta.stats?`<details class="panel" style="padding:10px 14px"><summary class="small" style="cursor:pointer"><b>Сведения об импорте</b>: файл «${esc(meta.file)}»${meta.fileDate?' от '+fmtT(meta.fileDate):''} — колонки и заполненность (без данных)</summary><div style="margin-top:8px;max-height:300px;overflow:auto">${statsTable(meta.stats,meta.total)}</div></details>`:''}
+  <div class="panel"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Найдено: ${list.length.toLocaleString('ru-RU')}<span style="margin-left:auto"></span><button class="btn sm" id="innExport" title="Выгрузить только ИНН и названия текущего списка для поиска контактов в интернете">ИНН для поиска (CSV)</button><button class="btn sm" id="ctImp">Контактные лица Saby</button><button class="btn sm" id="enrichImp">Найденные контакты</button></h2>
+  <table><tr><th>Клиент</th><th>ИНН</th><th>Руководитель</th><th>Телефон</th><th>Email</th><th>ЭДО</th><th>Адрес / регион</th><th>Ответственный</th><th></th></tr>
+  ${list.slice(CL_PAGE*per,(CL_PAGE+1)*per).map(({c,i})=>`<tr style="cursor:pointer" data-client="${i}"><td><b>${esc(c.name)}</b>${c.webAt?' <span class="tag" title="Контакты дополнены из интернета">сеть</span>':''}${(c.contacts||[]).length?` <span class="tag" title="Контактные лица из Saby">${c.contacts.length}</span>`:''}${linked.has(i)?' <span class="tag">есть сделка</span>':''}</td><td class="small">${esc(c.inn||'')}</td><td class="small">${esc(c.director||'')}${c.director?'<div class="muted">'+esc(c.directorPos||'')+'</div>':''}</td><td class="small">${esc(c.phone||'')||'<span class="muted">—</span>'}</td><td class="small">${esc(c.email||'')}</td><td class="small">${esc(c.edoOp||'')||'<span class="muted">нет данных</span>'}</td><td class="small">${esc(c.address||'')}</td><td class="small">${esc(c.responsible||'')}</td><td><button class="btn sm" data-client-lead="${i}">Сделка</button></td></tr>`).join('')}
+  </table>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:10px"><button class="btn sm" data-clpage="-1" ${CL_PAGE?'':'disabled'}>←</button><span class="small muted">Стр. ${CL_PAGE+1} из ${pages}</span><button class="btn sm" data-clpage="1" ${CL_PAGE<pages-1?'':'disabled'}>→</button></div></div>`;
+}
+function clientModal(i){
+  const c=LOCALDATA.clients[i]; if(!c) return;
+  const leads=S.leads.filter(l=>l.clientIdx===i);
+  openModal(`<h2>${esc(c.name)}</h2><div class="grid2">${['inn','kpp','director','directorPos','phone','fax','email','messengers','site','social','webAt','webSource','edoOp','edoId','address','shopAddress','responsible','folder','tags','okved','kassa','software','devices','ofd','acquiring','supportContract','egais','last','comment'].filter(k=>c[k]).map(k=>`<div class="fld ${['comment','address','edoId','shopAddress','okved','messengers','social','webSource','site'].includes(k)?'full':''}"><label>${MAP_LABELS[k]||k}</label><div class="small">${k==='webAt'?fmtT(c[k]):esc(c[k])}</div></div>`).join('')}</div>
+  ${(c.contacts||[]).length?`<h3 style="font-size:13px;margin:14px 0 6px">Контактные лица (${c.contacts.length})</h3><table>${c.contacts.map(p=>`<tr><td class="small"><b>${esc(p.fio||'')}</b><div class="muted">${esc(p.pos||'')}</div></td><td class="small">${esc(p.phone||'')}</td><td class="small">${esc(p.email||'')}</td><td class="small">${esc(p.msg||'')}</td></tr>`).join('')}</table>`:''}
+  ${c.extra?`<details style="margin-top:10px"><summary class="small" style="cursor:pointer"><b>Прочие данные из Saby</b> (${Object.keys(c.extra).length})</summary><div class="grid2" style="margin-top:6px">${Object.entries(c.extra).map(([k,v])=>`<div class="fld"><label>${esc(k)}</label><div class="small">${esc(v)}</div></div>`).join('')}</div></details>`:''}
+  <h3 style="font-size:13px;margin:14px 0 6px">Сделки в CRM</h3>${leads.length?leads.map(l=>`<div class="task" style="cursor:pointer" data-open="${l.id}"><div style="flex:1"><div class="tt">${esc(l.task||l.aiSummary||'Сделка')}</div><div class="due">${esc(STAGE[l.stage].name)} · ${esc(l.owner||'')}</div></div></div>`).join(''):'<div class="small muted">Сделок пока нет</div>'}
+  <div class="mrow"><button class="btn" id="mNo">Закрыть</button><button class="btn pri" data-client-lead="${i}">Создать сделку</button></div>`);
+  $('#mNo').onclick=closeModal;
+}
+function createLeadFromClient(i){
+  const c=LOCALDATA.clients[i]; if(!c) return;
+  const l=newLead('base',{name:'',company:c.name,phone:String(c.phone||'').split(/[,;]/)[0].trim(),handle:'base:'+(c.inn||i)});
+  l.inn=c.inn||''; l.city=c.address||''; l.clientIdx=i; l.clientKey=c.inn||c.name; l.unread=false;
+  const m=teamMemberByName(c.responsible); l.owner = m ? m.name : leastLoaded('sales');
+  addMsg(l,'system',`Сделка создана из базы Saby: ${c.name}`); addLog(l,`Сделка из базы Saby → ответственный: ${l.owner}`,'Менеджер');
+  closeModal(); saveLead(l); openLead(l.id);
+}
+function viewCatalog(){
+  const all=LOCALDATA.catalog, meta=LOCALDATA.meta.catalog;
+  if(!all.length) return `<div class="banner info">Каталог хранится только на этом компьютере.</div><div class="panel"><h2>Каталог пуст</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите номенклатуру из каталога Saby в XLSX или CSV, затем загрузите файл сюда. После этого ИИ-подбор и сметы будут подставлять ваши цены и артикулы.</div><button class="btn pri" data-imp-open="catalog">Импортировать каталог</button></div>`;
+  const groups=[...new Set(all.map(c=>c.group).filter(Boolean))].sort();
+  let list = F.cat_q ? catalogSearch(F.cat_q, 20000) : all.map((c,i)=>({c,i}));
+  if(F.cat_group) list=list.filter(x=>x.c.group===F.cat_group);
+  if(F.cat_price) list=list.filter(x=>F.cat_price==='with'?(x.c.price>0):!(x.c.price>0));
+  if(F.cat_stock) list=list.filter(x=>F.cat_stock==='in'?(x.c.stock>0):!(x.c.stock>0));
+  if(F.cat_min) list=list.filter(x=>(x.c.price||0)>=+F.cat_min);
+  if(F.cat_max) list=list.filter(x=>(x.c.price||0)<=+F.cat_max);
+  if(F.cat_sort) list=list.slice().sort((a,b)=>F.cat_sort==='pa'?(a.c.price||0)-(b.c.price||0):F.cat_sort==='pd'?(b.c.price||0)-(a.c.price||0):F.cat_sort==='st'?(b.c.stock||0)-(a.c.stock||0):a.c.name.localeCompare(b.c.name,'ru'));
+  const per=100, pages=Math.max(1,Math.ceil(list.length/per)); if(CAT_PAGE>=pages) CAT_PAGE=0;
+  return `<div class="banner info">${all.length.toLocaleString('ru-RU')} позиций${meta?` (файл «${esc(meta.file)}», ${fmtT(meta.at)})`:''}. Хранится только на этом компьютере. <a href="#" data-imp-open="catalog">Обновить</a></div>
+  ${fbar([['q','q','Эвотор, ФН-15, сканер, Saby Docs, артикул…'],['s','group','Все группы',groups.map(g=>[g,g])],['s','price','Цена: любая',[['with','С ценой'],['without','Без цены']]],['s','stock','Остаток: любой',[['in','В наличии'],['zero','Нет в наличии']]],['n','min','Цена от'],['n','max','Цена до'],['s','sort','Сортировка',[['name','По названию'],['pa','Сначала дешёвые'],['pd','Сначала дорогие'],['st','По остатку']]]],'cat_')}
+  <div class="panel"><h2>Найдено: ${list.length.toLocaleString('ru-RU')}</h2><table><tr><th>Наименование</th><th>Артикул</th><th>Группа</th><th>Ед.</th><th class="num">Остаток</th><th class="num">Цена</th></tr>
+  ${list.slice(CAT_PAGE*per,(CAT_PAGE+1)*per).map(({c})=>`<tr><td>${esc(c.name)}</td><td class="small">${esc(c.sku||'')}</td><td class="small">${esc(c.group||'')}</td><td class="small">${esc(c.unit||'')}</td><td class="num">${c.stock!==undefined?c.stock:''}</td><td class="num"><b>${c.price?money(c.price):'—'}</b></td></tr>`).join('')}</table>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:10px"><button class="btn sm" data-catpage="-1" ${CAT_PAGE?'':'disabled'}>←</button><span class="small muted">Стр. ${CAT_PAGE+1} из ${pages}</span><button class="btn sm" data-catpage="1" ${CAT_PAGE<pages-1?'':'disabled'}>→</button></div></div>`;
+}
+function catalogPickModal(leadId){
+  openModal(`<h2>Добавить позицию из каталога</h2><input id="cpQ" class="btn" style="width:100%;text-align:left" placeholder="Поиск по каталогу…"><div id="cpRes" style="margin-top:10px;max-height:50vh;overflow:auto"></div><div class="mrow"><button class="btn" id="mNo">Закрыть</button></div>`);
+  $('#mNo').onclick=closeModal;
+  const draw=()=>{ const r=catalogSearch($('#cpQ').value,40); $('#cpRes').innerHTML = r.length? `<table>${r.map(({c,i})=>`<tr style="cursor:pointer" data-cp-add="${i}"><td>${esc(c.name)}<div class="small muted">${esc([c.sku,c.group].filter(Boolean).join(' · '))}</div></td><td class="num"><b>${c.price?money(c.price):'—'}</b></td></tr>`).join('')}</table>` : '<div class="small muted">Ничего не найдено</div>'; crmRoot().querySelectorAll('[data-cp-add]').forEach(tr=>tr.onclick=()=>{ const c=LOCALDATA.catalog[+tr.dataset.cpAdd]; const l=clone(S.leads.find(x=>x.id===leadId)); l.docs=l.docs||{tz:'',items:[],note:'',createdAt:now()}; l.docs.items.push({name:c.name,unit:c.unit||'шт',qty:1,price:Number(c.price)||0,sku:c.sku||'',fromCatalog:true}); saveLead(l); toast('Добавлено: '+c.name); }); };
+  $('#cpQ').oninput=draw; draw(); setTimeout(()=>$('#cpQ').focus(),50);
+}
+document.addEventListener('click',e=>{
+  const io=e.target.closest('[data-imp-open]'); if(io){ e.preventDefault(); importModal(io.dataset.impOpen); return; }
+  const cl=e.target.closest('[data-client-lead]'); if(cl){ e.stopPropagation(); createLeadFromClient(+cl.dataset.clientLead); return; }
+  const cr=e.target.closest('[data-client]'); if(cr){ clientModal(+cr.dataset.client); return; }
+  const cp=e.target.closest('[data-clpage]'); if(cp){ CL_PAGE+=+cp.dataset.clpage; render(); return; }
+  const kp=e.target.closest('[data-catpage]'); if(kp){ CAT_PAGE+=+kp.dataset.catpage; render(); return; }
+  const pick=e.target.closest('[data-cat-pick]'); if(pick){ catalogPickModal(pick.dataset.catPick); return; }
+  if(e.target.id==='bkExport'){ backupExport(); return; }
+  if(e.target.id==='innExport'){ exportInnList(); return; }
+  if(e.target.id==='enrichImp'){ enrichModal(); return; }
+  if(e.target.id==='ctImp'){ contactsModal(); return; }
+  if(e.target.id==='bkImport'){ backupImport(); return; }
+}, true);
+let searchT=null;
+document.addEventListener('input',e=>{
+  if(e.target.id==='clQ'||e.target.id==='catQ'){ const id=e.target.id, v=e.target.value, pos=e.target.selectionStart; clearTimeout(searchT); searchT=setTimeout(()=>{ if(id==='clQ'){CL_Q=v;CL_PAGE=0;} else {CAT_Q=v;CAT_PAGE=0;} render(); const el=byId(id); if(el){ el.focus(); el.setSelectionRange(pos,pos);} },250); }
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='clResp'){ CL_RESP=e.target.value; CL_PAGE=0; render(); }
+  if(e.target.id==='catG'){ CAT_G=e.target.value; CAT_PAGE=0; render(); }
+});
+
+
+/* ============================ FILTERS ============================ */
+const F = (()=>{ try{ return JSON.parse(localStorage.getItem('wcb_filters')||'{}')||{}; }catch(e){ return {}; } })();
+function setF(k,v){ if(v===''||v==null) delete F[k]; else F[k]=v; try{ localStorage.setItem('wcb_filters',JSON.stringify(F)); }catch(e){} }
+const fnorm = s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
+const PERIODS=[['','За всё время'],['today','Сегодня'],['7','7 дней'],['30','30 дней'],['90','90 дней'],['365','Год']];
+function inPeriod(ts,p){ if(!p) return true; const t=now(); if(p==='today'){ const d=new Date(t); d.setHours(0,0,0,0); return (ts||0)>=d.getTime(); } return (ts||0)>=t-(+p)*DAY; }
+function ownerOpts(){ const names=[...new Set([...team().filter(m=>m.active!==false&&m.routing!=='none').map(m=>m.name), ...S.leads.map(l=>l.owner).filter(Boolean)])].sort(); return [['none','— Не назначен —'],...names.map(n=>[n,n])]; }
+function dirOpts(){ return [...DIRS.map(d=>[d,d]),['none','— Без направления —']]; }
+function chOpts(){ return Object.entries(CH).map(([k,v])=>[k,v.n]); }
+function stageOpts(){ return STAGES.map(s=>[s.id,s.name]); }
+const FLAG_OPTS=[['attention','Требуют внимания'],['hand','Ждут руководителя'],['unread','Непрочитанные'],['overdue','С просроченными задачами'],['ai','Автоответ'],['client','Клиенты из базы Saby'],['nobudget','Без бюджета'],['hot','Горячие (скоринг ≥ 70)']];
+const overdue = l=>(l.tasks||[]).some(t=>!t.done&&t.due<now());
+function leadText(l){ return fnorm([l.name,l.company,l.phone,l.inn,l.task,l.city,l.handle,l.businessType,l.requirements,l.aiSummary].join(' ')); }
+function leadPass(l,pfx){
+  const g=k=>F[pfx+k]||'';
+  const dir=g('dir'); if(dir && (dir==='none' ? !!l.direction : l.direction!==dir)) return false;
+  const ow=g('owner'); if(ow && (ow==='none' ? !!l.owner : l.owner!==ow)) return false;
+  if(g('ch') && l.channel!==g('ch')) return false;
+  if(g('stage') && l.stage!==g('stage')) return false;
+  if(g('period') && !inPeriod(l.createdAt,g('period'))) return false;
+  const fl=g('flag');
+  if(fl==='attention' && !(l.handoff||l.unread||overdue(l))) return false;
+  if(fl==='hand' && !l.handoff) return false;
+  if(fl==='unread' && !l.unread) return false;
+  if(fl==='overdue' && !overdue(l)) return false;
+  if(fl==='ai' && !(l.autopilot&&S.settings.autopilot)) return false;
+  if(fl==='client' && !(l.clientIdx>=0)) return false;
+  if(fl==='nobudget' && (Number(l.budget)||estTotal(l.docs))) return false;
+  if(fl==='hot' && (l.score||0)<70) return false;
+  const q=g('q'); if(q){ const qn=fnorm(q), qd=q.replace(/\D/g,''); if(!leadText(l).includes(qn) && !(qd.length>=4 && (String(l.phone||'').replace(/\D/g,'')+' '+(l.inn||'')).includes(qd))) return false; }
+  return true;
+}
+function fbar(fields, pfx){
+  const active = fields.some(f=>F[pfx+f[1]]);
+  const nSel = fields.filter(f=>f[0]!=='q' && F[pfx+f[1]]).length;
+  return `<div class="fbar ${OPEN_F[pfx]?'open':''}">${fields.map(([type,key,label,opts])=>{
+    const k=pfx+key, v=F[k]||'';
+    if(type==='q') return `<input class="btn fq" data-flt="${k}" placeholder="${esc(label)}" value="${esc(v)}">`;
+    if(type==='n') return `<input type="number" min="0" class="btn fn" data-flt="${k}" placeholder="${esc(label)}" value="${esc(v)}">`;
+    return `<select class="btn ${v?'fon':''}" data-flt="${k}" title="${esc(label)}"><option value="">${esc(label)}</option>${(opts||[]).map(([ov,on])=>`<option value="${esc(ov)}" ${String(v)===String(ov)?'selected':''}>${esc(on)}</option>`).join('')}</select>`;
+  }).join('')}${fields.some(f=>f[0]!=='q')?`<button class="btn sm ftoggle ${nSel?'pri':''}" data-ftoggle="${pfx}">Фильтры${nSel?' ('+nSel+')':''}</button>`:''}${active?`<button class="btn sm ghost" data-flt-reset="${pfx}">Сбросить</button>`:''}</div>`;
+}
+function resetPages(k){ try{ if(k.startsWith('cl_')) CL_PAGE=0; if(k.startsWith('cat_')) CAT_PAGE=0; }catch(e){} }
+let fltT=null;
+document.addEventListener('input',e=>{
+  const k=e.target.dataset&&e.target.dataset.flt; if(!k||e.target.tagName==='SELECT') return;
+  const v=e.target.value; let pos=null; try{ pos=e.target.selectionStart; }catch(_){}
+  clearTimeout(fltT); fltT=setTimeout(()=>{ setF(k,v); resetPages(k); render(); const el=crmRoot().querySelector(`[data-flt="${k}"]`); if(el){ el.focus(); try{ if(pos!=null) el.setSelectionRange(pos,pos); }catch(_){} } },250);
+});
+document.addEventListener('change',e=>{ const k=e.target.dataset&&e.target.dataset.flt; if(!k||e.target.tagName!=='SELECT') return; setF(k,e.target.value); resetPages(k); render(); });
+document.addEventListener('click',e=>{ const r=e.target.closest('[data-flt-reset]'); if(!r) return; const p=r.dataset.fltReset; Object.keys(F).filter(k=>k.startsWith(p)).forEach(k=>setF(k,'')); resetPages(p); render(); });
+
+/* ============================ PLATFORM ============================ */
+function partyBox(l){
+  const p=l.party;
+  if(!p || !p.inn) return '';
+  if(!p.found) return `<div class="box"><h3>По ИНН</h3><div class="small muted">${esc(p.error||p.kind_label||'Не найден')}</div></div>`;
+  const src=p.source==='dadata'?'DaData':p.source==='registry'?'реестр':'ФНС';
+  const npd=String(p.inn||'').length===12?(p.self_employed===true?'Самозанятый: да<br>':p.self_employed===false?'Самозанятый: нет<br>':'Самозанятый: ФНС не ответила<br>'):'';
+  return `<div class="box"><h3>По ИНН · ${esc(p.kind_label||'')}</h3><div class="small" style="line-height:1.6"><b>${esc(p.name||'')}</b><br>${p.ogrn?'ОГРН '+esc(p.ogrn)+'<br>':''}${p.kpp?'КПП '+esc(p.kpp)+'<br>':''}${p.director?esc(p.director)+'<br>':''}${p.address?esc(p.address)+'<br>':''}${p.status?esc(p.status)+'<br>':''}${npd}<span class="muted">${src}</span></div></div>`;
+}
+async function lookupParty(l){
+  const inn=String(l.inn||'').replace(/\D/g,'');
+  if(inn.length!==10 && inn.length!==12) return;
+  const auth=platformAuth();
+  if(!auth) return;
+  try{
+    const r=await deskFetch('/api/v1/desk/party/by-inn',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,'X-Org-Id':auth.org_id},body:JSON.stringify({inn})});
+    if(!r.ok) return;
+    const p=await r.json();
+    l.party=p;
+    if(p.found && p.name && !l.company) l.company=p.name;
+    if(p.found && p.director && !l.decisionMaker) l.decisionMaker=p.director;
+    if(p.found && p.address && !l.city) l.city=p.address;
+    addLog(l, p.found ? `По ИНН ${inn}: ${p.kind_label} ${p.name}` : `ИНН ${inn}: ${p.kind_label||'не найден'}`, 'ai');
+    saveLead(l);
+    if(S.openId===l.id) mountWorkspace(l.id);
+  }catch(e){}
+}
+let PLATFORM_AUTH = null;
+function platformAuth(){ return PLATFORM_AUTH; }
+async function loadPlatformAuth(){
+  try{
+    const r = await deskFetch('/api/v1/desk/session');
+    if(!r.ok){ PLATFORM_AUTH = null; return null; }
+    const s = await r.json();
+    PLATFORM_AUTH = {access_token:'office', org_id:s.org_id||''};
+    return PLATFORM_AUTH;
+  }catch(e){ PLATFORM_AUTH = null; return null; }
+}
+function makePlatformDb(auth, initialLeads, initialSettings){
+  const api = '';
+  const leads = new Map(Object.entries(initialLeads||{}));
+  let settings = initialSettings||null;
+  const subsL=[], subsS=[];
+  const headers = ()=>({'Content-Type':'application/json', Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id});
+  const snapL = ()=>({metadata:{fromCache:false,hasPendingWrites:false}, docs:[...leads.entries()].map(([id,d])=>({id, exists:true, data:()=>d}))});
+  const snapS = ()=>({exists:!!settings, data:()=>settings, metadata:{fromCache:false}});
+  const emitL = ()=>setTimeout(()=>subsL.forEach(cb=>cb(snapL())),0);
+  const emitS = ()=>setTimeout(()=>subsS.forEach(cb=>cb(snapS())),0);
+  async function send(path, method, body){
+    const r = await deskFetch(api+path, {method, headers:headers(), body: body==null?undefined:JSON.stringify(body)});
+    if(r.status===401) throw {code:'invalid_argument', message:'Войдите в Desk'};
+    if(!r.ok) throw {message: (await r.text()).slice(0,240)};
+    return r.status===204 ? null : r.json().catch(()=>null);
+  }
+  return {
+    collection(){ return {
+      doc(id){ return {
+        async set(d){ leads.set(id,d); await send('/api/v1/desk/crm/leads/'+encodeURIComponent(id),'PUT',d); emitL(); },
+        async delete(){ leads.delete(id); await send('/api/v1/desk/crm/leads/'+encodeURIComponent(id),'DELETE'); emitL(); },
+      }; },
+      onSnapshot(cb){ subsL.push(cb); setTimeout(()=>cb(snapL()),0); return ()=>{}; },
+    }; },
+    doc(){ return {
+      async set(d){ settings=d; await send('/api/v1/desk/crm/settings','PUT',d); emitS(); },
+      onSnapshot(cb){ subsS.push(cb); setTimeout(()=>cb(snapS()),0); return ()=>{}; },
+    }; },
+    async replaceAll(newLeads, newSettings){
+      await send('/api/v1/desk/crm/replace','POST',{leads:newLeads||{}, settings:newSettings||null});
+      leads.clear();
+      Object.entries(newLeads||{}).forEach(([id,d])=>leads.set(id,d));
+      if(newSettings){ settings=newSettings; emitS(); }
+      emitL();
+    },
+  };
+}
+async function initPlatform(auth){
+  const r = await deskFetch('/api/v1/desk/crm/snapshot', {headers:{Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id}});
+  if(!r.ok) throw new Error((await r.text()).slice(0,200));
+  const snap = await r.json();
+  LOCALDATA.clients = (snap.bulk&&snap.bulk.clients)||[];
+  LOCALDATA.catalog = (snap.bulk&&snap.bulk.catalog)||[];
+  LOCALDATA.meta = (snap.bulk&&snap.bulk.meta)||{};
+  buildClientIndex();
+  window.__wcbPushBulk = async(key,val)=>{
+    await deskFetch('/api/v1/desk/crm/bulk/'+encodeURIComponent(key), {
+      method:'PUT',
+      headers:{'Content-Type':'application/json', Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id},
+      body:JSON.stringify(val),
+    });
+  };
+  S.sample = { async json(prompt, opts){
+    const res = await deskFetch('/api/v1/desk/crm/ai', {
+      method:'POST',
+      headers:{'Content-Type':'application/json', Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id},
+      body:JSON.stringify({prompt, lead_id:(opts&&opts.leadId)||null}),
+    });
+    if(!res.ok) throw {code:'no_ai', message:(await res.text()).slice(0,200)};
+    return res.json();
+  }};
+  S.platform = true;
+  S.aiState = 'on';
+  deskFetch('/api/v1/desk/bb/providers', {headers:{Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id}})
+    .then(r=>r.ok?r.json():[])
+    .then(rows=>{ S.bbProviders = Array.isArray(rows)?rows:[]; if(S.openId||S.inboxId) render(); })
+    .catch(()=>{ S.bbProviders = []; });
+  return makePlatformDb(auth, snap.leads||{}, snap.settings||null);
+}
+
+/* ============================ INIT ============================ */
+async function init(){
+  /* Office shell is the only app menu. CRM view nav stays inside this screen. */
+  route();
+  let db=null;
+  if(LOCAL){
+    const auth = await loadPlatformAuth();
+    if(auth && auth.org_id){
+      try{ db = await initPlatform(auth); }
+      catch(e){ toast('Платформа недоступна, открыта локальная копия'); S.platform=false; S.sample=null; db=await initLocal(); }
+    } else { S.aiState='off'; db=await initLocal(); }
+    renderSide();
+  }
+  else {
+    claude.use('sample').then(sm=>{ S.sample=sm||null; S.aiState=sm?'on':'off'; renderSide(); }).catch(()=>{S.aiState='off';renderSide();});
+    try{ db=await claude.use('db'); }catch(e){ db=null; }
+  }
+  if(!db){ renderSide(); return; }
+  S.db=db; renderSide();
+  S.loadTimer=setTimeout(()=>{ if(!S.firstData) toast('Данные CRM пока недоступны — работаю в демо-режиме'); },10000);
+  db.collection('leads').onSnapshot(snap=>{
+    if(!snap.metadata.fromCache){ S.firstData=true; clearTimeout(S.loadTimer); }
+    const remote = snap.docs.map(d=>({id:d.id, ...clone(d.data())}));
+    const pend = Object.keys(pending);
+    S.leads = remote.map(r=> pend.includes(r.id) ? S.leads.find(x=>x.id===r.id)||r : r);
+    for(const id of pend){ if(!S.leads.some(x=>x.id===id) && pending[id]) S.leads.push(clone(pending[id])); }
+    if(S.openId && !S.leads.some(l=>l.id===S.openId)) closeDrawer();
+    render();
+    if(!init._timersRun && !snap.metadata.fromCache){ init._timersRun=true; setTimeout(()=>runTimers(false),500); }
+  }, err=>{ clearTimeout(S.loadTimer); toast('Хранилище недоступно: '+(err&&err.code||'')); });
+  db.doc('settings/main').onSnapshot(snap=>{
+    if(snap.exists){ const d=snap.data()||{}; S.settings={...clone(DEFAULT_SETTINGS), ...clone(d), rules:{...DEFAULT_SETTINGS.rules, ...(d.rules||{})}}; }
+    render();
+  }, ()=>{});
+}
+document.addEventListener('click', function(e){
+  const a = e.target && e.target.closest && e.target.closest("#desk-crm-root a[href^='#']");
+  if(!a) return;
+  const id = (a.getAttribute('href')||'').slice(1);
+  if(!NAV.some(n=>n.id===id)) return;
+  e.preventDefault();
+  if(window.__deskCrmGo) window.__deskCrmGo(id);
+  else window.__deskCrmSetView(id);
+}, true);
+window.__deskCrmMount = function(){
+  const el = crmRoot();
+  if(!el) return;
+  if(!el.querySelector('.app')) el.innerHTML = MARKUP;
+  if(window.__deskCrmView){
+    const next = NAV.some(n=>n.id===window.__deskCrmView)?window.__deskCrmView:'pipeline';
+    S.view = next;
+  }
+  if(!window.__deskCrmInited){
+    window.__deskCrmInited = true;
+    init();
+  } else if(el.querySelector('#content')) {
+    render();
+  }
+};

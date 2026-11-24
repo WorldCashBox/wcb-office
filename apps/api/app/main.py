@@ -5,6 +5,29 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.desk.routers import (
+    agents as desk_agents,
+    bb as desk_bb,
+    channels as desk_channels,
+    conversations as desk_conversations,
+    crm as desk_crm,
+    demo as desk_demo,
+    desktop_tasks as desk_desktop_tasks,
+    email_inbound as desk_email_inbound,
+    followups as desk_followups,
+    followups_run as desk_followups_run,
+    handoffs as desk_handoffs,
+    knowledge as desk_knowledge,
+    logs as desk_logs,
+    orgs as desk_orgs,
+    party as desk_party,
+    pipelines as desk_pipelines,
+    session as desk_session,
+    wazzup as desk_wazzup,
+    webhooks as desk_webhooks,
+    widget as desk_widget,
+    workspace as desk_workspace,
+)
 from app.routers import (
     audit,
     auth,
@@ -121,6 +144,27 @@ app.include_router(feedback.router, prefix="/api/v1")
 app.include_router(platform_sites.router, prefix="/api/v1")
 app.include_router(platform_entitlements.client_router, prefix="/api/v1")
 app.include_router(platform_entitlements.platform_router, prefix="/api/v1")
+app.include_router(desk_session.router, prefix="/api/v1")
+app.include_router(desk_orgs.router, prefix="/api/v1")
+app.include_router(desk_agents.router, prefix="/api/v1")
+app.include_router(desk_pipelines.router, prefix="/api/v1")
+app.include_router(desk_channels.router, prefix="/api/v1")
+app.include_router(desk_demo.router, prefix="/api/v1")
+app.include_router(desk_conversations.router, prefix="/api/v1")
+app.include_router(desk_handoffs.router, prefix="/api/v1")
+app.include_router(desk_knowledge.router, prefix="/api/v1")
+app.include_router(desk_followups.router, prefix="/api/v1")
+app.include_router(desk_followups_run.router, prefix="/api/v1")
+app.include_router(desk_webhooks.router, prefix="/api/v1")
+app.include_router(desk_email_inbound.router, prefix="/api/v1")
+app.include_router(desk_wazzup.router, prefix="/api/v1")
+app.include_router(desk_logs.router, prefix="/api/v1")
+app.include_router(desk_widget.router, prefix="/api/v1")
+app.include_router(desk_workspace.router, prefix="/api/v1")
+app.include_router(desk_desktop_tasks.router, prefix="/api/v1")
+app.include_router(desk_crm.router, prefix="/api/v1")
+app.include_router(desk_bb.router, prefix="/api/v1")
+app.include_router(desk_party.router, prefix="/api/v1")
 
 
 @app.get("/api/v1/health")

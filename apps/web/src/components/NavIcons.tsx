@@ -265,6 +265,15 @@ export function IconExternal(props: IconProps = {}) {
   );
 }
 
+export function IconDesk(props: IconProps = {}) {
+  return (
+    <svg {...stroke(props)}>
+      <path d="M4 10h16M7 10v8M17 10v8M4 18h16" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+      <path d="M8 6.5h8" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function IconClients(props: IconProps = {}) {
   return (
     <svg {...stroke(props)}>

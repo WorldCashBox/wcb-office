@@ -1,6 +1,6 @@
 import type { AppShellNavItem } from "./wcb-shell";
 
-const work = ["office", "board", "clients", "deals", "knowledge", "messages"];
+const work = ["office", "board", "desk", "clients", "deals", "knowledge", "messages"];
 const admin = ["users", "roles", "audit", "infra", "platform", "finance"];
 
 export function officeNavGroups(nav: AppShellNavItem[]) {
