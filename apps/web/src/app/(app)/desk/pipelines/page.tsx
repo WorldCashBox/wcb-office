@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/desk/api";
 
@@ -41,7 +41,7 @@ function timeAgo(iso: string) {
   return `${Math.floor(h / 24)}д`;
 }
 
-export default function PipelinesPage() {
+function PipelinesPage() {
   const pipelineId = useSearchParams().get("pipeline");
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState("");
@@ -145,5 +145,13 @@ export default function PipelinesPage() {
         })}
       </div>
     </>
+  );
+}
+
+export default function PipelinesRoute() {
+  return (
+    <Suspense fallback={null}>
+      <PipelinesPage />
+    </Suspense>
   );
 }

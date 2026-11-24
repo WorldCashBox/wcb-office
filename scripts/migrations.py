@@ -157,9 +157,25 @@ async def _schema_diff() -> list:
                 )
                 return compare_metadata(context, Base.metadata)
 
-            return await conn.run_sync(_compare)
+            diffs = await conn.run_sync(_compare)
+            return _without_desk_tables(diffs)
     finally:
         await engine.dispose()
+
+
+def _without_desk_tables(diffs: list) -> list:
+    """Desk tables live on their own metadata and are created by revision 0016.
+
+    compare_metadata only knows Office models, so those tables look like extras.
+    """
+    kept = []
+    for item in diffs:
+        if _diff_kind(item) == "remove_table" and isinstance(item, (list, tuple)) and len(item) > 1:
+            name = getattr(item[1], "name", "")
+            if isinstance(name, str) and name.startswith("desk_"):
+                continue
+        kept.append(item)
+    return kept
 
 
 def _format_diff(diffs: list) -> str:
