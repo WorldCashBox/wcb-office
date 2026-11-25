@@ -20,10 +20,42 @@ export function homePathForRole(role: string | undefined) {
 }
 
 type NavItem = { href: string; label: string };
+export type NavGroup = { title: string; items: NavItem[] };
+
+const EXTRA_GROUPS: NavGroup[] = [
+  {
+    title: "В CRM",
+    items: [
+      { href: "/desk/crm/calls", label: "Телефония" },
+      { href: "/desk/crm/renewals", label: "Продления" },
+      { href: "/desk/crm/team", label: "Команда" },
+      { href: "/desk/crm/automation", label: "Автоматизации" },
+      { href: "/desk/crm/integrations", label: "Интеграции" },
+      { href: "/desk/crm/settings", label: "Настройки ИИ" },
+    ],
+  },
+  {
+    title: "Сервис",
+    items: [
+      { href: "/desk/inbox", label: "Входящие" },
+      { href: "/desk/pipelines", label: "Воронки" },
+      { href: "/desk/followups", label: "Дожим" },
+      { href: "/desk/onboarding", label: "Онбординг" },
+      { href: "/desk/widget-demo", label: "Виджет" },
+    ],
+  },
+];
+
+/** Роль Office → меню стола. Админ видит разделы владельца, менеджер — короткий список. */
+export function menuRole(role: string | undefined): string | undefined {
+  if (role === "owner" || role === "admin" || role === "integrator") return "admin";
+  if (role === "manager") return "sales";
+  return role;
+}
 
 /** Меню под роль: менеджеру — очередь и воронка; бухгалтеру — кабинет; админу — всё. */
 export function navForRole(role: string | undefined): NavItem[] {
-  const r = normalizeRole(role);
+  const r = normalizeRole(menuRole(role));
   if (r === "accountant") {
     return [
       { href: "/desk/crm/renewals", label: "Продления" },
@@ -59,6 +91,13 @@ export function navForRole(role: string | undefined): NavItem[] {
     { href: "/desk/knowledge", label: "База знаний" },
     { href: "/desk/settings", label: "Настройки" },
   ];
+}
+
+/** Основные разделы роли и, у владельца, служебные экраны отдельными группами. */
+export function navGroupsForRole(role: string | undefined): NavGroup[] {
+  const groups: NavGroup[] = [{ title: "", items: navForRole(role) }];
+  if (normalizeRole(menuRole(role)) === "admin") groups.push(...EXTRA_GROUPS);
+  return groups;
 }
 
 export const ROLE_LABEL: Record<AppRole, string> = {

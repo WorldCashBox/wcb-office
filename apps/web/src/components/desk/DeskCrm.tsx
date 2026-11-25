@@ -63,5 +63,5 @@ export function DeskCrm({ view }: { view: string }) {
     return () => script?.removeEventListener("load", start);
   }, [router, safe]);
 
-  return <div id="desk-crm-root" />;
+  return <div id="desk-crm-root" className="embed" />;
 }

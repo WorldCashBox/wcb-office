@@ -84,6 +84,21 @@
   background: var(--nav-hover);
 }
 
+.desk-nav-extra{
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.desk-nav-label{
+  padding: 4px 10px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .desk-main{
   flex: 1 1 auto;
   min-width: 0;
@@ -91,10 +106,6 @@
   display: flex;
   flex-direction: column;
   padding: 1.25rem 1.5rem 2rem;
-}
-
-.desk-app:has(#desk-crm-root) .desk-nav{
-  display: none;
 }
 
 .desk-app:has(#desk-crm-root) .desk-main{

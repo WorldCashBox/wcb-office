@@ -101,20 +101,6 @@ const NAV = [
   {id:'integrations', n:'Интеграции', i:''},
   {id:'settings', n:'Настройки', i:''},
 ];
-const DESK_LINKS = [
-  {href:'/desk/workspace', n:'Кабинет'},
-  {href:'/desk/staff', n:'Сотрудники'},
-  {href:'/desk/tasks', n:'Задачи на ПК'},
-  {href:'/desk/inbox', n:'Входящие'},
-  {href:'/desk/pipelines', n:'Воронки'},
-  {href:'/desk/channels', n:'Каналы'},
-  {href:'/desk/knowledge', n:'База знаний'},
-  {href:'/desk/followups', n:'Дожим'},
-  {href:'/desk/settings', n:'Организация'},
-  {href:'/desk/onboarding', n:'Онбординг'},
-  {href:'/desk/widget-demo', n:'Виджет'},
-];
-
 /* ============================ UTILS ============================ */
 function crmRoot(){ return document.getElementById("desk-crm-root"); }
 const $ = s => crmRoot().querySelector(s);
@@ -720,7 +706,7 @@ function renderSide(){
     if(n.id==='pipeline'&&hand) cnt=`<span class="cnt hot" title="Ждут человека: эскалации и тикеты">${hand}</span>`;
     if(n.id==='renewals'&&ren) cnt=`<span class="cnt">${ren}</span>`;
     return `<a href="#${n.id}" class="${S.view===n.id?'on':''}"><span class="lbl">${n.n}</span>${cnt}</a>`;
-  }).join('') + `<div class="nav-split">Стол</div>` + DESK_LINKS.map(n=>`<a href="${n.href}"><span class="lbl">${n.n}</span></a>`).join('');
+  }).join('');
   renderBnav(unread, tasksDue);
   const ai = S.platform ? ['#22c55e','Ответы подключены'] : LOCAL ? ['#9ca3af','Ответы по правилам'] : S.aiState==='on'||S.sample ? ['#22c55e','Ответы подключены'] : S.aiState==='pending' ? ['#eab308','Подключение…'] : ['#ef4444','Ответы по правилам'];
   const db = S.platform ? ['#22c55e','База платформы'] : LOCAL ? (S.db?['#22c55e','Только этот компьютер']:['#ef4444','Хранилище недоступно']) : S.db ? (S.readOnly?['#eab308','Только чтение']:['#22c55e','Данные сохраняются']) : ['#eab308','Без сохранения'];
