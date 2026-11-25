@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.dependencies import get_current_user, require_org_slug
 from app.desk.db import get_db
 from app.desk.models import Membership, MembershipRole, Organization, User
+from app.desk.seed_org import ensure_default_desk
 from app.models import User as OfficeUser
 
 
@@ -114,5 +115,6 @@ async def get_current_auth(
     user = await _get_or_create_user(db, office_user)
     role = desk_role(office_user.role)
     membership = await _get_or_create_membership(db, org, user, role)
+    await ensure_default_desk(db, org)
     await db.commit()
     return AuthContext(user=user, org=org, membership=membership)

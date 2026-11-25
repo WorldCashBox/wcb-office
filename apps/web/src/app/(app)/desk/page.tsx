@@ -27,34 +27,16 @@ const SCREENS = [
 
 export default function DeskHomePage() {
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div className="desk-home">
       <div>
-        <h1 style={{ margin: "0 0 6px", fontSize: 22 }}>Стол</h1>
-        <p style={{ margin: 0, color: "var(--muted)" }}>
-          Рабочий стол продаж внутри Office. Вход — текущая сессия.
-        </p>
+        <h1 className="page-title">Стол</h1>
+        <p className="page-sub">Рабочий стол продаж внутри Office. Вход — текущая сессия.</p>
       </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
-          gap: 12,
-        }}
-      >
+      <div className="desk-home-grid">
         {SCREENS.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            style={{
-              display: "block",
-              padding: "14px 16px",
-              border: "1px solid var(--line, var(--border))",
-              borderRadius: 12,
-              background: "var(--panel, var(--bg-card, #fff))",
-            }}
-          >
+          <Link key={item.href} href={item.href} className="desk-home-card">
             <strong>{item.title}</strong>
-            <div style={{ marginTop: 4, color: "var(--muted)", fontSize: 13 }}>{item.text}</div>
+            <span>{item.text}</span>
           </Link>
         ))}
       </div>

@@ -1,26 +1,19 @@
-@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap");
-
 .desk-app{
-  --bg: #f3f5f7;
-  --bg-elevated: #eef1f4;
-  --bg-card: #ffffff;
-  --bg-sidebar: #fafbfc;
-  --border: #d5dde5;
-  --border-strong: #c2ccd6;
-  --text: #1a2332;
-  --muted: #5c6b7a;
-  --accent: #0b6e4f;
-  --accent-hover: #095c42;
-  --accent-soft: rgba(11, 110, 79, 0.1);
-  --accent-2: #0b6e4f;
-  --danger: #c0392b;
-  --warning: #b7791f;
-  --warning-soft: rgba(183, 121, 31, 0.12);
-  --info-soft: rgba(26, 35, 50, 0.06);
-  --font-sans: "Manrope", system-ui, sans-serif;
-  --font-display: "Unbounded", "Manrope", sans-serif;
-  --shadow-sm: 0 1px 2px rgba(26, 35, 50, 0.04);
-  --radius: 10px;
+  --bg: transparent;
+  --bg-elevated: var(--surface-muted);
+  --bg-card: var(--surface);
+  --bg-sidebar: var(--surface);
+  --text: var(--ink);
+  --accent: var(--btn-primary-bg);
+  --accent-hover: var(--btn-primary-bg-hover);
+  --accent-soft: color-mix(in srgb, var(--brand-600) 16%, transparent);
+  --accent-2: var(--btn-primary-bg);
+  --warning: #d97706;
+  --warning-soft: color-mix(in srgb, #d97706 16%, transparent);
+  --info-soft: color-mix(in srgb, var(--ink) 6%, transparent);
+  --font-sans: var(--font);
+  --font-display: var(--font);
+  --shadow-sm: none;
 }
 
 .desk-app *{
@@ -30,12 +23,11 @@
 .desk-app{
   margin: 0;
   padding: 0;
-  min-height: 100%;
-  background: linear-gradient(180deg, #f7f8fa 0%, #e8eef2 100%);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 15px;
-  line-height: 1.45;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .desk-app a{
@@ -125,7 +117,7 @@
   width: 100%;
   height: 100%;
   border: 0;
-  background: #f4f5f8;
+  background: transparent;
 }
 
 /* Вне CRM кадр не размонтируется: ответ в мессенджере дописывается, пока открыта другая страница. */
@@ -140,10 +132,10 @@
 }
 
 .desk-app .cabinet-live{
-  position: absolute;
-  inset: 0;
+  position: relative;
+  min-height: calc(100dvh - 8rem);
   display: flex;
-  background: #f4f5f8;
+  background: transparent;
 }
 
 .desk-app .cabinet-live.parked{
@@ -160,7 +152,7 @@
   width: 260px;
   flex: 0 0 260px;
   border-right: 1px solid var(--border);
-  background: #fff;
+  background: var(--surface);
   padding: 1rem;
   display: flex;
   flex-direction: column;
@@ -252,7 +244,33 @@
   width: 100%;
   height: 100%;
   border: 0;
-  background: #f4f5f8;
+  background: transparent;
+}
+
+.desk-app .desk-home{
+  display: grid;
+  gap: 16px;
+}
+
+.desk-app .desk-home-grid{
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.desk-app .desk-home-card{
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.desk-app .desk-home-card span{
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .desk-app .page-title{
@@ -280,7 +298,7 @@
   appearance: none;
   border: 1px solid transparent;
   background: var(--accent);
-  color: #fff;
+  color: var(--btn-primary-fg);
   border-radius: 8px;
   padding: 0.5rem 0.9rem;
   cursor: pointer;
@@ -293,7 +311,7 @@
 }
 
 .desk-app .btn.secondary{
-  background: #fff;
+  background: var(--surface);
   border-color: var(--border-strong);
   color: var(--text);
 }
@@ -303,7 +321,7 @@
 }
 
 .desk-app .btn.danger{
-  background: #fff;
+  background: var(--surface);
   border-color: rgba(192, 57, 43, 0.35);
   color: var(--danger);
 }
@@ -327,7 +345,7 @@
 }
 
 .desk-app .field input, .desk-app .field textarea, .desk-app .field select, .desk-app input:not([type="checkbox"]), .desk-app textarea, .desk-app select{
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
@@ -371,7 +389,7 @@
   align-items: center;
   font-weight: 600;
   font-size: 0.88rem;
-  background: #fff;
+  background: var(--surface);
   border-radius: var(--radius) var(--radius) 0 0;
 }
 
@@ -392,7 +410,7 @@
 }
 
 .desk-app .lead-card{
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.7rem;
@@ -443,9 +461,7 @@
   display: grid;
   place-items: center;
   padding: 1.5rem;
-  background:
-    linear-gradient(160deg, rgba(11, 110, 79, 0.06), transparent 45%),
-    linear-gradient(180deg, #f7f8fa, #e8eef2);
+  background: transparent;
 }
 
 .desk-app .auth-card{
@@ -520,7 +536,7 @@
 
 .desk-app .bubble.assistant{
   align-self: flex-start;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
 }
@@ -540,7 +556,7 @@
 
 .desk-app .bubble.typing{
   align-self: flex-start;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
   min-width: 72px;
@@ -685,7 +701,7 @@
   border-radius: 999px;
   padding: 0.35rem 0.9rem;
   font-weight: 700;
-  background: #f4f5f8;
+  background: transparent;
 }
 
 .desk-app .org-branches{

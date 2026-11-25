@@ -771,8 +771,19 @@ function openLead(id){
   $('#overlay').classList.add('on'); $('#drawer').classList.add('on'); mountWorkspace(id,null);
 }
 function closeDrawer(){ S.openId=null; $('#overlay').classList.remove('on'); $('#drawer').classList.remove('on'); $('#drawer').innerHTML=''; }
-$('#overlay').addEventListener('click',closeDrawer);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){ if($('#modal').classList.contains('on')) closeModal(); else closeDrawer(); }});
+function bindStaticChrome(){
+  if(bindStaticChrome.done) return;
+  const overlay=$('#overlay'), modal=$('#modal');
+  if(!overlay || !modal) return;
+  bindStaticChrome.done=true;
+  overlay.addEventListener('click',closeDrawer);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){ if($('#modal').classList.contains('on')) closeModal(); else closeDrawer(); }});
+  modal.addEventListener('click',e=>{if(e.target.id==='modal')closeModal();});
+  const simLead=$('#simLeadBtn'), simCall=$('#simCallBtn'), ff=$('#ffBtn');
+  if(simLead) simLead.onclick=leadModal;
+  if(simCall) simCall.onclick=callSimModal;
+  if(ff) ff.onclick=async()=>{const d=Number($('#ffSel').value)||1;S.settings.clockOffset=(Number(S.settings.clockOffset)||0)+d;saveSettings();await runTimers(true);};
+}
 
 const draftsTyped = {};
 function mountWorkspace(id, container){
@@ -1052,7 +1063,6 @@ function viewSettings(){
 /* ============================ MODALS ============================ */
 function openModal(html){ $('#mbox').innerHTML=html; $('#modal').classList.add('on'); }
 function closeModal(){ $('#modal').classList.remove('on'); $('#mbox').innerHTML=''; }
-$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal();});
 function confirmModal(text,fn){ openModal(`<h2>${esc(text)}</h2><div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mYes" style="background:var(--bad);border-color:var(--bad)">Удалить</button></div>`); $('#mNo').onclick=closeModal; $('#mYes').onclick=()=>{closeModal();fn();}; }
 function leadModal(){
   openModal(`<h2>Входящее обращение (симуляция вебхука)</h2>
@@ -1103,9 +1113,6 @@ function taskModal(id){
 }
 
 /* ============================ GLOBAL EVENTS ============================ */
-$('#simLeadBtn').onclick=leadModal;
-$('#simCallBtn').onclick=callSimModal;
-$('#ffBtn').onclick=async()=>{const d=Number($('#ffSel').value)||1;S.settings.clockOffset=(Number(S.settings.clockOffset)||0)+d;saveSettings();await runTimers(true);};
 document.addEventListener('click',e=>{
   const df=e.target.closest('[data-df]'); if(df){S.dirFilter=df.dataset.df;render();return;}
   const t=e.target.closest('[data-if]'); if(t){S.inboxFilter=t.dataset.if;render();return;}
@@ -1762,6 +1769,7 @@ window.__deskCrmMount = function(){
   const el = crmRoot();
   if(!el) return;
   if(!el.querySelector('.app')) el.innerHTML = MARKUP;
+  bindStaticChrome();
   if(window.__deskCrmView){
     const next = NAV.some(n=>n.id===window.__deskCrmView)?window.__deskCrmView:'pipeline';
     S.view = next;
