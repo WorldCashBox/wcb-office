@@ -96,8 +96,8 @@ def _require_org_for_entity(user: User, entity_type: str) -> str:
 
 
 def _require_file_in_org(row: StoredFile, org_slug: str) -> None:
-    """Blobs are tenant-scoped; hide other orgs' files behind a plain 404."""
-    if row.org_id != org_slug:
+    """The Files API accepts organization files, while private chat uses its own access policy."""
+    if row.org_id != org_slug or row.private_chat:
         raise HTTPException(status_code=404, detail="File not found")
 
 
@@ -278,7 +278,7 @@ async def list_files(
     out: list[FileOut] = []
     for link in links:
         row = link.file
-        if not row or row.deleted_at or row.org_id != org_slug:
+        if not row or row.deleted_at or row.org_id != org_slug or row.private_chat:
             continue
         out.append(_file_out(link, row))
     return out
@@ -369,7 +369,7 @@ async def unlink_file(
         raise HTTPException(status_code=404, detail="Link not found")
     org_slug = _require_org_for_entity(user, link.entity_type)
     file_row = await db.get(StoredFile, link.file_id)
-    if not file_row or file_row.org_id != org_slug:
+    if not file_row or file_row.org_id != org_slug or file_row.private_chat:
         raise HTTPException(status_code=404, detail="Link not found")
     _require_write_for_entity(user, link.entity_type)
     link.deleted_at = datetime.now(UTC)

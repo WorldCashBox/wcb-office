@@ -41,6 +41,7 @@ from app.routers import (
     infra,
     knowledge,
     mailings,
+    message_rooms,
     messages,
     modules,
     notifications,
@@ -138,6 +139,7 @@ app.include_router(mailings.public_router, prefix="/api/v1")
 app.include_router(audit.router, prefix="/api/v1")
 app.include_router(infra.router, prefix="/api/v1")
 app.include_router(messages.router, prefix="/api/v1")
+app.include_router(message_rooms.router, prefix="/api/v1")
 app.include_router(messages.events_router, prefix="/api/v1")
 app.include_router(finance.router, prefix="/api/v1")
 app.include_router(feedback.router, prefix="/api/v1")

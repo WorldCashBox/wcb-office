@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Shell } from "@/components/Shell";
 import { PeopleInvitations } from "@/components/PeopleInvitations";
+import { MessageDepartments } from "@/components/MessageDepartments";
 import { api, User } from "@/lib/api";
 import { isAdminRole } from "@/lib/roles";
 import { WorkspaceChoices } from "@/components/WorkspaceChoices";
@@ -382,6 +383,7 @@ export default function UsersPage() {
   return (
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="people">
+        {me && <MessageDepartments key={me.org_id + ":" + me.id} me={me} />}
         {error ? (
           <p className="error" role="alert">
             {error}

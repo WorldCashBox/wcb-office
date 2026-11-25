@@ -332,6 +332,7 @@ class StoredFile(Base):
     sha256: Mapped[str] = mapped_column(String(64), default="")
     # Owning org slug; existing blobs predate multi-tenant files and belong to wcb.
     org_id: Mapped[str] = mapped_column(String(100), default="wcb", server_default="wcb", index=True)
+    private_chat: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
     uploaded_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -415,7 +416,7 @@ class NotificationPreference(Base):
 
 
 class Conversation(Base):
-    """Chat thread. v1 is direct (two members); `kind` leaves room for groups."""
+    """Personal conversation, closed group, or organization department chat."""
 
     __tablename__ = "conversations"
     __table_args__ = (UniqueConstraint("org_id", "direct_key", name="uq_conversations_org_direct"),)
@@ -425,6 +426,11 @@ class Conversation(Base):
     kind: Mapped[str] = mapped_column(String(20), default="direct")
     # One direct thread per pair within each organization.
     direct_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    title: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    department_id: Mapped[str | None] = mapped_column(
+        ForeignKey("organization_departments.id"), nullable=True, unique=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -441,6 +447,10 @@ class ConversationMember(Base):
     )
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
     last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    organization_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("organization_memberships.id"), nullable=True
+    )
+    joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     conversation: Mapped[Conversation] = relationship(back_populates="members")
 
@@ -686,6 +696,15 @@ class OrganizationMembership(Base):
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="invited", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OrganizationDepartment(Base):
+    __tablename__ = "organization_departments"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_org_departments_name"),)
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
 class MembershipModuleGrant(Base):

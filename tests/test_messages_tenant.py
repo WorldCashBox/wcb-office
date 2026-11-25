@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models import (
-    Conversation, ConversationMember, Message, Organization,
+    Conversation, ConversationMember, Message, Organization, OrganizationDepartment,
     Notification, NotificationDelivery, NotificationPreference, OrganizationMembership, StoredFile, User,
 )
 from app.routers import messages
@@ -39,7 +39,7 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
             kwargs = {"connect_args": {"server_settings": {"search_path": self.schema}}}
         self.engine = create_async_engine(db_url, **kwargs)
         metadata = MetaData()
-        for model in (User, Organization, OrganizationMembership, StoredFile,
+        for model in (User, Organization, OrganizationMembership, OrganizationDepartment, StoredFile,
                       Conversation, ConversationMember, Message, Notification, NotificationDelivery,
                       NotificationPreference):
             table = model.__table__.to_metadata(metadata)

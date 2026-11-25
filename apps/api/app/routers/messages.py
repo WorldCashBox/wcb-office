@@ -141,6 +141,36 @@ def _active_colleague_clause(org_id: str):
     )
 
 
+ROOM_KINDS = ("group", "department")
+
+
+def _room_member_active(member=ConversationMember):
+    return (
+        select(OrganizationMembership.id)
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .join(User, User.id == OrganizationMembership.user_id)
+        .where(
+            OrganizationMembership.id == member.organization_membership_id,
+            OrganizationMembership.user_id == member.user_id,
+            OrganizationMembership.status == "active",
+            User.deleted_at.is_(None),
+            Organization.slug == Conversation.org_id,
+            Organization.status == "active",
+            member.joined_at.is_not(None),
+        )
+        .correlate(Conversation, member)
+        .exists()
+    )
+
+
+def _visible_chat_message():
+    return or_(
+        Conversation.kind == "direct",
+        and_(Conversation.kind.in_(ROOM_KINDS), _room_member_active(),
+             Message.created_at >= ConversationMember.joined_at),
+    )
+
+
 async def _find_direct(db: AsyncSession, org_id: str, a: str, b: str) -> Conversation | None:
     return (
         await db.execute(select(Conversation).where(
@@ -382,7 +412,7 @@ async def unread_count(
             ),
         )
         .join(Conversation, Conversation.id == Message.conversation_id)
-        .where(Conversation.org_id == org_id, _unread_clause(user.id))
+        .where(Conversation.org_id == org_id, _unread_clause(user.id), _visible_chat_message())
     )
     return UnreadOut(count=int(total or 0))
 
@@ -476,19 +506,12 @@ async def send_text(
     return (await _message_out(db, [msg], user.id))[0]
 
 
-@router.post("/dm/{user_id}/files", response_model=MessageOut, status_code=201)
-async def send_file(
-    user_id: str,
-    file: UploadFile = File(...),
-    kind: str = Form("file"),
-    body: str = Form(""),
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> MessageOut:
+async def _store_chat_file(
+    db: AsyncSession, user: User, file: UploadFile, kind: str, *, private_chat: bool = False,
+) -> StoredFile:
     if kind not in ("file", "voice"):
         raise HTTPException(status_code=400, detail="kind must be file|voice")
-    await _colleague(db, user, user_id)
-    raw = await file.read()
+    raw = await file.read(storage.MAX_FILE_BYTES + 1)
     if not raw:
         raise HTTPException(status_code=400, detail="Пустой файл")
     if len(raw) > storage.MAX_FILE_BYTES:
@@ -507,9 +530,26 @@ async def send_file(
         size=len(raw),
         sha256=storage.sha256_hex(raw),
         org_id=require_org_slug(user),
+        private_chat=private_chat,
         uploaded_by=user.id,
     )
     db.add(row)
+    return row
+
+
+@router.post("/dm/{user_id}/files", response_model=MessageOut, status_code=201)
+async def send_file(
+    user_id: str,
+    file: UploadFile = File(...),
+    kind: str = Form("file"),
+    body: str = Form(""),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageOut:
+    if kind not in ("file", "voice"):
+        raise HTTPException(status_code=400, detail="kind must be file|voice")
+    await _colleague(db, user, user_id)
+    row = await _store_chat_file(db, user, file, kind)
     await db.flush()
 
     conv = await _get_or_create_direct(db, require_org_slug(user), user.id, user_id)
@@ -539,7 +579,7 @@ async def download_file(
             ),
         )
         .join(Conversation, Conversation.id == Message.conversation_id)
-        .where(Message.file_id == file_id, Conversation.org_id == org_id)
+        .where(Message.file_id == file_id, Conversation.org_id == org_id, _visible_chat_message())
     )
     row = await db.get(StoredFile, file_id) if allowed else None
     if row is None or row.deleted_at or row.org_id != org_id:
@@ -550,16 +590,17 @@ async def download_file(
         raise HTTPException(status_code=404, detail="File blob missing") from None
     mime = row.mime_type or "application/octet-stream"
     inline = mime.lower().startswith(INLINE_MIME_PREFIXES)
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if row.private_chat:
+        # A private attachment opened as its own document must not get Office privileges.
+        headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+        inline = inline and mime.lower() != "image/svg+xml"
+    disposition = "inline" if inline else "attachment"
+    headers["Content-Disposition"] = f"{disposition}; filename*=UTF-8''{quote(row.original_name)}"
     return Response(
         content=data,
         media_type=mime,
-        headers={
-            "Content-Disposition": (
-                f"{'inline' if inline else 'attachment'}; filename*=UTF-8''{quote(row.original_name)}"
-            ),
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=headers,
     )
 
 

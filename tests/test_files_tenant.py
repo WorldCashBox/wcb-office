@@ -35,7 +35,7 @@ class FilesTenantTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 403)
 
     def test_foreign_file_is_404(self) -> None:
-        row = SimpleNamespace(org_id="wcb")
+        row = SimpleNamespace(org_id="wcb", private_chat=False)
         _require_file_in_org(row, "wcb")
         with self.assertRaises(HTTPException) as ctx:
             _require_file_in_org(row, "worldcashfit")

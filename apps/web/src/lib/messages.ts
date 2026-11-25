@@ -33,6 +33,46 @@ export type ChatThread = {
   messages: ChatMessage[];
 };
 
+export type ChatRoomKind = "group" | "department";
+
+export type ChatRoom = {
+  id: string;
+  kind: ChatRoomKind;
+  title: string;
+  member_count: number;
+  can_manage: boolean;
+  unread: number;
+  last_message: ChatContact["last_message"];
+};
+
+export type ChatMember = {
+  user_id: string;
+  name: string;
+  is_owner: boolean;
+};
+
+export type ChatDepartment = { id: string; title: string; user_ids: string[] };
+
+export const roomsPath = "/api/v1/messages";
+export function roomTarget(id: string): string {
+  return "room:" + id;
+}
+
+export function roomId(target: string | null): string | null {
+  return target?.startsWith("room:") ? target.slice(5) : null;
+}
+
+export function threadPath(target: string): string {
+  const id = roomId(target);
+  return roomsPath + (id ? "/rooms/" + encodeURIComponent(id) : "/dm/" + encodeURIComponent(target));
+}
+
+export function memberLabel(count: number): string {
+  const last = count % 10;
+  const teen = count % 100 >= 11 && count % 100 <= 14;
+  return count + " " + (!teen && last === 1 ? "участник" : !teen && last >= 2 && last <= 4 ? "участника" : "участников");
+}
+
 export function fileUrl(fileId: string): string {
   return `/api/v1/messages/files/${fileId}/content`;
 }

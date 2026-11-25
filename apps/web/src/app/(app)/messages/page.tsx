@@ -4,30 +4,47 @@ import { ChangeEvent, FormEvent, KeyboardEvent, Suspense, useCallback, useEffect
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Shell, MESSAGES_CHANGED_EVENT } from "@/components/Shell";
+import { ChatMembersDialog, CreateGroupDialog } from "@/components/ChatRoomDialogs";
+import { IconBoard, IconPeople } from "@/components/NavIcons";
 import { api, User } from "@/lib/api";
 import {
   chipName,
   ChatContact,
   ChatMessage,
+  ChatRoom,
+  ChatRoomKind,
   ChatThread,
   contactInitials,
   fileUrl,
   formatSize,
   formatWhen,
+  memberLabel,
+  roomId,
+  roomTarget,
+  roomsPath,
+  threadPath,
 } from "@/lib/messages";
 
 const CONTACTS_POLL_MS = 5_000;
 const THREAD_POLL_MS = 3_000;
+const ROOM_PAGE_SIZE = 50;
+const CHAT_TABS = [
+  { id: "direct", label: "Личные" },
+  { id: "department", label: "Отделы" },
+  { id: "group", label: "Группы" },
+] as const;
+type ChatTab = "direct" | ChatRoomKind;
 
 function notifyChanged() {
   window.dispatchEvent(new Event(MESSAGES_CHANGED_EVENT));
 }
 
-function MessageBubble({ m }: { m: ChatMessage }) {
+function MessageBubble({ m, showAuthor }: { m: ChatMessage; showAuthor: boolean }) {
   const cls = `chat-msg${m.mine ? " chat-msg--mine" : ""}${m.kind === "task_event" ? " chat-msg--task" : ""}`;
   return (
     <div className={cls}>
       <div className="chat-msg__bubble">
+        {showAuthor && !m.mine && m.author_name && <div className="chat-msg__author">{m.author_name}</div>}
         {m.kind === "task_event" ? <div className="chat-msg__label">Задача</div> : null}
         {m.kind === "voice" && m.file ? (
           // eslint-disable-next-line jsx-a11y/media-has-caption
@@ -63,11 +80,22 @@ export default function MessagesPage() {
 }
 
 function MessagesInbox() {
-  const peer = useSearchParams().get("peer");
+  const params = useSearchParams();
+  const peer = params.get("peer");
+  const requestedRoom = params.get("room");
+  const initialTarget = requestedRoom ? roomTarget(requestedRoom) : peer;
   const [me, setMe] = useState<User | null>(null);
   const [contacts, setContacts] = useState<ChatContact[]>([]);
   const [contactsLoaded, setContactsLoaded] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [rooms, setRooms] = useState<ChatRoom[]>([]);
+  const [roomsLoaded, setRoomsLoaded] = useState(false);
+  const [roomsError, setRoomsError] = useState("");
+  const [tab, setTab] = useState<ChatTab>(requestedRoom ? "group" : "direct");
+  const [activeId, setActiveId] = useState<string | null>(initialTarget);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [olderLoading, setOlderLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
   const [text, setText] = useState("");
@@ -76,28 +104,59 @@ function MessagesInbox() {
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
 
-  const activeRef = useRef<string | null>(null);
-  const messagesRef = useRef<ChatMessage[]>([]);
+  const activeRef = useRef<string | null>(initialTarget);
+  const threadVersion = useRef(0);
+  const roomsLoadVersion = useRef(0);
+  const cursor = useRef<ChatMessage | null>(null);
+  const pendingReceipt = useRef<string | null>(null);
+  const initialLoading = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
   const cancelRecRef = useRef(false);
   const recTimerRef = useRef<number | null>(null);
 
-  activeRef.current = activeId;
-  messagesRef.current = messages;
+  const choose = useCallback((target: string | null) => {
+    if (target === activeRef.current) return;
+    activeRef.current = target;
+    threadVersion.current++;
+    cursor.current = null;
+    pendingReceipt.current = null;
+    setMessages([]);
+    setText("");
+    setHasOlder(false);
+    setOlderLoading(false);
+    setMembersOpen(false);
+    setError("");
+    setActiveId(target);
+  }, []);
 
   useEffect(() => {
-    if (peer) setActiveId(peer);
-  }, [peer]);
+    if (requestedRoom) {
+      setTab("group");
+      choose(roomTarget(requestedRoom));
+    } else if (peer) {
+      setTab("direct");
+      choose(peer);
+    }
+  }, [choose, peer, requestedRoom]);
 
-  const markRead = useCallback(async (userId: string, through: string) => {
+  const markRead = useCallback(async (target: string, through: string) => {
+    const version = threadVersion.current;
+    const path = threadPath(target) + "/read";
+    const id = roomId(target);
+    pendingReceipt.current = through;
     try {
-      await api(`/api/v1/messages/dm/${userId}/read?through=${encodeURIComponent(through)}`, { method: "POST" });
-      setContacts((prev) => prev.map((c) => (c.user_id === userId ? { ...c, unread: 0 } : c)));
+      if (id) {
+        await api(path, { method: "POST", body: JSON.stringify({ through }) });
+        if (threadVersion.current === version) setRooms((prev) => prev.map((c) => c.id === id ? { ...c, unread: 0 } : c));
+      } else {
+        await api(path + "?through=" + encodeURIComponent(through), { method: "POST" });
+        if (threadVersion.current === version) setContacts((prev) => prev.map((c) => c.user_id === target ? { ...c, unread: 0 } : c));
+      }
+      if (threadVersion.current === version && pendingReceipt.current === through) pendingReceipt.current = null;
       notifyChanged();
     } catch {
       /* next poll retries */
@@ -106,17 +165,28 @@ function MessagesInbox() {
 
   const loadContacts = useCallback(async () => {
     try {
-      const list = await api<ChatContact[]>("/api/v1/messages/contacts");
+      const list = await api<ChatContact[]>(roomsPath + "/contacts");
       // The open thread is read in real time; don't flash its badge between polls.
       setContacts(list.map((c) => (c.user_id === activeRef.current ? { ...c, unread: 0 } : c)));
-      setActiveId((cur) => {
-        if (cur) return cur;
-        return (list.find((c) => c.unread > 0) ?? list[0])?.user_id ?? null;
-      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось загрузить контакты");
     } finally {
       setContactsLoaded(true);
+    }
+  }, []);
+
+  const loadRooms = useCallback(async () => {
+    const version = ++roomsLoadVersion.current;
+    try {
+      const list = await api<ChatRoom[]>(roomsPath + "/rooms");
+      if (roomsLoadVersion.current !== version) return;
+      const current = roomId(activeRef.current);
+      setRooms(list.map((room) => room.id === current ? { ...room, unread: 0 } : room));
+      setRoomsError("");
+    } catch {
+      if (roomsLoadVersion.current === version) setRoomsError("Не удалось загрузить группы и отделы");
+    } finally {
+      if (roomsLoadVersion.current === version) setRoomsLoaded(true);
     }
   }, []);
 
@@ -125,29 +195,59 @@ function MessagesInbox() {
       .then(setMe)
       .catch(() => undefined);
     void loadContacts();
+    void loadRooms();
     const t = window.setInterval(() => {
-      if (!document.hidden) void loadContacts();
+      if (!document.hidden) {
+        void loadContacts();
+        void loadRooms();
+      }
     }, CONTACTS_POLL_MS);
     return () => window.clearInterval(t);
-  }, [loadContacts]);
+  }, [loadContacts, loadRooms]);
+
+  const activeRoom = rooms.find((room) => room.id === roomId(activeId));
+  const tabRooms = rooms.filter((room) => room.kind === tab);
+  useEffect(() => {
+    if (activeRoom && activeRoom.kind !== tab) setTab(activeRoom.kind);
+    if (activeId) return;
+    if (tab === "direct") {
+      const first = contacts.find((contact) => contact.unread > 0) ?? contacts[0];
+      if (first) choose(first.user_id);
+    } else {
+      const matching = rooms.filter((room) => room.kind === tab);
+      const first = matching.find((room) => room.unread > 0) ?? matching[0];
+      if (first) choose(roomTarget(first.id));
+    }
+  }, [activeId, activeRoom, tab, contacts, rooms, choose]);
 
   // Open a thread: full load, then mark as read.
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
+    const version = threadVersion.current;
     setMessages([]);
     setError("");
     setThreadLoading(true);
+    initialLoading.current = true;
     stickRef.current = true;
-    api<ChatThread>(`/api/v1/messages/dm/${activeId}`)
+    api<ChatThread>(threadPath(activeId))
       .then((t) => {
-        if (cancelled) return;
+        if (cancelled || threadVersion.current !== version) return;
         setMessages(t.messages);
         const last = t.messages[t.messages.length - 1];
+        cursor.current = last ?? null;
+        setHasOlder(Boolean(roomId(activeId)) && t.messages.length === ROOM_PAGE_SIZE);
         if (last) void markRead(activeId, last.id);
       })
-      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "Ошибка загрузки"))
-      .finally(() => !cancelled && setThreadLoading(false));
+      .catch((e) => {
+        if (!cancelled && threadVersion.current === version) setError(e instanceof Error ? e.message : "Ошибка загрузки");
+      })
+      .finally(() => {
+        if (!cancelled && threadVersion.current === version) {
+          initialLoading.current = false;
+          setThreadLoading(false);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -156,25 +256,40 @@ function MessagesInbox() {
   // Poll for new messages in the open thread.
   useEffect(() => {
     if (!activeId) return;
+    const version = threadVersion.current;
+    let inFlight = false;
     const t = window.setInterval(async () => {
-      if (document.hidden) return;
-      const userId = activeRef.current;
-      if (!userId) return;
-      const last = messagesRef.current[messagesRef.current.length - 1];
-      const qs = last ? `?after=${encodeURIComponent(last.created_at)}` : "";
+      if (document.hidden || inFlight || initialLoading.current || threadVersion.current !== version) return;
+      inFlight = true;
+      const id = roomId(activeId);
+      const last = cursor.current;
+      const qs = last ? "?after=" + encodeURIComponent(id ? last.id : last.created_at) : "";
       try {
-        const t2 = await api<ChatThread>(`/api/v1/messages/dm/${userId}${qs}`, {
+        const t2 = await api<ChatThread>(threadPath(activeId) + qs, {
           skipAuthRedirect: true,
         });
-        if (activeRef.current !== userId || t2.messages.length === 0) return;
+        if (threadVersion.current !== version) return;
+        const latest = t2.messages.at(-1);
+        if (latest) cursor.current = latest;
         setMessages((prev) => {
           const seen = new Set(prev.map((m) => m.id));
           const fresh = t2.messages.filter((m) => !seen.has(m.id));
-          return fresh.length ? [...prev, ...fresh] : prev;
+          if (!fresh.length) return prev;
+          const combined = [...prev, ...fresh];
+          return id ? combined.sort((a, b) => a.created_at.localeCompare(b.created_at)) : combined;
         });
-        if (t2.messages.some((m) => !m.mine)) void markRead(userId, t2.messages[t2.messages.length - 1].id);
-      } catch {
-        /* transient */
+        if (latest && t2.messages.some((m) => !m.mine)) void markRead(activeId, latest.id);
+        else if (pendingReceipt.current) void markRead(activeId, pendingReceipt.current);
+      } catch (err) {
+        if (id && threadVersion.current === version && err instanceof Error && err.message === "Чат недоступен") {
+          setMessages([]);
+          setText("");
+          setMembersOpen(false);
+          setRooms((prev) => prev.filter((room) => room.id !== id));
+          setError(err.message);
+        }
+      } finally {
+        inFlight = false;
       }
     }, THREAD_POLL_MS);
     return () => window.clearInterval(t);
@@ -197,23 +312,46 @@ function MessagesInbox() {
     setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
     notifyChanged();
     void loadContacts();
+    void loadRooms();
+  }
+
+  async function loadOlder() {
+    const first = messages[0];
+    if (!activeId || !first || olderLoading) return;
+    const version = threadVersion.current;
+    setOlderLoading(true);
+    setError("");
+    try {
+      const older = await api<ChatThread>(threadPath(activeId) + "?before=" + encodeURIComponent(first.id));
+      if (threadVersion.current !== version) return;
+      stickRef.current = false;
+      setMessages((prev) => [...older.messages, ...prev]);
+      setHasOlder(older.messages.length === ROOM_PAGE_SIZE);
+    } catch (err) {
+      if (threadVersion.current === version) setError(err instanceof Error ? err.message : "Не удалось загрузить историю");
+    } finally {
+      if (threadVersion.current === version) setOlderLoading(false);
+    }
   }
 
   async function sendText(e?: FormEvent) {
     e?.preventDefault();
     const body = text.trim();
-    if (!body || !activeId || sending) return;
+    if (!body || !activeId || sending || initialLoading.current) return;
+    const version = threadVersion.current;
     setSending(true);
     setError("");
     try {
-      const msg = await api<ChatMessage>(`/api/v1/messages/dm/${activeId}`, {
+      const msg = await api<ChatMessage>(threadPath(activeId), {
         method: "POST",
         body: JSON.stringify({ body }),
       });
-      setText("");
-      appendSent(msg);
+      if (threadVersion.current === version) {
+        setText((value) => value.trim() === body ? "" : value);
+        appendSent(msg);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось отправить");
+      if (threadVersion.current === version) setError(err instanceof Error ? err.message : "Не удалось отправить");
     } finally {
       setSending(false);
     }
@@ -226,22 +364,22 @@ function MessagesInbox() {
     }
   }
 
-  async function sendFile(file: Blob, name: string, kind: "file" | "voice") {
-    const target = activeRef.current;
-    if (!target) return;
+  async function sendFile(file: Blob, name: string, kind: "file" | "voice", target = activeRef.current) {
+    if (!target || activeRef.current !== target || initialLoading.current) return;
+    const version = threadVersion.current;
     setSending(true);
     setError("");
     try {
       const form = new FormData();
       form.append("file", file, name);
       form.append("kind", kind);
-      const msg = await api<ChatMessage>(`/api/v1/messages/dm/${target}/files`, {
+      const msg = await api<ChatMessage>(threadPath(target) + "/files", {
         method: "POST",
         body: form,
       });
-      if (activeRef.current === target) appendSent(msg);
+      if (threadVersion.current === version) appendSent(msg);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось отправить файл");
+      if (threadVersion.current === version) setError(err instanceof Error ? err.message : "Не удалось отправить файл");
     } finally {
       setSending(false);
     }
@@ -259,24 +397,29 @@ function MessagesInbox() {
   }
 
   async function startRecording() {
+    const target = activeRef.current;
+    const version = threadVersion.current;
     setError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (threadVersion.current !== version || recorderRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
-      chunksRef.current = [];
       cancelRecRef.current = false;
+      const chunks: Blob[] = [];
       const recorder = new MediaRecorder(stream);
       recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+        if (ev.data.size > 0) chunks.push(ev.data);
       };
       recorder.onstop = () => {
-        streamRef.current?.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
+        stream.getTracks().forEach((t) => t.stop());
+        if (streamRef.current === stream) streamRef.current = null;
         const type = recorder.mimeType || "audio/webm";
-        const blob = new Blob(chunksRef.current, { type });
-        chunksRef.current = [];
-        if (!cancelRecRef.current && blob.size > 0) {
-          void sendFile(blob, `voice.${type.includes("mp4") ? "m4a" : "webm"}`, "voice");
+        const blob = new Blob(chunks, { type });
+        if (!cancelRecRef.current && threadVersion.current === version && blob.size > 0) {
+          void sendFile(blob, `voice.${type.includes("mp4") ? "m4a" : "webm"}`, "voice", target);
         }
       };
       recorder.start();
@@ -285,7 +428,7 @@ function MessagesInbox() {
       setRecording(true);
       recTimerRef.current = window.setInterval(() => setRecSeconds((s) => s + 1), 1000);
     } catch {
-      setError("Нет доступа к микрофону");
+      if (threadVersion.current === version) setError("Нет доступа к микрофону");
     }
   }
 
@@ -312,7 +455,31 @@ function MessagesInbox() {
     [],
   );
 
-  const active = contacts.find((c) => c.user_id === activeId) ?? null;
+  const activeContact = contacts.find((c) => c.user_id === activeId);
+  const activeName = activeRoom?.title ?? activeContact?.name;
+  const tabsError = tab === "direct" ? "" : roomsError;
+  const requestedDenied = Boolean(roomId(activeId)) && roomsLoaded && !roomsError && !activeRoom;
+
+  function selectTab(next: ChatTab) {
+    if (next === tab && !requestedDenied) return;
+    setTab(next);
+    if (requestedDenied && next !== "direct") {
+      // Access just changed. Select the next room only after refreshing the list.
+      setRooms([]);
+      setRoomsLoaded(false);
+      void loadRooms();
+    }
+    choose(null);
+  }
+
+  function groupCreated(room: ChatRoom) {
+    roomsLoadVersion.current++;
+    setRooms((prev) => [room, ...prev.filter((item) => item.id !== room.id)]);
+    setTab("group");
+    choose(roomTarget(room.id));
+    setCreateOpen(false);
+    void loadRooms();
+  }
   const canRecord =
     typeof navigator !== "undefined" &&
     !!navigator.mediaDevices?.getUserMedia &&
@@ -321,15 +488,25 @@ function MessagesInbox() {
   return (
     <Shell userName={me?.name} userModules={me?.modules} userRole={me?.role}>
       <div className="chat">
-        <div className="chat__people" role="tablist" aria-label="Собеседники">
-          {contacts.map((c) => (
+        <div className="chat__modes">
+          <div className="chat__tabs" role="group" aria-label="Типы чатов">
+            {CHAT_TABS.map(({ id, label }) => (
+              <button type="button" key={id} aria-pressed={tab === id} onClick={() => selectTab(id)}>
+                {label}
+                {id !== "direct" && rooms.some((room) => room.kind === id && room.unread > 0) && <span className="chat__tab-dot" aria-label="Есть непрочитанные" />}
+              </button>
+            ))}
+          </div>
+          <button className="btn" type="button" onClick={() => setCreateOpen(true)}>＋ Создать группу</button>
+        </div>
+        <div className="chat__people" role="group" aria-label={tab === "direct" ? "Собеседники" : "Чаты"}>
+          {tab === "direct" && contacts.map((c) => (
             <button
               key={c.user_id}
               type="button"
-              role="tab"
-              aria-selected={c.user_id === activeId}
+              aria-pressed={c.user_id === activeId}
               className={`chat-chip${c.user_id === activeId ? " is-active" : ""}`}
-              onClick={() => setActiveId(c.user_id)}
+              onClick={() => choose(c.user_id)}
               title={c.last_message?.preview ?? c.name}
             >
               <span className="chat-chip__avatar">{contactInitials(c.name)}</span>
@@ -339,21 +516,45 @@ function MessagesInbox() {
               ) : null}
             </button>
           ))}
-          {contactsLoaded && contacts.length === 0 ? (
+          {tab !== "direct" && tabRooms.map((room) => (
+            <button key={room.id} type="button" aria-pressed={roomTarget(room.id) === activeId}
+              className={`chat-chip${roomTarget(room.id) === activeId ? " is-active" : ""}`}
+              onClick={() => choose(roomTarget(room.id))} title={room.last_message?.preview ?? room.title}>
+              <span className="chat-chip__avatar" aria-hidden>
+                {room.kind === "department" ? <IconBoard /> : <IconPeople />}
+              </span>
+              <span className="chat-chip__name">{room.title}</span>
+              {room.unread > 0 && <span className="chat-chip__badge">{room.unread > 99 ? "99+" : room.unread}</span>}
+            </button>
+          ))}
+          {tab === "direct" && contactsLoaded && contacts.length === 0 ? (
             <span className="empty-hint">Пока нет коллег для переписки</span>
           ) : null}
         </div>
 
-        {active ? (
-          <section className="chat__thread" aria-label={`Чат с ${active.name}`}>
-            <header className="chat__head">{active.name}</header>
+        {tabsError && <p className="chat__error" role="alert">{tabsError}</p>}
+        {activeName ? (
+          <section className="chat__thread" aria-label={activeRoom ? `Чат «${activeName}»` : `Чат с ${activeName}`}>
+            <header className="chat__head">
+              <div>
+                {activeName}
+                {activeRoom && <div className="chat__room-kind">
+                  {activeRoom.kind === "department" ? "Участники по назначению в отдел" : "Закрытая группа"}
+                </div>}
+              </div>
+              {activeRoom && <button className="btn btn-ghost" type="button" onClick={() => setMembersOpen(true)}>
+                <IconPeople aria-hidden /> {memberLabel(activeRoom.member_count)}
+              </button>}
+            </header>
             <div className="chat__list" ref={listRef} onScroll={onScroll}>
+              {hasOlder && <button type="button" className="btn btn-ghost chat__older" disabled={olderLoading}
+                onClick={() => void loadOlder()}>{olderLoading ? "Загружаем…" : "Предыдущие сообщения"}</button>}
               {threadLoading ? <p className="empty-hint">Загружаем…</p> : null}
               {!threadLoading && messages.length === 0 ? (
                 <p className="empty-hint">Сообщений пока нет. Напишите первым.</p>
               ) : null}
               {messages.map((m) => (
-                <MessageBubble key={m.id} m={m} />
+                <MessageBubble key={m.id} m={m} showAuthor={Boolean(activeRoom)} />
               ))}
             </div>
             {error ? (
@@ -381,7 +582,7 @@ function MessagesInbox() {
                   type="button"
                   className="chat__icon-btn"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={sending}
+                  disabled={sending || threadLoading}
                   aria-label="Прикрепить файл"
                   title="Прикрепить файл"
                 >
@@ -401,23 +602,36 @@ function MessagesInbox() {
                     type="button"
                     className="chat__icon-btn"
                     onClick={() => void startRecording()}
-                    disabled={sending}
+                    disabled={sending || threadLoading}
                     aria-label="Записать голосовое"
                     title="Записать голосовое"
                   >
                     🎤
                   </button>
                 ) : (
-                  <button type="submit" className="btn" disabled={sending || !text.trim()}>
+                  <button type="submit" className="btn" disabled={sending || threadLoading || !text.trim()}>
                     Отправить
                   </button>
                 )}
               </form>
             )}
           </section>
-        ) : contactsLoaded ? null : (
+        ) : error || requestedDenied ? (
+          <p className="chat__error" role="alert">{error || "Чат недоступен"}</p>
+        ) : tab !== "direct" && roomsLoaded && !tabsError ? (
+          <p className="empty-hint">{tab === "group" ? "У вас пока нет групповых чатов" : "Вы пока не назначены ни в один отдел"}</p>
+        ) : contactsLoaded && (tab === "direct" || tabsError) ? null : (
           <p className="empty-hint">Загружаем…</p>
         )}
+        {createOpen && <CreateGroupDialog colleagues={contacts} onClose={() => setCreateOpen(false)} onCreate={groupCreated} />}
+        {membersOpen && activeRoom && <ChatMembersDialog key={activeRoom.id} room={activeRoom} colleagues={contacts}
+          onClose={() => setMembersOpen(false)} onChange={() => void loadRooms()} onLeave={() => {
+            roomsLoadVersion.current++;
+            setRooms((prev) => prev.filter((room) => room.id !== activeRoom.id));
+            choose(null);
+            void loadRooms();
+            notifyChanged();
+          }} />}
       </div>
     </Shell>
   );

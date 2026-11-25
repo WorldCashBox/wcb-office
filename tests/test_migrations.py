@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -183,6 +184,36 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(down.returncode, 0, down.stdout + down.stderr)
         up2 = self._alembic("upgrade", "head")
         self.assertEqual(up2.returncode, 0, up2.stdout + up2.stderr)
+
+    async def test_message_rooms_upgrade_keeps_direct_messages_and_guards_downgrade(self) -> None:
+        await self._truncate_all()
+        previous = self._alembic("upgrade", "0016_desk")
+        self.assertEqual(previous.returncode, 0, previous.stdout + previous.stderr)
+        from sqlalchemy import text
+        from sqlalchemy.ext.asyncio import create_async_engine
+
+        engine = create_async_engine(self.db_url, echo=False)
+        self.addAsyncCleanup(engine.dispose)
+        direct_id = uuid4()
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "INSERT INTO conversations (id, org_id, kind, direct_key) VALUES (:id, 'test', 'direct', 'pair')"
+            ), {"id": direct_id})
+            await conn.execute(text(
+                "INSERT INTO messages (id, conversation_id, kind, body) VALUES (:id, :chat, 'text', 'existing')"
+            ), {"id": uuid4(), "chat": direct_id})
+
+        up = self._alembic("upgrade", "head")
+        self.assertEqual(up.returncode, 0, up.stdout + up.stderr)
+        async with engine.begin() as conn:
+            body = await conn.scalar(text("SELECT body FROM messages WHERE conversation_id = :id"), {"id": direct_id})
+            self.assertEqual(body, "existing")
+            await conn.execute(text(
+                "INSERT INTO conversations (id, org_id, kind, title) VALUES (:id, 'test', 'group', 'Private')"
+            ), {"id": uuid4()})
+        refused = self._alembic("downgrade", "0016_desk")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Downgrade would discard its access rules", refused.stderr)
 
     async def test_control_plane_revision_on_top_of_baseline(self) -> None:
         """0002 applies over 0001; downgrade to 0001 drops only control-plane tables."""

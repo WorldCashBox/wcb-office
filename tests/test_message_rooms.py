@@ -1,0 +1,244 @@
+"""HTTP and database contracts for Office group and department chats."""
+from __future__ import annotations
+
+import sys
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from uuid import uuid4
+
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import JSON, MetaData, select, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
+
+from app.config import settings
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.main import app
+from app.models import Base, Organization, OrganizationMembership, User
+from app.session_context import project_device_context
+
+
+class MessageRoomTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        url = os.environ.get("TEST_MESSAGES_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+        schema = None
+        kwargs = {}
+        if not url.startswith("sqlite"):
+            from tests.support.disposable_db import assert_disposable_database_url
+            assert_disposable_database_url(url)
+            schema = "rooms_test_" + uuid4().hex
+            kwargs["connect_args"] = {"server_settings": {"search_path": schema}}
+        engine = create_async_engine(url, **kwargs)
+        self.addAsyncCleanup(engine.dispose)
+        if schema:
+            async def drop_schema():
+                async with engine.begin() as connection:
+                    await connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+            self.addAsyncCleanup(drop_schema)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        self.db = sessions()
+        self.addAsyncCleanup(self.db.close)
+        metadata = MetaData()
+        for table in Base.metadata.tables.values():
+            if table.name not in {
+                "users", "organizations", "organization_memberships", "organization_departments",
+                "files", "conversations", "conversation_members", "messages",
+            }:
+                continue
+            copy = table.to_metadata(metadata)
+            for column in copy.columns:
+                if schema is None and isinstance(column.type, JSONB):
+                    column.type = JSON()
+            for index in copy.indexes:
+                where = index.dialect_options["postgresql"].get("where")
+                if where is not None:
+                    index.dialect_options["sqlite"]["where"] = where
+        async with engine.begin() as connection:
+            if schema:
+                await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+            await connection.run_sync(metadata.create_all)
+
+        self.org = Organization(name="Office A", slug="a", status="active")
+        other = Organization(name="Office B", slug="b", status="active")
+        self.owner = User(email="owner@test.invalid", name="Автор", password_hash="x", org_id="a")
+        self.peer = User(email="peer@test.invalid", name="Коллега", password_hash="x", org_id="a")
+        self.late = User(email="late@test.invalid", name="Новый", password_hash="x", org_id="a")
+        self.foreign = User(email="other@test.invalid", name="Другой", password_hash="x", org_id="b")
+        self.db.add_all([self.org, other, self.owner, self.peer, self.late, self.foreign])
+        await self.db.flush()
+        for user, org, role in ((self.owner, self.org, "admin"), (self.peer, self.org, "manager"),
+                                (self.late, self.org, "manager"), (self.peer, other, "manager"),
+                                (self.foreign, other, "manager")):
+            self.db.add(OrganizationMembership(
+                organization_id=org.id, user_id=user.id, status="active", role=role,
+            ))
+        await self.db.commit()
+        self.as_user(self.owner, role="admin")
+
+        async def local_db():
+            async with sessions() as session:
+                yield session
+
+        saved = app.dependency_overrides.copy()
+        app.dependency_overrides[get_db] = local_db
+        app.dependency_overrides[get_current_user] = lambda: self.actor
+        self.addCleanup(setattr, app, "dependency_overrides", saved)
+        tmp = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.object(settings, "files_upload_dir", tmp))
+        self.client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+        self.addAsyncCleanup(self.client.aclose)
+
+    def as_user(self, user, *, org="a", role="manager", modules=None):
+        self.actor = user
+        project_device_context(user, org_slug=org, role=role, modules=modules or [])
+
+    async def call(self, method, path, status=200, **kwargs):
+        response = await self.client.request(method, "/api/v1/messages" + path, **kwargs)
+        self.assertEqual(response.status_code, status, response.text)
+        return response
+
+    async def group(self):
+        return (await self.call("POST", "/groups", 201, json={
+            "title": "Релиз", "user_ids": [self.peer.id],
+        })).json()["id"]
+
+    async def test_cannot_invite_a_user_only_active_in_another_organization(self):
+        await self.call("POST", "/groups", 404, json={"title": "Релиз", "user_ids": [self.foreign.id]})
+        self.assertEqual((await self.call("GET", "/rooms")).json(), [])
+
+    async def test_group_is_private_including_files_and_organization_switch(self):
+        room = await self.group()
+        uri = "/rooms/" + room
+        uploaded = await self.call("POST", uri + "/files", 201, files={
+            "file": ("brief.txt", b"private", "text/plain"),
+        })
+        asset = "/files/" + uploaded.json()["file"]["id"] + "/content"
+        self.as_user(self.late, role="admin")
+        await self.call("GET", uri, 404)
+        await self.call("GET", asset, 404)
+        self.as_user(self.peer, org="b")
+        await self.call("GET", uri, 404)
+        await self.call("GET", asset, 404)
+        self.as_user(self.peer)
+        self.assertEqual((await self.call("GET", asset)).content, b"private")
+
+    async def test_late_joiner_cannot_see_old_history_preview_or_file(self):
+        room = await self.group()
+        uri = "/rooms/" + room
+        uploaded = await self.call("POST", uri + "/files", 201, files={
+            "file": ("old.txt", b"old", "text/plain"),
+        }, data={"body": "старое"})
+        old = uploaded.json()
+        await self.call("PUT", "/groups/" + room + "/members", json={"user_ids": [self.peer.id, self.late.id]})
+        self.as_user(self.late)
+        self.assertEqual((await self.call("GET", uri)).json()["messages"], [])
+        listed = (await self.call("GET", "/rooms")).json()[0]
+        self.assertIsNone(listed["last_message"])
+        self.assertEqual(listed["unread"], 0)
+        await self.call("GET", "/files/" + old["file"]["id"] + "/content", 404)
+        self.as_user(self.owner, role="admin")
+        new = (await self.call("POST", uri, 201, json={"body": "новое"})).json()
+        self.as_user(self.late)
+        self.assertEqual([m["body"] for m in (await self.call("GET", uri)).json()["messages"]], ["новое"])
+        await self.call("POST", uri + "/read", 400, json={"through": old["id"]})
+        self.assertEqual((await self.call("GET", "/unread-count")).json(), {"count": 1})
+        await self.call("POST", uri + "/read", json={"through": new["id"]})
+        self.assertEqual((await self.call("GET", "/unread-count")).json(), {"count": 0})
+        self.as_user(self.peer)
+        self.assertEqual((await self.call("GET", "/unread-count")).json(), {"count": 2})
+
+    async def test_room_file_is_not_available_in_shared_file_api(self):
+        room = await self.group()
+        upload = await self.call("POST", "/rooms/" + room + "/files", 201, files={
+            "file": ("room.txt", b"room only", "text/plain"),
+        })
+        file_id = upload.json()["file"]["id"]
+        self.as_user(self.late, role="admin", modules=["board"])
+        paths = [
+            ("GET", f"/api/v1/files/{file_id}/content", {}),
+            ("DELETE", f"/api/v1/files/{file_id}", {}),
+            ("POST", f"/api/v1/files/{file_id}/links", {"json": {"entity_type": "task_card", "entity_id": "task"}}),
+        ]
+        for method, path, kwargs in paths:
+            response = await self.client.request(method, path, **kwargs)
+            self.assertEqual(response.status_code, 404, method)
+        self.as_user(self.peer, modules=["board"])
+        response = await self.call("GET", "/files/" + file_id + "/content")
+        self.assertEqual(response.content, b"room only")
+
+    async def test_private_svg_is_downloaded_instead_of_opened_as_a_document(self):
+        room = await self.group()
+        upload = await self.call("POST", "/rooms/" + room + "/files", 201, files={
+            "file": ("diagram.svg", b'<svg xmlns="http://www.w3.org/2000/svg"/>', "image/svg+xml"),
+        })
+        self.as_user(self.peer)
+        response = await self.call("GET", "/files/" + upload.json()["file"]["id"] + "/content")
+        self.assertTrue(response.headers["Content-Disposition"].startswith("attachment;"))
+        self.assertIn("sandbox", response.headers["Content-Security-Policy"])
+
+    async def test_removed_member_loses_history_and_cannot_post(self):
+        room = await self.group()
+        uri = "/rooms/" + room
+        await self.call("POST", uri, 201, json={"body": "Во время участия"})
+        await self.call("PUT", "/groups/" + room + "/members", json={"user_ids": []})
+        self.as_user(self.peer)
+        await self.call("GET", uri, 404)
+        await self.call("POST", uri, 404, json={"body": "Уже вышел"})
+        self.assertEqual((await self.call("GET", "/unread-count")).json(), {"count": 0})
+        self.as_user(self.owner, role="admin")
+        await self.call("PUT", "/groups/" + room + "/members", json={"user_ids": [self.peer.id]})
+        self.as_user(self.peer)
+        self.assertEqual((await self.call("GET", uri)).json()["messages"], [])
+
+    async def test_new_org_membership_does_not_restore_group_access(self):
+        room = await self.group()
+        member = await self.db.scalar(select(OrganizationMembership).where(
+            OrganizationMembership.organization_id == self.org.id,
+            OrganizationMembership.user_id == self.peer.id,
+        ))
+        member.status = "revoked"
+        await self.db.flush()
+        self.db.add(OrganizationMembership(organization_id=self.org.id, user_id=self.peer.id,
+                                           status="active", role="manager"))
+        await self.db.commit()
+        self.as_user(self.peer)
+        await self.call("GET", "/rooms/" + room, 404)
+        self.assertEqual((await self.call("GET", "/rooms")).json(), [])
+
+    async def test_owner_can_leave_and_next_member_can_manage_group(self):
+        room = await self.group()
+        self.as_user(self.peer, role="admin")
+        await self.call("PUT", "/groups/" + room + "/members", 403, json={"user_ids": []})
+        self.as_user(self.owner, role="admin")
+        await self.call("DELETE", "/groups/" + room + "/membership", 204)
+        await self.call("GET", "/rooms/" + room, 404)
+        self.as_user(self.peer)
+        await self.call("PUT", "/groups/" + room + "/members", json={"user_ids": [self.late.id]})
+        self.assertTrue((await self.call("GET", "/rooms")).json()[0]["can_manage"])
+
+    async def test_department_assignment_controls_access_and_is_admin_only(self):
+        dept = (await self.call("POST", "/departments", 201, json={"title": "Инженеры"})).json()
+        await self.call("POST", "/departments", 409, json={"title": "Инженеры"})
+        path = "/departments/" + dept["id"] + "/members"
+        self.assertEqual((await self.call("GET", "/rooms")).json(), [])
+        await self.call("PUT", path, json={"user_ids": [self.peer.id]})
+        self.as_user(self.peer)
+        rooms = (await self.call("GET", "/rooms")).json()
+        self.assertEqual([(r["title"], r["kind"]) for r in rooms], [("Инженеры", "department")])
+        room = rooms[0]["id"]
+        await self.call("POST", "/rooms/" + room, 201, json={"body": "Выезд завтра"})
+        await self.call("PUT", path, 403, json={"user_ids": [self.peer.id, self.late.id]})
+        self.as_user(self.owner, role="admin")
+        await self.call("PUT", path, json={"user_ids": [self.peer.id, self.late.id]})
+        self.as_user(self.late)
+        self.assertEqual((await self.call("GET", "/rooms/" + room)).json()["messages"], [])
+        self.as_user(self.owner, role="admin")
+        await self.call("PUT", path, json={"user_ids": [self.late.id]})
+        self.as_user(self.peer)
+        await self.call("GET", "/rooms/" + room, 404)

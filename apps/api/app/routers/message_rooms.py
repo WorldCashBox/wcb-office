@@ -1,0 +1,395 @@
+"""Office group and department rooms, scoped to active organization membership."""
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from app.database import get_db
+from app.dependencies import get_current_user, require_org_slug
+from app.models import (
+    Conversation, ConversationMember, Message, Organization,
+    OrganizationDepartment, OrganizationMembership, User,
+)
+from app.roles import is_org_admin_membership
+from app.routers import messages as chat
+from app.services import files_storage as storage
+
+router = APIRouter(prefix="/messages", tags=["messages"])
+MAX_GROUP_MEMBERS = 100
+
+
+class TitleIn(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+
+
+class MembersIn(BaseModel):
+    user_ids: list[UUID] = Field(max_length=MAX_GROUP_MEMBERS)
+
+
+class GroupIn(TitleIn, MembersIn):
+    pass
+
+
+class ReceiptIn(BaseModel):
+    through: UUID
+
+
+class RoomOut(BaseModel):
+    id: str
+    kind: str
+    title: str
+    member_count: int
+    can_manage: bool
+    unread: int = 0
+    last_message: chat.LastMessageOut | None = None
+
+
+class MemberOut(BaseModel):
+    user_id: str
+    name: str
+    is_owner: bool
+
+
+class DepartmentOut(BaseModel):
+    id: str
+    title: str
+    user_ids: list[str]
+
+
+def _title(payload: TitleIn) -> str:
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(400, "Введите название")
+    return title
+
+
+def _memberships(org_id: str):
+    return (
+        select(OrganizationMembership)
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .join(User, User.id == OrganizationMembership.user_id)
+        .where(Organization.slug == org_id, Organization.status == "active",
+               OrganizationMembership.status == "active", User.deleted_at.is_(None))
+    )
+
+
+async def _actor(db: AsyncSession, user: User, *, admin: bool = False) -> OrganizationMembership:
+    membership = await db.scalar(_memberships(require_org_slug(user)).where(
+        OrganizationMembership.user_id == user.id,
+    ))
+    if membership is None or (admin and not is_org_admin_membership(membership.role)):
+        raise HTTPException(403, "Недостаточно прав")
+    return membership
+
+
+async def _invitees(db: AsyncSession, org_id: str, ids: set[str]) -> dict[str, str]:
+    if not ids:
+        return {}
+    rows = (await db.scalars(_memberships(org_id).where(OrganizationMembership.user_id.in_(ids)))).all()
+    memberships = {row.user_id: row.id for row in rows}
+    if memberships.keys() != ids:
+        raise HTTPException(404, "Сотрудник не найден")
+    return memberships
+
+
+def _room_clock(room: Conversation) -> datetime:
+    now = datetime.now(UTC)
+    last = room.last_message_at
+    if last is not None:
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=UTC)
+        now = max(now, last + timedelta(microseconds=1))
+    return now
+
+
+def _member(user_id: str, membership_id: str, joined_at: datetime) -> ConversationMember:
+    return ConversationMember(user_id=user_id, organization_membership_id=membership_id, joined_at=joined_at)
+
+
+async def _room(db: AsyncSession, user: User, room_id: UUID, *, lock: bool = False):
+    condition = (Conversation.id == str(room_id), Conversation.org_id == require_org_slug(user),
+                 Conversation.kind.in_(chat.ROOM_KINDS))
+    allowed = and_(ConversationMember.user_id == user.id, chat._room_member_active())
+    if lock:
+        # Serialize membership changes and message timestamps per room. The following
+        # SELECT rechecks access after waiting for a concurrent writer.
+        room = await db.scalar(select(Conversation).join(ConversationMember).where(
+            *condition, allowed,
+        ).with_for_update(of=Conversation))
+        if room is None:
+            raise HTTPException(404, "Чат недоступен")
+    row = (await db.execute(
+        select(Conversation, ConversationMember).join(ConversationMember).where(*condition, allowed)
+    )).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Чат недоступен")
+    return row
+
+
+async def _roster(db: AsyncSession, room: Conversation) -> list[MemberOut]:
+    rows = (await db.execute(
+        select(User.id, User.name).join(ConversationMember, ConversationMember.user_id == User.id)
+        .join(Conversation, Conversation.id == ConversationMember.conversation_id)
+        .where(Conversation.id == room.id, chat._room_member_active())
+        .order_by(ConversationMember.joined_at, User.id)
+    )).all()
+    return [MemberOut(user_id=uid, name=name, is_owner=uid == room.owner_id) for uid, name in rows]
+
+
+async def _replace_members(db: AsyncSession, room: Conversation, memberships: dict[str, str]) -> None:
+    rows = (await db.scalars(select(ConversationMember).where(
+        ConversationMember.conversation_id == room.id,
+    ))).all()
+    current = {row.user_id: row for row in rows}
+    joined = _room_clock(room)
+    for uid, row in current.items():
+        if uid not in memberships:
+            await db.delete(row)
+        elif row.organization_membership_id != memberships[uid]:
+            row.organization_membership_id = memberships[uid]
+            row.joined_at = joined
+            row.last_read_at = None
+    for uid, membership_id in memberships.items():
+        if uid not in current:
+            member = _member(uid, membership_id, joined)
+            member.conversation_id = room.id
+            db.add(member)
+    await db.flush()
+
+
+@router.get("/rooms", response_model=list[RoomOut])
+async def list_rooms(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    scoped_messages = and_(Message.conversation_id == Conversation.id,
+                           Message.created_at >= ConversationMember.joined_at)
+    last_id = (select(Message.id).where(scoped_messages)
+               .order_by(Message.created_at.desc(), Message.id.desc()).limit(1)
+               .correlate(Conversation, ConversationMember).scalar_subquery())
+    unread = (select(func.count()).select_from(Message).where(scoped_messages, chat._unread_clause(user.id))
+              .correlate(Conversation, ConversationMember).scalar_subquery())
+    participant = aliased(ConversationMember)
+    member_count = (select(func.count()).select_from(participant)
+                    .where(participant.conversation_id == Conversation.id, chat._room_member_active(participant))
+                    .correlate(Conversation).scalar_subquery())
+    rows = (await db.execute(
+        select(Conversation, Message, unread, member_count)
+        .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
+        .outerjoin(Message, Message.id == last_id)
+        .where(Conversation.org_id == require_org_slug(user), Conversation.kind.in_(chat.ROOM_KINDS),
+               ConversationMember.user_id == user.id, chat._room_member_active())
+        .order_by(Message.created_at.desc().nulls_last(), func.lower(Conversation.title), Conversation.id)
+    )).all()
+    return [
+        RoomOut(
+            id=room.id, kind=room.kind, title=room.title or "", member_count=count,
+            can_manage=room.kind == "group" and room.owner_id == user.id, unread=unread_count,
+            last_message=chat.LastMessageOut(
+                kind=msg.kind, preview=chat._preview(msg.kind, msg.body), created_at=msg.created_at
+            ) if msg else None,
+        )
+        for room, msg, unread_count, count in rows
+    ]
+
+
+@router.post("/groups", response_model=RoomOut, status_code=201)
+async def create_group(payload: GroupIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    owner = await _actor(db, user)
+    title = _title(payload)
+    peers = {str(uid) for uid in payload.user_ids} - {user.id}
+    if not peers:
+        raise HTTPException(400, "Выберите хотя бы одного коллегу")
+    org = require_org_slug(user)
+    memberships = await _invitees(db, org, peers)
+    memberships[user.id] = owner.id
+    now = datetime.now(UTC)
+    room = Conversation(org_id=org, kind="group", title=title, owner_id=user.id)
+    room.members = [_member(uid, membership_id, now) for uid, membership_id in memberships.items()]
+    db.add(room)
+    await db.commit()
+    return RoomOut(id=room.id, kind="group", title=title, member_count=len(memberships), can_manage=True)
+
+
+@router.put("/groups/{room_id}/members", response_model=list[MemberOut])
+async def set_group_members(
+    room_id: UUID, payload: MembersIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    room, me = await _room(db, user, room_id, lock=True)
+    if room.kind != "group" or room.owner_id != user.id:
+        raise HTTPException(403, "Состав может изменить только создатель группы")
+    ids = {str(uid) for uid in payload.user_ids} - {user.id}
+    memberships = await _invitees(db, room.org_id, ids)
+    memberships[user.id] = me.organization_membership_id
+    await _replace_members(db, room, memberships)
+    members = await _roster(db, room)
+    await db.commit()
+    return members
+
+
+@router.delete("/groups/{room_id}/membership", status_code=204)
+async def leave_group(room_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    room, me = await _room(db, user, room_id, lock=True)
+    if room.kind != "group":
+        raise HTTPException(403, "Состав чата отдела задаётся в разделе «Люди»")
+    await db.delete(me)
+    await db.flush()
+    if room.owner_id == user.id:
+        remaining = await _roster(db, room)
+        room.owner_id = remaining[0].user_id if remaining else None
+    await db.commit()
+
+
+@router.get("/rooms/{room_id}/members", response_model=list[MemberOut])
+async def room_members(room_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    room, _ = await _room(db, user, room_id)
+    return await _roster(db, room)
+
+
+async def _visible_message(db: AsyncSession, room: Conversation, member: ConversationMember, message_id: UUID):
+    msg = await db.scalar(select(Message).where(
+        Message.id == str(message_id), Message.conversation_id == room.id, Message.created_at >= member.joined_at,
+    ))
+    if msg is None:
+        raise HTTPException(400, "Сообщение недоступно в этом чате")
+    return msg
+
+
+@router.get("/rooms/{room_id}", response_model=chat.ThreadOut)
+async def read_room(
+    room_id: UUID, after: UUID | None = None, before: UUID | None = None,
+    limit: int = Query(50, ge=1, le=200), user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    room, member = await _room(db, user, room_id)
+    query = select(Message).where(Message.conversation_id == room.id, Message.created_at >= member.joined_at)
+    if after is not None and before is not None:
+        raise HTTPException(400, "Укажите один курсор")
+    if after is not None:
+        cursor = await _visible_message(db, room, member, after)
+        query = query.where(Message.created_at > cursor.created_at).order_by(Message.created_at.asc())
+    else:
+        if before is not None:
+            cursor = await _visible_message(db, room, member, before)
+            query = query.where(Message.created_at < cursor.created_at)
+        query = query.order_by(Message.created_at.desc())
+    rows = list((await db.scalars(query.limit(limit))).all())
+    if after is None:
+        rows.reverse()
+    return chat.ThreadOut(conversation_id=room.id, messages=await chat._message_out(db, rows, user.id))
+
+
+@router.post("/rooms/{room_id}/read", response_model=chat.UnreadOut)
+async def read_through(
+    room_id: UUID, payload: ReceiptIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    room, member = await _room(db, user, room_id, lock=True)
+    msg = await _visible_message(db, room, member, payload.through)
+    await db.execute(update(ConversationMember).where(
+        ConversationMember.conversation_id == room.id, ConversationMember.user_id == user.id,
+        or_(ConversationMember.last_read_at.is_(None), ConversationMember.last_read_at < msg.created_at),
+    ).values(last_read_at=msg.created_at))
+    await db.commit()
+    return await chat.unread_count(user=user, db=db)
+
+
+def _add_message(
+    db: AsyncSession, room: Conversation, user: User, kind: str, body: str, file_id: str | None = None,
+) -> Message:
+    created_at = _room_clock(room)
+    msg = Message(conversation_id=room.id, author_id=user.id, kind=kind, body=body,
+                  file_id=file_id, created_at=created_at)
+    db.add(msg)
+    room.last_message_at = created_at
+    return msg
+
+
+@router.post("/rooms/{room_id}", response_model=chat.MessageOut, status_code=201)
+async def post_text(
+    room_id: UUID, payload: chat.SendIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    room, _ = await _room(db, user, room_id, lock=True)
+    body = payload.body.strip()
+    if not body:
+        raise HTTPException(400, "Пустое сообщение")
+    msg = _add_message(db, room, user, "text", body)
+    await db.commit()
+    return (await chat._message_out(db, [msg], user.id))[0]
+
+
+@router.post("/rooms/{room_id}/files", response_model=chat.MessageOut, status_code=201)
+async def post_file(
+    room_id: UUID, file: UploadFile = File(...), kind: str = Form("file"), body: str = Form(""),
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    room, _ = await _room(db, user, room_id, lock=True)
+    row = await chat._store_chat_file(db, user, file, kind, private_chat=True)
+    try:
+        await db.flush()
+        msg = _add_message(db, room, user, kind, body.strip()[:chat.MAX_BODY_CHARS], row.id)
+        await db.commit()
+    except Exception:
+        storage.delete_blob(row.stored_name)
+        raise
+    return (await chat._message_out(db, [msg], user.id))[0]
+
+
+@router.get("/departments", response_model=list[DepartmentOut])
+async def list_departments(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    actor = await _actor(db, user, admin=True)
+    rows = (await db.execute(
+        select(OrganizationDepartment.id, OrganizationDepartment.name, ConversationMember.user_id)
+        .join(Conversation, Conversation.department_id == OrganizationDepartment.id)
+        .outerjoin(ConversationMember, and_(
+            ConversationMember.conversation_id == Conversation.id, chat._room_member_active(),
+        ))
+        .where(OrganizationDepartment.organization_id == actor.organization_id,
+               Conversation.org_id == require_org_slug(user))
+        .order_by(func.lower(OrganizationDepartment.name), OrganizationDepartment.id)
+    )).all()
+    departments: dict[str, DepartmentOut] = {}
+    for uid, title, user_id in rows:
+        entry = departments.setdefault(uid, DepartmentOut(id=uid, title=title, user_ids=[]))
+        if user_id is not None:
+            entry.user_ids.append(user_id)
+    return list(departments.values())
+
+
+@router.post("/departments", response_model=DepartmentOut, status_code=201)
+async def create_department(payload: TitleIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    actor = await _actor(db, user, admin=True)
+    title = _title(payload)
+    dept = OrganizationDepartment(organization_id=actor.organization_id, name=title)
+    db.add(dept)
+    try:
+        await db.flush()
+        db.add(Conversation(org_id=require_org_slug(user), kind="department", title=title, department_id=dept.id))
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(409, "Отдел с таким названием уже существует") from exc
+    return DepartmentOut(id=dept.id, title=title, user_ids=[])
+
+
+@router.put("/departments/{department_id}/members", response_model=DepartmentOut)
+async def set_department_members(
+    department_id: UUID, payload: MembersIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    actor = await _actor(db, user, admin=True)
+    org_id = require_org_slug(user)
+    room = await db.scalar(
+        select(Conversation).join(OrganizationDepartment, Conversation.department_id == OrganizationDepartment.id)
+        .where(OrganizationDepartment.id == str(department_id),
+               OrganizationDepartment.organization_id == actor.organization_id,
+               Conversation.org_id == org_id, Conversation.kind == "department")
+        .with_for_update(of=Conversation)
+    )
+    if room is None:
+        raise HTTPException(404, "Отдел не найден")
+    ids = {str(uid) for uid in payload.user_ids}
+    await _replace_members(db, room, await _invitees(db, org_id, ids))
+    await db.commit()
+    return DepartmentOut(id=str(department_id), title=room.title or "", user_ids=sorted(ids))
