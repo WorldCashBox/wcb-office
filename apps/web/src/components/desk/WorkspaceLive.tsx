@@ -56,6 +56,22 @@ export function WorkspaceLive({ visible }: { visible: boolean }) {
     setError("");
   }
 
+  async function removeThread(id: string) {
+    if (busy) return;
+    if (!window.confirm("Удалить этот диалог?")) return;
+    setError("");
+    try {
+      await api(`/api/v1/desk/workspace/threads/${id}`, { method: "DELETE" });
+      setThreads((list) => list.filter((row) => row.id !== id));
+      if (activeId === id) {
+        draft.current = true;
+        setActiveId("");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async function onAsk(e: FormEvent) {
     e.preventDefault();
     const question = text.trim();
@@ -130,23 +146,38 @@ export function WorkspaceLive({ visible }: { visible: boolean }) {
         </button>
         <div className="cabinet-threads">
           {history.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              className={row.id === activeId ? "cabinet-thread on" : "cabinet-thread"}
-              onClick={() => {
-                draft.current = false;
-                setActiveId(row.id);
-              }}
-            >
-              <span className="cabinet-thread-title">{row.title || "Новый диалог"}</span>
-            </button>
+            <div key={row.id} className={row.id === activeId ? "cabinet-thread on" : "cabinet-thread"}>
+              <button
+                type="button"
+                className="cabinet-thread-open"
+                onClick={() => {
+                  draft.current = false;
+                  setActiveId(row.id);
+                }}
+              >
+                <span className="cabinet-thread-title">{row.title || "Новый диалог"}</span>
+              </button>
+              <button
+                type="button"
+                className="cabinet-thread-delete"
+                aria-label="Удалить диалог"
+                disabled={busy}
+                onClick={() => void removeThread(row.id)}
+              >
+                ×
+              </button>
+            </div>
           ))}
         </div>
       </aside>
       <div className="cabinet-main">
         <header className="cabinet-head">
           <h1>Кабинет</h1>
+          {active && (
+            <button className="btn secondary" type="button" disabled={busy} onClick={() => void removeThread(active.id)}>
+              Удалить
+            </button>
+          )}
         </header>
         {error && <p className="error">{error}</p>}
         <div className="cabinet-log" ref={scroller}>

@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
+import logging
+
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy import select
@@ -21,6 +24,7 @@ from app.desk.services.knowledge import search_knowledge
 from app.desk.services.llm import LLMProvider
 
 router = APIRouter(prefix="/desk/workspace", tags=["workspace"])
+log = logging.getLogger(__name__)
 
 DEPT_LABEL = {
     "sales": "продажи",
@@ -165,6 +169,43 @@ async def create_thread(
     return _thread_out(row)
 
 
+@router.delete("/threads/{thread_id}")
+async def delete_thread(
+    thread_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = await _own_thread(db, auth, thread_id)
+    await db.delete(row)
+    await db.commit()
+    return {"ok": True}
+
+
+def _llm_failure(exc: Exception) -> str:
+    if isinstance(exc, httpx.TimeoutException):
+        log.warning("desk workspace llm timeout")
+        return "Модель не ответила вовремя."
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        detail = ""
+        try:
+            body = exc.response.json()
+            raw = body.get("error") if isinstance(body, dict) else ""
+            if isinstance(raw, dict):
+                raw = raw.get("message") or raw.get("code") or ""
+            detail = str(raw or "")[:200]
+        except Exception:
+            detail = ""
+        if "xai-" in detail.lower():
+            detail = ""
+        log.warning("desk workspace llm http %s", code)
+        if code in (401, 403):
+            return "xAI не принял ключ."
+        return f"xAI ответил {code}. {detail}".strip()
+    log.warning("desk workspace llm failed: %s", exc.__class__.__name__)
+    return "Запрос к модели не выполнился."
+
+
 @router.post("/threads/{thread_id}/ask")
 async def ask_thread(
     thread_id: str,
@@ -209,10 +250,11 @@ async def ask_thread(
             request_timeout=50.0,
         )
         reply = str(result.get("content") or "").strip()
-    except Exception:
-        reply = ""
+    except Exception as exc:
+        reply = _llm_failure(exc)
     if not reply:
-        reply = "Модель не успела сформулировать вывод. Ниже факты площадки, по ним собран отчёт.\n\n" + brief[:4000]
+        status = str((result.get("raw") or {}).get("status") or "пусто")
+        reply = f"Модель вернула пустой текст ({status})."
 
     document = None
     if wants_report(message):

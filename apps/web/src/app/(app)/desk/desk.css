@@ -251,14 +251,46 @@
 }
 
 .desk-app .cabinet-thread{
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
   text-align: left;
   border: 1px solid transparent;
   background: transparent;
   border-radius: 8px;
-  padding: 0.5rem 0.65rem;
-  cursor: pointer;
+  padding: 0.35rem 0.35rem 0.35rem 0.65rem;
   color: var(--text);
   min-width: 0;
+}
+
+.desk-app .cabinet-thread-open{
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0.15rem 0;
+}
+
+.desk-app .cabinet-thread-delete{
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.desk-app .cabinet-thread-delete:hover{
+  color: var(--text);
+  background: var(--accent-soft);
 }
 
 .desk-app .cabinet-thread-title{
@@ -279,6 +311,14 @@
   display: flex;
   flex-direction: column;
   padding: 1rem 1.25rem 1.1rem;
+}
+
+.desk-app .cabinet-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
 }
 
 .desk-app .cabinet-head h1{
