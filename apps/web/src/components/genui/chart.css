@@ -1,6 +1,6 @@
 .genui-chart { --background:var(--surface); --muted-foreground:var(--muted); --foreground:var(--ink); width:100%; min-width:0; }
 .genui-chart svg { display:block; overflow:visible; max-width:100%; }
-.genui-chart svg text { fill:var(--muted); font:12px var(--font); font-variant-numeric:tabular-nums; }
+.genui-chart svg text { fill:var(--muted); font:12px var(--font); font-variant-numeric:proportional-nums; }
 .genui-chart .relative { position:relative; width:100%; min-width:0; }
 .genui-chart .genui-legend { display:flex; flex-wrap:wrap; gap:20px; margin:0 0 18px; font-size:14px; color:var(--ink); }
 .genui-legend span { display:flex; gap:8px; align-items:center; }

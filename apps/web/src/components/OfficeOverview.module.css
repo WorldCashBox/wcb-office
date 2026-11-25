@@ -26,7 +26,7 @@
   background: var(--office-soft, var(--surface-muted));
   color: var(--office-green, var(--ok));
 }
-.summary strong { font-size: clamp(1.9rem, 3.5vw, 2.8rem); font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -.065em; font-weight: 650; }
+.summary strong { font-size: clamp(1.9rem, 3.5vw, 2.8rem); font-variant-numeric: proportional-nums; line-height: 1; letter-spacing: -.065em; font-weight: 650; }
 .summary > div > div { font-size: .82rem; }
 .workspace { display: grid; gap: 15px; align-items: start; }
 .workspace[data-editing="true"] { grid-template-columns: minmax(0, 1fr) minmax(220px, 265px); }

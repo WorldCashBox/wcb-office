@@ -3,7 +3,7 @@
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-bottom: 0.75rem; }
 .toolbar input { width: min(18rem,100%); }
 .secondary { display: block; color: var(--muted); font-size: 0.85rem; margin-top: 0.25rem; }
-.date { font-family: ui-sans-serif,system-ui,sans-serif; font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; letter-spacing: normal; white-space: nowrap; }
+.date { font-family: ui-sans-serif,system-ui,sans-serif; font-variant-numeric: proportional-nums; font-feature-settings: "tnum"; letter-spacing: normal; white-space: nowrap; }
 .details { border-top: 1px solid var(--border); margin-top: 1rem; padding-block: 0.75rem; }
 .details header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .details h2, .details h3 { font-size: 1rem; margin: 0.5rem 0; }

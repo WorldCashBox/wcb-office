@@ -9,7 +9,7 @@
 .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
 .metric { display:flex; flex-direction:column; align-items:flex-start; gap:10px; padding:18px; border:1px solid var(--border-strong); border-radius:10px; background:var(--surface); color:var(--ink); }
 .metric>span { font-size:14px; font-weight:500; }
-.metric strong { font-size:34px; line-height:1.15; font-weight:650; font-variant-numeric:tabular-nums; }
+.metric strong { font-size:34px; line-height:1.15; font-weight:650; font-variant-numeric:proportional-nums; }
 .metric button { min-height:44px; margin-top:4px; background:transparent; color:var(--ink); border:0; padding:0; font:inherit; font-size:13px; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .panel { margin-top:24px; padding:20px; border:1px solid var(--border-strong); border-radius:10px; background:var(--surface); color:var(--ink); }
 .panelHeader { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:22px; }
@@ -23,7 +23,7 @@
 .table th:first-child { min-width:150px; }
 .table tbody tr:last-child>* { border-bottom:0; }
 .table tbody tr:hover { background:var(--surface-muted); }
-.table .numeric { text-align:right; font-variant-numeric:tabular-nums; font-size:16px; }
+.table .numeric { text-align:right; font-variant-numeric:proportional-nums; font-size:16px; }
 .departmentTable thead th:not(:first-child):not(:last-child) { text-align:right; }
 .table button { min-height:44px; border:0; padding:4px 0; font:inherit; color:var(--btn-primary-bg); background:transparent; text-align:left; text-decoration:underline; cursor:pointer; }
 .heading { font-size:20px; margin:20px 0; }

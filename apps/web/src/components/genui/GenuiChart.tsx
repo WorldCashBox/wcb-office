@@ -245,7 +245,7 @@ function XYChart({
                   y={y(tick)}
                   textAnchor="end"
                   dominantBaseline="middle"
-                  className="fill-muted-foreground text-[10.5px] tabular-nums"
+                  className="fill-muted-foreground text-[10.5px] proportional-nums"
                 >
                   {tickLabels[index]}
                 </text>
@@ -258,7 +258,7 @@ function XYChart({
                   x={center(index)}
                   y={height - 6}
                   textAnchor="middle"
-                  className="fill-muted-foreground text-[10.5px] tabular-nums"
+                  className="fill-muted-foreground text-[10.5px] proportional-nums"
                 >
                   {label.length > labelChars ? `${label.slice(0, labelChars - 1)}…` : label}
                 </text>
@@ -332,7 +332,7 @@ function XYChart({
                     <span aria-hidden className="size-2 rounded-[2px]" style={{ background: entry.color }} />
                     {entry.name || "Value"}
                   </span>
-                  <span className="font-medium tabular-nums text-foreground">
+                  <span className="font-medium proportional-nums text-foreground">
                     {value === null ? "—" : formatValue(value, unit)}
                   </span>
                 </div>
@@ -341,7 +341,7 @@ function XYChart({
             {hoverTotal === null ? null : (
               <div className="mt-1 flex items-center justify-between gap-3 border-t border-border pt-1 leading-5">
                 <span className="text-muted-foreground">Total</span>
-                <span className="font-medium tabular-nums text-foreground">{formatValue(hoverTotal, unit)}</span>
+                <span className="font-medium proportional-nums text-foreground">{formatValue(hoverTotal, unit)}</span>
               </div>
             )}
           </div>

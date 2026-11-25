@@ -385,7 +385,7 @@ html[data-theme="dark"] .dash-row__action {
 }
 
 .secret-code {
-  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-family: inherit;
   font-size: 0.85rem;
   padding: 0.35rem 0.55rem;
   border-radius: 6px;
@@ -3112,7 +3112,7 @@ html[data-theme="dark"] .people-notice--password {
 }
 
 .people-notice__code {
-  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-family: inherit;
   font-size: 0.92rem;
   font-variant-numeric: proportional-nums lining-nums;
   padding: 0.4rem 0.65rem;
@@ -5719,7 +5719,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   color: var(--muted);
   font-size: 0.68rem;
   font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
 }
 
 @container (max-width: 29rem) {
@@ -5779,7 +5779,7 @@ html[data-theme="dark"] .audit-pill--reveal {
   margin-left: 0.15rem;
   color: var(--muted);
   font-size: 0.68rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   white-space: nowrap;
 }
 
@@ -5795,7 +5795,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 .board-plan__load-filter strong {
   color: var(--ink);
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
 }
 
 .board-plan__load-filter:hover,
@@ -6158,7 +6158,7 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board-plan__row--meeting .board-plan__meeting-time {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   font-weight: 700;
   color: color-mix(in srgb, #0369a1 75%, var(--ink));
 }
@@ -8307,7 +8307,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
   margin-top: 0.25rem;
   font-size: 1.25rem;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
 }
 
 .table-wrap {
@@ -8353,7 +8353,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 }
 
 .money {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   font-weight: 600;
 }
 
@@ -8408,7 +8408,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 }
 
 .input--num {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   letter-spacing: var(--tracking-nums);
 }
 
@@ -8436,7 +8436,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 }
 
 .deals-table__amount {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   letter-spacing: var(--tracking-nums);
   font-weight: 600;
   white-space: nowrap;
@@ -8504,14 +8504,14 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 .deals-analytics__value {
   font-size: 1.35rem;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   letter-spacing: var(--tracking-nums);
 }
 
 .deals-analytics__sub {
   font-size: 0.82rem;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   letter-spacing: var(--tracking-nums);
 }
 
@@ -8550,7 +8550,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
   display: flex;
   gap: 0.75rem;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   letter-spacing: var(--tracking-nums);
   white-space: nowrap;
 }
@@ -8697,7 +8697,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 }
 
 .platform-num {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
 }
 
 .platform-code {
@@ -9187,7 +9187,7 @@ html[data-theme="dark"] .fin-table tbody tr.is-warn-row td {
 }
 
 .infra-table__value {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   word-break: break-word;
 }
 
@@ -9317,7 +9317,7 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 .infra-card__value {
   color: var(--muted);
   font-size: 0.88rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   word-break: break-word;
 }
 
@@ -9436,7 +9436,7 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 
 .infra-row__value {
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   text-align: right;
   word-break: break-word;
 }
@@ -9561,7 +9561,7 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 .cm-row__value .input { width: 100%; }
 .cm-check-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
 .cm-check-head .cm-title { margin: 0; }
-.cm-check-count { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cm-check-count { font-size: 0.85rem; color: var(--muted); font-variant-numeric: proportional-nums; }
 .cm-template-btn { margin-left: auto; min-height: 1.9rem; padding: 0.15rem 0.7rem; font-size: 0.85rem; border: 1px solid var(--border); }
 .cm-tpl-count { display: block; font-size: 0.75rem; color: var(--muted); }
 .cm-progress { height: 0.4rem; border-radius: 999px; background: var(--surface-muted); overflow: hidden; margin-bottom: 0.5rem; }
@@ -9646,11 +9646,11 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 .recurring-client-list { list-style: none; padding: 0; }
 .recurring-client-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; border-bottom: 1px solid var(--border); padding-block: 0.65rem; }
 .recurring-client-list li > a { flex: 1; min-width: 12rem; }
-.recurring-client-list time { font-family: ui-sans-serif,system-ui,sans-serif; font-variant-numeric: tabular-nums; letter-spacing: normal; }
+.recurring-client-list time { font-family: ui-sans-serif,system-ui,sans-serif; font-variant-numeric: proportional-nums; letter-spacing: normal; }
 .maintenance-list { list-style: none; margin: 0; padding: 0; }
 .maintenance-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(10rem, 15rem); gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--border); align-items: start; }
 .maintenance-row__date, .maintenance-row__work, .maintenance-row__owner { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; overflow-wrap: anywhere; }
-.maintenance-row__date { font-variant-numeric: tabular-nums; }
+.maintenance-row__date { font-variant-numeric: proportional-nums; }
 .maintenance-row .muted { font-size: 0.85rem; }
 .maintenance-title { background: none; border: 0; padding: 0; min-height: 2.75rem; text-align: left; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 .maintenance-title:hover { color: var(--brand-600); }

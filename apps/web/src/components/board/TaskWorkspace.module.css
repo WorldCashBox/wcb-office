@@ -109,7 +109,7 @@
 
 .navigation .manageProjects { margin-inline-start: auto; }
 .issueSummary button { display: inline-flex; align-items: baseline; gap: .4rem; }
-.issueSummary strong { order: 1; font-size: inherit; font-variant-numeric: tabular-nums; }
+.issueSummary strong { order: 1; font-size: inherit; font-variant-numeric: proportional-nums; }
 .issueSummary button[data-urgent="true"] { color: var(--danger); }
 
 .listName {
@@ -209,7 +209,7 @@
 .tabCount {
   color: var(--ink-secondary);
   font-size: .75rem;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
 }
 
 .cardPane:not([hidden]) {

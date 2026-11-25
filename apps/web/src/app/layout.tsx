@@ -1,16 +1,11 @@
 import type { Metadata } from "next";
-import { Onest } from "next/font/google";
+import "@fontsource/onest/400.css";
+import "@fontsource/onest/500.css";
+import "@fontsource/onest/600.css";
+import "@fontsource/onest/700.css";
+import "@fontsource/onest/800.css";
 import "@wcb/ui/index.css";
 import "./globals.css";
-
-const onest = Onest({
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500", "600", "700", "800"],
-  display: "swap",
-  variable: "--font-onest",
-  adjustFontFallback: true,
-  preload: true,
-});
 
 export const metadata: Metadata = {
   title: "WorldCashbox · Офис",
@@ -20,7 +15,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru" className={onest.variable} suppressHydrationWarning>
+    <html lang="ru" style={{ "--font-onest": "Onest" } as React.CSSProperties} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
