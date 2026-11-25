@@ -8,8 +8,23 @@ import httpx
 from app.desk.config import get_settings
 
 
+_XAI_EFFORTS = {"low", "medium", "high", "xhigh"}
+
+
 def _is_xai(base_url: str) -> bool:
     return "x.ai" in (base_url or "").lower()
+
+
+def _reasoning_effort_for(base_url: str, effort: str | None) -> str | None:
+    """grok-4.5+ rejects effort \"none\" with HTTP 400 and defaults to high when the field is omitted."""
+    if not effort:
+        return None
+    value = effort.strip().lower()
+    if not _is_xai(base_url):
+        return value
+    if value in _XAI_EFFORTS:
+        return value
+    return "low"
 
 
 def _to_responses_tools(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
@@ -169,7 +184,10 @@ class LLMProvider:
         self.settings = get_settings()
         o = overrides or {}
         self.base_url = (o.get("base_url") or self.settings.llm_base_url).rstrip("/")
-        self.api_key = (o.get("api_key") or self.settings.effective_llm_api_key or "").strip()
+        org_key = (o.get("api_key") or "").strip()
+        if org_key in ("", "***"):
+            org_key = ""
+        self.api_key = (org_key or self.settings.effective_llm_api_key or "").strip()
         self.model = o.get("model") or self.settings.llm_model
         self.embedding_model = o.get("embedding_model") or self.settings.llm_embedding_model
         style = (o.get("api_style") or "").strip().lower()
@@ -197,6 +215,7 @@ class LLMProvider:
         if not self.enabled:
             return self._offline_reply(messages)
 
+        effort = _reasoning_effort_for(self.base_url, reasoning_effort)
         if self.api_style == "responses":
             return await self._chat_responses(
                 messages,
@@ -205,7 +224,7 @@ class LLMProvider:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 previous_response_id=previous_response_id,
-                reasoning_effort=reasoning_effort,
+                reasoning_effort=effort,
                 request_timeout=request_timeout,
             )
         return await self._chat_completions(
@@ -268,9 +287,11 @@ class LLMProvider:
                 resp = await _post(client, payload)
             except httpx.TimeoutException:
                 tried_alt = True
+                if payload.get("reasoning", {}).get("effort") not in (None, "low"):
+                    payload["reasoning"] = {"effort": "low"}
                 resp = await _post(client, payload)
-            if resp.status_code >= 400 and "reasoning" in payload and not tried_alt:
-                payload = {k: v for k, v in payload.items() if k != "reasoning"}
+            if resp.status_code >= 400 and payload.get("reasoning", {}).get("effort") not in (None, "low") and not tried_alt:
+                payload["reasoning"] = {"effort": "low"}
                 resp = await _post(client, payload)
             if resp.status_code >= 400:
                 # fallback to legacy chat completions if responses rejects

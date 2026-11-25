@@ -205,8 +205,8 @@ async def ask_thread(
             [{"role": "system", "content": system}, *history],
             temperature=0.2,
             max_tokens=1400,
-            reasoning_effort="none",
-            request_timeout=70.0,
+            reasoning_effort="low",
+            request_timeout=50.0,
         )
         reply = str(result.get("content") or "").strip()
     except Exception:
