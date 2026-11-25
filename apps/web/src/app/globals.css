@@ -9503,6 +9503,16 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
 
 /* Компактная панель поиска/фильтров (все виды) */
 .board-toolbar { gap: 0.3rem 0.4rem; }
+.board-toolbar .task-quick-filter {
+  display: inline-flex; align-items: center; gap: .4rem;
+  min-height: 1.9rem; padding: .15rem .6rem;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--page); color: var(--ink); font: inherit; font-size: .875rem; cursor: pointer;
+}
+.board-toolbar .task-quick-filter:hover { background: var(--nav-hover); }
+.board-toolbar .task-quick-filter[aria-pressed="true"], .board-toolbar .task-quick-filter[data-active="true"] { border-color: var(--border-strong); background: var(--nav-hover); }
+.board-toolbar .task-quick-filter:focus-visible { outline: 2px solid var(--brand-600); outline-offset: 2px; }
+.board-toolbar .task-quick-filter:disabled { opacity: .5; cursor: default; }
 .board-toolbar .input.board-toolbar__search { min-height: 0; height: 1.9rem; padding: 0.15rem 0.6rem; font-size: 0.85rem; }
 .board-toolbar__cluster .btn, .board-toolbar__cluster .btn-ghost,
 .board-toolbar__actions .btn, .board-toolbar__actions .btn-ghost { min-height: 1.9rem; padding: 0.15rem 0.6rem; }

@@ -110,7 +110,7 @@
 .navigation .manageProjects { margin-inline-start: auto; }
 .issueSummary button { display: inline-flex; align-items: baseline; gap: .4rem; }
 .issueSummary strong { order: 1; font-size: inherit; font-variant-numeric: proportional-nums; }
-.issueSummary button[data-urgent="true"] { color: var(--danger); }
+.issueSummary button[data-urgent="true"] strong { color: var(--danger); }
 
 .listName {
   display: flex;

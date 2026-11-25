@@ -34,7 +34,7 @@ export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, cle
     taskScope !== "all",
     filters.dueFrom || filters.dueTo,
     filters.projectId,
-    filters.assigneeId,
+    filters.assigneeId !== myBoardUserId && filters.assigneeId,
     filters.priority,
     filters.tagIds.length,
   ].filter(Boolean).length + Object.keys(filters.customFieldFilters).length;
@@ -89,13 +89,16 @@ export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, cle
         aria-label="Поиск по задачам"
       />
 
-      <button type="button" className={myBoardUserId && filters.assigneeId === myBoardUserId ? "btn btn-primary" : "btn-ghost"} aria-pressed={!!myBoardUserId && filters.assigneeId === myBoardUserId} disabled={!myBoardUserId} onClick={() => setFilters({ assigneeId: filters.assigneeId === myBoardUserId ? null : myBoardUserId })}>Мои</button>
-      <button type="button" className={filters.dueFrom === toIsoDate(new Date()) && filters.dueTo === filters.dueFrom ? "btn btn-primary" : "btn-ghost"} aria-pressed={filters.dueFrom === toIsoDate(new Date()) && filters.dueTo === filters.dueFrom} onClick={() => { const today = toIsoDate(new Date()); const active = filters.dueFrom === today && filters.dueTo === today; setFilters({ dueFrom: active ? "" : today, dueTo: active ? "" : today, issue: null }); }}>Сегодня</button>
+      <button type="button" className="task-quick-filter" aria-pressed={!!myBoardUserId && filters.assigneeId === myBoardUserId} disabled={!myBoardUserId} onClick={() => setFilters({ assigneeId: filters.assigneeId === myBoardUserId ? null : myBoardUserId })}>Мои</button>
+      <button type="button" className="task-quick-filter" aria-pressed={filters.dueFrom === toIsoDate(new Date()) && filters.dueTo === filters.dueFrom} onClick={() => { const today = toIsoDate(new Date()); const active = filters.dueFrom === today && filters.dueTo === today; setFilters({ dueFrom: active ? "" : today, dueTo: active ? "" : today, issue: null }); }}>Сегодня</button>
+
+      <IssueSummary view={view} />
 
       <div className="board-toolbar__cluster" ref={filtersRef}>
         <button
           type="button"
-          className={extraFilterCount ? "btn btn-primary" : "btn-ghost"}
+          className="task-quick-filter"
+          data-active={extraFilterCount > 0 || filtersOpen}
           aria-expanded={filtersOpen}
           aria-controls="board-filters-panel"
           onClick={() => setFiltersOpen((v) => !v)}
@@ -270,7 +273,6 @@ export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, cle
         ) : null}
       </div>
 
-      <IssueSummary view={view} />
       {showLayouts && <TasksViewTabs />}
 
       <div className="board-toolbar__actions" role="group" aria-label="Создать">
