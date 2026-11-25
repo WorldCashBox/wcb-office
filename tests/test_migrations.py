@@ -424,6 +424,28 @@ class MigrationFoundationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class MigrationCliSafetyUnitTests(unittest.TestCase):
+    def test_desk_schema_diffs_are_ignored_for_all_operations(self) -> None:
+        from sqlalchemy import Column, Index, MetaData, String, Table
+        from scripts.migrations import _without_desk_tables
+
+        metadata = MetaData()
+        desk = Table("desk_threads", metadata, Column("org_id", String))
+        office = Table("users", metadata, Column("email", String))
+        desk_index = Index("ix_desk_threads_org_id", desk.c.org_id)
+        office_index = Index("ix_users_email", office.c.email)
+
+        diffs = [
+            ("remove_table", desk),
+            ("remove_index", desk_index),
+            ("add_index", desk_index),
+            ("remove_index", office_index),
+        ]
+
+        self.assertEqual(
+            _without_desk_tables(diffs),
+            [("remove_index", office_index)],
+        )
+
     def test_describe_omits_credentials(self) -> None:
         from scripts.migrations import describe_database_url_safe
 

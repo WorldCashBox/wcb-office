@@ -67,3 +67,13 @@ DSN берётся из `DATABASE_URL` / `.env`. CLI печатает тольк
 ## CI
 
 `.github/workflows/test.yml` поднимает disposable Postgres на loopback `:5435` / `wcb_office_test` и гоняет `tests/test_migrations.py`. Remote/prod DSN в тестах отклоняются guard’ом.
+
+## Schema comparison and Desk tables
+
+The Office models and Desk models use separate SQLAlchemy metadata objects. Migration
+revision `0016_desk` creates the `desk_*` tables, while `scripts/migrations.py`
+compares only the Office metadata. The schema check therefore ignores every Alembic
+diff operation that belongs to a `desk_*` table (including indexes and constraints).
+This is intentional: Desk schema changes must be delivered by Desk migrations, not
+reported as drift by the Office checker. The regression coverage is in
+`MigrationCliSafetyUnitTests.test_desk_schema_diffs_are_ignored_for_all_operations`.

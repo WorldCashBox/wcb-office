@@ -168,14 +168,25 @@ def _without_desk_tables(diffs: list) -> list:
 
     compare_metadata only knows Office models, so those tables look like extras.
     """
-    kept = []
-    for item in diffs:
-        if _diff_kind(item) == "remove_table" and isinstance(item, (list, tuple)) and len(item) > 1:
-            name = getattr(item[1], "name", "")
-            if isinstance(name, str) and name.startswith("desk_"):
-                continue
-        kept.append(item)
-    return kept
+    def _mentions_desk_table(value) -> bool:
+        """Recognize Alembic diff payloads for a table outside Office metadata."""
+        if isinstance(value, str):
+            return value.startswith("desk_")
+
+        # remove_table carries a Table directly; index/constraint operations carry
+        # the owning table through ``.table``.  Looking at the table avoids
+        # mistaking an unrelated index whose name happens to contain ``desk``.
+        if value.__class__.__name__ == "Table":
+            return str(getattr(value, "name", "")).startswith("desk_")
+        table = getattr(value, "table", None)
+        if table is not None and str(getattr(table, "name", "")).startswith("desk_"):
+            return True
+
+        if isinstance(value, (list, tuple)):
+            return any(_mentions_desk_table(part) for part in value[1:])
+        return False
+
+    return [item for item in diffs if not _mentions_desk_table(item)]
 
 
 def _format_diff(diffs: list) -> str:
