@@ -139,6 +139,8 @@ export type Filters = {
   projectId: string | null;
   priority: Priority | null;
   issue: TaskIssue | null;
+  dueFrom: string;
+  dueTo: string;
   tagIds: string[];
   customFieldFilters: Record<string, CustomFieldFilter>;
 };

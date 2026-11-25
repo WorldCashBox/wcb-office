@@ -7761,8 +7761,13 @@ html[data-theme="dark"] .audit-pill--reveal {
   }
 
   .board-toolbar__cluster .board-filters {
-    left: auto;
-    right: 0;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: auto;
+    width: calc(100vw - 2rem);
+    max-height: calc(100vh - 8rem);
+    overflow: auto;
   }
 
   .board-toolbar__search {

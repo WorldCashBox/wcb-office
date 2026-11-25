@@ -257,6 +257,8 @@ const EMPTY_FILTERS: Filters = {
   projectId: null,
   priority: null,
   issue: null,
+  dueFrom: "",
+  dueTo: "",
   tagIds: [],
   customFieldFilters: {},
 };
@@ -453,6 +455,8 @@ export function BoardProvider({
       }
       if (filters.assigneeId && !card.assignees.some((a) => a.id === filters.assigneeId))
         return false;
+      const filterDate = card.kind === "meeting" ? meetingLocalDate(card) : card.dueDate;
+      if ((filters.dueFrom || filters.dueTo) && (!filterDate || (filters.dueFrom && filterDate < filters.dueFrom) || (filters.dueTo && filterDate > filters.dueTo))) return false;
       if (filters.projectId === "__none__") {
         if (!cardHasNoProjects(card)) return false;
       } else if (filters.projectId && !cardMatchesProjectFilter(card, filters.projectId)) return false;
@@ -504,6 +508,7 @@ export function BoardProvider({
     () =>
       !!(
         taskScope !== "all" ||
+        filters.dueFrom || filters.dueTo ||
         filters.search.trim() ||
         filters.assigneeId ||
         filters.projectId ||
