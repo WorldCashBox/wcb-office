@@ -20,14 +20,32 @@
   box-sizing: border-box;
 }
 
-.desk-app{
+.main:has(.desk-app){
+  width: 100%;
+  max-width: none;
   margin: 0;
   padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.desk-app{
+  margin: 0;
+  padding: 1.25rem 1.5rem 2rem;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: calc(100dvh - 3.5rem);
   background: transparent;
   color: var(--ink);
   font-family: inherit;
   font-size: inherit;
   line-height: inherit;
+}
+
+.desk-app:has(#desk-crm-root){
+  padding: 0;
 }
 
 .desk-app a{
@@ -345,11 +363,18 @@
 }
 
 .desk-app .field input, .desk-app .field textarea, .desk-app .field select, .desk-app input:not([type="checkbox"]), .desk-app textarea, .desk-app select{
-  background: var(--surface);
+  background-color: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
   padding: 0.55rem 0.7rem;
+}
+
+.desk-app select{
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 0.95rem;
+  padding-right: 2.2rem;
 }
 
 .desk-app .field input:focus, .desk-app .field textarea:focus, .desk-app .field select:focus, .desk-app input:focus, .desk-app textarea:focus, .desk-app select:focus{
@@ -719,7 +744,7 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 0.85rem;
-  background: #fafbfc;
+  background: var(--surface-muted);
 }
 
 .desk-app .org-branch::before{
