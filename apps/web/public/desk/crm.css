@@ -9,7 +9,7 @@
 #desk-crm-root *{box-sizing:border-box}
 #desk-crm-root{margin:0;flex:1;width:100%;min-height:calc(100dvh - 3.5rem);display:flex;flex-direction:column;font-family:inherit;color:var(--ink);background:transparent;font-size:14px}
 #desk-crm-root button{font:inherit;cursor:pointer}
-#desk-crm-root input, #desk-crm-root textarea, #desk-crm-root select{font:inherit;color:inherit}
+#desk-crm-root input, #desk-crm-root textarea, #desk-crm-root select{font:inherit;color:var(--ink);background-color:var(--input-bg)}
 #desk-crm-root .app{display:flex;flex:1;width:100%;min-height:calc(100dvh - 3.5rem);overflow:hidden}
 /* sidebar */
 #desk-crm-root .side{width:220px;flex:none;background:var(--side);color:var(--sideInk);display:flex;flex-direction:column;padding:14px 10px;border-right:1px solid var(--line)}
@@ -90,7 +90,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .m.ai{background:var(--accentSoft);align-self:flex-end;border-bottom-right-radius:4px}
 #desk-crm-root a.doc{display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);text-decoration:none;font-weight:600;font-size:12.5px}
 #desk-crm-root a.doc:before{content:"";width:18px;height:22px;border:1px solid #c9cdd6;border-radius:2px;background:linear-gradient(#fff,#f3f4f6);flex:none}
-#desk-crm-root .m.manager{background:#dff0ff;align-self:flex-end;border-bottom-right-radius:4px}
+#desk-crm-root .m.manager{background:color-mix(in srgb, var(--brand-600) 18%, var(--surface));color:var(--ink);align-self:flex-end;border-bottom-right-radius:4px}
 #desk-crm-root .m.system{align-self:center;background:transparent;color:var(--muted);font-size:11.5px;text-align:center;max-width:95%;padding:2px}
 #desk-crm-root .m.callm{align-self:stretch;max-width:100%;background:var(--panel)6ec;border:1px solid #f6d6b3}
 #desk-crm-root .m.callm summary{cursor:pointer;color:var(--call);font-size:12px;margin-top:4px}
@@ -119,7 +119,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .log b{color:var(--ink);font-weight:500}
 #desk-crm-root table{border-collapse:collapse;width:100%}
 #desk-crm-root th, #desk-crm-root td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}
-#desk-crm-root th{font-size:11.5px;color:var(--muted);font-weight:500;background:#fafbfc}
+#desk-crm-root th{font-size:11.5px;color:var(--ink);font-weight:500;background:var(--surface-muted)}
 #desk-crm-root td.num, #desk-crm-root th.num{text-align:right;white-space:nowrap}
 #desk-crm-root .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
 #desk-crm-root .panel h2{font-size:15px;margin:0 0 10px}
@@ -132,7 +132,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .ifilter button{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:3px 10px;font-size:12px}
 #desk-crm-root .ifilter button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 #desk-crm-root .iitem{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid var(--soft);cursor:pointer}
-#desk-crm-root .iitem:hover, #desk-crm-root .iitem.on{background:#f5f5ff}
+#desk-crm-root .iitem:hover, #desk-crm-root .iitem.on{background:var(--nav-hover)}
 #desk-crm-root .iitem .b{flex:1;min-width:0}
 #desk-crm-root .iitem .t{display:flex;gap:6px;font-weight:600;font-size:13px}
 #desk-crm-root .iitem .t span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -180,7 +180,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .toast.on{opacity:1}
 #desk-crm-root .est td input{width:100%;border:1px solid transparent;padding:3px;border-radius:4px;font-size:12.5px}
 #desk-crm-root .est td input:hover, #desk-crm-root .est td input:focus{border-color:var(--line)}
-#desk-crm-root .tz{white-space:pre-wrap;font-size:12.5px;line-height:1.5;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:260px;overflow:auto}
+#desk-crm-root .tz{white-space:pre-wrap;font-size:12.5px;line-height:1.5;background:var(--input-bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:260px;overflow:auto}
 @media (max-width:900px){
   #desk-crm-root .side{width:62px}#desk-crm-root .side .lbl, #desk-crm-root .side .foot, #desk-crm-root .side .nav-split, #desk-crm-root .brand span{display:none}#desk-crm-root .nav .cnt{display:none}
   #desk-crm-root .ws{grid-template-columns:1fr;overflow:auto}#desk-crm-root .chat{min-height:60vh}

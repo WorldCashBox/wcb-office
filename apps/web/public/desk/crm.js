@@ -821,7 +821,7 @@ function mountWorkspace(id, container){
   const docs = l.docs ? `<div class="box"><h3>Подбор решения и смета <span class="tag">черновик</span><span class="act">${LOCALDATA.catalog.length?`<button class="btn sm" data-cat-pick="${l.id}">Из каталога</button> `:''}<button class="btn sm" id="sendKP">Отправить КП</button></span></h3>
       <div class="tz">${esc(l.docs.tz)}</div>
       <table class="est" style="margin-top:8px"><tr><th>Позиция</th><th>Ед.</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма</th></tr>
-      ${l.docs.items.map((it,i)=>`<tr><td><input data-est="${i}" data-k="name" value="${esc(it.name)}"></td><td>${esc(it.unit)}${it.fromCatalog?' <span class="tag ok" title="Цена из каталога Saby">кат.</span>':''}</td><td class="num"><input data-est="${i}" data-k="qty" value="${it.qty}" style="text-align:right;width:56px"></td><td class="num"><input data-est="${i}" data-k="price" value="${it.price||''}" placeholder="из прайса" style="text-align:right;width:90px;${it.price?'':'background:#fff7e6'}"></td><td class="num">${it.price?money(it.qty*it.price):'—'}</td></tr>`).join('')}
+      ${l.docs.items.map((it,i)=>`<tr><td><input data-est="${i}" data-k="name" value="${esc(it.name)}"></td><td>${esc(it.unit)}${it.fromCatalog?' <span class="tag ok" title="Цена из каталога Saby">кат.</span>':''}</td><td class="num"><input data-est="${i}" data-k="qty" value="${it.qty}" style="text-align:right;width:56px"></td><td class="num"><input data-est="${i}" data-k="price" value="${it.price||''}" placeholder="из прайса" style="text-align:right;width:90px"></td><td class="num">${it.price?money(it.qty*it.price):'—'}</td></tr>`).join('')}
       <tr><td colspan="4"><b>Итого</b>${priced?` <span class="small muted">(${priced} поз. без цены)</span>`:''}</td><td class="num"><b>${money(estTotal(l.docs))}</b></td></tr></table>
       ${l.docs.note?`<div class="small muted" style="margin-top:6px">${esc(l.docs.note)}</div>`:''}</div>` : '';
   const svc = (l.ofdUntil||l.fnUntil||l.licUntil) ? `<div class="box"><h3>Сервис и продления</h3><div class="small" style="line-height:1.7">${l.licUntil?`Лицензии СБИС до <b>${fmtDY(l.licUntil)}</b> (через ${Math.round((l.licUntil-now())/DAY)} дн.)<br>`:''}${l.ofdUntil?`Ключ ОФД до <b>${fmtDY(l.ofdUntil)}</b> (через ${Math.round((l.ofdUntil-now())/DAY)} дн.)<br>`:''}${l.fnUntil?`ФН до <b>${fmtDY(l.fnUntil)}</b> (через ${Math.round((l.fnUntil-now())/DAY)} дн.)`:''}<div class="muted">Напоминание клиенту за 30 дней и задача на счёт.</div></div></div>` : '';
@@ -1004,7 +1004,7 @@ function viewDashboard(){
 /* ---------- integrations ---------- */
 function viewIntegrations(){
   const card=(t,b)=>`<div class="panel" style="margin:0"><h2>${t}</h2><div class="small" style="line-height:1.6">${b}</div></div>`;
-  const code=s=>`<code style="white-space:pre-wrap;display:block;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px">${s}</code>`;
+  const code=s=>`<code style="white-space:pre-wrap;display:block;background:var(--input-bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px">${s}</code>`;
   return `<div class="banner">Прототип работает целиком: воронка, ИИ-агент, автоматизации, хранение данных. Каналы и АТС здесь <b>симулируются</b>, потому что веб-страница не принимает вебхуки. Для боевого запуска нужен шлюз — схема ниже.</div>
   <div class="panel"><h2>Архитектура для WorldCashbox</h2>
   <div class="arch">
