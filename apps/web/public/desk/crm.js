@@ -101,6 +101,19 @@ const NAV = [
   {id:'integrations', n:'Интеграции', i:''},
   {id:'settings', n:'Настройки', i:''},
 ];
+const DESK_LINKS = [
+  {href:'/desk/workspace', n:'Кабинет'},
+  {href:'/desk/staff', n:'Сотрудники'},
+  {href:'/desk/tasks', n:'Задачи на ПК'},
+  {href:'/desk/inbox', n:'Входящие'},
+  {href:'/desk/pipelines', n:'Воронки'},
+  {href:'/desk/channels', n:'Каналы'},
+  {href:'/desk/knowledge', n:'База знаний'},
+  {href:'/desk/followups', n:'Дожим'},
+  {href:'/desk/settings', n:'Организация'},
+  {href:'/desk/onboarding', n:'Онбординг'},
+  {href:'/desk/widget-demo', n:'Виджет'},
+];
 
 /* ============================ UTILS ============================ */
 function crmRoot(){ return document.getElementById("desk-crm-root"); }
@@ -707,11 +720,11 @@ function renderSide(){
     if(n.id==='pipeline'&&hand) cnt=`<span class="cnt hot" title="Ждут человека: эскалации и тикеты">${hand}</span>`;
     if(n.id==='renewals'&&ren) cnt=`<span class="cnt">${ren}</span>`;
     return `<a href="#${n.id}" class="${S.view===n.id?'on':''}"><span class="lbl">${n.n}</span>${cnt}</a>`;
-  }).join('');
+  }).join('') + `<div class="nav-split">Стол</div>` + DESK_LINKS.map(n=>`<a href="${n.href}"><span class="lbl">${n.n}</span></a>`).join('');
   renderBnav(unread, tasksDue);
   const ai = S.platform ? ['#22c55e','Ответы подключены'] : LOCAL ? ['#9ca3af','Ответы по правилам'] : S.aiState==='on'||S.sample ? ['#22c55e','Ответы подключены'] : S.aiState==='pending' ? ['#eab308','Подключение…'] : ['#ef4444','Ответы по правилам'];
   const db = S.platform ? ['#22c55e','База платформы'] : LOCAL ? (S.db?['#22c55e','Только этот компьютер']:['#ef4444','Хранилище недоступно']) : S.db ? (S.readOnly?['#eab308','Только чтение']:['#22c55e','Данные сохраняются']) : ['#eab308','Без сохранения'];
-  $('#sideFoot').innerHTML = `<div><span class="dot" style="background:${ai[0]}"></span>${ai[1]}</div><div><span class="dot" style="background:${db[0]}"></span>${db[1]}</div><div><span class="dot" style="background:${S.settings.autopilot?'#22c55e':'#9ca3af'}"></span>Автоответ ${S.settings.autopilot?'включён':'выключен'}</div>${S.platform?'<div><a href="/" target="_top" style="color:inherit">← Стол сотрудника</a></div>':''}`;
+  $('#sideFoot').innerHTML = `<div><span class="dot" style="background:${ai[0]}"></span>${ai[1]}</div><div><span class="dot" style="background:${db[0]}"></span>${db[1]}</div><div><span class="dot" style="background:${S.settings.autopilot?'#22c55e':'#9ca3af'}"></span>Автоответ ${S.settings.autopilot?'включён':'выключен'}</div>${S.platform?'<div><a href="/desk/staff" style="color:inherit">Сотрудники и агенты</a></div>':''}`;
 }
 function renderBnav(unread, tasksDue){
   const el=byId('bnav'); if(!el) return;
@@ -1049,7 +1062,7 @@ function viewIntegrations(){
 function viewSettings(){
   const st=S.settings;
   const ta=(k,l,rows,hint)=>`<div class="fld full" style="margin-bottom:10px"><label>${l}</label><textarea data-s="${k}" rows="${rows}">${esc(st[k])}</textarea>${hint?`<div class="small muted">${hint}</div>`:''}</div>`;
-  return `<div class="panel"><h2>Настройки ИИ-агента</h2><div class="small muted" style="margin-bottom:12px">Из этих данных собирается промпт агента. Изменения сразу применяются ко всем новым ответам.</div>
+  return `<div class="panel"><h2>Настройки ИИ-агента</h2><div class="small muted" style="margin-bottom:12px">Из этих данных собирается промпт агента в переписке. Карточки ИИ-сотрудников — в разделе <a href="/desk/staff">«Сотрудники»</a>, диалог с помощником — в <a href="/desk/workspace">«Кабинете»</a>. Изменения сразу применяются ко всем новым ответам.</div>
   <div class="grid2"><div class="fld"><label>Компания</label><input data-s="companyName" value="${esc(st.companyName)}"></div><div class="fld"><label>Порог бюджета для эскалации руководителю, ₽</label><input data-s="handoffBudget" value="${esc(st.handoffBudget)}"></div></div><br>
   ${ta('profile','О компании',4)}
   ${ta('services','Товары, услуги и известные цены (по строке)',10,'ИИ называет клиенту только цены из этого списка. Позиции без цены в смете менеджер заполняет из актуального прайса.')}

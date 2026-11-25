@@ -18,6 +18,7 @@
 #desk-crm-root .nav a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;color:var(--sideInk);text-decoration:none;margin-bottom:2px}
 #desk-crm-root .nav a:hover{background:var(--side2)}
 #desk-crm-root .nav a.on{background:var(--nav-hover);color:var(--ink)}
+#desk-crm-root .nav-split{margin:14px 10px 6px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink)}
 #desk-crm-root .nav .cnt{margin-left:auto;background:#3a3f55;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;line-height:18px}
 #desk-crm-root .nav .cnt.hot{background:var(--bad)}
 #desk-crm-root .side .foot{margin-top:auto;font-size:12px;padding:10px;border-top:1px solid #262b3a;line-height:1.5}
@@ -35,8 +36,16 @@
 #desk-crm-root .btn.ghost{border-color:transparent;background:transparent}
 #desk-crm-root .btn:disabled{opacity:.5;cursor:default}
 #desk-crm-root .content{flex:1;overflow:auto;padding:18px 20px}
-#desk-crm-root .banner{background:var(--panel)7e6;border:1px solid #f5d79e;color:#7a4b00;border-radius:var(--r);padding:9px 12px;margin-bottom:14px;font-size:13px}
-#desk-crm-root .banner.info{background:var(--accentSoft);border-color:#d6d3ff;color:#2f2a8a}
+#desk-crm-root .banner{background:color-mix(in srgb, var(--brand-600) 16%, var(--surface));border:1px solid color-mix(in srgb, var(--brand-600) 35%, var(--border));color:var(--ink);border-radius:var(--r);padding:9px 12px;margin-bottom:14px;font-size:13px}
+#desk-crm-root .banner.info{background:color-mix(in srgb, var(--brand-600) 16%, var(--surface));border-color:color-mix(in srgb, var(--brand-600) 35%, var(--border));color:var(--ink)}
+#desk-crm-root .banner a{color:inherit;text-decoration:underline}
+html[data-theme="dark"] #desk-crm-root .banner,
+html[data-theme="dark"] #desk-crm-root .banner.info,
+html[data-theme="dark"] #desk-crm-root .small.muted,
+html[data-theme="dark"] #desk-crm-root .fbar input,
+html[data-theme="dark"] #desk-crm-root .fbar select,
+html[data-theme="dark"] #desk-crm-root input::placeholder,
+html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:1}
 /* channel badges */
 #desk-crm-root .ch{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;color:#fff;font-size:10px;font-weight:700;flex:none}
 #desk-crm-root .ch.wa{background:var(--wa)}#desk-crm-root .ch.tg{background:var(--tg)}#desk-crm-root .ch.max{background:var(--max)}#desk-crm-root .ch.call{background:var(--call)}#desk-crm-root .ch.site{background:var(--site);font-size:8px}#desk-crm-root .ch.base{background:#475569;font-size:9px}
@@ -173,7 +182,7 @@
 #desk-crm-root .est td input:hover, #desk-crm-root .est td input:focus{border-color:var(--line)}
 #desk-crm-root .tz{white-space:pre-wrap;font-size:12.5px;line-height:1.5;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:260px;overflow:auto}
 @media (max-width:900px){
-  #desk-crm-root .side{width:62px}#desk-crm-root .side .lbl, #desk-crm-root .side .foot, #desk-crm-root .brand span{display:none}#desk-crm-root .nav .cnt{display:none}
+  #desk-crm-root .side{width:62px}#desk-crm-root .side .lbl, #desk-crm-root .side .foot, #desk-crm-root .side .nav-split, #desk-crm-root .brand span{display:none}#desk-crm-root .nav .cnt{display:none}
   #desk-crm-root .ws{grid-template-columns:1fr;overflow:auto}#desk-crm-root .chat{min-height:60vh}
   #desk-crm-root .inbox{grid-template-columns:1fr}#desk-crm-root .ilist{max-height:35vh}
   #desk-crm-root .arch{grid-template-columns:1fr}#desk-crm-root .arrow{transform:rotate(90deg)}

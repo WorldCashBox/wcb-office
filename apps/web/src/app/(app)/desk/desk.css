@@ -33,7 +33,7 @@
 
 .desk-app{
   margin: 0;
-  padding: 1.25rem 1.5rem 2rem;
+  padding: 0;
   width: 100%;
   flex: 1 1 auto;
   min-height: calc(100dvh - 3.5rem);
@@ -42,9 +42,62 @@
   font-family: inherit;
   font-size: inherit;
   line-height: inherit;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
 }
 
-.desk-app:has(#desk-crm-root){
+.desk-nav{
+  width: 220px;
+  flex: none;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 3.5rem);
+  overflow: auto;
+}
+
+.desk-nav-brand{
+  font-weight: 700;
+  padding: 6px 10px 12px;
+  color: var(--ink);
+}
+
+.desk-nav nav{
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.desk-nav a{
+  display: block;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.desk-nav a.on,
+.desk-nav a:hover{
+  background: var(--nav-hover);
+}
+
+.desk-main{
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: calc(100dvh - 3.5rem);
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 1.5rem 2rem;
+}
+
+.desk-app:has(#desk-crm-root) .desk-nav{
+  display: none;
+}
+
+.desk-app:has(#desk-crm-root) .desk-main{
   padding: 0;
 }
 
@@ -765,6 +818,19 @@
 }
 
 @media (max-width: 900px) {
+  .desk-app{
+    flex-direction: column;
+  }
+  .desk-nav{
+    width: 100%;
+    min-height: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .desk-nav nav{
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
   .desk-app .app-shell{
     grid-template-columns: 1fr;
   }
