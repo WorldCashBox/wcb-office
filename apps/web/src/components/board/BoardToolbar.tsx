@@ -7,6 +7,7 @@ import { TaskPresets } from "./TaskPresets";
 import { IssueSummary } from "./IssueSummary";
 import { Select } from "@/components/Select";
 import { PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority, type TasksView } from "@/lib/tasks/types";
+import { toIsoDate } from "@/lib/tasks/utils";
 
 export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, clearColumnFilters }: {
   view: TasksView;
@@ -23,6 +24,7 @@ export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, cle
     hasActiveFilters,
     taskScope,
     openCreate,
+    myBoardUserId,
   } = useBoard();
 
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -30,6 +32,7 @@ export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, cle
 
   const extraFilterCount = [
     taskScope !== "all",
+    filters.dueFrom || filters.dueTo,
     filters.projectId,
     filters.assigneeId,
     filters.priority,
@@ -86,6 +89,9 @@ export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, cle
         aria-label="Поиск по задачам"
       />
 
+      <button type="button" className={myBoardUserId && filters.assigneeId === myBoardUserId ? "btn btn-primary" : "btn-ghost"} aria-pressed={!!myBoardUserId && filters.assigneeId === myBoardUserId} disabled={!myBoardUserId} onClick={() => setFilters({ assigneeId: filters.assigneeId === myBoardUserId ? null : myBoardUserId })}>Мои</button>
+      <button type="button" className={filters.dueFrom === toIsoDate(new Date()) && filters.dueTo === filters.dueFrom ? "btn btn-primary" : "btn-ghost"} aria-pressed={filters.dueFrom === toIsoDate(new Date()) && filters.dueTo === filters.dueFrom} onClick={() => { const today = toIsoDate(new Date()); const active = filters.dueFrom === today && filters.dueTo === today; setFilters({ dueFrom: active ? "" : today, dueTo: active ? "" : today, issue: null }); }}>Сегодня</button>
+
       <div className="board-toolbar__cluster" ref={filtersRef}>
         <button
           type="button"
@@ -105,6 +111,10 @@ export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, cle
             aria-label="Фильтры задач"
           >
             <TaskPresets view={view} />
+            <div className="board-filters__field"><span>Срок задачи</span><div className="board-filters__range">
+              <input className="input" type="date" aria-label="Срок с" value={filters.dueFrom} max={filters.dueTo || undefined} onChange={event => setFilters({ dueFrom: event.target.value, issue: null })} />
+              <input className="input" type="date" aria-label="Срок по" value={filters.dueTo} min={filters.dueFrom || undefined} onChange={event => setFilters({ dueTo: event.target.value, issue: null })} />
+            </div></div>
             <div className="board-filters__field">
               <span>Кто отвечает</span>
               <Select
