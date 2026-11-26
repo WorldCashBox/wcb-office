@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, FormEvent, KeyboardEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Shell, MESSAGES_CHANGED_EVENT } from "@/components/Shell";
@@ -9,6 +9,7 @@ import { IconBoard, IconPeople } from "@/components/NavIcons";
 import { api, User } from "@/lib/api";
 import {
   chipName,
+  chatTimestamp,
   ChatContact,
   ChatMessage,
   ChatRoom,
@@ -28,6 +29,10 @@ import {
 const CONTACTS_POLL_MS = 5_000;
 const THREAD_POLL_MS = 3_000;
 const ROOM_PAGE_SIZE = 50;
+const MAX_SCREENSHOT_BYTES = 15 * 1024 * 1024;
+const SCREENSHOT_EXTENSIONS = new Map([
+  ["image/png", "png"], ["image/jpeg", "jpg"], ["image/webp", "webp"],
+]);
 const CHAT_TABS = [
   { id: "direct", label: "Личные" },
   { id: "department", label: "Отделы" },
@@ -39,10 +44,23 @@ function notifyChanged() {
   window.dispatchEvent(new Event(MESSAGES_CHANGED_EVENT));
 }
 
-function MessageBubble({ m, showAuthor }: { m: ChatMessage; showAuthor: boolean }) {
+function filePayload(file: File, kind: "file" | "voice" | "screenshot", body = "") {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("kind", kind);
+  if (body) form.append("body", body);
+  return form;
+}
+
+function MessageBubble({ m, showAuthor, peerReadAt }: {
+  m: ChatMessage; showAuthor: boolean; peerReadAt: number;
+}) {
+  const showReceipt = !showAuthor && m.mine && m.kind !== "task_event";
+  const read = showReceipt && chatTimestamp(m.created_at) <= peerReadAt;
+  const status = read ? "Прочитано" : "Отправлено";
   const cls = `chat-msg${m.mine ? " chat-msg--mine" : ""}${m.kind === "task_event" ? " chat-msg--task" : ""}`;
   return (
-    <div className={cls}>
+    <div className={cls} data-incoming-id={m.mine ? undefined : m.id} data-incoming-at={m.mine ? undefined : m.created_at}>
       <div className="chat-msg__bubble">
         {showAuthor && !m.mine && m.author_name && <div className="chat-msg__author">{m.author_name}</div>}
         {m.kind === "task_event" ? <div className="chat-msg__label">Задача</div> : null}
@@ -69,7 +87,14 @@ function MessageBubble({ m, showAuthor }: { m: ChatMessage; showAuthor: boolean 
             Перейти к задаче
           </Link>
         ) : null}
-        <div className="chat-msg__time">{formatWhen(m.created_at)}</div>
+        <div className="chat-msg__time">
+          {formatWhen(m.created_at)}
+          {showReceipt && (
+            <span className={`chat-msg__receipt${read ? " is-read" : ""}`} role="img" aria-label={status} title={status}>
+              {read ? "✓✓" : "✓"}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -99,6 +124,9 @@ function MessagesInbox() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
   const [text, setText] = useState("");
+  const [screenshot, setScreenshot] = useState<File | null>(null);
+  const [screenshotUrl, setScreenshotUrl] = useState("");
+  const [peerReadAt, setPeerReadAt] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [recording, setRecording] = useState(false);
@@ -109,6 +137,8 @@ function MessagesInbox() {
   const roomsLoadVersion = useRef(0);
   const cursor = useRef<ChatMessage | null>(null);
   const pendingReceipt = useRef<string | null>(null);
+  const directReceipt = useRef({ through: 0, inFlight: false });
+  const sendingRef = useRef(false);
   const initialLoading = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -124,8 +154,11 @@ function MessagesInbox() {
     threadVersion.current++;
     cursor.current = null;
     pendingReceipt.current = null;
+    directReceipt.current = { through: 0, inFlight: false };
+    setPeerReadAt(0);
     setMessages([]);
     setText("");
+    setScreenshot(null);
     setHasOlder(false);
     setOlderLoading(false);
     setMembersOpen(false);
@@ -143,31 +176,81 @@ function MessagesInbox() {
     }
   }, [choose, peer, requestedRoom]);
 
+  useEffect(() => {
+    if (!screenshot) {
+      setScreenshotUrl("");
+      return;
+    }
+    const url = URL.createObjectURL(screenshot);
+    setScreenshotUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [screenshot]);
+
   const markRead = useCallback(async (target: string, through: string) => {
     const version = threadVersion.current;
     const path = threadPath(target) + "/read";
     const id = roomId(target);
-    pendingReceipt.current = through;
     try {
       if (id) {
+        pendingReceipt.current = through;
         await api(path, { method: "POST", body: JSON.stringify({ through }) });
-        if (threadVersion.current === version) setRooms((prev) => prev.map((c) => c.id === id ? { ...c, unread: 0 } : c));
+        if (threadVersion.current === version) {
+          setRooms((prev) => prev.map((c) => c.id === id ? { ...c, unread: 0 } : c));
+          if (pendingReceipt.current === through) pendingReceipt.current = null;
+        }
       } else {
         await api(path + "?through=" + encodeURIComponent(through), { method: "POST" });
-        if (threadVersion.current === version) setContacts((prev) => prev.map((c) => c.user_id === target ? { ...c, unread: 0 } : c));
       }
-      if (threadVersion.current === version && pendingReceipt.current === through) pendingReceipt.current = null;
       notifyChanged();
+      return true;
     } catch {
-      /* next poll retries */
+      return false; // The next poll retries.
     }
   }, []);
+
+  const readVisible = useCallback(() => {
+    const target = activeRef.current;
+    const list = listRef.current;
+    const receipt = directReceipt.current;
+    if (!target || roomId(target) || list?.dataset.thread !== target || initialLoading.current ||
+        receipt.inFlight || document.hidden || !document.hasFocus()) return;
+
+    const bounds = list.getBoundingClientRect();
+    const top = Math.max(bounds.top, 0);
+    const bottom = Math.min(bounds.bottom, window.innerHeight);
+    const incoming = list.querySelectorAll<HTMLElement>("[data-incoming-id]");
+    for (let index = incoming.length - 1; index >= 0; index--) {
+      const item = incoming[index];
+      const id = item.dataset.incomingId;
+      const time = chatTimestamp(item.dataset.incomingAt ?? "");
+      if (!id || !Number.isFinite(time)) continue;
+      if (time <= receipt.through) return;
+      const row = item.getBoundingClientRect();
+      const visibleHeight = Math.min(row.bottom, bottom) - Math.max(row.top, top);
+      if (visibleHeight <= 0 || visibleHeight < Math.min(row.height, bottom - top) / 2) continue;
+
+      receipt.inFlight = true;
+      void markRead(target, id).then((success) => {
+        if (success) receipt.through = time;
+        receipt.inFlight = false;
+      });
+      return;
+    }
+  }, [markRead]);
+
+  useEffect(() => {
+    window.addEventListener("focus", readVisible);
+    document.addEventListener("visibilitychange", readVisible);
+    return () => {
+      window.removeEventListener("focus", readVisible);
+      document.removeEventListener("visibilitychange", readVisible);
+    };
+  }, [readVisible]);
 
   const loadContacts = useCallback(async () => {
     try {
       const list = await api<ChatContact[]>(roomsPath + "/contacts");
-      // The open thread is read in real time; don't flash its badge between polls.
-      setContacts(list.map((c) => (c.user_id === activeRef.current ? { ...c, unread: 0 } : c)));
+      setContacts(list);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось загрузить контакты");
     } finally {
@@ -206,6 +289,8 @@ function MessagesInbox() {
   }, [loadContacts, loadRooms]);
 
   const activeRoom = rooms.find((room) => room.id === roomId(activeId));
+  const activeContact = contacts.find((c) => c.user_id === activeId);
+  const activeName = activeRoom?.title ?? activeContact?.name;
   const tabRooms = rooms.filter((room) => room.kind === tab);
   useEffect(() => {
     if (activeRoom && activeRoom.kind !== tab) setTab(activeRoom.kind);
@@ -220,7 +305,7 @@ function MessagesInbox() {
     }
   }, [activeId, activeRoom, tab, contacts, rooms, choose]);
 
-  // Open a thread: full load, then mark as read.
+  // Personal receipts are sent after the loaded messages are visible.
   useEffect(() => {
     if (!activeId) return;
     let cancelled = false;
@@ -236,8 +321,12 @@ function MessagesInbox() {
         setMessages(t.messages);
         const last = t.messages[t.messages.length - 1];
         cursor.current = last ?? null;
-        setHasOlder(Boolean(roomId(activeId)) && t.messages.length === ROOM_PAGE_SIZE);
-        if (last) void markRead(activeId, last.id);
+        if (roomId(activeId)) {
+          setHasOlder(t.messages.length === ROOM_PAGE_SIZE);
+          if (last) void markRead(activeId, last.id);
+        } else {
+          setPeerReadAt(t.peer_last_read_at ? chatTimestamp(t.peer_last_read_at) : 0);
+        }
       })
       .catch((e) => {
         if (!cancelled && threadVersion.current === version) setError(e instanceof Error ? e.message : "Ошибка загрузки");
@@ -278,12 +367,18 @@ function MessagesInbox() {
           const combined = [...prev, ...fresh];
           return id ? combined.sort((a, b) => a.created_at.localeCompare(b.created_at)) : combined;
         });
-        if (latest && t2.messages.some((m) => !m.mine)) void markRead(activeId, latest.id);
-        else if (pendingReceipt.current) void markRead(activeId, pendingReceipt.current);
+        if (id) {
+          if (latest && t2.messages.some((m) => !m.mine)) void markRead(activeId, latest.id);
+          else if (pendingReceipt.current) void markRead(activeId, pendingReceipt.current);
+        } else {
+          setPeerReadAt(t2.peer_last_read_at ? chatTimestamp(t2.peer_last_read_at) : 0);
+          readVisible();
+        }
       } catch (err) {
         if (id && threadVersion.current === version && err instanceof Error && err.message === "Чат недоступен") {
           setMessages([]);
           setText("");
+          setScreenshot(null);
           setMembersOpen(false);
           setRooms((prev) => prev.filter((room) => room.id !== id));
           setError(err.message);
@@ -293,18 +388,24 @@ function MessagesInbox() {
       }
     }, THREAD_POLL_MS);
     return () => window.clearInterval(t);
-  }, [activeId, markRead]);
+  }, [activeId, markRead, readVisible]);
 
   // Keep the view pinned to the newest message unless the user scrolled up.
-  useEffect(() => {
+  const pinAndRead = useCallback(() => {
     const el = listRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [messages, threadLoading]);
+    readVisible();
+  }, [readVisible]);
+
+  useEffect(() => {
+    pinAndRead();
+  }, [messages, threadLoading, activeId, activeName, pinAndRead]);
 
   function onScroll() {
     const el = listRef.current;
     if (!el) return;
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    readVisible();
   }
 
   function appendSent(msg: ChatMessage) {
@@ -334,61 +435,70 @@ function MessagesInbox() {
     }
   }
 
-  async function sendText(e?: FormEvent) {
-    e?.preventDefault();
-    const body = text.trim();
-    if (!body || !activeId || sending || initialLoading.current) return;
+  async function postMessage(target: string | null, body: FormData | string, onSent?: () => void) {
+    if (!target || target !== activeRef.current || initialLoading.current || sendingRef.current) return;
     const version = threadVersion.current;
+    const isFile = body instanceof FormData;
+    sendingRef.current = true;
     setSending(true);
     setError("");
     try {
-      const msg = await api<ChatMessage>(threadPath(activeId), {
+      const msg = await api<ChatMessage>(threadPath(target) + (isFile ? "/files" : ""), {
         method: "POST",
-        body: JSON.stringify({ body }),
+        body,
       });
       if (threadVersion.current === version) {
-        setText((value) => value.trim() === body ? "" : value);
+        onSent?.();
         appendSent(msg);
       }
     } catch (err) {
-      if (threadVersion.current === version) setError(err instanceof Error ? err.message : "Не удалось отправить");
+      if (threadVersion.current === version) {
+        setError(err instanceof Error ? err.message : isFile ? "Не удалось отправить файл" : "Не удалось отправить сообщение");
+      }
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
+  }
+
+  function sendDraft(e?: FormEvent) {
+    e?.preventDefault();
+    const body = text.trim();
+    if (!body && !screenshot) return;
+    const payload = screenshot ? filePayload(screenshot, "screenshot", body) : JSON.stringify({ body });
+    void postMessage(activeId, payload, () => {
+      setText((value) => value.trim() === body ? "" : value);
+      if (screenshot) setScreenshot(null);
+    });
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      void sendText();
+      sendDraft();
     }
   }
 
-  async function sendFile(file: Blob, name: string, kind: "file" | "voice", target = activeRef.current) {
-    if (!target || activeRef.current !== target || initialLoading.current) return;
-    const version = threadVersion.current;
-    setSending(true);
-    setError("");
-    try {
-      const form = new FormData();
-      form.append("file", file, name);
-      form.append("kind", kind);
-      const msg = await api<ChatMessage>(threadPath(target) + "/files", {
-        method: "POST",
-        body: form,
-      });
-      if (threadVersion.current === version) appendSent(msg);
-    } catch (err) {
-      if (threadVersion.current === version) setError(err instanceof Error ? err.message : "Не удалось отправить файл");
-    } finally {
-      setSending(false);
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = Array.from(e.clipboardData.files).find((file) => file.type.startsWith("image/")) ??
+      Array.from(e.clipboardData.items).find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
+    if (!pasted) return;
+    e.preventDefault();
+    if (sendingRef.current || initialLoading.current) return;
+    const extension = SCREENSHOT_EXTENSIONS.get(pasted.type);
+    if (!extension || !pasted.size || pasted.size > MAX_SCREENSHOT_BYTES) {
+      setError("Выберите скриншот в формате PNG, JPEG или WebP размером до 15 МБ");
+      return;
     }
+    setError("");
+    const name = "Скриншот." + extension;
+    setScreenshot(new File([pasted], name, { type: pasted.type }));
   }
 
   function onPickFile(e: ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (f) void sendFile(f, f.name, "file");
+    if (f) void postMessage(activeId, filePayload(f, "file"));
   }
 
   function stopTimer() {
@@ -419,7 +529,8 @@ function MessagesInbox() {
         const type = recorder.mimeType || "audio/webm";
         const blob = new Blob(chunks, { type });
         if (!cancelRecRef.current && threadVersion.current === version && blob.size > 0) {
-          void sendFile(blob, `voice.${type.includes("mp4") ? "m4a" : "webm"}`, "voice", target);
+          const file = new File([blob], type.includes("mp4") ? "voice.m4a" : "voice.webm", { type });
+          void postMessage(target, filePayload(file, "voice"));
         }
       };
       recorder.start();
@@ -455,8 +566,6 @@ function MessagesInbox() {
     [],
   );
 
-  const activeContact = contacts.find((c) => c.user_id === activeId);
-  const activeName = activeRoom?.title ?? activeContact?.name;
   const tabsError = tab === "direct" ? "" : roomsError;
   const requestedDenied = Boolean(roomId(activeId)) && roomsLoaded && !roomsError && !activeRoom;
 
@@ -546,7 +655,7 @@ function MessagesInbox() {
                 <IconPeople aria-hidden /> {memberLabel(activeRoom.member_count)}
               </button>}
             </header>
-            <div className="chat__list" ref={listRef} onScroll={onScroll}>
+            <div className="chat__list" ref={listRef} data-thread={activeId} onScroll={onScroll} onLoadCapture={pinAndRead}>
               {hasOlder && <button type="button" className="btn btn-ghost chat__older" disabled={olderLoading}
                 onClick={() => void loadOlder()}>{olderLoading ? "Загружаем…" : "Предыдущие сообщения"}</button>}
               {threadLoading ? <p className="empty-hint">Загружаем…</p> : null}
@@ -554,7 +663,7 @@ function MessagesInbox() {
                 <p className="empty-hint">Сообщений пока нет. Напишите первым.</p>
               ) : null}
               {messages.map((m) => (
-                <MessageBubble key={m.id} m={m} showAuthor={Boolean(activeRoom)} />
+                <MessageBubble key={m.id} m={m} showAuthor={Boolean(activeRoom)} peerReadAt={peerReadAt} />
               ))}
             </div>
             {error ? (
@@ -576,43 +685,61 @@ function MessagesInbox() {
                 </button>
               </div>
             ) : (
-              <form className="chat__composer" onSubmit={sendText}>
-                <input ref={fileInputRef} type="file" hidden onChange={onPickFile} />
-                <button
-                  type="button"
-                  className="chat__icon-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={sending || threadLoading}
-                  aria-label="Прикрепить файл"
-                  title="Прикрепить файл"
-                >
-                  📎
-                </button>
-                <textarea
-                  className="chat__input"
-                  rows={1}
-                  placeholder="Сообщение…"
-                  value={text}
-                  maxLength={4000}
-                  onChange={(e) => setText(e.target.value)}
-                  onKeyDown={onKeyDown}
-                />
-                {canRecord && !text.trim() ? (
+              <form className="chat__compose-box" onSubmit={sendDraft}>
+                {screenshot && (
+                  <div className="chat__draft">
+                    {screenshotUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={screenshotUrl} alt="Предпросмотр скриншота" />
+                    )}
+                    <span>
+                      <strong>{screenshot.name}</strong>
+                      <small>{formatSize(screenshot.size)}</small>
+                    </span>
+                    <button type="button" className="chat__icon-btn" disabled={sending}
+                      aria-label="Убрать скриншот" title="Убрать скриншот"
+                      onClick={() => { setScreenshot(null); setError(""); }}>×</button>
+                  </div>
+                )}
+                <div className="chat__composer">
+                  <input ref={fileInputRef} type="file" hidden onChange={onPickFile} />
                   <button
                     type="button"
                     className="chat__icon-btn"
-                    onClick={() => void startRecording()}
+                    onClick={() => fileInputRef.current?.click()}
                     disabled={sending || threadLoading}
-                    aria-label="Записать голосовое"
-                    title="Записать голосовое"
+                    aria-label="Прикрепить файл"
+                    title="Прикрепить файл"
                   >
-                    🎤
+                    📎
                   </button>
-                ) : (
-                  <button type="submit" className="btn" disabled={sending || threadLoading || !text.trim()}>
-                    Отправить
-                  </button>
-                )}
+                  <textarea
+                    className="chat__input"
+                    rows={1}
+                    placeholder="Сообщение…"
+                    value={text}
+                    maxLength={4000}
+                    onChange={(e) => setText(e.target.value)}
+                    onKeyDown={onKeyDown}
+                    onPaste={onPaste}
+                  />
+                  {canRecord && !text.trim() && !screenshot ? (
+                    <button
+                      type="button"
+                      className="chat__icon-btn"
+                      onClick={() => void startRecording()}
+                      disabled={sending || threadLoading}
+                      aria-label="Записать голосовое"
+                      title="Записать голосовое"
+                    >
+                      🎤
+                    </button>
+                  ) : (
+                    <button type="submit" className="btn" disabled={sending || threadLoading || (!text.trim() && !screenshot)}>
+                      Отправить
+                    </button>
+                  )}
+                </div>
               </form>
             )}
           </section>

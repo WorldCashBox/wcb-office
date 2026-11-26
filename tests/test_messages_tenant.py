@@ -134,6 +134,60 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         thread = await messages.get_thread(self.peer.id, limit=50, user=self.me, db=self.db)
         self.assertEqual([m.body for m in thread.messages], ["a-0", "a-1"])
 
+    async def test_peer_receipt_updates_an_empty_poll_within_the_current_org(self):
+        self.switch("a")
+        sent = await messages.send_text(self.peer.id, messages.SendIn(body="first"), user=self.me, db=self.db)
+        later = await messages.send_text(self.peer.id, messages.SendIn(body="second"), user=self.me, db=self.db)
+        thread = await messages.get_thread(self.peer.id, limit=50, user=self.me, db=self.db)
+        self.assertIsNone(thread.peer_last_read_at)
+
+        project_device_context(self.peer, org_slug="a", role="manager", modules=[])
+        await messages.send_text(self.me.id, messages.SendIn(body="reply"), user=self.peer, db=self.db)
+        await messages.mark_thread_read(self.me.id, user=self.peer, db=self.db, through=sent.id)
+        self.switch("a")
+        poll = await messages.get_thread(
+            self.peer.id, after=datetime.now(UTC), limit=50, user=self.me, db=self.db,
+        )
+        self.assertEqual(poll.messages, [])
+        self.assertEqual(poll.peer_last_read_at, sent.created_at)
+        self.assertLess(poll.peer_last_read_at, later.created_at)
+        self.switch("b")
+        other_org = await messages.get_thread(self.peer.id, limit=50, user=self.me, db=self.db)
+        self.assertIsNone(other_org.peer_last_read_at)
+
+    async def test_pasted_screenshot_is_a_private_file_with_a_caption(self):
+        from base64 import b64decode
+        from io import BytesIO
+        from starlette.datastructures import Headers, UploadFile
+
+        self.switch("a")
+        png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+        def upload(content):
+            return UploadFile(BytesIO(content), filename="Скриншот.png", headers=Headers({"content-type": "image/png"}))
+
+        with patch.object(messages.storage, "write_bytes") as write:
+            with self.assertRaises(HTTPException) as rejected:
+                await messages.send_file(
+                    self.peer.id, file=upload(b"not a PNG"), kind="screenshot", body="", user=self.me, db=self.db,
+                )
+            self.assertEqual(rejected.exception.status_code, 400)
+            write.assert_not_called()
+            sent = await messages.send_file(
+                self.peer.id, file=upload(png), kind="screenshot", body="Подпись", user=self.me, db=self.db,
+            )
+        self.assertEqual((sent.kind, sent.body, sent.file.mime_type), ("file", "Подпись", "image/png"))
+        row = await self.db.get(StoredFile, sent.file.id)
+        self.assertTrue(row.private_chat)
+        project_device_context(self.outsider, org_slug="a", role="manager", modules=[])
+        with self.assertRaises(HTTPException) as outsider:
+            await messages.download_file(row.id, user=self.outsider, db=self.db)
+        self.assertEqual(outsider.exception.status_code, 404)
+        project_device_context(self.peer, org_slug="a", role="manager", modules=[])
+        with patch.object(messages.storage, "read_bytes", return_value=png):
+            response = await messages.download_file(row.id, user=self.peer, db=self.db)
+        self.assertEqual(response.body, png)
+        self.assertTrue(response.headers["Content-Disposition"].startswith("inline"))
+
     async def test_contacts_require_membership_not_legacy_user_org(self):
         self.switch("b")
         self.assertEqual((await messages._colleague(self.db, self.me, self.peer.id)).id, self.peer.id)

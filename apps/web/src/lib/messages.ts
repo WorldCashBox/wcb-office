@@ -31,6 +31,7 @@ export type ChatContact = {
 export type ChatThread = {
   conversation_id: string | null;
   messages: ChatMessage[];
+  peer_last_read_at?: string | null;
 };
 
 export type ChatRoomKind = "group" | "department";
@@ -81,6 +82,13 @@ export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} Б`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
   return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+}
+
+export function chatTimestamp(iso: string): number {
+  const utc = /(?:Z|[+-]\d{2}:\d{2})$/.test(iso) ? iso : iso + "Z";
+  const fraction = /\.(\d+)/.exec(utc)?.[1] ?? "";
+  // The server can distinguish messages sent within the same millisecond.
+  return Date.parse(utc) * 1000 + Number(fraction.padEnd(6, "0").slice(3, 6));
 }
 
 export function formatWhen(iso: string): string {

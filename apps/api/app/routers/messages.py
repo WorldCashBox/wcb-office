@@ -77,6 +77,10 @@ class ThreadOut(BaseModel):
     messages: list[MessageOut]
 
 
+class DirectThreadOut(ThreadOut):
+    peer_last_read_at: datetime | None = None
+
+
 class UnreadOut(BaseModel):
     count: int
 
@@ -265,15 +269,6 @@ async def _post(
     )
     db.add(msg)
     conv.last_message_at = now
-    # Sending implies the author has read everything up to now.
-    await db.execute(
-        ConversationMember.__table__.update()
-        .where(
-            ConversationMember.conversation_id == conv.id,
-            ConversationMember.user_id == author.id,
-        )
-        .values(last_read_at=now)
-    )
     await db.flush()
     await notif_svc.create(
         db,
@@ -417,18 +412,18 @@ async def unread_count(
     return UnreadOut(count=int(total or 0))
 
 
-@router.get("/dm/{user_id}", response_model=ThreadOut)
+@router.get("/dm/{user_id}", response_model=DirectThreadOut)
 async def get_thread(
     user_id: str,
     after: datetime | None = None,
     limit: int = Query(50, ge=1, le=200),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> ThreadOut:
+) -> DirectThreadOut:
     await _colleague(db, user, user_id)
     conv = await _find_direct(db, require_org_slug(user), user.id, user_id)
     if conv is None:
-        return ThreadOut(conversation_id=None, messages=[])
+        return DirectThreadOut(conversation_id=None, messages=[])
     q = select(Message).where(Message.conversation_id == conv.id)
     if after is not None:
         rows = (
@@ -439,7 +434,19 @@ async def get_thread(
             await db.execute(q.order_by(Message.created_at.desc()).limit(limit))
         ).scalars().all()
         rows = list(reversed(newest))
-    return ThreadOut(conversation_id=conv.id, messages=await _message_out(db, list(rows), user.id))
+    peer_last_read_at = await db.scalar(
+        select(ConversationMember.last_read_at).where(
+            ConversationMember.conversation_id == conv.id,
+            ConversationMember.user_id == user_id,
+        )
+    )
+    if peer_last_read_at is not None and peer_last_read_at.tzinfo is None:
+        peer_last_read_at = peer_last_read_at.replace(tzinfo=UTC)
+    return DirectThreadOut(
+        conversation_id=conv.id,
+        messages=await _message_out(db, list(rows), user.id),
+        peer_last_read_at=peer_last_read_at,
+    )
 
 
 @router.post("/dm/{user_id}/read", response_model=UnreadOut)
@@ -506,17 +513,27 @@ async def send_text(
     return (await _message_out(db, [msg], user.id))[0]
 
 
+def _is_screenshot(mime: str, raw: bytes) -> bool:
+    if mime == "image/png":
+        return raw.startswith(b"\x89PNG\r\n\x1a\n")
+    if mime == "image/jpeg":
+        return raw.startswith(b"\xff\xd8\xff")
+    return mime == "image/webp" and raw.startswith(b"RIFF") and raw[8:12] == b"WEBP"
+
+
 async def _store_chat_file(
     db: AsyncSession, user: User, file: UploadFile, kind: str, *, private_chat: bool = False,
 ) -> StoredFile:
-    if kind not in ("file", "voice"):
-        raise HTTPException(status_code=400, detail="kind must be file|voice")
+    if kind not in ("file", "voice", "screenshot"):
+        raise HTTPException(status_code=400, detail="kind must be file|voice|screenshot")
     raw = await file.read(storage.MAX_FILE_BYTES + 1)
     if not raw:
         raise HTTPException(status_code=400, detail="Пустой файл")
     if len(raw) > storage.MAX_FILE_BYTES:
         raise HTTPException(status_code=400, detail="Файл слишком большой (макс. 15 МБ)")
     mime = (file.content_type or "").split(";")[0].strip() or "application/octet-stream"
+    if kind == "screenshot" and not _is_screenshot(mime, raw):
+        raise HTTPException(status_code=400, detail="Скриншот должен быть в формате PNG, JPEG или WebP")
     if kind == "voice" and not mime.startswith("audio/") and mime != "video/webm":
         raise HTTPException(status_code=400, detail="Голосовое должно быть аудио")
 
@@ -530,7 +547,7 @@ async def _store_chat_file(
         size=len(raw),
         sha256=storage.sha256_hex(raw),
         org_id=require_org_slug(user),
-        private_chat=private_chat,
+        private_chat=private_chat or kind == "screenshot",
         uploaded_by=user.id,
     )
     db.add(row)
@@ -546,18 +563,19 @@ async def send_file(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> MessageOut:
-    if kind not in ("file", "voice"):
-        raise HTTPException(status_code=400, detail="kind must be file|voice")
     await _colleague(db, user, user_id)
     row = await _store_chat_file(db, user, file, kind)
-    await db.flush()
-
-    conv = await _get_or_create_direct(db, require_org_slug(user), user.id, user_id)
-    msg = await _post(
-        db, conv, author=user, recipient_id=user_id, kind=kind,
-        body=body.strip()[:MAX_BODY_CHARS], file_id=row.id,
-    )
-    await db.commit()
+    try:
+        await db.flush()
+        conv = await _get_or_create_direct(db, require_org_slug(user), user.id, user_id)
+        msg = await _post(
+            db, conv, author=user, recipient_id=user_id, kind="file" if kind == "screenshot" else kind,
+            body=body.strip()[:MAX_BODY_CHARS], file_id=row.id,
+        )
+        await db.commit()
+    except Exception:
+        storage.delete_blob(row.stored_name)
+        raise
     return (await _message_out(db, [msg], user.id))[0]
 
 

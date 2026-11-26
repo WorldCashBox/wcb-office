@@ -112,6 +112,21 @@ class MessageRoomTests(unittest.IsolatedAsyncioTestCase):
         await self.call("POST", "/groups", 404, json={"title": "Релиз", "user_ids": [self.foreign.id]})
         self.assertEqual((await self.call("GET", "/rooms")).json(), [])
 
+    async def test_room_accepts_a_pasted_screenshot_as_an_image_with_caption(self):
+        from base64 import b64decode
+
+        room = await self.group()
+        png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+        sent = (await self.call("POST", f"/rooms/{room}/files", 201, files={
+            "file": ("Скриншот.png", png, "image/png"),
+        }, data={"kind": "screenshot", "body": "Для проверки"})).json()
+        self.assertEqual((sent["kind"], sent["body"]), ("file", "Для проверки"))
+        self.as_user(self.peer)
+        response = await self.call("GET", "/files/" + sent["file"]["id"] + "/content")
+        self.assertEqual(response.content, png)
+        self.as_user(self.late)
+        await self.call("GET", "/files/" + sent["file"]["id"] + "/content", 404)
+
     async def test_group_is_private_including_files_and_organization_switch(self):
         room = await self.group()
         uri = "/rooms/" + room

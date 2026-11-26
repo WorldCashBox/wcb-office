@@ -329,7 +329,8 @@ async def post_file(
     row = await chat._store_chat_file(db, user, file, kind, private_chat=True)
     try:
         await db.flush()
-        msg = _add_message(db, room, user, kind, body.strip()[:chat.MAX_BODY_CHARS], row.id)
+        message_kind = "file" if kind == "screenshot" else kind
+        msg = _add_message(db, room, user, message_kind, body.strip()[:chat.MAX_BODY_CHARS], row.id)
         await db.commit()
     except Exception:
         storage.delete_blob(row.stored_name)
