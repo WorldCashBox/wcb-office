@@ -251,6 +251,18 @@ async def _process_conversation_turn(
         handoff_pending=open_handoff,
     )
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}, *history]
+    if agent and agent.department == "sales" and agent.audience == "client":
+        from app.desk.services.site_catalog import catalog_for
+
+        spoken = "\n".join(item["content"] for item in history if item["role"] == "user")
+        catalog = await catalog_for(spoken)
+        if catalog:
+            messages.append(
+                {
+                    "role": "system",
+                    "content": "Сайт worldcashbox.ru, факты о цене и наличии. Это не текст ответа:\n" + catalog,
+                }
+            )
 
     # Offline / no-key path: still try simple heuristics
     if not llm.enabled:
@@ -366,8 +378,8 @@ def _build_system_prompt(
         f"Handoff когда: {agent.handoff_when}",
         "Используй инструменты для смены стадии, полей, follow-up, handoff и transfer_to_agent.",
         "transfer_to_agent только переносит карточку в воронку коллеги. В этот чат коллега не входит, клиенту отвечаешь ты.",
-        "Не выдумывай цены и юридические нюансы — ищи в knowledge.",
-        "Отвечай на русском, коротко (1–3 предложения), без воды.",
+        "Не выдумывай цены, наличие и юридические нюансы. Цены и наличие — только из данных сайта в запросе, остальное ищи в knowledge.",
+        "Отвечай на русском по тому, что написал клиент. Готовых реплик нет.",
         "Если вызываешь инструменты — в ТОМ ЖЕ ответе обязательно напиши короткий текст клиенту "
         "(не оставляй пустое сообщение только с tools).",
     ]

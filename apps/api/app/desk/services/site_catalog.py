@@ -51,7 +51,10 @@ def _parse(page: str) -> list[dict[str, Any]]:
         if key in seen or price <= 0:
             continue
         seen.add(key)
-        rows.append({"name": name, "price": price})
+        tail = page[match.end(): match.end() + 500]
+        stock_match = re.search(r'rounded-full text-xs font-semibold[^>]*>([^<]+)', tail)
+        stock = _clean(stock_match.group(1)) if stock_match else ""
+        rows.append({"name": name, "price": price, "stock": stock})
     return rows
 
 
@@ -184,5 +187,9 @@ async def catalog_for(prompt: str, limit: int = 16) -> str:
             picked.append(row)
             if len(picked) >= 8:
                 break
-    lines = [f"- {row['name']} — {row['price']:,} ₽".replace(",", " ") for row in picked[:limit]]
+    lines = []
+    for row in picked[:limit]:
+        price = f"{row['price']:,} ₽".replace(",", " ")
+        stock = row.get("stock") or "наличие на сайте не указано"
+        lines.append(f"- {row['name']} — {price}, {stock}")
     return "\n".join(lines)

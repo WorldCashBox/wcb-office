@@ -122,6 +122,23 @@ export default function TasksPage() {
     }
   }
 
+  async function deleteTask(id: string) {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
+    if (!window.confirm(`Удалить «${task.title}» из очереди?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/v1/desk/desktop-tasks/${id}`, { method: "DELETE" });
+      if (activeId === id) setActiveId(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancelTask() {
     if (!activeId) return;
     setBusy(true);
@@ -210,11 +227,26 @@ export default function TasksPage() {
               key={t.id}
               className={`list-item ${activeId === t.id ? "active" : ""}`}
               onClick={() => setActiveId(t.id)}
+              style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
             >
-              <strong style={{ fontSize: "0.9rem" }}>{t.title}</strong>
-              <div style={{ color: "var(--muted)", fontSize: "0.78rem", marginTop: 2 }}>
-                {DEPT_LABEL[t.department] || t.department} · {STATUS_LABEL[t.status] || t.status}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong style={{ fontSize: "0.9rem" }}>{t.title}</strong>
+                <div style={{ color: "var(--muted)", fontSize: "0.78rem", marginTop: 2 }}>
+                  {DEPT_LABEL[t.department] || t.department} · {STATUS_LABEL[t.status] || t.status}
+                </div>
               </div>
+              <button
+                className="btn secondary"
+                type="button"
+                aria-label={`Удалить «${t.title}»`}
+                disabled={busy}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void deleteTask(t.id);
+                }}
+              >
+                Удалить
+              </button>
             </div>
           ))}
           {!tasks.length && <p style={{ color: "var(--muted)" }}>Задач пока нет</p>}
@@ -231,9 +263,14 @@ export default function TasksPage() {
                 {active.machine_id ? ` · ПК: ${active.machine_id}` : ""}
               </div>
             </div>
-            <button className="btn secondary" type="button" onClick={cancelTask} disabled={busy}>
-              Отменить
-            </button>
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              <button className="btn secondary" type="button" onClick={cancelTask} disabled={busy}>
+                Отменить
+              </button>
+              <button className="btn secondary" type="button" onClick={() => void deleteTask(active.id)} disabled={busy}>
+                Удалить
+              </button>
+            </div>
           </div>
           <p style={{ whiteSpace: "pre-wrap", fontSize: "0.9rem" }}>{active.instruction}</p>
 

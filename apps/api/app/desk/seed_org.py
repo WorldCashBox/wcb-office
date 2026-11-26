@@ -108,12 +108,16 @@ async def ensure_default_desk(db: AsyncSession, org: Organization) -> None:
         role_title="Менеджер по продажам",
         department="sales",
         audience="client",
-        goal="Довести заявку до продажи: КП и счёт по ценам worldcashbox.ru",
+        goal="Вести продажу по словам клиента. Цены и наличие брать с worldcashbox.ru.",
         system_prompt=ALEXANDER_SYSTEM,
         pipeline_id=sales.id,
         qualification_schema=ALEXANDER_QUALIFICATION,
         handoff_when="Клиент просит человека, конфликт или госзакупка",
     )
+    old_script = alexander.system_prompt or ""
+    if "сразу коммерческое предложение" in old_script or "один вопрос за сообщение" in old_script:
+        alexander.system_prompt = ALEXANDER_SYSTEM
+        alexander.goal = "Вести продажу по словам клиента. Цены и наличие брать с worldcashbox.ru."
     await _agent(
         db,
         org.id,

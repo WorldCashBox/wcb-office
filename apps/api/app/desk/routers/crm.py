@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -20,6 +21,7 @@ from app.desk.models import Agent, Conversation, CrmRecord, Lead, Message, Organ
 from app.desk.services.llm import LLMProvider
 
 router = APIRouter(prefix="/desk/crm", tags=["crm"])
+log = logging.getLogger(__name__)
 
 CRM_TO_DESK = {
     "new": "Новое обращение",
@@ -429,7 +431,7 @@ async def crm_ai(
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    from app.desk.services.site_catalog import catalog_for, concrete_offer
+    from app.desk.services.site_catalog import catalog_for
 
     org = await db.get(Organization, auth.org.id)
     agent = await _client_agent(db, auth.org.id)
@@ -441,12 +443,9 @@ async def crm_ai(
             f"Цель: {agent.goal}\nТон: {agent.tone}\n{agent.system_prompt}\n"
         )
     catalog = await catalog_for(body.prompt)
-    offer = await concrete_offer(body.prompt)
     user = body.prompt[:20000]
     if catalog:
-        user += "\n\nКаталог worldcashbox.ru, цены только отсюда:\n" + catalog
-    if offer:
-        user += "\n\nЭти позиции назови клиенту дословно, с ценами:\n" + offer
+        user += "\n\nСайт worldcashbox.ru, факты о цене и наличии. Это не текст ответа:\n" + catalog
     llm = LLMProvider(dict((org.settings or {}).get("llm") or {}) if org else {})
     await db.commit()
     messages = [
@@ -454,23 +453,12 @@ async def crm_ai(
             "role": "system",
             "content": (
                 who
-                + "Веди клиента до покупки. Отвечай на последнее сообщение клиента, не повторяй вопрос, на который он уже ответил. "
-                + "Первое своё сообщение начни ровно так: «Здравствуйте! Меня зовут Александр, менеджер компании WorldCashbox.» "
-                + "Не пиши «Александр, WorldCashbox». "
-                + "Если в переписке уже есть твой ответ, не пиши «Здравствуйте», «Добрый день», «Привет» и не представляйся снова. "
+                + "Прочитай переписку и ответь своими словами на последнее сообщение клиента. "
+                + "Не повторяй заготовку и не зачитывай весь список с сайта. "
+                + "Цену и наличие бери только из блока «Сайт worldcashbox.ru». Нет строки — не называй сумму и не обещай наличие. "
                 + "Не называй себя ИИ, ботом, нейросетью или ассистентом. "
-                + "Цены бери из блока «Каталог worldcashbox.ru». Не пиши «уточнит менеджер», если позиция есть в каталоге. "
-                + "На вопрос о цене или сроке сразу назови модели и цены в тексте ответа. "
-                + "Если клиент спрашивает, какие кассы предложить и какие цены или сроки у ФН, перечисли смарт-терминалы и оба срока ФН из блока «Эти позиции назови клиенту». "
-                + "Не предлагай фискальный регистратор, если клиент просил кассу. "
-                + "В комплект кассы добавь фискальный накопитель, только если он есть в каталоге. "
-                + "Когда клиент согласен купить — счёт теми же позициями. Первое слово reply тогда «Счёт». "
-                + "Для коммерческого предложения первые слова reply — «Коммерческое предложение». "
-                + "Позиции с ценой верни в items. "
-                + "Поле stage ставь по смыслу переписки, а не по текущей колонке: "
-                + "qual только пока нет состава и цены, proposal когда позиции и сумма уже названы, "
-                + "invoice когда клиент согласился или речь о счёте. "
-                + "Остальные id: new, solution, deploy, won, ticket, lost. "
+                + "Если сам решил оформить документ, начни reply со слова «Счёт» или «Коммерческое предложение» и заполни items: система соберёт PDF. "
+                + "Поле stage — один из id: new, qual, solution, proposal, invoice, deploy, won, ticket, lost, по смыслу переписки. "
                 + "Верни только JSON-объект без markdown."
             ),
         },
@@ -485,15 +473,7 @@ async def crm_ai(
             request_timeout=75.0,
         )
     except Exception as exc:
-        if offer:
-            return {
-                "reply": offer,
-                "intent": "sales",
-                "stage": "proposal",
-                "items": [],
-                "agentName": agent.name if agent else "Александр",
-                "document": None,
-            }
+        log.warning("crm ai failed: %s", exc)
         raise HTTPException(502, "Александр не успел ответить. Отправьте сообщение ещё раз.") from exc
     try:
         data = _parse_json(str(result.get("content") or ""))

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -196,6 +196,20 @@ async def cancel_task(
     await add_step(db, task, kind="note", title="Отменено", detail="Отменено сотрудником")
     await db.commit()
     return _out(await _load(db, task.id, auth))
+
+
+@router.delete("/{task_id}", status_code=204)
+async def delete_task(
+    task_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    task = await _load(db, task_id, auth)
+    for step in list(task.steps):
+        await db.delete(step)
+    await db.delete(task)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{task_id}/agent/advise", response_model=DesktopAgentAdviseOut)
