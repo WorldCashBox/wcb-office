@@ -18,7 +18,7 @@ function DealsPageInner() {
   const view = parseDealsView(searchParams.get("view"));
   const [user, setUser] = useState<User | null>(null);
   const [deals, setDeals] = useState<Deal[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("deal"));
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 

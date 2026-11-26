@@ -246,6 +246,8 @@ export default function AnalyticsPage() {
         setLastUpdated(new Date());
         setSelectedKey((current) => {
           if (current && data.sites.some((s) => s.key === current)) return current;
+          const requested = new URLSearchParams(window.location.search).get("site");
+          if (requested && data.sites.some((s) => s.key === requested)) return requested;
           return data.sites[0]?.key ?? "";
         });
       } catch (err) {

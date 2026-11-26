@@ -81,7 +81,7 @@ export default function TasksPageInner() {
     });
 
     // Apply notification links on entry only. A workspace switch clears this override.
-    if (deepCardId && deepDepartment && ["engineering", "managers", "development", "marketing"].includes(deepDepartment)) {
+    if (deepCardId && deepDepartment && ["all", "engineering", "managers", "development", "marketing"].includes(deepDepartment)) {
       window.sessionStorage.setItem(DEPARTMENT_STORAGE_KEY, deepDepartment);
     }
     window.addEventListener("office:workspace-changed", reloadBoard);
