@@ -15,6 +15,11 @@ def _is_xai(base_url: str) -> bool:
     return "x.ai" in (base_url or "").lower()
 
 
+def _clean_secret(value: Any) -> str:
+    """Drop spaces and line breaks. The xAI dialog wraps a key onto two lines."""
+    return "".join(str(value or "").split())
+
+
 def _reasoning_effort_for(base_url: str, effort: str | None) -> str | None:
     """grok-4.5+ rejects effort \"none\" with HTTP 400 and defaults to high when the field is omitted."""
     if not effort:
@@ -184,10 +189,10 @@ class LLMProvider:
         self.settings = get_settings()
         o = overrides or {}
         self.base_url = (o.get("base_url") or self.settings.llm_base_url).rstrip("/")
-        org_key = (o.get("api_key") or "").strip()
-        if org_key in ("", "***"):
+        org_key = _clean_secret(o.get("api_key"))
+        if org_key == "***":
             org_key = ""
-        self.api_key = (org_key or self.settings.effective_llm_api_key or "").strip()
+        self.api_key = org_key or _clean_secret(self.settings.effective_llm_api_key)
         self.model = o.get("model") or self.settings.llm_model
         self.embedding_model = o.get("embedding_model") or self.settings.llm_embedding_model
         style = (o.get("api_style") or "").strip().lower()
@@ -415,9 +420,10 @@ def cosine(a: list[float], b: list[float]) -> float:
 def llm_status_payload(org_settings: dict | None = None) -> dict[str, Any]:
     settings = get_settings()
     org_llm = (org_settings or {}).get("llm") or {}
-    key = (org_llm.get("api_key") or settings.effective_llm_api_key or "").strip()
+    key = _clean_secret(org_llm.get("api_key"))
     if key == "***":
-        key = settings.effective_llm_api_key
+        key = ""
+    key = key or _clean_secret(settings.effective_llm_api_key)
     base = org_llm.get("base_url") or settings.llm_base_url
     model = org_llm.get("model") or settings.llm_model
     style = org_llm.get("api_style") or ("responses" if _is_xai(base) else "chat_completions")
@@ -430,4 +436,5 @@ def llm_status_payload(org_settings: dict | None = None) -> dict[str, Any]:
         "model": model,
         "api_style": style,
         "api_key_set": bool(key),
+        "api_key_length": len(key),
     }

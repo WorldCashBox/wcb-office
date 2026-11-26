@@ -8,7 +8,7 @@ from app.desk.db import get_db
 from app.desk.deps import AuthContext, get_current_auth
 from app.desk.models import MembershipRole
 from app.desk.schemas import OrgOut
-from app.desk.services.llm import llm_status_payload
+from app.desk.services.llm import _clean_secret, _is_xai, llm_status_payload
 
 router = APIRouter(prefix="/desk/orgs", tags=["orgs"])
 
@@ -26,6 +26,7 @@ class LlmStatusOut(BaseModel):
     model: str
     api_style: str = "chat_completions"
     api_key_set: bool
+    api_key_length: int = 0
 
 
 def _mask_settings(settings: dict | None) -> dict:
@@ -66,7 +67,14 @@ async def update_settings(
     if body.llm is not None:
         llm = dict(settings.get("llm") or {})
         for k, v in body.llm.items():
-            if v == "***":
+            if k == "api_key":
+                v = _clean_secret(v)
+                if v in ("", "***"):
+                    continue
+                base = str(body.llm.get("base_url") or llm.get("base_url") or "")
+                if _is_xai(base) and len(v) < 80:
+                    raise HTTPException(400, f"Ключ короткий: {len(v)} символов. Нужен целиком, обычно 84.")
+            elif v == "***":
                 continue
             llm[k] = v
         settings["llm"] = llm

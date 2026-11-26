@@ -50,10 +50,10 @@ export default function SettingsPage() {
     setLlm(status);
     setForm({
       base_url: o.settings?.llm?.base_url || status.base_url || "https://api.x.ai/v1",
-      api_key: o.settings?.llm?.api_key || "",
+      api_key: "",
       model: o.settings?.llm?.model || status.model || "grok-4.7",
       handoff_url: o.settings?.webhooks?.handoff_url || "",
-      webhook_secret: o.settings?.webhooks?.secret || "",
+      webhook_secret: "",
     });
   }
 
@@ -77,13 +77,18 @@ export default function SettingsPage() {
     e.preventDefault();
     setError("");
     setSaved("");
+    const apiKey = form.api_key.replace(/\s/g, "");
+    if (apiKey && form.base_url.includes("x.ai") && apiKey.length < 80) {
+      setError(`Ключ короткий: ${apiKey.length} символов. Нужен целиком, обычно 84. Копируйте кнопкой Copy.`);
+      return;
+    }
     try {
       await api("/api/v1/desk/orgs/settings", {
         method: "PATCH",
         body: JSON.stringify({
           llm: {
             base_url: form.base_url,
-            api_key: form.api_key,
+            api_key: apiKey,
             model: form.model,
           },
           webhooks: {
@@ -92,7 +97,7 @@ export default function SettingsPage() {
           },
         }),
       });
-      setSaved("Настройки сохранены");
+      setSaved(apiKey ? `Ключ записан, ${apiKey.length} символов.` : "Настройки сохранены. Ключ не менялся.");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -110,9 +115,12 @@ export default function SettingsPage() {
         <div className="card" style={{ marginBottom: "1rem" }}>
           <strong>Подключение ответов</strong>
           <p style={{ color: "var(--muted)", margin: "0.4rem 0 0", fontSize: "0.88rem" }}>
-            {llm.enabled
-              ? "Ключ задан — первая линия отвечает в live-режиме."
-              : "Ключ не задан — локальные ответы по базе знаний."}
+            {llm.api_key_set
+              ? `Сейчас используется ключ из ${llm.api_key_length ?? 0} символов.`
+              : "Ключ не задан."}
+            {(llm.api_key_length ?? 0) > 0 && (llm.api_key_length ?? 0) < 80
+              ? " Он короткий, xAI его не примет."
+              : ""}
             {" · "}
             модель: {llm.model}
           </p>
@@ -168,12 +176,18 @@ export default function SettingsPage() {
         </div>
         <div className="field">
           <label>API key</label>
-          <input
-            type="password"
+          <textarea
             value={form.api_key}
             onChange={(e) => setForm({ ...form, api_key: e.target.value })}
-            placeholder="оставьте пустым, чтобы не менять"
+            placeholder="Поле пустое. Вставьте ключ кнопкой Copy. Три точки сюда не подставляются."
+            autoComplete="off"
+            spellCheck={false}
+            rows={3}
+            name="desk-llm-api-key"
           />
+          <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.35rem 0 0" }}>
+            Символов без пробелов: {form.api_key.replace(/\s/g, "").length}. Для xAI обычно 84. Ключ из окна xAI вставляется в две строки — это нормально, лишние переносы уберутся при сохранении.
+          </p>
         </div>
         <div className="field">
           <label>Модель</label>
