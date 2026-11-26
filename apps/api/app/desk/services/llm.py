@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -13,6 +14,17 @@ _XAI_EFFORTS = {"low", "medium", "high", "xhigh"}
 
 def _is_xai(base_url: str) -> bool:
     return "x.ai" in (base_url or "").lower()
+
+
+def proxy_url(value: Any) -> str:
+    """Accept http(s) or socks5 proxy URLs. Empty means a direct connection."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    parsed = urlparse(text)
+    if parsed.scheme not in {"http", "https", "socks5", "socks5h"} or not parsed.hostname:
+        raise ValueError("Прокси должен быть вида http://хост:порт")
+    return text
 
 
 def _clean_secret(value: Any) -> str:
@@ -220,6 +232,11 @@ class LLMProvider:
             self.api_style = style
         else:
             self.api_style = "responses" if _is_xai(self.base_url) else "chat_completions"
+        raw_proxy = o.get("http_proxy") if "http_proxy" in o else self.settings.llm_http_proxy
+        try:
+            self.http_proxy = proxy_url(raw_proxy)
+        except ValueError:
+            self.http_proxy = ""
 
     @property
     def enabled(self) -> bool:
@@ -351,7 +368,7 @@ class LLMProvider:
         async def _post(client: httpx.AsyncClient, body: dict[str, Any]) -> httpx.Response:
             return await client.post("/responses", json=body, headers=headers)
 
-        async with httpx.AsyncClient(base_url=self.base_url, timeout=timeout) as client:
+        async with self._http_client(timeout) as client:
             tried_alt = False
             try:
                 resp = await _post(client, payload)
@@ -413,7 +430,7 @@ class LLMProvider:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(base_url=self.base_url, timeout=request_timeout or 120.0) as client:
+        async with self._http_client(request_timeout or 120.0) as client:
             resp = await client.post("/chat/completions", json=payload, headers=headers)
             resp.raise_for_status()
             data = resp.json()
@@ -441,11 +458,17 @@ class LLMProvider:
             "Content-Type": "application/json",
         }
         payload = {"model": self.embedding_model, "input": texts}
-        async with httpx.AsyncClient(base_url=self.base_url, timeout=60.0) as client:
+        async with self._http_client(60.0) as client:
             resp = await client.post("/embeddings", json=payload, headers=headers)
             resp.raise_for_status()
             data = resp.json()
         return [row["embedding"] for row in data["data"]]
+
+    def _http_client(self, timeout: float) -> httpx.AsyncClient:
+        kwargs: dict[str, Any] = {"base_url": self.base_url, "timeout": timeout, "trust_env": False}
+        if self.http_proxy:
+            kwargs["proxy"] = self.http_proxy
+        return httpx.AsyncClient(**kwargs)
 
     def _offline_reply(self, messages: list[dict[str, Any]]) -> dict[str, Any]:
         last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
@@ -494,6 +517,11 @@ def llm_status_payload(org_settings: dict | None = None) -> dict[str, Any]:
     model = org_llm.get("model") or settings.llm_model
     style = org_llm.get("api_style") or ("responses" if _is_xai(base) else "chat_completions")
     source = "org" if org_key else "env"
+    raw_proxy = org_llm.get("http_proxy") if "http_proxy" in org_llm else settings.llm_http_proxy
+    try:
+        proxy = proxy_url(raw_proxy)
+    except ValueError:
+        proxy = ""
     return {
         "enabled": bool(key),
         "mode": "live" if key else "offline-stub",
@@ -504,4 +532,5 @@ def llm_status_payload(org_settings: dict | None = None) -> dict[str, Any]:
         "api_key_set": bool(key),
         "api_key_length": len(key),
         "saved_key_length": len(org_key),
+        "proxy_set": bool(proxy),
     }

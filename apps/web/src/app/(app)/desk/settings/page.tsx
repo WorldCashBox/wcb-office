@@ -13,7 +13,7 @@ type Org = {
   dialogs_used: number;
   tokens_used: number;
   settings?: {
-    llm?: { base_url?: string; api_key?: string; model?: string };
+    llm?: { base_url?: string; api_key?: string; model?: string; http_proxy?: string };
     webhooks?: { handoff_url?: string; secret?: string };
   };
 };
@@ -27,6 +27,7 @@ type LlmStatus = {
   api_key_set: boolean;
   api_key_length?: number;
   saved_key_length?: number;
+  proxy_set?: boolean;
 };
 
 export default function SettingsPage() {
@@ -37,6 +38,7 @@ export default function SettingsPage() {
   const [creatingDemo, setCreatingDemo] = useState(false);
   const [form, setForm] = useState({
     base_url: "https://api.x.ai/v1",
+    http_proxy: "",
     api_key: "",
     model: "grok-4.7",
     handoff_url: "",
@@ -52,6 +54,7 @@ export default function SettingsPage() {
     setLlm(status);
     setForm((current) => ({
       base_url: o.settings?.llm?.base_url || status.base_url || "https://api.x.ai/v1",
+      http_proxy: current.http_proxy || o.settings?.llm?.http_proxy || "",
       api_key: current.api_key,
       model: o.settings?.llm?.model || status.model || "grok-4.7",
       handoff_url: o.settings?.webhooks?.handoff_url || "",
@@ -89,7 +92,8 @@ export default function SettingsPage() {
         method: "PATCH",
         body: JSON.stringify({
           llm: {
-            base_url: form.base_url,
+            base_url: form.base_url.trim(),
+            http_proxy: form.http_proxy.trim(),
             api_key: apiKey,
             model: form.model,
           },
@@ -131,6 +135,8 @@ export default function SettingsPage() {
               : ""}
             {" · "}
             модель: {llm.model}
+            {" · "}
+            {llm.proxy_set ? "прокси задан" : "прокси не задан"}
           </p>
         </div>
       )}
@@ -181,6 +187,19 @@ export default function SettingsPage() {
         <div className="field">
           <label>Base URL</label>
           <input value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })} />
+        </div>
+        <div className="field">
+          <label>Прокси</label>
+          <input
+            value={form.http_proxy}
+            onChange={(e) => setForm({ ...form, http_proxy: e.target.value })}
+            placeholder="http://хост:порт"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.35rem 0 0" }}>
+            Через этот адрес уходит только запрос к модели. Пустое поле — прямое соединение. С логином: http://логин:пароль@хост:порт
+          </p>
         </div>
         <div className="field">
           <label>API key</label>

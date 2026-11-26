@@ -1,4 +1,5 @@
 from copy import deepcopy
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -8,7 +9,7 @@ from app.desk.db import get_db
 from app.desk.deps import AuthContext, get_current_auth
 from app.desk.models import MembershipRole
 from app.desk.schemas import OrgOut
-from app.desk.services.llm import _clean_secret, _is_xai, llm_status_payload
+from app.desk.services.llm import _clean_secret, _is_xai, llm_status_payload, proxy_url
 
 router = APIRouter(prefix="/desk/orgs", tags=["orgs"])
 
@@ -28,6 +29,16 @@ class LlmStatusOut(BaseModel):
     api_key_set: bool
     api_key_length: int = 0
     saved_key_length: int = 0
+    proxy_set: bool = False
+
+
+def _mask_proxy(url: str) -> str:
+    parsed = urlparse(url)
+    if not parsed.username or not parsed.password:
+        return url
+    host = parsed.hostname or ""
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{parsed.scheme}://{parsed.username}:***@{host}{port}"
 
 
 def _mask_settings(settings: dict | None) -> dict:
@@ -35,6 +46,8 @@ def _mask_settings(settings: dict | None) -> dict:
     llm = data.get("llm") or {}
     if llm.get("api_key"):
         llm["api_key"] = "***"
+    if llm.get("http_proxy"):
+        llm["http_proxy"] = _mask_proxy(str(llm.get("http_proxy")))
     data["llm"] = llm
     wh = data.get("webhooks") or {}
     if wh.get("secret"):
@@ -75,6 +88,16 @@ async def update_settings(
                 base = str(body.llm.get("base_url") or llm.get("base_url") or "")
                 if _is_xai(base) and len(v) < 80:
                     raise HTTPException(400, f"Ключ короткий: {len(v)} символов. Нужен целиком, обычно 84.")
+            elif k == "http_proxy":
+                text = str(v or "").strip()
+                if "***" in text:
+                    continue
+                try:
+                    text = proxy_url(text)
+                except ValueError as exc:
+                    raise HTTPException(400, str(exc)) from exc
+                llm[k] = text
+                continue
             elif v == "***":
                 continue
             llm[k] = v

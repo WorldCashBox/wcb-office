@@ -18,6 +18,7 @@ class DeskSettings(BaseSettings):
     )
 
     llm_base_url: str = "https://api.x.ai/v1"
+    llm_http_proxy: str = ""
     llm_api_key: str = ""
     xai_api_key: str = ""
     llm_model: str = "grok-4.7"
