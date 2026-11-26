@@ -474,8 +474,8 @@ export function sessionFromOfficeUser(user: {
 export function overdueCardsFor(columns: ColumnData[], userId: string): CardData[] {
   const out: CardData[] = [];
   for (const col of columns) {
-    if (columnKind(col.title) === "done") continue;
     for (const card of col.cards) {
+      if (columnKind(card.foreign?.statusTitle ?? col.title) === "done") continue;
       if (card.kind === "meeting" || dueState(card.dueDate) !== "overdue") continue;
       if (card.assignees.some((a) => a.id === userId)) out.push(card);
     }
