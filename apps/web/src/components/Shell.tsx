@@ -161,7 +161,7 @@ const NAV: NavItem[] = [
   {
     id: "desk",
     href: "/desk",
-    label: "Стол",
+    label: "CRM",
     icon: IconDesk,
     external: false,
     match: (p) => p.startsWith("/desk"),

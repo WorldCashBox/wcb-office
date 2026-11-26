@@ -53,6 +53,33 @@ async def platform_brief(db: AsyncSession, org_id: str) -> str:
             f"- {agent.name}, {agent.role_title}, {agent.department}, "
             f"воронка: {pipe.name if pipe else 'нет'}, карточек: {owned.get(agent.id, 0)}"
         )
+    lines.append("Звонки в карточках CRM:")
+    call_lines: list[str] = []
+    task_lines: list[str] = []
+    for lead in leads:
+        fields = lead.fields if isinstance(lead.fields, dict) else {}
+        who = lead.contact_name or "без имени"
+        for call in fields.get("calls") if isinstance(fields.get("calls"), list) else []:
+            if not isinstance(call, dict):
+                continue
+            if call.get("missed"):
+                direction = "пропущенный"
+            elif call.get("dir") == "out":
+                direction = "исходящий"
+            else:
+                direction = "входящий"
+            summary = str(call.get("summary") or call.get("transcript") or "")[:160]
+            call_lines.append(f"- {who}: {direction}. {summary}".rstrip())
+        for task in fields.get("tasks") if isinstance(fields.get("tasks"), list) else []:
+            if not isinstance(task, dict):
+                continue
+            title = str(task.get("title") or task.get("text") or "")[:160]
+            owner = str(task.get("who") or "")
+            if title:
+                task_lines.append(f"- {who}: {title}" + (f", {owner}" if owner else ""))
+    lines.extend(call_lines[:40] or ["- записей нет"])
+    lines.append("Задачи в карточках CRM:")
+    lines.extend(task_lines[:40] or ["- записей нет"])
     lines.append("Карточки:")
     for lead in leads[:40]:
         fields = lead.fields if isinstance(lead.fields, dict) else {}
@@ -72,6 +99,163 @@ async def platform_brief(db: AsyncSession, org_id: str) -> str:
             f" | {note}"
         )
     return "\n".join(lines)[:14000]
+
+
+async def office_brief(db: AsyncSession, org_slug: str, user_id: str) -> str:
+    """Clients, deals, calls and this employee's chats. Not the CRM card list."""
+    from app.models import (
+        Client,
+        ClientDeal,
+        ClientInteraction,
+        Conversation,
+        ConversationMember,
+        FinanceDayLog,
+        MailingCampaign,
+        Message,
+        Project,
+        User as OfficeUser,
+    )
+
+    clients = (
+        await db.execute(
+            select(Client)
+            .where(Client.org_id == org_slug, Client.deleted_at.is_(None))
+            .order_by(Client.updated_at.desc())
+            .limit(40)
+        )
+    ).scalars().all()
+    owner_ids = {row.owner_id for row in clients if row.owner_id}
+    owners: dict[str, str] = {}
+    if owner_ids:
+        people = (await db.execute(select(OfficeUser).where(OfficeUser.id.in_(owner_ids)))).scalars().all()
+        owners = {person.id: person.name for person in people}
+    by_status: Counter[str] = Counter(row.status or "без статуса" for row in clients)
+    lines = ["Клиенты офиса:"]
+    if not clients:
+        lines.append("- записей нет")
+    else:
+        lines.append("Статусы: " + ", ".join(f"{name} {count}" for name, count in by_status.most_common()))
+        for row in clients[:25]:
+            owner = owners.get(row.owner_id or "", "без ответственного")
+            lines.append(f"- {row.name}, {row.status}, ИНН {row.inn or 'нет'}, {owner}")
+
+    deals = (
+        await db.execute(
+            select(ClientDeal)
+            .where(ClientDeal.org_id == org_slug, ClientDeal.status == "open", ClientDeal.deleted_at.is_(None))
+            .order_by(ClientDeal.created_at.desc())
+            .limit(20)
+        )
+    ).scalars().all()
+    lines.append("Открытые сделки клиентов:")
+    if not deals:
+        lines.append("- записей нет")
+    else:
+        for row in deals:
+            lines.append(f"- {row.title}, {row.product or 'без продукта'}, {row.amount:g}, {row.status}")
+
+    calls = (
+        await db.execute(
+            select(ClientInteraction, Client.name)
+            .join(Client, Client.id == ClientInteraction.client_id)
+            .where(ClientInteraction.org_id == org_slug, ClientInteraction.kind == "call")
+            .order_by(ClientInteraction.occurred_at.desc())
+            .limit(20)
+        )
+    ).all()
+    lines.append("Звонки в карточке клиента офиса:")
+    if not calls:
+        lines.append("- записей нет")
+    else:
+        for interaction, client_name in calls:
+            lines.append(f"- {client_name}: {str(interaction.body or '')[:160]}")
+
+    chats = (
+        await db.execute(
+            select(Conversation)
+            .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
+            .where(Conversation.org_id == org_slug, ConversationMember.user_id == user_id)
+            .order_by(Conversation.last_message_at.desc().nulls_last())
+            .limit(12)
+        )
+    ).scalars().all()
+    lines.append("Переписка этого сотрудника:")
+    if not chats:
+        lines.append("- диалогов нет")
+    else:
+        for chat in chats:
+            last = (
+                await db.execute(
+                    select(Message)
+                    .where(Message.conversation_id == chat.id)
+                    .order_by(Message.created_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            title = chat.title or chat.kind or "диалог"
+            body = str(last.body or "")[:160] if last else ""
+            lines.append(f"- {title}: {body}")
+
+    staff = (
+        await db.execute(
+            select(OfficeUser)
+            .where(OfficeUser.org_id == org_slug, OfficeUser.deleted_at.is_(None))
+            .order_by(OfficeUser.name)
+            .limit(40)
+        )
+    ).scalars().all()
+    lines.append("Люди офиса:")
+    if not staff:
+        lines.append("- записей нет")
+    else:
+        for person in staff:
+            lines.append(f"- {person.name}, {person.role}")
+
+    campaigns = (
+        await db.execute(
+            select(MailingCampaign)
+            .where(MailingCampaign.org_id == org_slug)
+            .order_by(MailingCampaign.created_at.desc())
+            .limit(15)
+        )
+    ).scalars().all()
+    lines.append("Рассылки:")
+    if not campaigns:
+        lines.append("- записей нет")
+    else:
+        for campaign in campaigns:
+            lines.append(f"- {campaign.name}, {campaign.status}, тема: {campaign.subject[:120]}")
+
+    projects = (
+        await db.execute(
+            select(Project).where(Project.deleted_at.is_(None)).order_by(Project.name).limit(20)
+        )
+    ).scalars().all()
+    lines.append("База знаний, проекты:")
+    if not projects:
+        lines.append("- записей нет")
+    else:
+        for project in projects:
+            lines.append(f"- {project.name}, {project.status}, {str(project.summary or '')[:120]}")
+
+    asker = await db.get(OfficeUser, user_id)
+    if asker and asker.role in {"admin", "owner", "integrator"}:
+        latest = (
+            await db.execute(
+                select(FinanceDayLog)
+                .where(FinanceDayLog.org_id == org_slug)
+                .order_by(FinanceDayLog.day.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        lines.append("Финансы, последний день:")
+        if latest is None:
+            lines.append("- записей нет")
+        else:
+            lines.append(
+                f"- {latest.day}: месяц {latest.total_month:g}, Beget {latest.beget_balance}, Reg.ru {latest.regru_balance}"
+            )
+    return "\n".join(lines)[:12000]
 
 
 def write_report_pdf(org_id: str, title: str, body: str) -> dict[str, str]:

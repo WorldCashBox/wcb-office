@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from app.desk.config import get_settings
+from app.desk.services.llm import proxy_url
 
 _CLICKS = {"left_click", "right_click", "middle_click", "double_click", "triple_click"}
 
@@ -116,7 +117,14 @@ async def claude_next_action(
         "x-api-key": settings.anthropic_api_key,
         "anthropic-version": "2026-10-21",
     }
-    async with httpx.AsyncClient(timeout=45.0) as client:
+    client_kwargs: dict[str, Any] = {"timeout": 45.0, "trust_env": False}
+    try:
+        proxy = proxy_url(settings.llm_http_proxy)
+    except ValueError:
+        proxy = ""
+    if proxy:
+        client_kwargs["proxy"] = proxy
+    async with httpx.AsyncClient(**client_kwargs) as client:
         resp = await client.post("https://api.anthropic.com/v1/messages", json=payload, headers=headers)
         if resp.status_code >= 400:
             raise RuntimeError(f"Claude {resp.status_code}: {resp.text[:300]}")

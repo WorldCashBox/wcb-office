@@ -22,7 +22,7 @@ export default function DeskLayout({ children }: { children: ReactNode }) {
   return (
     <div className="desk-app">
       <aside className="desk-nav">
-        <div className="desk-nav-brand">Стол</div>
+        <div className="desk-nav-brand">CRM</div>
         {groups.map((group) => (
           <nav key={group.title || "main"} className={group.title ? "desk-nav-extra" : undefined}>
             {group.title ? <div className="desk-nav-label">{group.title}</div> : null}
