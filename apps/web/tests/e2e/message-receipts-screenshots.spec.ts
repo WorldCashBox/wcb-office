@@ -49,7 +49,7 @@ test("updates a personal receipt even when the poll contains no new messages", a
 
   for (const theme of ["dark", "light"]) {
     await page.locator("html").evaluate((html, theme) => { html.dataset.theme = theme; }, theme);
-    const receipts = await page.locator(".chat-msg__receipt").evaluateAll((elements) => {
+    const labels = await page.locator(".chat-msg--mine .chat-msg__time, .chat-msg__receipt").evaluateAll((elements) => {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
       const ctx = canvas.getContext("2d")!;
@@ -66,13 +66,13 @@ test("updates a personal receipt even when the poll contains no new messages", a
         const foreground = luminance(getComputedStyle(element).color);
         const background = luminance(getComputedStyle(element.closest(".chat-msg__bubble")!).backgroundColor);
         return {
-          status: element.getAttribute("aria-label"),
+          label: element.getAttribute("aria-label") ?? "Время",
           contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
         };
       });
     });
-    for (const { status, contrast } of receipts) {
-      expect(contrast, theme + " / " + status).toBeGreaterThanOrEqual(4.5);
+    for (const { label, contrast } of labels) {
+      expect(contrast, theme + " / " + label).toBeGreaterThanOrEqual(4.5);
     }
   }
 });

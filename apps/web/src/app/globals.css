@@ -9069,6 +9069,10 @@ label.chat-dialog__person {
   justify-content: flex-end;
   gap: 0.25rem;
 }
+html[data-theme="dark"] .chat-msg--mine:not(.chat-msg--task) .chat-msg__time {
+  color: #172218;
+  font-weight: 600;
+}
 .chat-msg__receipt {
   min-width: 1rem;
   color: #172218;
