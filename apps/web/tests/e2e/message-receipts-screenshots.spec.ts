@@ -46,6 +46,35 @@ test("updates a personal receipt even when the poll contains no new messages", a
   peerLastReadAt = earlier.created_at;
   await expect(page.getByRole("img", { name: "Прочитано" })).toHaveCount(1, { timeout: 10_000 });
   await expect(page.getByRole("img", { name: "Отправлено" })).toHaveCount(1);
+
+  for (const theme of ["dark", "light"]) {
+    await page.locator("html").evaluate((html, theme) => { html.dataset.theme = theme; }, theme);
+    const labels = await page.locator(".chat-msg--mine .chat-msg__time, .chat-msg__receipt").evaluateAll((elements) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d")!;
+      function luminance(color: string) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [red, green, blue] = Array.from(ctx.getImageData(0, 0, 1, 1).data).map((value) => {
+          const channel = value / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      }
+      return elements.map((element) => {
+        const foreground = luminance(getComputedStyle(element).color);
+        const background = luminance(getComputedStyle(element.closest(".chat-msg__bubble")!).backgroundColor);
+        return {
+          label: element.getAttribute("aria-label") ?? "Время",
+          contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
+        };
+      });
+    });
+    for (const { label, contrast } of labels) {
+      expect(contrast, theme + " / " + label).toBeGreaterThanOrEqual(4.5);
+    }
+  }
 });
 
 test("only acknowledges new messages in the visible, focused conversation", async ({ page }) => {
