@@ -25,6 +25,7 @@ type LlmStatus = {
   base_url: string;
   model: string;
   api_key_set: boolean;
+  api_key_length?: number;
 };
 
 export default function SettingsPage() {
@@ -48,13 +49,13 @@ export default function SettingsPage() {
     ]);
     setOrg(o);
     setLlm(status);
-    setForm({
+    setForm((current) => ({
       base_url: o.settings?.llm?.base_url || status.base_url || "https://api.x.ai/v1",
-      api_key: "",
+      api_key: current.api_key,
       model: o.settings?.llm?.model || status.model || "grok-4.7",
       handoff_url: o.settings?.webhooks?.handoff_url || "",
-      webhook_secret: "",
-    });
+      webhook_secret: current.webhook_secret,
+    }));
   }
 
   useEffect(() => {
