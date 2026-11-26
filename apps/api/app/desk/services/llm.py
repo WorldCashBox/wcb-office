@@ -134,21 +134,36 @@ def _messages_have_images(messages: list[dict[str, Any]]) -> bool:
 
 
 def _parse_responses_output(data: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        data = {}
     content_parts: list[str] = []
     tool_calls: list[dict[str, Any]] = []
     if data.get("output_text"):
         content_parts.append(str(data["output_text"]))
     for item in data.get("output") or []:
+        if isinstance(item, str):
+            content_parts.append(item)
+            continue
+        if not isinstance(item, dict):
+            continue
         itype = item.get("type")
         if itype == "message":
-            for block in item.get("content") or []:
-                btype = block.get("type")
-                if btype in ("output_text", "text"):
-                    content_parts.append(block.get("text") or "")
-                elif isinstance(block.get("text"), str):
-                    content_parts.append(block["text"])
-            # some payloads put text directly on message
-            if item.get("content") is None and item.get("text"):
+            content = item.get("content")
+            if isinstance(content, str):
+                content_parts.append(content)
+            elif isinstance(content, list):
+                for block in content:
+                    if isinstance(block, str):
+                        content_parts.append(block)
+                        continue
+                    if not isinstance(block, dict):
+                        continue
+                    btype = block.get("type")
+                    if btype in ("output_text", "text"):
+                        content_parts.append(block.get("text") or "")
+                    elif isinstance(block.get("text"), str):
+                        content_parts.append(block["text"])
+            elif item.get("text"):
                 content_parts.append(str(item["text"]))
         elif itype == "function_call":
             tool_calls.append(
@@ -164,7 +179,7 @@ def _parse_responses_output(data: dict[str, Any]) -> dict[str, Any]:
         elif itype == "reasoning" and item.get("summary"):
             # ignore reasoning text for client reply
             pass
-    usage = data.get("usage") or {}
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     return {
         "content": "\n".join(p for p in content_parts if p).strip(),
         "tool_calls": tool_calls,

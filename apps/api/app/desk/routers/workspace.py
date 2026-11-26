@@ -202,8 +202,13 @@ def _llm_failure(exc: Exception) -> str:
         if code in (401, 403):
             return "xAI не принял ключ."
         return f"xAI ответил {code}. {detail}".strip()
-    log.warning("desk workspace llm failed: %s", exc.__class__.__name__)
-    return "Запрос к модели не выполнился."
+    name = exc.__class__.__name__
+    log.warning("desk workspace llm failed: %s", name)
+    if name in {"LocalProtocolError", "InvalidHeader", "ProtocolError"}:
+        return "Ключ сохранился с разрывом строки. Вставьте его ещё раз: снизу должно быть около 84 символов."
+    if isinstance(exc, httpx.RequestError):
+        return "Связь с xAI оборвалась до ответа."
+    return f"Запрос к модели не выполнился ({name})."
 
 
 @router.post("/threads/{thread_id}/ask")
