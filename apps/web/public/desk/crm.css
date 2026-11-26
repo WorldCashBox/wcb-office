@@ -129,8 +129,8 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .inbox{display:grid;grid-template-columns:300px 1fr;height:calc(100dvh - 4.5rem - 100px);background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 #desk-crm-root .ilist{border-right:1px solid var(--line);overflow:auto}
 #desk-crm-root .ifilter{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;background:var(--panel);z-index:1}
-#desk-crm-root .ifilter button{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:3px 10px;font-size:12px}
-#desk-crm-root .ifilter button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#desk-crm-root .ifilter button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:14px;padding:3px 10px;font-size:12px}
+#desk-crm-root .ifilter button.on{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}
 #desk-crm-root .iitem{display:flex;gap:10px;padding:10px 12px;border-bottom:1px solid var(--soft);cursor:pointer}
 #desk-crm-root .iitem:hover, #desk-crm-root .iitem.on{background:var(--nav-hover)}
 #desk-crm-root .iitem .b{flex:1;min-width:0}
@@ -219,7 +219,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
   #desk-crm-root .dhead label.small{order:6}
   #desk-crm-root .dhead #callBtn{order:6}
   #desk-crm-root .mtabs{display:flex;order:7;flex:1 1 100%;gap:6px}
-  #desk-crm-root .mtabs button{flex:1}#desk-crm-root .mtabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  #desk-crm-root .mtabs button{flex:1}#desk-crm-root .mtabs button.on{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}
   #desk-crm-root .ws{grid-template-columns:1fr;overflow:hidden}
   #desk-crm-root .ws.mt-chat .side-pane{display:none}#desk-crm-root .ws.mt-card .chat{display:none}
   #desk-crm-root .chat{border-right:0;min-height:0}

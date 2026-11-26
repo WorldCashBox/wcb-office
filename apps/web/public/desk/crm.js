@@ -731,9 +731,10 @@ function dirTag(l){ return l.direction?`<span class="tag dir-${(DIR_SHORT[l.dire
 function leadTitle(l){ return esc(l.name||l.handle||l.phone||'Без имени')+(l.company?` <span class="muted" style="font-weight:400">· ${esc(l.company)}</span>`:''); }
 
 function viewPipeline(){
-  const banner = !S.leads.length ? `<div class="banner info">Воронка пуста. Нажмите <b>«Входящий лид»</b> или <b>«Звонок»</b>.</div>` : '';
+  const banner = !S.leads.length ? `<div class="banner info">Воронка пуста. Нажмите <b>«Новая сделка»</b>.</div>` : '';
   const list = S.leads.filter(l=>leadPass(l,'p_'));
-  const filt = fbar([['q','q','Имя, компания, телефон, ИНН, задача…'],['s','dir','Все направления',dirOpts()],['s','owner','Все ответственные',ownerOpts()],['s','ch','Все каналы',chOpts()],['s','period','За всё время',PERIODS.slice(1)],['s','flag','Все сделки',FLAG_OPTS]],'p_') + (list.length!==S.leads.length?`<div class="small muted" style="margin:-4px 0 10px">Показано ${list.length} из ${S.leads.length}</div>`:'');
+  const bar = fbar([['q','q','Имя, компания, телефон, ИНН, задача…'],['s','dir','Все направления',dirOpts()],['s','owner','Все ответственные',ownerOpts()],['s','ch','Все каналы',chOpts()],['s','period','За всё время',PERIODS.slice(1)],['s','flag','Все сделки',FLAG_OPTS]],'p_');
+  const filt = bar.replace(/(<div class="fbar[^"]*">)/, '$1<button class="btn pri" id="newDealBtn" type="button">Новая сделка</button>') + (list.length!==S.leads.length?`<div class="small muted" style="margin:-4px 0 10px">Показано ${list.length} из ${S.leads.length}</div>`:'');
   return banner + filt + `<div class="kanban">${STAGES.map(s=>{
     const ls = list.filter(l=>l.stage===s.id).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
     const sum = ls.reduce((a,l)=>a+(Number(l.budget)||estTotal(l.docs)||0),0);
@@ -752,7 +753,32 @@ function cardHtml(l){
     <div class="score" title="Скоринг ${l.score||0}/100"><i style="width:${l.score||0}%"></i></div>
   </div>`;
 }
+function dealCreateModal(){
+  openModal(`<h2>Новая сделка</h2>
+  <div class="grid2">
+    <div class="fld"><label>Имя</label><input id="dName" placeholder="Контакт"></div>
+    <div class="fld"><label>Компания / ИП</label><input id="dCompany" placeholder="Название"></div>
+    <div class="fld"><label>Телефон</label><input id="dPhone" placeholder="+7…"></div>
+    <div class="fld"><label>Канал</label><select id="dCh">${Object.keys(CH).map(k=>`<option value="${k}"${k==='site'?' selected':''}>${esc(CH[k].n)}</option>`).join('')}</select></div>
+    <div class="fld"><label>Направление</label><select id="dDir"><option value="">— не выбрано —</option>${DIRS.map(d=>`<option>${esc(d)}</option>`).join('')}</select></div>
+  </div>
+  <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="mGo" type="button">Создать</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#mGo').onclick=()=>{
+    const name=$('#dName').value.trim(), company=$('#dCompany').value.trim(), phone=$('#dPhone').value.trim();
+    if(!name && !company && !phone){ toast('Укажите имя, компанию или телефон'); return; }
+    const ch=CH[$('#dCh').value] ? $('#dCh').value : 'site';
+    const l=newLead(ch,{name:name||company||'Новая сделка', company, phone});
+    l.unread=false; l.autopilot=!!S.settings.autopilot;
+    const dir=$('#dDir').value; if(dir) l.direction=dir;
+    if(dir && rule('r_route')) l.owner=pickMgr(l);
+    addLog(l,'Сделка создана вручную','Менеджер');
+    closeModal(); saveLead(l); openLead(l.id);
+  };
+}
 function bindKanban(){
+  const create=crmRoot().querySelector('#newDealBtn');
+  if(create) create.addEventListener('click', dealCreateModal);
   crmRoot().querySelectorAll('.card').forEach(el=>{
     el.addEventListener('click',()=>openLead(el.dataset.id));
     el.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',el.dataset.id);});
