@@ -92,6 +92,9 @@ async def update_settings(
                 text = str(v or "").strip()
                 if "***" in text:
                     continue
+                if not text:
+                    llm.pop("http_proxy", None)
+                    continue
                 try:
                     text = proxy_url(text)
                 except ValueError as exc:

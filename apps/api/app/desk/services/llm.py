@@ -27,6 +27,16 @@ def proxy_url(value: Any) -> str:
     return text
 
 
+def chosen_proxy(org_llm: dict | None, env_proxy: str) -> str:
+    """A proxy saved in settings wins. An empty field keeps the server line."""
+    org_llm = org_llm or {}
+    raw = org_llm.get("http_proxy") if str(org_llm.get("http_proxy") or "").strip() else env_proxy
+    try:
+        return proxy_url(raw)
+    except ValueError:
+        return ""
+
+
 def _clean_secret(value: Any) -> str:
     """Drop spaces, line breaks and a copied Bearer prefix. The xAI dialog wraps a key onto two lines."""
     text = "".join(str(value or "").split()).strip("'\"")
@@ -232,11 +242,7 @@ class LLMProvider:
             self.api_style = style
         else:
             self.api_style = "responses" if _is_xai(self.base_url) else "chat_completions"
-        raw_proxy = o.get("http_proxy") if "http_proxy" in o else self.settings.llm_http_proxy
-        try:
-            self.http_proxy = proxy_url(raw_proxy)
-        except ValueError:
-            self.http_proxy = ""
+        self.http_proxy = chosen_proxy(o, self.settings.llm_http_proxy)
 
     @property
     def enabled(self) -> bool:
@@ -517,11 +523,7 @@ def llm_status_payload(org_settings: dict | None = None) -> dict[str, Any]:
     model = org_llm.get("model") or settings.llm_model
     style = org_llm.get("api_style") or ("responses" if _is_xai(base) else "chat_completions")
     source = "org" if org_key else "env"
-    raw_proxy = org_llm.get("http_proxy") if "http_proxy" in org_llm else settings.llm_http_proxy
-    try:
-        proxy = proxy_url(raw_proxy)
-    except ValueError:
-        proxy = ""
+    proxy = chosen_proxy(org_llm, settings.llm_http_proxy)
     return {
         "enabled": bool(key),
         "mode": "live" if key else "offline-stub",

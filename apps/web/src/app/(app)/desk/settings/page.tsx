@@ -198,7 +198,7 @@ export default function SettingsPage() {
             spellCheck={false}
           />
           <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.35rem 0 0" }}>
-            Через этот адрес уходит только запрос к модели. Пустое поле — прямое соединение. С логином: http://логин:пароль@хост:порт
+            Через этот адрес уходит только запрос к модели. Пустое поле оставляет строку LLM_HTTP_PROXY на сервере. С логином: http://логин:пароль@хост:порт
           </p>
         </div>
         <div className="field">
