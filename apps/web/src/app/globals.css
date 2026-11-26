@@ -9071,12 +9071,15 @@ label.chat-dialog__person {
 }
 .chat-msg__receipt {
   min-width: 1rem;
-  font-weight: 700;
+  color: #172218;
+  font-size: 0.875rem;
+  font-weight: 800;
+  line-height: 1;
   text-align: center;
   letter-spacing: -0.12em;
 }
 .chat-msg__receipt.is-read {
-  color: var(--ok);
+  color: #082719;
 }
 .chat-msg__go {
   margin-top: 0.4rem;
