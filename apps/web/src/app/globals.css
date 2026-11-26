@@ -9934,6 +9934,22 @@ html[data-theme="dark"] .infra-pill--lvl-warn {
   --sidebar-w: 13.5rem;
 }
 
+.global-search { position: relative; display: flex; align-items: center; width: min(25rem, 30vw); margin-right: .5rem; }
+.global-search__icon { position: absolute; left: .65rem; color: var(--muted); font-size: 1.1rem; line-height: 1; pointer-events: none; }
+.global-search input { width: 100%; min-height: 2.2rem; padding: .35rem .7rem .35rem 2rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-muted); color: var(--ink); font: inherit; }
+.global-search input:focus { outline: 2px solid color-mix(in srgb, var(--brand-500) 55%, transparent); outline-offset: 1px; background: var(--surface); }
+.global-search__menu { position: absolute; z-index: 80; top: calc(100% + .45rem); right: 0; width: min(36rem, 82vw); max-height: min(32rem, calc(100vh - 5rem)); overflow: auto; padding: .4rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: 0 12px 28px rgba(20, 40, 30, .16); }
+.global-search__menu section + section { border-top: 1px solid var(--border); margin-top: .25rem; padding-top: .25rem; }
+.global-search__menu h2 { margin: .45rem .65rem .2rem; color: var(--muted); font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.global-search__result { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; padding: .55rem .65rem; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.global-search__result:hover, .global-search__result:focus-visible { background: var(--nav-hover); outline: none; }
+.global-search__result span:first-child { min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+.global-search__result strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .88rem; }
+.global-search__result small { color: var(--muted); font-size: .75rem; }
+.global-search__meta { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-end; gap: .15rem; }
+.global-search__hint { padding: .8rem; color: var(--muted); font-size: .85rem; }
+@media (max-width: 720px) { .global-search { display: none; } }
+
 .office-classic .side-nav {
   flex: 1;
   min-height: 0;

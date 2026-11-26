@@ -50,6 +50,7 @@ import { isAdminRole } from "@/lib/roles";
 import { DEPARTMENT_STORAGE_KEY } from "@/lib/tasks/api";
 import type { Workspace } from "@/lib/workspaces";
 import { Select } from "@/components/Select";
+import { GlobalSearch } from "@/components/GlobalSearch";
 
 function SoftLink({ href, className, children, onClick, ...rest }: AppShellLinkProps) {
   return (
@@ -536,6 +537,12 @@ function ShellRoot({
     {workspaceError && <span role="alert">{workspaceError}</span>}
     <NotificationBell />
   </>;
+  const globalSearch = <GlobalSearch nav={navItems.filter((item) => item.href).map((item) => ({
+    id: item.id,
+    label: item.label,
+    href: item.href!,
+    external: item.external,
+  }))} />;
   const profile = navItems.find(item => item.id === "profile");
   if (readOfficeInterface(account) === "preview") {
     return (
@@ -576,7 +583,7 @@ function ShellRoot({
                 </span>
               ) : null
             }
-            extra={accountControls}
+            extra={<>{globalSearch}{accountControls}</>}
           />
         }
       >
