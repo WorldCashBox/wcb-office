@@ -171,6 +171,11 @@ export default function StaffEditPage() {
         </div>
         <div className="field">
           <label>Инструкция</label>
+          <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0 0 0.35rem" }}>
+            Так этот сотрудник говорит с клиентом. Здесь же напишите, как представляться. Для другого
+            человека откройте его карточку в списке сотрудников — код для этого менять не нужно. Цены и
+            наличие с worldcashbox.ru подставляются сами.
+          </p>
           <textarea
             rows={14}
             value={form.system_prompt}
