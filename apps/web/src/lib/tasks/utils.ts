@@ -240,7 +240,7 @@ export function dueInHorizon(
 export type ColumnKind = "doing" | "review" | "waiting" | "done" | "other";
 
 export function columnKind(title: string): ColumnKind {
-  const t = title.trim().toLowerCase();
+  const t = title.split(" · ").at(-1)!.trim().toLowerCase();
   if (t === "готово" || t === "done") return "done";
   if (t === "в процессе" || t === "doing") return "doing";
   if (t === "на проверке" || t === "review") return "review";

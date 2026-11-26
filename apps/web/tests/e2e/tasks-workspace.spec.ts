@@ -19,7 +19,7 @@ function task(overrides: Partial<CardData>): CardData {
   };
 }
 
-async function stubServices(page: Page, options: { failFirstSave?: boolean; noModule?: boolean; scheduledTasks?: boolean; rejectFirstCreate?: boolean; taskDescription?: string } = {}) {
+async function stubServices(page: Page, options: { failFirstSave?: boolean; noModule?: boolean; scheduledTasks?: boolean; allDepartments?: boolean; rejectFirstCreate?: boolean; taskDescription?: string } = {}) {
   await page.context().addCookies([{ name: "wcb_access", value: "playwright-fixture", url: "http://127.0.0.1:3219/" }]);
   const board: BoardData = {
     id: "engineering", title: "Инженеры", users: [person],
@@ -39,6 +39,9 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
       id: "done", boardId: board.id, title: "Готово", order: 2, color: null,
       cards: [task({ id: "closed", title: "Закрытая задача", columnId: "done", dueDate: "2026-11-18" })],
     });
+  }
+  if (options.allDepartments) {
+    board.columns.forEach(column => { column.title = `Инженеры · ${column.title}`; });
   }
   const posted: Array<{ title: string; projectIds: string[]; columnId: string }> = [];
   const patches: Array<Partial<CardData>> = [];
@@ -511,6 +514,16 @@ test("risk counts switch lists, survive reloads and exclude closed tasks", async
   await expect(page.locator(".tv-row")).toContainText(otherTitle);
   await expect(page.getByRole("tabpanel", { name: "Таблица" })).toContainText(otherTitle);
   await expect(page.getByRole("tabpanel", { name: "Таблица" })).not.toContainText(firstTitle);
+});
+
+test("overdue filter excludes completed tasks in the all-departments view", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-19T12:00:00"));
+  await stubServices(page, { scheduledTasks: true, allDepartments: true });
+  await page.goto("/tasks?view=board");
+  const summary = page.getByRole("group", { name: "Требуют внимания" });
+  await summary.getByRole("button", { name: "2 Просроченные" }).click();
+  await expect(page.locator(".board-card")).toHaveCount(2);
+  await expect(page.locator(".board-card").getByText("Закрытая задача")).toHaveCount(0);
 });
 
 test("undated mobile tasks can be opened from the calendar in one click", async ({ page }) => {
