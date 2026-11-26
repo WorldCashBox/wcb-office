@@ -199,8 +199,10 @@ def _llm_failure(exc: Exception) -> str:
         if "xai-" in detail.lower():
             detail = ""
         log.warning("desk workspace llm http %s", code)
-        if code in (401, 403):
+        if code == 401:
             return "xAI не принял ключ."
+        if code == 403:
+            return f"Ключ дошёл, но xAI запретил запрос. {detail}".strip()
         return f"xAI ответил {code}. {detail}".strip()
     name = exc.__class__.__name__
     log.warning("desk workspace llm failed: %s", name)
@@ -257,6 +259,8 @@ async def ask_thread(
         reply = str(result.get("content") or "").strip()
     except Exception as exc:
         reply = _llm_failure(exc)
+        if "ключ" in reply.lower():
+            reply = f"{reply} Берётся ключ {llm.key_source}, длина {len(llm.api_key)}."
     if not reply:
         status = str((result.get("raw") or {}).get("status") or "пусто")
         reply = f"Модель вернула пустой текст ({status})."

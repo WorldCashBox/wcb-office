@@ -16,8 +16,11 @@ def _is_xai(base_url: str) -> bool:
 
 
 def _clean_secret(value: Any) -> str:
-    """Drop spaces and line breaks. The xAI dialog wraps a key onto two lines."""
-    return "".join(str(value or "").split())
+    """Drop spaces, line breaks and a copied Bearer prefix. The xAI dialog wraps a key onto two lines."""
+    text = "".join(str(value or "").split()).strip("'\"")
+    if text.lower().startswith("bearer"):
+        text = text[6:].lstrip()
+    return "".join(ch for ch in text if ch.isascii() and not ch.isspace())
 
 
 def _reasoning_effort_for(base_url: str, effort: str | None) -> str | None:
@@ -204,10 +207,12 @@ class LLMProvider:
         self.settings = get_settings()
         o = overrides or {}
         self.base_url = (o.get("base_url") or self.settings.llm_base_url).rstrip("/")
+        self._env_key = _clean_secret(self.settings.effective_llm_api_key)
         org_key = _clean_secret(o.get("api_key"))
-        if org_key == "***":
-            org_key = ""
-        self.api_key = org_key or _clean_secret(self.settings.effective_llm_api_key)
+        self._org_key = "" if org_key == "***" else org_key
+        # Ключ из настроек на сайте важнее обрезанного ключа в файле на сервере.
+        self.api_key = self._org_key or self._env_key
+        self.key_source = "настроек" if self._org_key else "сервера"
         self.model = o.get("model") or self.settings.llm_model
         self.embedding_model = o.get("embedding_model") or self.settings.llm_embedding_model
         style = (o.get("api_style") or "").strip().lower()
@@ -235,6 +240,51 @@ class LLMProvider:
         if not self.enabled:
             return self._offline_reply(messages)
 
+        try:
+            return await self._dispatch(
+                messages,
+                model=model,
+                tools=tools,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                previous_response_id=previous_response_id,
+                reasoning_effort=reasoning_effort,
+                request_timeout=request_timeout,
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 403) and self._swap_key():
+                return await self._dispatch(
+                    messages,
+                    model=model,
+                    tools=tools,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    previous_response_id=previous_response_id,
+                    reasoning_effort=reasoning_effort,
+                    request_timeout=request_timeout,
+                )
+            raise
+
+    def _swap_key(self) -> bool:
+        other = self._org_key if self.api_key == self._env_key else self._env_key
+        if not other or other == self.api_key:
+            return False
+        self.api_key = other
+        self.key_source = "настроек" if other == self._org_key else "сервера"
+        return True
+
+    async def _dispatch(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        model: str | None,
+        tools: list[dict[str, Any]] | None,
+        temperature: float,
+        max_tokens: int,
+        previous_response_id: str | None,
+        reasoning_effort: str | None,
+        request_timeout: float | None,
+    ) -> dict[str, Any]:
         effort = _reasoning_effort_for(self.base_url, reasoning_effort)
         if self.api_style == "responses":
             return await self._chat_responses(
@@ -435,14 +485,15 @@ def cosine(a: list[float], b: list[float]) -> float:
 def llm_status_payload(org_settings: dict | None = None) -> dict[str, Any]:
     settings = get_settings()
     org_llm = (org_settings or {}).get("llm") or {}
-    key = _clean_secret(org_llm.get("api_key"))
-    if key == "***":
-        key = ""
-    key = key or _clean_secret(settings.effective_llm_api_key)
+    env_key = _clean_secret(settings.effective_llm_api_key)
+    org_key = _clean_secret(org_llm.get("api_key"))
+    if org_key == "***":
+        org_key = ""
+    key = org_key or env_key
     base = org_llm.get("base_url") or settings.llm_base_url
     model = org_llm.get("model") or settings.llm_model
     style = org_llm.get("api_style") or ("responses" if _is_xai(base) else "chat_completions")
-    source = "org" if org_llm.get("api_key") or org_llm.get("base_url") or org_llm.get("model") else "env"
+    source = "org" if org_key else "env"
     return {
         "enabled": bool(key),
         "mode": "live" if key else "offline-stub",
@@ -452,4 +503,5 @@ def llm_status_payload(org_settings: dict | None = None) -> dict[str, Any]:
         "api_style": style,
         "api_key_set": bool(key),
         "api_key_length": len(key),
+        "saved_key_length": len(org_key),
     }

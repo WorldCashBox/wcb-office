@@ -27,6 +27,7 @@ class LlmStatusOut(BaseModel):
     api_style: str = "chat_completions"
     api_key_set: bool
     api_key_length: int = 0
+    saved_key_length: int = 0
 
 
 def _mask_settings(settings: dict | None) -> dict:

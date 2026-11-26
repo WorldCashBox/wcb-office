@@ -26,6 +26,7 @@ type LlmStatus = {
   model: string;
   api_key_set: boolean;
   api_key_length?: number;
+  saved_key_length?: number;
 };
 
 export default function SettingsPage() {
@@ -98,7 +99,11 @@ export default function SettingsPage() {
           },
         }),
       });
-      setSaved(apiKey ? `Ключ записан, ${apiKey.length} символов.` : "Настройки сохранены. Ключ не менялся.");
+      setSaved(
+        apiKey
+          ? `Ключ записан, ${apiKey.length} символов. Поле после этого очищается специально, ключ остаётся.`
+          : "Настройки сохранены. Ключ не менялся.",
+      );
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -116,9 +121,11 @@ export default function SettingsPage() {
         <div className="card" style={{ marginBottom: "1rem" }}>
           <strong>Подключение ответов</strong>
           <p style={{ color: "var(--muted)", margin: "0.4rem 0 0", fontSize: "0.88rem" }}>
-            {llm.api_key_set
-              ? `Сейчас используется ключ из ${llm.api_key_length ?? 0} символов.`
-              : "Ключ не задан."}
+            {(llm.saved_key_length ?? 0) > 0
+              ? `В настройках сохранён ключ из ${llm.saved_key_length} символов. Пустое поле ниже — это нормально.`
+              : llm.api_key_set
+                ? `Сейчас используется ключ из ${llm.api_key_length ?? 0} символов.`
+                : "Ключ не задан."}
             {(llm.api_key_length ?? 0) > 0 && (llm.api_key_length ?? 0) < 80
               ? " Он короткий, xAI его не примет."
               : ""}
@@ -187,7 +194,7 @@ export default function SettingsPage() {
             name="desk-llm-api-key"
           />
           <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.35rem 0 0" }}>
-            Символов без пробелов: {form.api_key.replace(/\s/g, "").length}. Для xAI обычно 84. Ключ из окна xAI вставляется в две строки — это нормально, лишние переносы уберутся при сохранении.
+            Символов без пробелов: {form.api_key.replace(/\s/g, "").length}. Для xAI обычно 84. После сохранения поле снова станет пустым: ключ при этом уже записан.
           </p>
         </div>
         <div className="field">
