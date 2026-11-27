@@ -764,13 +764,29 @@ const OPEN_F={};
 function chBadge(ch){ return `<span class="ch ${ch}" title="${CH[ch].n}">${CH[ch].s}</span>`; }
 function dirTag(l){ return l.direction?`<span class="tag dir-${(DIR_SHORT[l.direction]||'').toLowerCase()}">${esc(DIR_SHORT[l.direction]||l.direction)}</span>`:''; }
 function leadTitle(l){ return esc(l.name||l.handle||l.phone||'Без имени')+(l.company?` <span class="muted" style="font-weight:400">· ${esc(l.company)}</span>`:''); }
+function dealIdle(l){
+  if(!l || l.stage!=='new' || l.takenAt) return false;
+  if((l.messages||[]).some(m=>m && (m.from==='ai' || m.from==='manager'))) return false;
+  const born = Number(l.createdAt)||0;
+  return !!born && Date.now()-born >= 30*60*1000;
+}
+function takeDeal(id){
+  const l=clone(S.leads.find(x=>x.id===id));
+  if(!l || l.takenAt) return;
+  l.takenAt = Date.now();
+  l.takenBy = (PLATFORM_AUTH && PLATFORM_AUTH.full_name) || 'Менеджер';
+  addLog(l,'Взял сделку в работу', l.takenBy);
+  saveLead(l);
+}
 
 function viewPipeline(){
   const banner = !S.leads.length ? `<div class="banner info">Воронка пуста. Нажмите <b>«Новая сделка»</b>.</div>` : '';
   const list = S.leads.filter(l=>leadPass(l,'p_'));
   const bar = fbar([['q','q','Имя, компания, телефон, ИНН, задача…'],['s','dir','Все направления',dirOpts()],['s','owner','Все ответственные',ownerOpts()],['s','ch','Все каналы',chOpts()],['s','period','За всё время',PERIODS.slice(1)],['s','flag','Все сделки',FLAG_OPTS]],'p_');
   const filt = bar.replace(/(<div class="fbar[^"]*">)/, '$1<button class="btn pri" id="newDealBtn" type="button">Новая сделка</button>') + (list.length!==S.leads.length?`<div class="small muted" style="margin:-4px 0 10px">Показано ${list.length} из ${S.leads.length}</div>`:'');
-  return banner + filt + `<div class="kanban">${STAGES.map(s=>{
+  const late = list.filter(dealIdle).length;
+  const lateBanner = late ? `<div class="banner">Не взяли в работу больше 30 минут: <b>${late}</b>. Уведомление уходит Анищенко Карине Александровне и Даниилу.</div>` : '';
+  return banner + filt + lateBanner + `<div class="kanban">${STAGES.map(s=>{
     const ls = list.filter(l=>l.stage===s.id).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
     const sum = ls.reduce((a,l)=>a+(Number(l.budget)||estTotal(l.docs)||0),0);
     return `<div class="col" data-stage="${s.id}">
@@ -784,7 +800,8 @@ function cardHtml(l){
   return `<div class="card" draggable="true" data-id="${l.id}">
     <div class="r1">${chBadge(l.channel)}<span class="nm">${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread"></span>':''}</div>
     <div class="tx">${esc(l.task||l.aiSummary||(lm&&lm.text)||'')}</div>
-    <div class="r3">${dirTag(l)}${l.clientIdx>=0?'<span class="tag ok">клиент Saby</span>':''}${S.busy[l.id]?'<span class="tag busy">пишет…</span>':''}${l.handoff?'<span class="tag hand">ждёт руководителя</span>':''}${l.budget?`<span class="tag">${money(l.budget)}</span>`:''}${l.flags&&l.flags.notTarget?'<span class="tag">нецелевой</span>':''}${openT?`<span class="tag" title="${esc(openT.title)}">${fmtD(openT.due)}</span>`:''}</div>
+    <div class="r3">${dirTag(l)}${l.takenAt?'<span class="tag ok">в работе</span>':''}${dealIdle(l)?'<span class="tag hand">без действий 30 мин</span>':''}${l.clientIdx>=0?'<span class="tag ok">клиент Saby</span>':''}${S.busy[l.id]?'<span class="tag busy">пишет…</span>':''}${l.handoff?'<span class="tag hand">ждёт руководителя</span>':''}${l.budget?`<span class="tag">${money(l.budget)}</span>`:''}${l.flags&&l.flags.notTarget?'<span class="tag">нецелевой</span>':''}${openT?`<span class="tag" title="${esc(openT.title)}">${fmtD(openT.due)}</span>`:''}</div>
+    ${l.stage==='new' && !l.takenAt ? `<button class="btn sm" data-take="${l.id}" type="button" style="margin-top:6px">Взять в работу</button>` : ''}
     <div class="score" title="Скоринг ${l.score||0}/100"><i style="width:${l.score||0}%"></i></div>
   </div>`;
 }
@@ -815,8 +832,11 @@ function bindKanban(){
   const create=crmRoot().querySelector('#newDealBtn');
   if(create) create.addEventListener('click', dealCreateModal);
   crmRoot().querySelectorAll('.card').forEach(el=>{
-    el.addEventListener('click',()=>openLead(el.dataset.id));
+    el.addEventListener('click',e=>{ if(e.target.closest('[data-take]')) return; openLead(el.dataset.id); });
     el.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',el.dataset.id);});
+  });
+  crmRoot().querySelectorAll('[data-take]').forEach(btn=>{
+    btn.addEventListener('click',e=>{ e.preventDefault(); e.stopPropagation(); takeDeal(btn.dataset.take); });
   });
   crmRoot().querySelectorAll('.col').forEach(col=>{
     col.addEventListener('dragover',e=>{e.preventDefault();col.classList.add('over');});
@@ -860,6 +880,7 @@ function mountWorkspace(id, container){
     ${busy?'<span class="tag busy">пишет…</span>':''}
     <span style="margin-left:auto"></span>
     <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
+    ${l.takenAt?`<span class="tag ok" title="${esc(l.takenBy||'Менеджер')}">В работе</span>`:`<button class="btn sm pri" id="takeBtn" type="button">Взять в работу</button>`}
     <button class="btn sm" id="callBtn">Позвонить</button>
     ${container?'':'<button class="btn sm ghost" id="closeBtn">Закрыть</button>'}
     <div class="mtabs"><button class="btn sm ${S.mtab==='chat'?'on':''}" data-mtab="chat">Чат</button><button class="btn sm ${S.mtab==='card'?'on':''}" data-mtab="card">Карточка${(l.tasks||[]).some(t=>!t.done)?' · '+(l.tasks||[]).filter(t=>!t.done).length:''}</button></div>
@@ -936,6 +957,7 @@ function bindWorkspace(host,id){
   const q=s=>host.querySelector(s);
   const cur=()=>clone(S.leads.find(x=>x.id===id));
   q('#closeBtn') && q('#closeBtn').addEventListener('click',closeDrawer);
+  q('#takeBtn') && q('#takeBtn').addEventListener('click',()=>takeDeal(id));
   q('#stageSel').addEventListener('change',async e=>{const l=cur();await moveStage(l,e.target.value,'Менеджер');saveLead(l);});
   q('#apTgl').addEventListener('change',e=>{const l=cur();l.autopilot=e.target.checked;if(l.autopilot)l.handoff=false;addLog(l,'Автопилот '+(l.autopilot?'включён':'выключен'),'Менеджер');saveLead(l);});
   q('#roleSel').addEventListener('change',e=>{S.role=e.target.value;mountWorkspace(id,host===$('#drawer')?null:host);});
@@ -1708,7 +1730,7 @@ async function loadPlatformAuth(){
     const r = await deskFetch('/api/v1/desk/session');
     if(!r.ok){ PLATFORM_AUTH = null; return null; }
     const s = await r.json();
-    PLATFORM_AUTH = {access_token:'office', org_id:s.org_id||''};
+    PLATFORM_AUTH = {access_token:'office', org_id:s.org_id||'', full_name:s.full_name||''};
     return PLATFORM_AUTH;
   }catch(e){ PLATFORM_AUTH = null; return null; }
 }

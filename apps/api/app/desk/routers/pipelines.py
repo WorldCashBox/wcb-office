@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +10,7 @@ from app.desk.db import get_db
 from app.desk.deps import AuthContext, get_current_auth
 from app.desk.models import Lead, Pipeline, Stage
 from app.desk.schemas import BoardOut, LeadMoveIn, LeadOut, PipelineOut
+from app.desk.services.untaken import is_waiting, worked_conversation_ids
 
 router = APIRouter(prefix="/desk/pipelines", tags=["pipelines"])
 
@@ -47,7 +50,38 @@ async def get_board(
     leads = (
         await db.execute(select(Lead).where(Lead.pipeline_id == pipeline.id).order_by(Lead.updated_at.desc()))
     ).scalars().all()
-    return BoardOut(pipeline=PipelineOut.model_validate(pipeline), leads=[LeadOut.model_validate(l) for l in leads])
+    stages = sorted(pipeline.stages or [], key=lambda stage: stage.position)
+    first = stages[0] if stages else None
+    worked = await worked_conversation_ids(db, [lead.conversation_id or "" for lead in leads])
+    now = datetime.now(timezone.utc)
+    items: list[LeadOut] = []
+    for lead in leads:
+        item = LeadOut.model_validate(lead)
+        item.waiting = is_waiting(lead, first, worked, now)
+        items.append(item)
+    return BoardOut(pipeline=PipelineOut.model_validate(pipeline), leads=items)
+
+
+@router.post("/leads/{lead_id}/take", response_model=LeadOut)
+async def take_lead(
+    lead_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> Lead:
+    lead = await db.get(Lead, lead_id)
+    if not lead or lead.org_id != auth.org.id:
+        raise HTTPException(404, "Lead not found")
+    fields = dict(lead.fields) if isinstance(lead.fields, dict) else {}
+    if not fields.get("takenAt"):
+        fields["takenAt"] = int(datetime.now(timezone.utc).timestamp() * 1000)
+        fields["takenBy"] = (auth.user.full_name or "").strip() or "Менеджер"
+        lead.fields = fields
+        flag_modified(lead, "fields")
+        await db.commit()
+        await db.refresh(lead)
+    item = LeadOut.model_validate(lead)
+    item.waiting = False
+    return item
 
 
 @router.patch("/leads/{lead_id}/move", response_model=LeadOut)

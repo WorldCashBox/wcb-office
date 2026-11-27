@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/desk/api";
 
 type Stage = { id: string; name: string; color: string; position: number };
@@ -14,7 +14,9 @@ type Lead = {
   last_message_preview: string;
   fields: Record<string, unknown>;
   updated_at: string;
+  waiting?: boolean;
 };
+type Funnel = { id: string; name: string };
 type Board = { pipeline: { id: string; name: string; stages: Stage[] }; leads: Lead[] };
 
 function partyLine(party: unknown) {
@@ -42,8 +44,10 @@ function timeAgo(iso: string) {
 }
 
 function PipelinesPage() {
+  const router = useRouter();
   const pipelineId = useSearchParams().get("pipeline");
   const [board, setBoard] = useState<Board | null>(null);
+  const [funnels, setFunnels] = useState<Funnel[]>([]);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
 
@@ -63,6 +67,17 @@ function PipelinesPage() {
     return () => clearInterval(t);
   }, [load]);
 
+  useEffect(() => {
+    api<Funnel[]>("/api/v1/desk/pipelines")
+      .then((rows) => setFunnels(rows.map((row) => ({ id: row.id, name: row.name }))))
+      .catch(() => setFunnels([]));
+  }, []);
+
+  async function take(leadId: string) {
+    await api(`/api/v1/desk/pipelines/leads/${leadId}/take`, { method: "POST" });
+    await load();
+  }
+
   async function move(leadId: string, stageId: string) {
     await api(`/api/v1/desk/pipelines/leads/${leadId}/move`, {
       method: "PATCH",
@@ -81,13 +96,36 @@ function PipelinesPage() {
   }
 
   const stages = [...board.pipeline.stages].sort((a, b) => a.position - b.position);
+  const firstStageId = stages[0]?.id;
+  const waiting = board.leads.filter((lead) => lead.waiting).length;
 
   return (
     <>
       <h1 className="page-title">{board.pipeline.name}</h1>
       <p className="page-sub">
-        Заявки по стадиям. Первая линия двигает карточки автоматически — можно перетащить вручную.
+        Заявки по этапам. Заявку берёт агент. Если 30 минут нет действий и менеджер не нажал «Взять в работу»,
+        уведомление уходит Анищенко Карине Александровне и Даниилу.
       </p>
+      {funnels.length > 1 && (
+        <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
+          {funnels.map((funnel) => (
+            <button
+              key={funnel.id}
+              className={funnel.id === board.pipeline.id ? "btn" : "btn secondary"}
+              type="button"
+              onClick={() => router.replace(`/desk/pipelines?pipeline=${funnel.id}`)}
+            >
+              {funnel.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {waiting > 0 && (
+        <p className="error">
+          Не взяли в работу больше 30 минут: {waiting}. Руководители уже уведомлены или получат уведомление
+          в ближайшую минуту.
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       <div className="kanban">
         {stages.map((stage) => {
@@ -118,6 +156,16 @@ function PipelinesPage() {
                     onDragStart={() => setDragging(lead.id)}
                   >
                     <h4>{lead.contact_name || "Без имени"}</h4>
+                    {lead.waiting && (
+                      <p style={{ color: "var(--danger)", fontWeight: 600 }}>30 минут без действий</p>
+                    )}
+                    {lead.fields?.takenAt ? (
+                      <p>В работе{lead.fields.takenBy ? `: ${String(lead.fields.takenBy)}` : ""}</p>
+                    ) : lead.stage_id === firstStageId ? (
+                      <button className="btn secondary" type="button" onClick={() => void take(lead.id)}>
+                        Взять в работу
+                      </button>
+                    ) : null}
                     <p>{lead.last_message_preview || "Нет сообщений"}</p>
                     {lead.fields?.transferred_from ? (
                       <p>
@@ -136,7 +184,7 @@ function PipelinesPage() {
                 ))}
                 {!leads.length && (
                   <p style={{ color: "var(--muted)", fontSize: "0.85rem", padding: "0.5rem" }}>
-                    Нет лидов на этой стадии
+                    Нет заявок на этом этапе
                   </p>
                 )}
               </div>

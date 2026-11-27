@@ -118,6 +118,7 @@ class LeadOut(BaseModel):
     fields: dict[str, Any]
     created_at: datetime
     updated_at: datetime
+    waiting: bool = False
 
     model_config = {"from_attributes": True}
 

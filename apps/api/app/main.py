@@ -83,12 +83,15 @@ async def lifespan(app: FastAPI):
     from app.services import maintenance_worker, notify_client, notify_outbox
 
     async with notify_client.lifespan():
+        from app.desk.services.untaken import run_forever as untaken_forever
+
         outbox = asyncio.create_task(notify_outbox.run_forever())
+        untaken = asyncio.create_task(untaken_forever())
         maintenance = asyncio.create_task(maintenance_worker.run_forever()) if settings.maintenance_worker_enabled else None
         try:
             yield
         finally:
-            tasks = [outbox, *([maintenance] if maintenance else [])]
+            tasks = [outbox, untaken, *([maintenance] if maintenance else [])]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
