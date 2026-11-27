@@ -43,6 +43,7 @@ export default function StaffEditPage() {
   });
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -111,7 +112,6 @@ export default function StaffEditPage() {
   }
 
   async function onDelete() {
-    if (!window.confirm(`Удалить агента «${form.name}»? Переписки и сделки останутся, каналы отвяжутся.`)) return;
     setError("");
     try {
       await api(`/api/v1/desk/agents/${params.id}`, { method: "DELETE" });
@@ -239,16 +239,46 @@ export default function StaffEditPage() {
             </select>
           </div>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "0.5rem" }}>
           <button className="btn" type="submit">
             Сохранить
           </button>
           <button className="btn secondary" type="button" onClick={() => router.push("/desk/staff")}>
             Назад
           </button>
-          <button className="btn danger" type="button" onClick={() => void onDelete()}>
-            Удалить
-          </button>
+        </div>
+        <div
+          style={{
+            marginTop: "1.5rem",
+            paddingTop: "1rem",
+            borderTop: "1px solid var(--border)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "1rem",
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>Удаление</div>
+            <p style={{ margin: "0.25rem 0 0", color: "var(--muted)", fontSize: "0.82rem" }}>
+              Переписки и сделки останутся. Каналы этого агента отвяжутся.
+            </p>
+          </div>
+          {confirmDelete ? (
+            <div style={{ display: "flex", gap: "0.4rem" }}>
+              <button className="btn danger" type="button" onClick={() => void onDelete()}>
+                Удалить агента
+              </button>
+              <button className="btn secondary" type="button" onClick={() => setConfirmDelete(false)}>
+                Отмена
+              </button>
+            </div>
+          ) : (
+            <button className="btn danger" type="button" onClick={() => setConfirmDelete(true)}>
+              Удалить агента
+            </button>
+          )}
         </div>
       </form>
     </>
