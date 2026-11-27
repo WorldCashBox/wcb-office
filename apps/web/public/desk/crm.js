@@ -1156,7 +1156,7 @@ function viewSettings(){
   <div class="small muted" style="margin-bottom:10px">Сотрудники, распределение и эскалации настраиваются на вкладке <a href="#team">«Команда»</a>.</div>
   <div class="fld full"><label>Тон общения</label><input data-s="tone" value="${esc(st.tone)}"></div>
   </div>
-  ${LOCAL?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div class="small muted" style="margin-bottom:10px">${S.platform?'Клиенты и каталог сохраняются в CRM офиса и видны всем сотрудникам. Резервная копия нужна, если файл понадобится снова.':'Всё хранится только в этом браузере на этом компьютере. Если очистить данные браузера, CRM опустеет. Поэтому регулярно делайте резервную копию и храните файл у себя.'}</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div></div>`:''}
+  ${LOCAL?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div class="small muted" style="margin-bottom:10px">${S.platform?'Клиенты и каталог сохраняются в CRM офиса и видны всем сотрудникам. Резервная копия нужна, если файл понадобится снова.':'Всё хранится только в этом браузере на этом компьютере. Если очистить данные браузера, CRM опустеет. Поэтому регулярно делайте резервную копию и храните файл у себя.'}</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" data-cl-remove>Удалить клиентов по файлу</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div></div>`:''}
   <div class="panel"><h2>Сервис</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="resetClock">Сбросить внутренние часы</button><button class="btn" id="resetSettings">Вернуть настройки WorldCashbox по умолчанию</button></div></div>`;
 }
 
@@ -1610,7 +1610,7 @@ function viewClients(){
   return `<div class="kpis"><div class="kpi"><div class="l">С телефоном</div><div class="v">${stPh.toLocaleString('ru-RU')}</div><div class="s">из ${all.length.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С email</div><div class="v">${stEm.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С руководителем</div><div class="v">${stDir.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">Известен оператор ЭДО</div><div class="v">${stEdo.toLocaleString('ru-RU')}</div></div></div><div class="banner info">${all.length.toLocaleString('ru-RU')} клиентов из Saby${meta?` (файл «${esc(meta.file)}», загружен ${fmtT(meta.at)})`:''}. ${S.platform?'База в CRM офиса, её видят все сотрудники.':'Данные хранятся только в этом браузере на этом компьютере.'} <a href="#" data-imp-open="clients">Обновить из нового файла</a></div>
   ${fbar([['q','q','Название, ИНН, телефон, город, тег, комментарий…'],['s','resp','Все ответственные',[['none','— Без ответственного —'],...resp.map(r=>[r,r])]],['s','region','Все города / регионы',regions],['s','folder','Все папки / типы',folders],['s','tag','Все теги',tags],['s','deal','Сделки: все',[['yes','Есть сделка в CRM'],['no','Нет сделки']]],['s','contact','Контакты: любые',[['phone','Есть телефон'],['nophone','Нет телефона'],['email','Есть email'],['director','Есть руководитель'],['inn','Есть ИНН'],['none','Нет телефона и email']]],['s','edo','ЭДО: любой',[...edoOpts,['none','Нет данных об ЭДО']]],['s','kassa','Касса: любая',kassaOpts]],'cl_')}
   ${meta&&meta.stats?`<details class="panel" style="padding:10px 14px"><summary class="small" style="cursor:pointer"><b>Сведения об импорте</b>: файл «${esc(meta.file)}»${meta.fileDate?' от '+fmtT(meta.fileDate):''} — колонки и заполненность (без данных)</summary><div style="margin-top:8px;max-height:300px;overflow:auto">${statsTable(meta.stats,meta.total)}</div></details>`:''}
-  <div class="panel"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Найдено: ${list.length.toLocaleString('ru-RU')}<span style="margin-left:auto"></span><button class="btn sm" id="innExport" title="Выгрузить только ИНН и названия текущего списка для поиска контактов в интернете">ИНН для поиска (CSV)</button><button class="btn sm" id="ctImp">Контактные лица Saby</button><button class="btn sm" id="enrichImp">Найденные контакты</button></h2>
+  <div class="panel"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Найдено: ${list.length.toLocaleString('ru-RU')}<span style="margin-left:auto"></span><button class="btn sm" id="innExport" title="Выгрузить только ИНН и названия текущего списка для поиска контактов в интернете">ИНН для поиска (CSV)</button><button class="btn sm" id="ctImp">Контактные лица Saby</button><button class="btn sm" id="enrichImp">Найденные контакты</button><button class="btn sm" data-cl-remove>Удалить по файлу</button></h2>
   <table><tr><th>Клиент</th><th>ИНН</th><th>Руководитель</th><th>Телефон</th><th>Email</th><th>ЭДО</th><th>Адрес / регион</th><th>Ответственный</th><th></th></tr>
   ${list.slice(CL_PAGE*per,(CL_PAGE+1)*per).map(({c,i})=>`<tr style="cursor:pointer" data-client="${i}"><td><b>${esc(c.name)}</b>${c.webAt?' <span class="tag" title="Контакты дополнены из интернета">сеть</span>':''}${(c.contacts||[]).length?` <span class="tag" title="Контактные лица из Saby">${c.contacts.length}</span>`:''}${linked.has(i)?' <span class="tag">есть сделка</span>':''}</td><td class="small">${esc(c.inn||'')}</td><td class="small">${esc(c.director||'')}${c.director?'<div class="muted">'+esc(c.directorPos||'')+'</div>':''}</td><td class="small">${esc(c.phone||'')||'<span class="muted">—</span>'}</td><td class="small">${esc(c.email||'')}</td><td class="small">${esc(c.edoOp||'')||'<span class="muted">нет данных</span>'}</td><td class="small">${esc(c.address||'')}</td><td class="small">${esc(c.responsible||'')}</td><td><button class="btn sm" data-client-lead="${i}">Сделка</button></td></tr>`).join('')}
   </table>
@@ -1658,8 +1658,116 @@ function catalogPickModal(leadId){
   const draw=()=>{ const r=catalogSearch($('#cpQ').value,40); $('#cpRes').innerHTML = r.length? `<table>${r.map(({c,i})=>`<tr style="cursor:pointer" data-cp-add="${i}"><td>${esc(c.name)}<div class="small muted">${esc([c.sku,c.group].filter(Boolean).join(' · '))}</div></td><td class="num"><b>${c.price?money(c.price):'—'}</b></td></tr>`).join('')}</table>` : '<div class="small muted">Ничего не найдено</div>'; crmRoot().querySelectorAll('[data-cp-add]').forEach(tr=>tr.onclick=()=>{ const c=LOCALDATA.catalog[+tr.dataset.cpAdd]; const l=clone(S.leads.find(x=>x.id===leadId)); l.docs=l.docs||{tz:'',items:[],note:'',createdAt:now()}; l.docs.items.push({name:c.name,unit:c.unit||'шт',qty:1,price:Number(c.price)||0,sku:c.sku||'',fromCatalog:true}); saveLead(l); toast('Добавлено: '+c.name); }); };
   $('#cpQ').oninput=draw; draw(); setTimeout(()=>$('#cpQ').focus(),50);
 }
+let REMOVE_PLAN=null;
+function removalPlan(rows){
+  const det=detectHeader(rows,{name:MAP_CLIENTS.name, inn:MAP_CLIENTS.inn});
+  const inns=new Set(), names=new Set();
+  let fileRows=0;
+  for(let r=det.headerRow+1;r<rows.length;r++){
+    const row=rows[r]; if(!row||!row.some(x=>String(x||'').trim())) continue;
+    fileRows++;
+    const inn=det.mapping.inn!==undefined?String(row[det.mapping.inn]||'').replace(/\D/g,''):'';
+    const name=det.mapping.name!==undefined?String(row[det.mapping.name]||'').trim():'';
+    if(inn.length===10||inn.length===12) inns.add(inn);
+    else if(name) names.add(fnorm(name));
+  }
+  const nameHits=new Map();
+  LOCALDATA.clients.forEach(c=>{ const n=fnorm(c.name); if(n) nameHits.set(n,(nameHits.get(n)||0)+1); });
+  const inBase=new Set(LOCALDATA.clients.map(c=>String(c.inn||'').replace(/\D/g,'')).filter(v=>v.length===10||v.length===12));
+  let innMissing=0; inns.forEach(inn=>{ if(!inBase.has(inn)) innMissing++; });
+  const ambiguous=[...names].filter(n=>(nameHits.get(n)||0)>1).length;
+  const examples=[];
+  let will=0;
+  LOCALDATA.clients.forEach(c=>{
+    const inn=String(c.inn||'').replace(/\D/g,'');
+    const n=fnorm(c.name);
+    const hit=(inn.length===10||inn.length===12)&&inns.has(inn) || (n&&names.has(n)&&nameHits.get(n)===1);
+    if(!hit) return;
+    will++;
+    if(examples.length<5) examples.push(c.name||inn);
+  });
+  return {fileRows, inns, names, nameHits, will, innMissing, ambiguous, examples};
+}
+function relinkClientsOnLeads(){
+  buildClientIndex();
+  const byName=new Map();
+  LOCALDATA.clients.forEach((c,i)=>{
+    const n=fnorm(c.name); if(!n) return;
+    if(!byName.has(n)) byName.set(n,i); else byName.set(n,-1);
+  });
+  S.leads.forEach(l=>{
+    if(!(l.clientIdx>=0) && !l.clientKey && !l.inn) return;
+    let i=-1;
+    const inn=String(l.inn||'').replace(/\D/g,'');
+    const keyInn=String(l.clientKey||'').replace(/\D/g,'');
+    if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) i=CLIENT_BY_INN.get(inn);
+    else if((keyInn.length===10||keyInn.length===12) && CLIENT_BY_INN.has(keyInn)) i=CLIENT_BY_INN.get(keyInn);
+    else { const n=fnorm(l.clientKey||''); if(n&&byName.has(n)&&byName.get(n)>=0) i=byName.get(n); }
+    const prev=l.clientIdx>=0?l.clientIdx:-1;
+    if(prev===i) return;
+    l.clientIdx=i; l.updatedAt=now();
+    if(!S.db||S.readOnly) return;
+    pending[l.id]=clone(l);
+    writeChain[l.id]=(writeChain[l.id]||Promise.resolve()).then(async()=>{
+      const body=pending[l.id]; if(!body) return; delete pending[l.id];
+      const data={...body}; delete data.id;
+      try{ await S.db.collection('leads').doc(l.id).set(data); }
+      catch(e){ handleWriteErr(e); }
+    });
+  });
+}
+function removeClientsModal(){
+  if(!LOCALDATA.clients.length){ toast('Клиентская база пуста'); return; }
+  REMOVE_PLAN=null;
+  openModal(`<h2>Удалить клиентов по файлу</h2>
+  <div class="banner info" style="margin-bottom:10px">Файл — это список тех, кого убрать из базы. Совпадение идёт по ИНН. Сделки этих клиентов остаются.</div>
+  <input type="file" id="rmFile" accept=".xlsx,.csv,.txt" class="btn" style="width:100%">
+  <div id="rmBody" style="margin-top:10px"></div>
+  <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn" id="rmGo" disabled style="background:var(--bad);border-color:var(--bad);color:#fff">Удалить из базы</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#rmFile').onchange=async e=>{
+    const f=e.target.files[0]; if(!f) return;
+    $('#rmBody').innerHTML='<div class="small muted busy">Читаю файл…</div>';
+    $('#rmGo').disabled=true;
+    try{
+      const rows=await readTable(f);
+      REMOVE_PLAN=removalPlan(rows);
+      REMOVE_PLAN.fileName=f.name;
+      const p=REMOVE_PLAN;
+      $('#rmBody').innerHTML=`<div class="small" style="line-height:1.6">В файле: <b>${p.fileRows.toLocaleString('ru-RU')}</b><br>Найдено в базе и будет удалено: <b>${p.will.toLocaleString('ru-RU')}</b><br>В файле есть, в базе нет: ${p.innMissing.toLocaleString('ru-RU')}<br>Строки без ИНН с одинаковым названием, их не трогаем: ${p.ambiguous}</div>${p.examples.length?`<div class="small muted" style="margin-top:8px">Например: ${p.examples.map(esc).join(', ')}</div>`:''}`;
+      $('#rmGo').disabled=!p.will;
+      $('#rmGo').textContent=p.will?`Удалить ${p.will.toLocaleString('ru-RU')} из базы`:'Удалить из базы';
+    }catch(err){ $('#rmBody').innerHTML=`<div class="banner">Не удалось прочитать файл: ${esc(err.message||err)}</div>`; }
+  };
+  $('#rmGo').onclick=async()=>{
+    const p=REMOVE_PLAN; if(!p||!p.will) return;
+    $('#rmGo').disabled=true;
+    const before=LOCALDATA.clients.length;
+    LOCALDATA.clients=LOCALDATA.clients.filter(c=>{
+      const inn=String(c.inn||'').replace(/\D/g,'');
+      const n=fnorm(c.name);
+      if((inn.length===10||inn.length===12)&&p.inns.has(inn)) return false;
+      if(n&&p.names.has(n)&&p.nameHits.get(n)===1) return false;
+      return true;
+    });
+    const removed=before-LOCALDATA.clients.length;
+    LOCALDATA.meta={...LOCALDATA.meta, clients:{...(LOCALDATA.meta.clients||{}), count:LOCALDATA.clients.length, removed, removedFile:p.fileName, removedAt:Date.now()}};
+    relinkClientsOnLeads();
+    let serverErr=null;
+    try{ await IDB.put('bulk','clients',LOCALDATA.clients,{localOnly:true}); await IDB.put('bulk','meta',LOCALDATA.meta,{localOnly:true}); }catch(e){}
+    try{
+      if(typeof window.__wcbPushBulk==='function'){
+        await window.__wcbPushBulk('clients', LOCALDATA.clients);
+        await window.__wcbPushBulk('meta', LOCALDATA.meta);
+      }
+    }catch(e){ serverErr=e; }
+    REMOVE_PLAN=null; closeModal(); render();
+    toast(serverErr?`Убрано ${removed.toLocaleString('ru-RU')}, но CRM не сохранила: ${(serverErr.message||serverErr)}`:`Удалено клиентов: ${removed.toLocaleString('ru-RU')}. Осталось ${LOCALDATA.clients.length.toLocaleString('ru-RU')}`);
+  };
+}
 document.addEventListener('click',e=>{
   const io=e.target.closest('[data-imp-open]'); if(io){ e.preventDefault(); importModal(io.dataset.impOpen); return; }
+  if(e.target.closest('[data-cl-remove]')){ removeClientsModal(); return; }
   const cl=e.target.closest('[data-client-lead]'); if(cl){ e.stopPropagation(); createLeadFromClient(+cl.dataset.clientLead); return; }
   const cr=e.target.closest('[data-client]'); if(cr){ clientModal(+cr.dataset.client); return; }
   const cp=e.target.closest('[data-clpage]'); if(cp){ CL_PAGE+=+cp.dataset.clpage; render(); return; }
