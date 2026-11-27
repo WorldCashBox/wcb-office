@@ -65,6 +65,17 @@ export default function StaffPage() {
     load().catch((e) => setError(String(e.message || e)));
   }, [allowed]);
 
+  async function onDelete(agent: Agent) {
+    if (!window.confirm(`Удалить агента «${agent.name}»? Переписки и сделки останутся, каналы отвяжутся.`)) return;
+    setError("");
+    try {
+      await api(`/api/v1/desk/agents/${agent.id}`, { method: "DELETE" });
+      setAgents((rows) => rows.filter((row) => row.id !== agent.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function onCreate(e: FormEvent) {
     e.preventDefault();
     const created = await api<Agent>("/api/v1/desk/agents", {
@@ -128,6 +139,9 @@ export default function StaffPage() {
                       <Link href={`/desk/staff/${a.id}`} className="chip">
                         Карточка
                       </Link>
+                      <button className="btn secondary" type="button" onClick={() => void onDelete(a)}>
+                        Удалить
+                      </button>
                     </div>
                   </div>
                 );
@@ -176,9 +190,21 @@ export default function StaffPage() {
                   <td>{a.role_title}</td>
                   <td>{a.is_active ? "на линии" : "выкл"}</td>
                   <td>
-                    <Link href={`/desk/staff/${a.id}`} className="chip" onClick={(e) => e.stopPropagation()}>
-                      Открыть
-                    </Link>
+                    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                      <Link href={`/desk/staff/${a.id}`} className="chip" onClick={(e) => e.stopPropagation()}>
+                        Открыть
+                      </Link>
+                      <button
+                        className="btn secondary"
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void onDelete(a);
+                        }}
+                      >
+                        Удалить
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

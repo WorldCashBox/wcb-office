@@ -110,6 +110,17 @@ export default function StaffEditPage() {
     }
   }
 
+  async function onDelete() {
+    if (!window.confirm(`Удалить агента «${form.name}»? Переписки и сделки останутся, каналы отвяжутся.`)) return;
+    setError("");
+    try {
+      await api(`/api/v1/desk/agents/${params.id}`, { method: "DELETE" });
+      router.push("/desk/staff");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   if (!allowed || loading) {
     return allowed ? <p className="page-sub">Загрузка…</p> : null;
   }
@@ -228,12 +239,15 @@ export default function StaffEditPage() {
             </select>
           </div>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem" }}>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
           <button className="btn" type="submit">
             Сохранить
           </button>
           <button className="btn secondary" type="button" onClick={() => router.push("/desk/staff")}>
             Назад
+          </button>
+          <button className="btn danger" type="button" onClick={() => void onDelete()}>
+            Удалить
           </button>
         </div>
       </form>

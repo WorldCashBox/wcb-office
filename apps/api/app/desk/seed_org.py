@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.desk.models import Agent, Channel, ChannelKind, KnowledgeSource, Organization, Pipeline, Stage
+from app.desk.models import Agent, Channel, ChannelKind, CrmRecord, KnowledgeSource, Organization, Pipeline, Stage
 from app.desk.seed_funnel import (
     ACCOUNTING_INTERNAL,
     ACCOUNTING_KB,
@@ -46,12 +46,23 @@ async def _agent(
     pipeline_id: str | None,
     qualification_schema: dict | None = None,
     handoff_when: str = "",
-) -> Agent:
+) -> Agent | None:
     row = (
         await db.execute(select(Agent).where(Agent.org_id == org_id, Agent.name == name))
     ).scalar_one_or_none()
     if row:
         return row
+    removed = (
+        await db.execute(
+            select(CrmRecord.id).where(
+                CrmRecord.org_id == org_id,
+                CrmRecord.bucket == "removed_agents",
+                CrmRecord.key == name,
+            )
+        )
+    ).scalar_one_or_none()
+    if removed:
+        return None
     row = Agent(
         org_id=org_id,
         name=name,
@@ -159,60 +170,62 @@ async def ensure_default_desk(db: AsyncSession, org: Organization) -> None:
         system_prompt=SALES_INTERNAL,
         pipeline_id=sales.id,
     )
-    await _channel(
-        db,
-        org.id,
-        "Сайт WorldCashbox",
-        kind=ChannelKind.web,
-        agent_id=alexander.id,
-        config={"public_key": org.public_key},
-        is_active=True,
-    )
-    await _channel(
-        db,
-        org.id,
-        "Telegram (тестовый бот)",
-        kind=ChannelKind.telegram,
-        agent_id=alexander.id,
-        config={"bot_token": "", "webhook_url": ""},
-        is_active=False,
-    )
-    await _channel(
-        db,
-        org.id,
-        "WhatsApp (Wazzup)",
-        kind=ChannelKind.whatsapp,
-        agent_id=alexander.id,
-        config={"webhook_secret": "", "webhook_url": ""},
-        is_active=False,
-    )
-    await _channel(
-        db,
-        org.id,
-        "Почта продаж",
-        kind=ChannelKind.email,
-        agent_id=alexander.id,
-        config={},
-        is_active=True,
-    )
-    await _channel(
-        db,
-        org.id,
-        "Почта снабжения",
-        kind=ChannelKind.email,
-        agent_id=evgeny.id,
-        config={},
-        is_active=True,
-    )
-    await _channel(
-        db,
-        org.id,
-        "Telegram снабжения",
-        kind=ChannelKind.telegram,
-        agent_id=evgeny.id,
-        config={},
-        is_active=True,
-    )
+    if alexander:
+        await _channel(
+            db,
+            org.id,
+            "Сайт WorldCashbox",
+            kind=ChannelKind.web,
+            agent_id=alexander.id,
+            config={"public_key": org.public_key},
+            is_active=True,
+        )
+        await _channel(
+            db,
+            org.id,
+            "Telegram (тестовый бот)",
+            kind=ChannelKind.telegram,
+            agent_id=alexander.id,
+            config={"bot_token": "", "webhook_url": ""},
+            is_active=False,
+        )
+        await _channel(
+            db,
+            org.id,
+            "WhatsApp (Wazzup)",
+            kind=ChannelKind.whatsapp,
+            agent_id=alexander.id,
+            config={"webhook_secret": "", "webhook_url": ""},
+            is_active=False,
+        )
+        await _channel(
+            db,
+            org.id,
+            "Почта продаж",
+            kind=ChannelKind.email,
+            agent_id=alexander.id,
+            config={},
+            is_active=True,
+        )
+    if evgeny:
+        await _channel(
+            db,
+            org.id,
+            "Почта снабжения",
+            kind=ChannelKind.email,
+            agent_id=evgeny.id,
+            config={},
+            is_active=True,
+        )
+        await _channel(
+            db,
+            org.id,
+            "Telegram снабжения",
+            kind=ChannelKind.telegram,
+            agent_id=evgeny.id,
+            config={},
+            is_active=True,
+        )
     await db.commit()
 
     playbook = (

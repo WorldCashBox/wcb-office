@@ -1,11 +1,21 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.desk.access import require_admin
 from app.desk.db import get_db
 from app.desk.deps import AuthContext, get_current_auth
-from app.desk.models import Agent, Pipeline, Stage
+from app.desk.models import (
+    Agent,
+    AgentRunLog,
+    Channel,
+    Conversation,
+    CrmRecord,
+    DesktopTask,
+    Lead,
+    Pipeline,
+    Stage,
+)
 from app.desk.schemas import AgentIn, AgentOut
 from app.desk.seed_funnel import DEFAULT_STAGES
 
@@ -82,3 +92,40 @@ async def update_agent(
     await db.commit()
     await db.refresh(agent)
     return agent
+
+
+@router.delete("/{agent_id}", status_code=204, response_class=Response)
+async def delete_agent(
+    agent_id: str,
+    auth: AuthContext = Depends(_admin_auth),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    agent = await db.get(Agent, agent_id)
+    if not agent or agent.org_id != auth.org.id:
+        raise HTTPException(404, "Agent not found")
+    org_id = auth.org.id
+    await db.execute(update(Channel).where(Channel.org_id == org_id, Channel.agent_id == agent.id).values(agent_id=None))
+    await db.execute(
+        update(Conversation).where(Conversation.org_id == org_id, Conversation.agent_id == agent.id).values(agent_id=None)
+    )
+    await db.execute(update(Lead).where(Lead.org_id == org_id, Lead.owner_agent_id == agent.id).values(owner_agent_id=None))
+    await db.execute(
+        update(AgentRunLog).where(AgentRunLog.org_id == org_id, AgentRunLog.agent_id == agent.id).values(agent_id=None)
+    )
+    await db.execute(
+        update(DesktopTask).where(DesktopTask.org_id == org_id, DesktopTask.agent_id == agent.id).values(agent_id=None)
+    )
+    remembered = (
+        await db.execute(
+            select(CrmRecord).where(
+                CrmRecord.org_id == org_id,
+                CrmRecord.bucket == "removed_agents",
+                CrmRecord.key == agent.name,
+            )
+        )
+    ).scalar_one_or_none()
+    if remembered is None:
+        db.add(CrmRecord(org_id=org_id, bucket="removed_agents", key=agent.name, payload={}))
+    await db.delete(agent)
+    await db.commit()
+    return Response(status_code=204)
