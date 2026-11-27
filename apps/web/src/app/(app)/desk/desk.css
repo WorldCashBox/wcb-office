@@ -167,12 +167,15 @@
   overflow: hidden !important;
 }
 #desk-crm-root.embed .inbox{
-  flex: 1 1 0% !important;
-  height: 0 !important;
+  flex: 1 1 auto !important;
   min-height: 0 !important;
-  max-height: none !important;
   overflow: hidden !important;
   grid-template-rows: minmax(0, 1fr) !important;
+}
+#desk-crm-root .msgs{
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: auto !important;
 }
 #desk-crm-root .ipane{
   height: 100% !important;

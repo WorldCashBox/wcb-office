@@ -679,6 +679,21 @@ function render(){
   if(v==='pipeline') bindKanban();
   if(v==='inbox' && S.inboxId) mountWorkspace(S.inboxId, $('#ipane'));
   if(S.openId) mountWorkspace(S.openId, null);
+  fitInbox();
+  requestAnimationFrame(fitInbox);
+}
+function fitInbox(){
+  const root = crmRoot();
+  const inbox = root && root.querySelector('.inbox');
+  if(!inbox) return;
+  const top = inbox.getBoundingClientRect().top;
+  const h = Math.max(240, Math.floor(window.innerHeight - top - 8));
+  inbox.style.setProperty('height', h + 'px', 'important');
+  inbox.style.setProperty('max-height', h + 'px', 'important');
+}
+if(!window.__deskFitInbox){
+  window.__deskFitInbox = true;
+  window.addEventListener('resize', function(){ if(window.__deskCrmMount) fitInbox(); });
 }
 function renderTop(){
   $('#title').textContent = (NAV.find(n=>n.id===S.view)||{}).n||'';
