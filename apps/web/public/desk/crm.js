@@ -682,32 +682,44 @@ function render(){
   fitInbox();
   requestAnimationFrame(fitInbox);
 }
-function pinToScreen(el){
-  const top = el.getBoundingClientRect().top;
-  const h = Math.max(120, Math.floor(window.innerHeight - top - 10));
-  el.style.setProperty('height', h + 'px', 'important');
-  el.style.setProperty('max-height', h + 'px', 'important');
-  el.style.setProperty('overflow', 'hidden', 'important');
-}
 function fitInbox(){
   const root = crmRoot();
   if(!root) return;
-  const inbox = root.querySelector('.inbox');
-  if(inbox) pinToScreen(inbox);
+  const gap = 52;
   root.querySelectorAll('.ipane .chat').forEach(chat => {
     chat.style.setProperty('display', 'flex', 'important');
     chat.style.setProperty('flex-direction', 'column', 'important');
     chat.style.setProperty('min-height', '0', 'important');
-    pinToScreen(chat);
+    chat.style.setProperty('overflow', 'hidden', 'important');
     const msgs = chat.querySelector('.msgs');
+    const box = chat.querySelector('.composer');
     if(msgs){
       msgs.style.setProperty('flex', '1 1 auto', 'important');
       msgs.style.setProperty('min-height', '0', 'important');
       msgs.style.setProperty('overflow-y', 'auto', 'important');
     }
-    const box = chat.querySelector('.composer');
     if(box) box.style.setProperty('flex', '0 0 auto', 'important');
+    const top = chat.getBoundingClientRect().top;
+    let h = Math.max(220, Math.floor(window.innerHeight - top - gap));
+    chat.style.setProperty('height', h + 'px', 'important');
+    chat.style.setProperty('max-height', h + 'px', 'important');
+    if(box){
+      const over = Math.ceil(box.getBoundingClientRect().bottom - (window.innerHeight - gap));
+      if(over > 0){
+        h = Math.max(220, h - over);
+        chat.style.setProperty('height', h + 'px', 'important');
+        chat.style.setProperty('max-height', h + 'px', 'important');
+      }
+    }
   });
+  const inbox = root.querySelector('.inbox');
+  const chat = root.querySelector('.ipane .chat');
+  if(inbox && chat){
+    const h = Math.max(240, Math.ceil(chat.getBoundingClientRect().bottom - inbox.getBoundingClientRect().top));
+    inbox.style.setProperty('height', h + 'px', 'important');
+    inbox.style.setProperty('max-height', h + 'px', 'important');
+    inbox.style.setProperty('overflow', 'hidden', 'important');
+  }
 }
 if(!window.__deskFitInbox){
   window.__deskFitInbox = true;
