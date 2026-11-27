@@ -84,7 +84,7 @@ export default function StaffPage() {
 
   return (
     <>
-      <h1 className="page-title">Сотрудники</h1>
+      <h1 className="page-title">Агенты</h1>
       <p className="page-sub">
         У каждого своя воронка и свои каналы. Карточка уходит коллеге, переписки между сотрудниками нет.
       </p>
@@ -143,7 +143,7 @@ export default function StaffPage() {
 
       <div className="grid-2">
         <div className="card">
-          <h3 style={{ marginTop: 0, fontSize: "1rem" }}>Все сотрудники</h3>
+          <h3 style={{ marginTop: 0, fontSize: "1rem" }}>Все агенты</h3>
           <table className="table">
             <thead>
               <tr>

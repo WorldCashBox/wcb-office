@@ -85,7 +85,7 @@ export function navForRole(role: string | undefined): NavItem[] {
     { href: "/desk/crm/tasks", label: "Задачи" },
     { href: "/desk/crm/dashboard", label: "Аналитика" },
     { href: "/desk/workspace", label: "Кабинет" },
-    { href: "/desk/staff", label: "Сотрудники" },
+    { href: "/desk/staff", label: "Агенты" },
     { href: "/desk/tasks", label: "Задачи на ПК" },
     { href: "/desk/channels", label: "Каналы" },
     { href: "/desk/knowledge", label: "База знаний" },

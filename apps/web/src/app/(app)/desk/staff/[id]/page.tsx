@@ -115,7 +115,7 @@ export default function StaffEditPage() {
     <>
       <p style={{ marginBottom: "0.75rem" }}>
         <Link href="/desk/staff" style={{ color: "var(--muted)" }}>
-          ← Все сотрудники
+          ← Все агенты
         </Link>
       </p>
       <h1 className="page-title">{form.name || "Сотрудник"}</h1>
