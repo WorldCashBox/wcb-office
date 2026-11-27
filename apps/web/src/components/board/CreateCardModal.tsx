@@ -302,7 +302,7 @@ export function CreateCardModal() {
   if (!createIntent) return null;
 
   return (
-    <div className="board-modal-backdrop" onClick={closeCreate} role="presentation">
+    <div className="board-modal-backdrop" role="presentation">
       <div
         ref={panelRef}
         className="board-modal"
