@@ -108,8 +108,34 @@
   padding: 1.25rem 1.5rem 2rem;
 }
 
+.shell-body:has(#desk-crm-root){
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.shell-body:has(#desk-crm-root) > .main{
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desk-app:has(#desk-crm-root){
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.desk-app:has(#desk-crm-root) .desk-nav{
+  height: 100%;
+  min-height: 0;
+}
+
 .desk-app:has(#desk-crm-root) .desk-main{
   padding: 0;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .desk-app a{

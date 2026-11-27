@@ -82,7 +82,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .dhead{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;flex:none}
 #desk-crm-root .dhead h2{margin:0;font-size:16px}
 #desk-crm-root .ws{flex:1;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);min-height:0;overflow:hidden}
-#desk-crm-root .chat{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--soft)}
+#desk-crm-root .chat{display:flex;flex-direction:column;min-height:0;overflow:hidden;border-right:1px solid var(--line);background:var(--soft)}
 #desk-crm-root .msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
 #desk-crm-root .m{max-width:80%;padding:8px 11px;border-radius:12px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word;font-size:13.5px}
 #desk-crm-root .m .meta{font-size:10.5px;color:var(--muted);margin-top:4px;white-space:normal}
@@ -94,7 +94,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .m.system{align-self:center;background:transparent;color:var(--muted);font-size:11.5px;text-align:center;max-width:95%;padding:2px}
 #desk-crm-root .m.callm{align-self:stretch;max-width:100%;background:var(--panel)6ec;border:1px solid #f6d6b3}
 #desk-crm-root .m.callm summary{cursor:pointer;color:var(--call);font-size:12px;margin-top:4px}
-#desk-crm-root .composer{border-top:1px solid var(--line);background:var(--panel);padding:10px}
+#desk-crm-root .composer{flex:none;border-top:1px solid var(--line);background:var(--panel);padding:10px}
 #desk-crm-root .composer textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical;min-height:56px}
 #desk-crm-root .composer .row{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
 #desk-crm-root .draft{background:var(--panel)bea;border:1px dashed #e5c55a;border-radius:8px;padding:8px;margin-bottom:8px;font-size:13px;white-space:pre-wrap}
@@ -126,7 +126,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .muted{color:var(--muted)}
 #desk-crm-root .small{font-size:12px}
 /* inbox */
-#desk-crm-root .inbox{display:grid;grid-template-columns:300px 1fr;height:calc(100dvh - 4.5rem - 100px);background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#desk-crm-root .inbox{display:grid;grid-template-columns:300px 1fr;grid-template-rows:minmax(0,1fr);height:calc(100dvh - 4.5rem - 100px);background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 #desk-crm-root .ilist{border-right:1px solid var(--line);overflow:auto}
 #desk-crm-root .ifilter{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--line);flex-wrap:wrap;position:sticky;top:0;background:var(--panel);z-index:1}
 #desk-crm-root .ifilter button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:14px;padding:3px 10px;font-size:12px}
@@ -137,7 +137,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .iitem .t{display:flex;gap:6px;font-weight:600;font-size:13px}
 #desk-crm-root .iitem .t span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #desk-crm-root .iitem .p{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#desk-crm-root .ipane{min-height:0;display:flex;flex-direction:column}
+#desk-crm-root .ipane{min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden}
 #desk-crm-root .ipane .ws{border:0}
 #desk-crm-root .empty{display:grid;place-items:center;height:100%;color:var(--muted);text-align:center;padding:30px}
 /* kpis */
@@ -262,3 +262,13 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 }
 
 #desk-crm-root{min-height:calc(100dvh - 3.5rem);width:100%;background:transparent;}
+#desk-crm-root.embed{height:100%;min-height:0;overflow:hidden}
+#desk-crm-root.embed .app{height:100%;min-height:0}
+#desk-crm-root.embed .main{min-height:0;overflow:hidden}
+#desk-crm-root.embed .content{min-height:0;display:flex;flex-direction:column}
+#desk-crm-root.embed .content:has(.inbox){overflow:hidden}
+#desk-crm-root.embed .inbox{flex:1 1 auto;height:auto;min-height:0;max-height:100%}
+@media (max-width:760px){
+  #desk-crm-root.embed .inbox{height:auto}
+  #desk-crm-root.embed .content{padding-bottom:10px}
+}
