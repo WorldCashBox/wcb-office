@@ -1159,7 +1159,7 @@ function viewSettings(){
   <div class="small muted" style="margin-bottom:10px">Сотрудники, распределение и эскалации настраиваются на вкладке <a href="#team">«Команда»</a>.</div>
   <div class="fld full"><label>Тон общения</label><input data-s="tone" value="${esc(st.tone)}"></div>
   </div>
-  ${LOCAL?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div class="small muted" style="margin-bottom:10px">${S.platform?'Клиенты и каталог сохраняются в CRM офиса и видны всем сотрудникам. Резервная копия нужна, если файл понадобится снова.':'Всё хранится только в этом браузере на этом компьютере. Если очистить данные браузера, CRM опустеет. Поэтому регулярно делайте резервную копию и храните файл у себя.'}</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" data-cl-remove>Удалить клиентов по файлу</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div></div>`:''}
+  ${LOCAL?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div class="small muted" style="margin-bottom:10px">Клиенты и каталог сохраняются в CRM офиса и видны всем сотрудникам. Резервная копия нужна, если файл понадобится снова.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" data-cl-remove>Удалить клиентов по файлу</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div></div>`:''}
   <div class="panel"><h2>Сервис</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="resetClock">Сбросить внутренние часы</button><button class="btn" id="resetSettings">Вернуть настройки WorldCashbox по умолчанию</button></div></div>`;
 }
 
@@ -1436,7 +1436,7 @@ function importModal(kind){
   if(!LOCAL){ toast('Импорт доступен только в локальной версии CRM'); return; }
   const map = kind==='clients'?MAP_CLIENTS:MAP_CATALOG;
   openModal(`<h2>Импорт ${kind==='clients'?'клиентской базы':'каталога (номенклатуры)'} из Saby</h2>
-  <div class="banner info" style="margin-bottom:10px">${S.platform?'Файл читается в браузере, затем база сохраняется в CRM офиса и видна всем сотрудникам.':'Файл читается прямо в этом браузере. Данные сохраняются только на этом компьютере и никуда не отправляются.'}</div>
+  <div class="banner info" style="margin-bottom:10px">Файл читается в браузере, затем база сохраняется в CRM офиса и видна всем сотрудникам.</div>
   <div class="small muted" style="margin-bottom:8px">${kind==='clients'?'Saby → Компании → папка «Клиенты» → «Выгрузить» → «Колонки по шаблону» → «CRM контакты». В выгрузке будут телефоны, почта, руководитель, ЭДО и поля кассы.':'Saby → каталог товаров и услуг → «Выгрузить» → XLSX (или CSV). Нужны колонки: наименование и цена, по возможности артикул, единица, остаток, группа.'}</div>
   <input type="file" id="impFile" accept=".xlsx,.csv,.txt" class="btn" style="width:100%">
   <div id="impBody" style="margin-top:10px"></div>
@@ -1659,7 +1659,7 @@ function viewClients(){
   const all=Array.isArray(LOCALDATA.clients)?LOCALDATA.clients:[], meta=LOCALDATA.meta.clients;
   const innQ=queryInn(F.cl_q||'');
   const partyHtml=partySearchPanel(innQ);
-  if(!all.length) return `${syncBanner()}${partyHtml}<div class="panel"><input class="btn fq" data-flt="cl_q" placeholder="ИНН — найти фирму, даже если её нет в базе" value="${esc(F.cl_q||'')}" style="width:100%;text-align:left"></div><div class="banner info" style="margin-top:12px">${S.platform?'Клиентская база хранится в CRM офиса.':'Клиентская база хранится только на этом компьютере.'}</div><div class="panel"><h2>Клиентская база пуста</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите клиентов из Saby: Компании → «Клиенты» → «Выгрузить» → XLSX. Файл «Компании.xlsx» появится в папке «Загрузки». Затем нажмите кнопку ниже и выберите этот файл. Любой ИНН можно найти в реестре строкой поиска выше.</div><button class="btn pri" data-imp-open="clients">Импортировать из файла Saby</button></div>`;
+  if(!all.length) return `${syncBanner()}${partyHtml}<div class="panel"><input class="btn fq" data-flt="cl_q" placeholder="ИНН — найти" value="${esc(F.cl_q||'')}" style="width:100%;text-align:left"></div><div class="panel"><h2>Клиентская база пуста</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите клиентов из Saby: Компании → «Клиенты» → «Выгрузить» → XLSX. Файл «Компании.xlsx» появится в папке «Загрузки». Затем нажмите кнопку ниже и выберите этот файл.</div><button class="btn pri" data-imp-open="clients">Импортировать из файла Saby</button></div>`;
   const Q=F.cl_q||''; const q=fnorm(Q); const qd=Q.replace(/\D/g,'');
   const linked=new Set(S.leads.filter(l=>l.clientIdx>=0).map(l=>l.clientIdx));
   let list=all.map((c,i)=>({c,i}));
@@ -1682,7 +1682,7 @@ function viewClients(){
   const kassaOpts=freq(all.map(c=>c.kassa)).slice(0,60).map(([v,n])=>[v,v+' ('+n+')']);
   const regions=freq(all.map(c=>String(c.address||'').split(',')[0].trim())).slice(0,80).map(([v,n])=>[v,v+' ('+n+')']);
   const stPh=all.filter(c=>c.phone).length, stEm=all.filter(c=>c.email).length, stEdo=all.filter(c=>c.edoOp).length, stDir=all.filter(c=>c.director).length;
-  return `${syncBanner()}<div class="kpis"><div class="kpi"><div class="l">С телефоном</div><div class="v">${stPh.toLocaleString('ru-RU')}</div><div class="s">из ${all.length.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С email</div><div class="v">${stEm.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С руководителем</div><div class="v">${stDir.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">Известен оператор ЭДО</div><div class="v">${stEdo.toLocaleString('ru-RU')}</div></div></div><div class="banner info">${all.length.toLocaleString('ru-RU')} клиентов из Saby${meta?` (файл «${esc(meta.file)}», загружен ${fmtT(meta.at)})`:''}. ${S.platform?'База в CRM офиса, её видят все сотрудники.':'Данные хранятся только в этом браузере на этом компьютере.'} <a href="#" data-imp-open="clients">Обновить из нового файла</a></div>
+  return `${syncBanner()}<div class="kpis"><div class="kpi"><div class="l">С телефоном</div><div class="v">${stPh.toLocaleString('ru-RU')}</div><div class="s">из ${all.length.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С email</div><div class="v">${stEm.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С руководителем</div><div class="v">${stDir.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">Известен оператор ЭДО</div><div class="v">${stEdo.toLocaleString('ru-RU')}</div></div></div><div class="banner info">${all.length.toLocaleString('ru-RU')} клиентов из Saby${meta?` (файл «${esc(meta.file)}», загружен ${fmtT(meta.at)})`:''}. <a href="#" data-imp-open="clients">Обновить из нового файла</a></div>
   ${fbar([['q','q','Название, ИНН, телефон, город, тег, комментарий…'],['s','resp','Все ответственные',[['none','— Без ответственного —'],...resp.map(r=>[r,r])]],['s','region','Все города / регионы',regions],['s','folder','Все папки / типы',folders],['s','tag','Все теги',tags],['s','deal','Сделки: все',[['yes','Есть сделка в CRM'],['no','Нет сделки']]],['s','contact','Контакты: любые',[['phone','Есть телефон'],['nophone','Нет телефона'],['email','Есть email'],['director','Есть руководитель'],['inn','Есть ИНН'],['none','Нет телефона и email']]],['s','edo','ЭДО: любой',[...edoOpts,['none','Нет данных об ЭДО']]],['s','kassa','Касса: любая',kassaOpts]],'cl_')}
   ${partyHtml}
   ${meta&&meta.stats?`<details class="panel" style="padding:10px 14px"><summary class="small" style="cursor:pointer"><b>Сведения об импорте</b>: файл «${esc(meta.file)}»${meta.fileDate?' от '+fmtT(meta.fileDate):''} — колонки и заполненность (без данных)</summary><div style="margin-top:8px;max-height:300px;overflow:auto">${statsTable(meta.stats,meta.total)}</div></details>`:''}
@@ -1712,7 +1712,7 @@ function createLeadFromClient(i){
 }
 function viewCatalog(){
   const all=Array.isArray(LOCALDATA.catalog)?LOCALDATA.catalog:[], meta=LOCALDATA.meta.catalog;
-  if(!all.length) return `<div class="banner info">${S.platform?'Каталог хранится в CRM офиса.':'Каталог хранится только на этом компьютере.'}</div><div class="panel"><h2>Каталог пуст</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите номенклатуру из каталога Saby в XLSX или CSV, затем загрузите файл сюда. После этого ИИ-подбор и сметы будут подставлять ваши цены и артикулы.</div><button class="btn pri" data-imp-open="catalog">Импортировать каталог</button></div>`;
+  if(!all.length) return `<div class="panel"><h2>Каталог пуст</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите номенклатуру из каталога Saby в XLSX или CSV, затем загрузите файл сюда. После этого ИИ-подбор и сметы будут подставлять ваши цены и артикулы.</div><button class="btn pri" data-imp-open="catalog">Импортировать каталог</button></div>`;
   const groups=[...new Set(all.map(c=>c.group).filter(Boolean))].sort();
   let list = F.cat_q ? catalogSearch(F.cat_q, 20000) : all.map((c,i)=>({c,i}));
   if(F.cat_group) list=list.filter(x=>x.c.group===F.cat_group);
@@ -1722,7 +1722,7 @@ function viewCatalog(){
   if(F.cat_max) list=list.filter(x=>(x.c.price||0)<=+F.cat_max);
   if(F.cat_sort) list=list.slice().sort((a,b)=>F.cat_sort==='pa'?(a.c.price||0)-(b.c.price||0):F.cat_sort==='pd'?(b.c.price||0)-(a.c.price||0):F.cat_sort==='st'?(b.c.stock||0)-(a.c.stock||0):a.c.name.localeCompare(b.c.name,'ru'));
   const per=100, pages=Math.max(1,Math.ceil(list.length/per)); if(CAT_PAGE>=pages) CAT_PAGE=0;
-  return `<div class="banner info">${all.length.toLocaleString('ru-RU')} позиций${meta?` (файл «${esc(meta.file)}», ${fmtT(meta.at)})`:''}. ${S.platform?'Каталог в CRM офиса.':'Хранится только на этом компьютере.'} <a href="#" data-imp-open="catalog">Обновить</a></div>
+  return `<div class="banner info">${all.length.toLocaleString('ru-RU')} позиций${meta?` (файл «${esc(meta.file)}», ${fmtT(meta.at)})`:''}. <a href="#" data-imp-open="catalog">Обновить</a></div>
   ${fbar([['q','q','Эвотор, ФН-15, сканер, Saby Docs, артикул…'],['s','group','Все группы',groups.map(g=>[g,g])],['s','price','Цена: любая',[['with','С ценой'],['without','Без цены']]],['s','stock','Остаток: любой',[['in','В наличии'],['zero','Нет в наличии']]],['n','min','Цена от'],['n','max','Цена до'],['s','sort','Сортировка',[['name','По названию'],['pa','Сначала дешёвые'],['pd','Сначала дорогие'],['st','По остатку']]]],'cat_')}
   <div class="panel"><h2>Найдено: ${list.length.toLocaleString('ru-RU')}</h2><table><tr><th>Наименование</th><th>Артикул</th><th>Группа</th><th>Ед.</th><th class="num">Остаток</th><th class="num">Цена</th></tr>
   ${list.slice(CAT_PAGE*per,(CAT_PAGE+1)*per).map(({c})=>`<tr><td>${esc(c.name)}</td><td class="small">${esc(c.sku||'')}</td><td class="small">${esc(c.group||'')}</td><td class="small">${esc(c.unit||'')}</td><td class="num">${c.stock!==undefined?c.stock:''}</td><td class="num"><b>${c.price?money(c.price):'—'}</b></td></tr>`).join('')}</table>
@@ -2080,7 +2080,7 @@ async function hydrateBulk(auth, snap){
 }
 function syncBanner(){
   if(S.clientsSync==='saving') return '<div class="banner info">Сохраняю базу в CRM, чтобы она открылась на других компьютерах. Эту вкладку лучше не закрывать.</div>';
-  if(S.clientsSync==='local') return '<div class="banner">База сейчас видна только в этом браузере: CRM её не приняла.</div>';
+  if(S.clientsSync==='local') return '';
   return '';
 }
 async function initPlatform(auth){
@@ -2088,6 +2088,7 @@ async function initPlatform(auth){
   if(!r.ok) throw new Error((await r.text()).slice(0,200));
   const snap = await r.json();
   window.__wcbPushBulk = pushBulkToPlatform;
+  S.platform = true;
   await hydrateBulk(auth, snap);
   S.sample = { async json(prompt, opts){
     const res = await deskFetch('/api/v1/desk/crm/ai', {

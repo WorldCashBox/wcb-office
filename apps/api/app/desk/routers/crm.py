@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
@@ -165,6 +165,7 @@ async def _put_record(db: AsyncSession, org_id: str, bucket: str, key: str, payl
 
 _BULK_KEY = re.compile(r"^(clients|catalog|meta)(?:-(\d+))?$")
 _BULK_INLINE = 400
+_BULK_PAGE = 200
 
 
 def _parse_bulk_key(key: str) -> tuple[str, int | None]:
@@ -230,13 +231,130 @@ def bulk_part(kind: str, by_key: dict[str, Any], index: int, size: int = 40) -> 
     return []
 
 
-def snapshot_bulk(by_key: dict[str, Any]) -> dict[str, Any]:
-    meta = by_key.get("meta")
-    out: dict[str, Any] = {"meta": meta if isinstance(meta, dict) else {}}
+def _as_dict(value: Any) -> dict[str, Any] | None:
+    value = _unwrap_json(value)
+    return value if isinstance(value, dict) else None
+
+
+async def _head_info(db: AsyncSession, org_id: str, key: str) -> tuple[str, int, Any] | None:
+    """Тип и размер записи. Сам список клиентов в ответ не попадает."""
+    row = (
+        await db.execute(
+            sql_text(
+                """
+                SELECT
+                  CASE
+                    WHEN payload IS NULL THEN 'empty'
+                    WHEN jsonb_typeof(CAST(payload AS jsonb)) = 'array' THEN 'array'
+                    WHEN jsonb_typeof(CAST(payload AS jsonb)) = 'object' THEN 'object'
+                    ELSE 'other'
+                  END,
+                  CASE
+                    WHEN jsonb_typeof(CAST(payload AS jsonb)) = 'array' THEN jsonb_array_length(CAST(payload AS jsonb))
+                    ELSE 0
+                  END,
+                  CASE
+                    WHEN jsonb_typeof(CAST(payload AS jsonb)) = 'object' THEN CAST(payload AS jsonb)
+                    ELSE NULL
+                  END
+                FROM desk_crm_records
+                WHERE org_id = :org_id AND bucket = 'bulk' AND key = :key
+                """
+            ),
+            {"org_id": org_id, "key": key},
+        )
+    ).first()
+    if row is None:
+        return None
+    kind, count, obj = row
+    return str(kind or "empty"), int(count or 0), obj
+
+
+async def _chunk_parts(db: AsyncSession, org_id: str, kind: str) -> int:
+    value = (
+        await db.execute(
+            sql_text(
+                """
+                SELECT COALESCE(MAX(CAST((regexp_match(key, :pattern))[1] AS int)), -1) + 1
+                FROM desk_crm_records
+                WHERE org_id = :org_id AND bucket = 'bulk' AND key ~ :pattern
+                """
+            ),
+            {"org_id": org_id, "pattern": f"^{kind}-([0-9]+)$"},
+        )
+    ).scalar()
+    return max(0, int(value or 0))
+
+
+async def _slice_list(db: AsyncSession, org_id: str, key: str, start: int, stop: int) -> list[Any]:
+    raw = (
+        await db.execute(
+            sql_text(
+                """
+                SELECT COALESCE(
+                  (
+                    SELECT jsonb_agg(elem ORDER BY ord)
+                    FROM desk_crm_records AS r,
+                         LATERAL jsonb_array_elements(
+                           CASE
+                             WHEN jsonb_typeof(CAST(r.payload AS jsonb)) = 'array' THEN CAST(r.payload AS jsonb)
+                             ELSE CAST('[]' AS jsonb)
+                           END
+                         ) WITH ORDINALITY AS t(elem, ord)
+                    WHERE r.org_id = :org_id AND r.bucket = 'bulk' AND r.key = :key
+                      AND ord > :start AND ord <= :stop
+                  ),
+                  CAST('[]' AS jsonb)
+                )
+                """
+            ),
+            {"org_id": org_id, "key": key, "start": start, "stop": stop},
+        )
+    ).scalar()
+    data = _unwrap_json(raw)
+    return data if isinstance(data, list) else []
+
+
+async def _read_part(db: AsyncSession, org_id: str, kind: str, index: int) -> list[Any]:
+    row = (
+        await db.execute(
+            select(CrmRecord).where(
+                CrmRecord.org_id == org_id,
+                CrmRecord.bucket == "bulk",
+                CrmRecord.key == f"{kind}-{index}",
+            )
+        )
+    ).scalar_one_or_none()
+    if row is not None:
+        payload = _unwrap_json(row.payload)
+        if isinstance(payload, list):
+            return payload
+    start = index * _BULK_PAGE
+    return await _slice_list(db, org_id, kind, start, start + _BULK_PAGE)
+
+
+async def snapshot_bulk(db: AsyncSession, org_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {"meta": {}, "clients": [], "clientsCount": 0, "catalog": [], "catalogCount": 0}
     for kind in ("clients", "catalog"):
-        count = bulk_count(kind, by_key)
+        info = await _head_info(db, org_id, kind)
+        disk = await _chunk_parts(db, org_id, kind)
+        count = 0
+        if info and info[0] == "array":
+            count = info[1]
+        elif info and info[0] == "object":
+            head = _as_dict(info[2]) or {}
+            if head.get("chunked"):
+                try:
+                    count = max(0, int(head.get("count") or 0))
+                except (TypeError, ValueError):
+                    count = 0
+            count = count or disk
+        elif disk:
+            count = disk
         out[kind + "Count"] = count
-        out[kind] = assemble_bulk_list(kind, by_key) if count <= _BULK_INLINE else []
+    meta = await _head_info(db, org_id, "meta")
+    if meta and meta[0] == "object":
+        out["meta"] = _as_dict(meta[2]) or {}
     return out
 
 
@@ -344,10 +462,15 @@ async def snapshot(
         }
 
     settings_row = await _record(db, auth.org.id, "settings", "main")
+    try:
+        bulk = await snapshot_bulk(db, auth.org.id)
+    except Exception:
+        log.exception("crm bulk snapshot")
+        bulk = {"meta": {}, "clients": [], "clientsCount": 0, "catalog": [], "catalogCount": 0}
     return {
         "leads": out,
         "settings": settings_row.payload if settings_row else None,
-        "bulk": snapshot_bulk(await _bulk_map(db, auth.org.id)),
+        "bulk": bulk,
     }
 
 
@@ -418,25 +541,32 @@ async def read_bulk(
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     kind, index = _parse_bulk_key(key)
-    by_key = await _bulk_map(db, auth.org.id)
     if index is not None:
-        return bulk_part(kind, by_key, index)
+        return await _read_part(db, auth.org.id, kind, index)
     if kind == "meta":
-        payload = _unwrap_json(by_key.get("meta"))
-        return payload if isinstance(payload, dict) else {}
-    head = _unwrap_json(by_key.get(kind))
-    if isinstance(head, dict) and head.get("chunked"):
-        try:
-            parts = max(0, int(head.get("parts") or 0))
-            count = max(0, int(head.get("count") or 0))
-        except (TypeError, ValueError):
-            parts, count = 0, 0
-        return {"chunked": True, "parts": parts, "count": count}
-    whole = assemble_bulk_list(kind, by_key)
-    if len(whole) > _BULK_INLINE:
-        parts = (len(whole) + 39) // 40
-        return {"chunked": True, "parts": parts, "count": len(whole)}
-    return whole
+        info = await _head_info(db, auth.org.id, "meta")
+        return _as_dict(info[2]) if info and info[0] == "object" else {}
+    info = await _head_info(db, auth.org.id, kind)
+    disk = await _chunk_parts(db, auth.org.id, kind)
+    if info and info[0] == "object":
+        head = _as_dict(info[2]) or {}
+        if head.get("chunked") or disk:
+            try:
+                parts = max(0, int(head.get("parts") or 0))
+                count = max(0, int(head.get("count") or 0))
+            except (TypeError, ValueError):
+                parts, count = 0, 0
+            parts = max(parts, disk)
+            return {"chunked": True, "parts": parts, "count": count or parts}
+    if info and info[0] == "array":
+        count = info[1]
+        if count > _BULK_INLINE:
+            parts = (count + _BULK_PAGE - 1) // _BULK_PAGE
+            return {"chunked": True, "parts": parts, "count": count}
+        return await _slice_list(db, auth.org.id, kind, 0, count)
+    if disk:
+        return {"chunked": True, "parts": disk, "count": disk}
+    return []
 
 
 @router.put("/bulk/{key}")
