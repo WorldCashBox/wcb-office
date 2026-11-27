@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/desk/api";
+import { useDeskAdmin } from "@/lib/desk/useDeskAdmin";
 
 type Agent = {
   id: string;
@@ -31,6 +32,7 @@ const DEPT: Record<string, string> = {
 
 export default function StaffPage() {
   const router = useRouter();
+  const allowed = useDeskAdmin();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -59,8 +61,9 @@ export default function StaffPage() {
   }
 
   useEffect(() => {
+    if (!allowed) return;
     load().catch((e) => setError(String(e.message || e)));
-  }, []);
+  }, [allowed]);
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -81,6 +84,8 @@ export default function StaffPage() {
     });
     router.push(`/desk/staff/${created.id}`);
   }
+
+  if (!allowed) return null;
 
   return (
     <>

@@ -16,6 +16,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.config import settings as office_settings
 from app.desk.db import get_db
+from app.desk.access import require_admin
 from app.desk.deps import AuthContext, get_current_auth
 from app.desk.models import Agent, DeskThread, Organization, utcnow
 from app.desk.schemas import WorkspaceAskIn, WorkspaceAskOut
@@ -26,6 +27,11 @@ from app.desk.services.llm import LLMProvider
 from app.models import User as OfficeUser
 from app.routers.workspaces import tasks_workspace_token
 from app.security import access_cookie_name, create_access_token, decode_token
+
+async def _admin_auth(auth: AuthContext = Depends(get_current_auth)) -> AuthContext:
+    require_admin(auth)
+    return auth
+
 
 router = APIRouter(prefix="/desk/workspace", tags=["workspace"])
 log = logging.getLogger(__name__)
@@ -40,7 +46,7 @@ DEPT_LABEL = {
 
 @router.get("/specialists")
 async def list_specialists(
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
     rows = (
@@ -64,7 +70,7 @@ async def list_specialists(
 @router.post("/ask", response_model=WorkspaceAskOut)
 async def ask_specialist(
     body: WorkspaceAskIn,
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> WorkspaceAskOut:
     message = (body.message or "").strip()
@@ -148,7 +154,7 @@ async def _own_thread(db: AsyncSession, auth: AuthContext, thread_id: str) -> De
 
 @router.get("/threads")
 async def list_threads(
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
     rows = (
@@ -163,7 +169,7 @@ async def list_threads(
 
 @router.post("/threads")
 async def create_thread(
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     row = DeskThread(org_id=auth.org.id, user_id=auth.user.id, title="Новый диалог", messages=[])
@@ -176,7 +182,7 @@ async def create_thread(
 @router.delete("/threads/{thread_id}")
 async def delete_thread(
     thread_id: str,
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     row = await _own_thread(db, auth, thread_id)
@@ -336,7 +342,7 @@ async def ask_thread(
     thread_id: str,
     body: WorkspaceAskIn,
     request: Request,
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     message = (body.message or "").strip()
@@ -438,7 +444,7 @@ _REPORT_NAME = re.compile(r"^report-[a-f0-9]{8}\.pdf$")
 
 
 @router.get("/files/{name}")
-async def desk_file(name: str, auth: AuthContext = Depends(get_current_auth)):
+async def desk_file(name: str, auth: AuthContext = Depends(_admin_auth)):
     if not _REPORT_NAME.match(name):
         raise HTTPException(404, "Документ не найден")
     path = (_docs_root() / auth.org.id / name).resolve()

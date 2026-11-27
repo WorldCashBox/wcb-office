@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fastapi import HTTPException
+
 from app.desk.deps import AuthContext
 from app.desk.models import MembershipRole
 
@@ -11,6 +13,11 @@ ADMIN_ROLES = {MembershipRole.owner, MembershipRole.admin}
 
 def is_admin(auth: AuthContext) -> bool:
     return auth.membership.role in ADMIN_ROLES
+
+
+def require_admin(auth: AuthContext) -> None:
+    if not is_admin(auth):
+        raise HTTPException(403, "Раздел доступен только администратору")
 
 
 def member_department(auth: AuthContext) -> str:

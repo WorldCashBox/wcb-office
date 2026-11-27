@@ -53,7 +53,7 @@ export function menuRole(role: string | undefined): string | undefined {
   return role;
 }
 
-/** Меню под роль: менеджеру — очередь и воронка; бухгалтеру — кабинет; админу — всё. */
+/** Меню под роль: менеджеру — очередь и воронка, бухгалтеру — продления, админу — всё, включая кабинет. */
 export function navForRole(role: string | undefined): NavItem[] {
   const r = normalizeRole(menuRole(role));
   if (r === "accountant") {
@@ -61,7 +61,6 @@ export function navForRole(role: string | undefined): NavItem[] {
       { href: "/desk/crm/renewals", label: "Продления" },
       { href: "/desk/crm/tasks", label: "Задачи" },
       { href: "/desk/tasks", label: "Задачи на ПК" },
-      { href: "/desk/workspace", label: "Кабинет" },
       { href: "/desk/knowledge", label: "База знаний" },
     ];
   }
@@ -74,7 +73,6 @@ export function navForRole(role: string | undefined): NavItem[] {
       { href: "/desk/crm/tasks", label: "Задачи" },
       { href: "/desk/crm/renewals", label: "Продления" },
       { href: "/desk/tasks", label: "Задачи на ПК" },
-      { href: "/desk/workspace", label: "Кабинет" },
     ];
   }
   return [

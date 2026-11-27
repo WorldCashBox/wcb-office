@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/desk/api";
+import { useDeskAdmin } from "@/lib/desk/useDeskAdmin";
 
 type Agent = {
   id: string;
@@ -25,6 +26,7 @@ type Pipeline = { id: string; name: string };
 export default function StaffEditPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const allowed = useDeskAdmin();
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [form, setForm] = useState({
     name: "",
@@ -70,8 +72,9 @@ export default function StaffEditPage() {
         setLoading(false);
       }
     }
+    if (!allowed) return;
     load();
-  }, [params.id]);
+  }, [params.id, allowed]);
 
   async function onSave(e: FormEvent) {
     e.preventDefault();
@@ -107,8 +110,8 @@ export default function StaffEditPage() {
     }
   }
 
-  if (loading) {
-    return <p className="page-sub">Загрузка…</p>;
+  if (!allowed || loading) {
+    return allowed ? <p className="page-sub">Загрузка…</p> : null;
   }
 
   return (

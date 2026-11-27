@@ -2,18 +2,24 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.desk.access import require_admin
 from app.desk.db import get_db
 from app.desk.deps import AuthContext, get_current_auth
 from app.desk.models import Agent, Pipeline, Stage
 from app.desk.schemas import AgentIn, AgentOut
 from app.desk.seed_funnel import DEFAULT_STAGES
 
+async def _admin_auth(auth: AuthContext = Depends(get_current_auth)) -> AuthContext:
+    require_admin(auth)
+    return auth
+
+
 router = APIRouter(prefix="/desk/agents", tags=["agents"])
 
 
 @router.get("", response_model=list[AgentOut])
 async def list_agents(
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> list[Agent]:
     result = await db.execute(select(Agent).where(Agent.org_id == auth.org.id).order_by(Agent.created_at))
@@ -23,7 +29,7 @@ async def list_agents(
 @router.post("", response_model=AgentOut)
 async def create_agent(
     body: AgentIn,
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> Agent:
     data = body.model_dump()
@@ -52,7 +58,7 @@ async def create_agent(
 @router.get("/{agent_id}", response_model=AgentOut)
 async def get_agent(
     agent_id: str,
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> Agent:
     agent = await db.get(Agent, agent_id)
@@ -65,7 +71,7 @@ async def get_agent(
 async def update_agent(
     agent_id: str,
     body: AgentIn,
-    auth: AuthContext = Depends(get_current_auth),
+    auth: AuthContext = Depends(_admin_auth),
     db: AsyncSession = Depends(get_db),
 ) -> Agent:
     agent = await db.get(Agent, agent_id)
