@@ -47,7 +47,7 @@ export function DeskCrm({ view }: { view: string }) {
       link = document.createElement("link");
       link.id = "desk-crm-css";
       link.rel = "stylesheet";
-      link.href = "/desk/crm.css";
+      link.href = "/desk/crm.css?v=20261127b";
       document.head.appendChild(link);
     }
     let script = document.querySelector("script[data-desk-crm]") as HTMLScriptElement | null;

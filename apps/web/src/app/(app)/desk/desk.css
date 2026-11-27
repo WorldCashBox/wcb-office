@@ -115,27 +115,83 @@
 }
 
 .shell-body:has(#desk-crm-root) > .main{
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-height: 0;
   overflow: hidden;
 }
 
 .desk-app:has(#desk-crm-root){
-  height: 100%;
+  flex: 1 1 0%;
+  height: auto;
   min-height: 0;
   overflow: hidden;
 }
 
 .desk-app:has(#desk-crm-root) .desk-nav{
-  height: 100%;
+  height: auto;
   min-height: 0;
+  overflow: auto;
 }
 
 .desk-app:has(#desk-crm-root) .desk-main{
+  flex: 1 1 0%;
   padding: 0;
-  height: 100%;
+  height: auto;
   min-height: 0;
   overflow: hidden;
+}
+
+/* crm.css грузится отдельно и задаёт высоту почти во весь экран.
+   Эти правила сильнее, поэтому поле ввода остаётся в окне. */
+#desk-crm-root.embed,
+#desk-crm-root.embed .app,
+#desk-crm-root.embed .main{
+  flex: 1 1 0% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: hidden !important;
+}
+#desk-crm-root.embed .main{
+  display: flex !important;
+  flex-direction: column !important;
+}
+#desk-crm-root.embed .content{
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  overflow: auto;
+}
+#desk-crm-root.embed .content:has(.inbox){
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+#desk-crm-root.embed .inbox{
+  flex: 1 1 0% !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: hidden !important;
+  grid-template-rows: minmax(0, 1fr) !important;
+}
+#desk-crm-root .ipane{
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+#desk-crm-root .ws{
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+#desk-crm-root .chat{
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+#desk-crm-root .composer{
+  flex: 0 0 auto !important;
 }
 
 .desk-app a{
