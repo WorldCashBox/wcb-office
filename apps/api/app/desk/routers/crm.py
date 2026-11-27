@@ -163,6 +163,88 @@ async def _put_record(db: AsyncSession, org_id: str, bucket: str, key: str, payl
         db.add(CrmRecord(org_id=org_id, bucket=bucket, key=key, payload=payload))
 
 
+_BULK_KEY = re.compile(r"^(clients|catalog|meta)(?:-(\d+))?$")
+_BULK_INLINE = 400
+
+
+def _parse_bulk_key(key: str) -> tuple[str, int | None]:
+    match = _BULK_KEY.fullmatch(key or "")
+    if not match:
+        raise HTTPException(400, "Неизвестный раздел")
+    if match.group(2) is None:
+        return match.group(1), None
+    index = int(match.group(2))
+    if index > 5000:
+        raise HTTPException(400, "Слишком много частей")
+    return match.group(1), index
+
+
+def assemble_bulk_list(kind: str, by_key: dict[str, Any]) -> list[Any]:
+    """Собрать клиентов или каталог из одной записи или из частей clients-0, clients-1, …"""
+    head = by_key.get(kind)
+    if isinstance(head, dict) and head.get("chunked"):
+        try:
+            parts = int(head.get("parts") or 0)
+        except (TypeError, ValueError):
+            parts = 0
+        rows: list[Any] = []
+        for index in range(max(0, min(parts, 5001))):
+            chunk = by_key.get(f"{kind}-{index}")
+            if isinstance(chunk, list):
+                rows.extend(chunk)
+        return rows
+    if isinstance(head, list):
+        return list(head)
+    return []
+
+
+def bulk_count(kind: str, by_key: dict[str, Any]) -> int:
+    head = by_key.get(kind)
+    if isinstance(head, list):
+        return len(head)
+    if isinstance(head, dict) and head.get("chunked"):
+        try:
+            return max(0, int(head.get("count") or 0))
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def snapshot_bulk(by_key: dict[str, Any]) -> dict[str, Any]:
+    meta = by_key.get("meta")
+    out: dict[str, Any] = {"meta": meta if isinstance(meta, dict) else {}}
+    for kind in ("clients", "catalog"):
+        count = bulk_count(kind, by_key)
+        out[kind + "Count"] = count
+        out[kind] = assemble_bulk_list(kind, by_key) if count <= _BULK_INLINE else []
+    return out
+
+
+async def _bulk_map(db: AsyncSession, org_id: str) -> dict[str, Any]:
+    rows = (
+        await db.execute(select(CrmRecord).where(CrmRecord.org_id == org_id, CrmRecord.bucket == "bulk"))
+    ).scalars().all()
+    return {row.key: row.payload for row in rows}
+
+
+async def _drop_extra_chunks(db: AsyncSession, org_id: str, kind: str, keep: int) -> None:
+    rows = (
+        await db.execute(
+            select(CrmRecord).where(
+                CrmRecord.org_id == org_id,
+                CrmRecord.bucket == "bulk",
+                CrmRecord.key.like(f"{kind}-%"),
+            )
+        )
+    ).scalars().all()
+    for row in rows:
+        match = _BULK_KEY.fullmatch(row.key)
+        if not match or match.group(2) is None:
+            continue
+        if int(match.group(2)) >= keep:
+            await db.delete(row)
+
+
 @router.get("/snapshot")
 async def snapshot(
     auth: AuthContext = Depends(get_current_auth),
@@ -242,16 +324,10 @@ async def snapshot(
         }
 
     settings_row = await _record(db, auth.org.id, "settings", "main")
-    bulk: dict[str, Any] = {}
-    rows = (
-        await db.execute(select(CrmRecord).where(CrmRecord.org_id == auth.org.id, CrmRecord.bucket == "bulk"))
-    ).scalars().all()
-    for row in rows:
-        bulk[row.key] = row.payload
     return {
         "leads": out,
         "settings": settings_row.payload if settings_row else None,
-        "bulk": bulk,
+        "bulk": snapshot_bulk(await _bulk_map(db, auth.org.id)),
     }
 
 
@@ -315,6 +391,22 @@ async def save_settings(
     return {"ok": True}
 
 
+@router.get("/bulk/{key}")
+async def read_bulk(
+    key: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    kind, index = _parse_bulk_key(key)
+    if index is not None:
+        raise HTTPException(404, "Нет такого раздела")
+    by_key = await _bulk_map(db, auth.org.id)
+    if kind == "meta":
+        payload = by_key.get("meta")
+        return payload if isinstance(payload, dict) else {}
+    return assemble_bulk_list(kind, by_key)
+
+
 @router.put("/bulk/{key}")
 async def save_bulk(
     key: str,
@@ -322,9 +414,19 @@ async def save_bulk(
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, bool]:
-    if key not in ("clients", "catalog", "meta"):
-        raise HTTPException(400, "Неизвестный раздел")
+    kind, index = _parse_bulk_key(key)
+    if index is not None and not isinstance(body, list):
+        raise HTTPException(400, "Часть базы должна быть списком")
     await _put_record(db, auth.org.id, "bulk", key, body)
+    if index is None and kind in ("clients", "catalog"):
+        if isinstance(body, dict) and body.get("chunked"):
+            try:
+                keep = int(body.get("parts") or 0)
+            except (TypeError, ValueError):
+                keep = 0
+            await _drop_extra_chunks(db, auth.org.id, kind, max(0, keep))
+        elif isinstance(body, list):
+            await _drop_extra_chunks(db, auth.org.id, kind, 0)
     await db.commit()
     return {"ok": True}
 
