@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select, text as sql_text
+from sqlalchemy import or_, select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
@@ -192,20 +192,20 @@ def _unwrap_json(value: Any) -> Any:
 def assemble_bulk_list(kind: str, by_key: dict[str, Any]) -> list[Any]:
     """Собрать клиентов или каталог из одной записи или из частей clients-0, clients-1, …"""
     head = _unwrap_json(by_key.get(kind))
-    if isinstance(head, dict) and head.get("chunked"):
-        try:
-            parts = int(head.get("parts") or 0)
-        except (TypeError, ValueError):
-            parts = 0
-        rows: list[Any] = []
-        for index in range(max(0, min(parts, 5001))):
-            chunk = _unwrap_json(by_key.get(f"{kind}-{index}"))
-            if isinstance(chunk, list):
-                rows.extend(chunk)
-        return rows
     if isinstance(head, list):
         return list(head)
-    return []
+    prefix = f"{kind}-"
+    indexes = sorted(
+        int(key[len(prefix) :])
+        for key in by_key
+        if key.startswith(prefix) and key[len(prefix) :].isdigit()
+    )
+    rows: list[Any] = []
+    for index in indexes:
+        chunk = _unwrap_json(by_key.get(f"{kind}-{index}"))
+        if isinstance(chunk, list):
+            rows.extend(chunk)
+    return rows
 
 
 def bulk_count(kind: str, by_key: dict[str, Any]) -> int:
@@ -333,25 +333,43 @@ async def _read_part(db: AsyncSession, org_id: str, kind: str, index: int) -> li
     return await _slice_list(db, org_id, kind, start, start + _BULK_PAGE)
 
 
+async def _bulk_exists(db: AsyncSession, org_id: str, kind: str) -> bool:
+    row = (
+        await db.execute(
+            sql_text(
+                """
+                SELECT 1
+                FROM desk_crm_records
+                WHERE org_id = :org_id AND bucket = 'bulk'
+                  AND (key = :key OR key LIKE :prefix)
+                LIMIT 1
+                """
+            ),
+            {"org_id": org_id, "key": kind, "prefix": f"{kind}-%"},
+        )
+    ).first()
+    return row is not None
+
+
+async def load_bulk_list(db: AsyncSession, org_id: str, kind: str) -> list[Any]:
+    """Вся база одним запросом. Части clients-0, clients-1 собираются здесь, не в браузере."""
+    rows = (
+        await db.execute(
+            select(CrmRecord.key, CrmRecord.payload).where(
+                CrmRecord.org_id == org_id,
+                CrmRecord.bucket == "bulk",
+                or_(CrmRecord.key == kind, CrmRecord.key.like(f"{kind}-%")),
+            )
+        )
+    ).all()
+    return assemble_bulk_list(kind, {key: payload for key, payload in rows})
+
+
 async def snapshot_bulk(db: AsyncSession, org_id: str) -> dict[str, Any]:
     out: dict[str, Any] = {"meta": {}, "clients": [], "clientsCount": 0, "catalog": [], "catalogCount": 0}
     for kind in ("clients", "catalog"):
-        info = await _head_info(db, org_id, kind)
-        disk = await _chunk_parts(db, org_id, kind)
-        count = 0
-        if info and info[0] == "array":
-            count = info[1]
-        elif info and info[0] == "object":
-            head = _as_dict(info[2]) or {}
-            if head.get("chunked"):
-                try:
-                    count = max(0, int(head.get("count") or 0))
-                except (TypeError, ValueError):
-                    count = 0
-            count = count or disk
-        elif disk:
-            count = disk
-        out[kind + "Count"] = count
+        if await _bulk_exists(db, org_id, kind):
+            out[kind + "Count"] = 1
     meta = await _head_info(db, org_id, "meta")
     if meta and meta[0] == "object":
         out["meta"] = _as_dict(meta[2]) or {}
@@ -546,27 +564,7 @@ async def read_bulk(
     if kind == "meta":
         info = await _head_info(db, auth.org.id, "meta")
         return _as_dict(info[2]) if info and info[0] == "object" else {}
-    info = await _head_info(db, auth.org.id, kind)
-    disk = await _chunk_parts(db, auth.org.id, kind)
-    if info and info[0] == "object":
-        head = _as_dict(info[2]) or {}
-        if head.get("chunked") or disk:
-            try:
-                parts = max(0, int(head.get("parts") or 0))
-                count = max(0, int(head.get("count") or 0))
-            except (TypeError, ValueError):
-                parts, count = 0, 0
-            parts = max(parts, disk)
-            return {"chunked": True, "parts": parts, "count": count or parts}
-    if info and info[0] == "array":
-        count = info[1]
-        if count > _BULK_INLINE:
-            parts = (count + _BULK_PAGE - 1) // _BULK_PAGE
-            return {"chunked": True, "parts": parts, "count": count}
-        return await _slice_list(db, auth.org.id, kind, 0, count)
-    if disk:
-        return {"chunked": True, "parts": disk, "count": disk}
-    return []
+    return await load_bulk_list(db, auth.org.id, kind)
 
 
 @router.put("/bulk/{key}")

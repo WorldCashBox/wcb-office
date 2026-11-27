@@ -2039,25 +2039,22 @@ async function fetchBulkList(auth, key){
   if(Array.isArray(data)) return data;
   if(!data || !data.chunked) return [];
   const parts = Number(data.parts)||0;
-  const all = [];
-  for(let i=0;i<parts;i++){
-    const chunk = await load(key+'-'+i);
-    if(Array.isArray(chunk)) all.push(...chunk);
-  }
-  return all;
+  const chunks = await Promise.all(Array.from({length: parts}, (_, i) => load(key+'-'+i).catch(() => [])));
+  return chunks.flatMap(chunk => Array.isArray(chunk) ? chunk : []);
 }
 async function hydrateBulk(auth, snap){
   const bulk = (snap && snap.bulk) || {};
   LOCALDATA.meta = (bulk.meta && typeof bulk.meta==='object' && !Array.isArray(bulk.meta)) ? bulk.meta : {};
-  for(const key of ['clients','catalog']){
+  const loaded = await Promise.all(['clients','catalog'].map(async key => {
     let rows = Array.isArray(bulk[key]) ? bulk[key] : [];
     const count = Number(bulk[key+'Count']||0);
     if(count > rows.length){
       try{ rows = await fetchBulkList(auth, key); }
       catch(e){ rows = []; toast('Не удалось загрузить '+key+' из CRM'); }
     }
-    LOCALDATA[key] = Array.isArray(rows) ? rows : [];
-  }
+    return [key, Array.isArray(rows) ? rows : []];
+  }));
+  for(const [key, rows] of loaded) LOCALDATA[key] = rows;
   let stored = {};
   try{ stored = await IDB.getAll('bulk'); }catch(e){ stored = {}; }
   const republish = [];
