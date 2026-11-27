@@ -682,14 +682,32 @@ function render(){
   fitInbox();
   requestAnimationFrame(fitInbox);
 }
+function pinToScreen(el){
+  const top = el.getBoundingClientRect().top;
+  const h = Math.max(120, Math.floor(window.innerHeight - top - 10));
+  el.style.setProperty('height', h + 'px', 'important');
+  el.style.setProperty('max-height', h + 'px', 'important');
+  el.style.setProperty('overflow', 'hidden', 'important');
+}
 function fitInbox(){
   const root = crmRoot();
-  const inbox = root && root.querySelector('.inbox');
-  if(!inbox) return;
-  const top = inbox.getBoundingClientRect().top;
-  const h = Math.max(240, Math.floor(window.innerHeight - top - 8));
-  inbox.style.setProperty('height', h + 'px', 'important');
-  inbox.style.setProperty('max-height', h + 'px', 'important');
+  if(!root) return;
+  const inbox = root.querySelector('.inbox');
+  if(inbox) pinToScreen(inbox);
+  root.querySelectorAll('.ipane .chat').forEach(chat => {
+    chat.style.setProperty('display', 'flex', 'important');
+    chat.style.setProperty('flex-direction', 'column', 'important');
+    chat.style.setProperty('min-height', '0', 'important');
+    pinToScreen(chat);
+    const msgs = chat.querySelector('.msgs');
+    if(msgs){
+      msgs.style.setProperty('flex', '1 1 auto', 'important');
+      msgs.style.setProperty('min-height', '0', 'important');
+      msgs.style.setProperty('overflow-y', 'auto', 'important');
+    }
+    const box = chat.querySelector('.composer');
+    if(box) box.style.setProperty('flex', '0 0 auto', 'important');
+  });
 }
 if(!window.__deskFitInbox){
   window.__deskFitInbox = true;
@@ -885,6 +903,7 @@ function mountWorkspace(id, container){
   const t2=host.querySelector('#cmpText'); if(draftsTyped[id]) t2.value=draftsTyped[id];
   if(focused){ const fe=host.querySelector('#'+focused); if(fe) fe.focus(); }
   bindWorkspace(host, id);
+  if(container) fitInbox();
 }
 function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
