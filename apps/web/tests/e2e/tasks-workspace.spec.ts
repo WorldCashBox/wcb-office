@@ -399,6 +399,10 @@ test("task creation validates the complete form before adding a card", async ({ 
   const form = page.getByRole("dialog", { name: "Создать задачу" });
   await form.getByLabel("Название").fill("Проверить сохранение");
   await form.getByLabel("Описание").fill("Описание новой задачи");
+  await page.locator(".board-modal-backdrop").click({ position: { x: 5, y: 5 } });
+  await expect(form).toBeVisible();
+  await expect(form.getByLabel("Название")).toHaveValue("Проверить сохранение");
+  await expect(form.getByLabel("Описание")).toHaveValue("Описание новой задачи");
   await form.getByLabel("Добавить тег").fill("Проверка");
   await form.getByLabel("Добавить тег").press("Enter");
   await form.getByRole("button", { name: "+ Поле", exact: true }).click();
