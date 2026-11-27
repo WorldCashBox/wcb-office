@@ -1659,6 +1659,7 @@ function viewClients(){
   const all=Array.isArray(LOCALDATA.clients)?LOCALDATA.clients:[], meta=LOCALDATA.meta.clients;
   const innQ=queryInn(F.cl_q||'');
   const partyHtml=partySearchPanel(innQ);
+  if(!all.length && S.clientsSync==='loading') return `${partyHtml}<div class="panel"><input class="btn fq" data-flt="cl_q" placeholder="ИНН — найти" value="${esc(F.cl_q||'')}" style="width:100%;text-align:left"></div>`;
   if(!all.length) return `${syncBanner()}${partyHtml}<div class="panel"><input class="btn fq" data-flt="cl_q" placeholder="ИНН — найти" value="${esc(F.cl_q||'')}" style="width:100%;text-align:left"></div><div class="panel"><h2>Клиентская база пуста</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите клиентов из Saby: Компании → «Клиенты» → «Выгрузить» → XLSX. Файл «Компании.xlsx» появится в папке «Загрузки». Затем нажмите кнопку ниже и выберите этот файл.</div><button class="btn pri" data-imp-open="clients">Импортировать из файла Saby</button></div>`;
   const Q=F.cl_q||''; const q=fnorm(Q); const qd=Q.replace(/\D/g,'');
   const linked=new Set(S.leads.filter(l=>l.clientIdx>=0).map(l=>l.clientIdx));
@@ -2042,38 +2043,46 @@ async function fetchBulkList(auth, key){
   const chunks = await Promise.all(Array.from({length: parts}, (_, i) => load(key+'-'+i).catch(() => [])));
   return chunks.flatMap(chunk => Array.isArray(chunk) ? chunk : []);
 }
-async function hydrateBulk(auth, snap){
-  const bulk = (snap && snap.bulk) || {};
-  LOCALDATA.meta = (bulk.meta && typeof bulk.meta==='object' && !Array.isArray(bulk.meta)) ? bulk.meta : {};
-  const loaded = await Promise.all(['clients','catalog'].map(async key => {
-    let rows = Array.isArray(bulk[key]) ? bulk[key] : [];
-    const count = Number(bulk[key+'Count']||0);
-    if(count > rows.length){
-      try{ rows = await fetchBulkList(auth, key); }
-      catch(e){ rows = []; toast('Не удалось загрузить '+key+' из CRM'); }
-    }
-    return [key, Array.isArray(rows) ? rows : []];
-  }));
-  for(const [key, rows] of loaded) LOCALDATA[key] = rows;
+let serverBulkApplied = false;
+async function paintCachedBulk(){
   let stored = {};
-  try{ stored = await IDB.getAll('bulk'); }catch(e){ stored = {}; }
-  const republish = [];
+  try{ stored = await IDB.getAll('bulk'); }catch(e){ return; }
+  if(serverBulkApplied) return;
+  let hit = false;
   for(const key of ['clients','catalog']){
-    const local = Array.isArray(stored[key]) ? stored[key] : [];
-    if(LOCALDATA[key].length){
-      if(local.length !== LOCALDATA[key].length) IDB.put('bulk', key, LOCALDATA[key], {localOnly:true}).catch(()=>{});
-    } else if(local.length){
-      LOCALDATA[key] = local;
-      republish.push(key);
+    if(LOCALDATA[key].length) continue;
+    if(Array.isArray(stored[key]) && stored[key].length){ LOCALDATA[key] = stored[key]; hit = true; }
+  }
+  if(stored.meta && typeof stored.meta==='object') LOCALDATA.meta = {...LOCALDATA.meta, ...stored.meta};
+  if(hit){ buildClientIndex(); if(crmRoot() && crmRoot().querySelector('#content')) render(); }
+}
+async function hydrateBulk(auth){
+  if(!LOCALDATA.clients.length) S.clientsSync = 'loading';
+  let clients = null, catalog = null;
+  try{
+    [clients, catalog] = await Promise.all([fetchBulkList(auth, 'clients'), fetchBulkList(auth, 'catalog')]);
+  }catch(e){
+    S.clientsSync = LOCALDATA.clients.length ? 'saved' : 'local';
+    if(!LOCALDATA.clients.length) toast('Не удалось загрузить базу из CRM');
+    if(crmRoot() && crmRoot().querySelector('#content')) render();
+    return;
+  }
+  serverBulkApplied = true;
+  const fresh = {clients, catalog};
+  for(const key of ['clients','catalog']){
+    const rows = Array.isArray(fresh[key]) ? fresh[key] : [];
+    if(rows.length){
+      LOCALDATA[key] = rows;
+      IDB.put('bulk', key, rows, {localOnly:true}).catch(()=>{});
+    } else if(LOCALDATA[key].length && typeof window.__wcbPushBulk==='function'){
+      window.__wcbPushBulk(key, LOCALDATA[key]).catch(()=>{});
+    } else {
+      LOCALDATA[key] = rows;
     }
   }
-  if(republish.length && stored.meta && typeof stored.meta==='object') LOCALDATA.meta = {...LOCALDATA.meta, ...stored.meta};
+  S.clientsSync = 'saved';
   buildClientIndex();
-  if(!republish.length || typeof window.__wcbPushBulk!=='function') return;
-  S.clientsSync = 'saving';
-  Promise.all(republish.map(key=>window.__wcbPushBulk(key, LOCALDATA[key])).concat([window.__wcbPushBulk('meta', LOCALDATA.meta)]))
-    .then(()=>{ S.clientsSync='saved'; render(); })
-    .catch(()=>{ S.clientsSync='local'; render(); });
+  if(crmRoot() && crmRoot().querySelector('#content')) render();
 }
 function syncBanner(){
   if(S.clientsSync==='saving') return '<div class="banner info">Сохраняю базу в CRM, чтобы она открылась на других компьютерах. Эту вкладку лучше не закрывать.</div>';
@@ -2081,12 +2090,13 @@ function syncBanner(){
   return '';
 }
 async function initPlatform(auth){
+  window.__wcbPushBulk = pushBulkToPlatform;
+  S.platform = true;
+  hydrateBulk(auth);
   const r = await deskFetch('/api/v1/desk/crm/snapshot', {headers:{Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id}});
   if(!r.ok) throw new Error((await r.text()).slice(0,200));
   const snap = await r.json();
-  window.__wcbPushBulk = pushBulkToPlatform;
-  S.platform = true;
-  await hydrateBulk(auth, snap);
+  if(snap.bulk && snap.bulk.meta && typeof snap.bulk.meta==='object') LOCALDATA.meta = {...LOCALDATA.meta, ...(snap.bulk.meta||{})};
   S.sample = { async json(prompt, opts){
     const res = await deskFetch('/api/v1/desk/crm/ai', {
       method:'POST',
@@ -2111,9 +2121,13 @@ async function init(){
   route();
   let db=null;
   if(LOCAL){
+    const cachePromise = paintCachedBulk();
     const auth = await loadPlatformAuth();
-    if(auth && auth.org_id){
-      try{ db = await initPlatform(auth); }
+    let platformPromise = null;
+    if(auth && auth.org_id) platformPromise = initPlatform(auth);
+    await cachePromise;
+    if(platformPromise){
+      try{ db = await platformPromise; }
       catch(e){ toast('Платформа недоступна, открыта локальная копия'); S.platform=false; S.sample=null; db=await initLocal(); }
     } else { S.aiState='off'; db=await initLocal(); }
     renderSide();
