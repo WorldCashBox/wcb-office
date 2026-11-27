@@ -694,7 +694,7 @@ function fitInbox(){
     const msgs = chat.querySelector('.msgs');
     const box = chat.querySelector('.composer');
     if(msgs){
-      msgs.style.setProperty('flex', '1 1 auto', 'important');
+      msgs.style.setProperty('flex', '1 1 0%', 'important');
       msgs.style.setProperty('min-height', '0', 'important');
       msgs.style.setProperty('overflow-y', 'auto', 'important');
     }
@@ -869,7 +869,9 @@ const draftsTyped = {};
 function mountWorkspace(id, container){
   const l=S.leads.find(x=>x.id===id); const host = container || $('#drawer');
   if(!l){ host.innerHTML='<div class="empty">Лид не найден</div>'; return; }
-  const prevMsgs = host.querySelector('.msgs'); const atBottom = !prevMsgs || (prevMsgs.scrollHeight-prevMsgs.scrollTop-prevMsgs.clientHeight<60);
+  const prevMsgs = host.querySelector('.msgs');
+  const prevScroll = prevMsgs ? prevMsgs.scrollTop : 0;
+  const atBottom = !prevMsgs || (prevMsgs.scrollHeight-prevMsgs.scrollTop-prevMsgs.clientHeight<60);
   const ta = host.querySelector('#cmpText'); if(ta) draftsTyped[id]=ta.value;
   const focused = document.activeElement && host.contains(document.activeElement) ? document.activeElement.id : null;
   const sidePrev = host.querySelector('.side-pane'); const sideScroll = sidePrev?sidePrev.scrollTop:0;
@@ -931,12 +933,21 @@ function mountWorkspace(id, container){
   </div>`;
   host.innerHTML = head + `<div class="ws mt-${S.mtab||'chat'}">${chat}${side}</div>`;
   if(container){ host.style.display='flex'; host.style.flexDirection='column'; }
-  const mEl = host.querySelector('.msgs'); if(atBottom) mEl.scrollTop=mEl.scrollHeight; else if(prevMsgs) mEl.scrollTop=prevMsgs.scrollTop;
+  const mEl = host.querySelector('.msgs');
+  const pinMsgs = () => {
+    if(!mEl) return;
+    if(atBottom) mEl.scrollTop = mEl.scrollHeight;
+    else mEl.scrollTop = prevScroll;
+  };
+  pinMsgs();
   host.querySelector('.side-pane').scrollTop=sideScroll;
   const t2=host.querySelector('#cmpText'); if(draftsTyped[id]) t2.value=draftsTyped[id];
   if(focused){ const fe=host.querySelector('#'+focused); if(fe) fe.focus(); }
   bindWorkspace(host, id);
-  if(container) fitInbox();
+  if(container){
+    fitInbox();
+    requestAnimationFrame(() => { fitInbox(); pinMsgs(); });
+  } else pinMsgs();
 }
 function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
@@ -960,7 +971,13 @@ function bindWorkspace(host,id){
   q('#takeBtn') && q('#takeBtn').addEventListener('click',()=>takeDeal(id));
   q('#stageSel').addEventListener('change',async e=>{const l=cur();await moveStage(l,e.target.value,'Менеджер');saveLead(l);});
   q('#apTgl').addEventListener('change',e=>{const l=cur();l.autopilot=e.target.checked;if(l.autopilot)l.handoff=false;addLog(l,'Автопилот '+(l.autopilot?'включён':'выключен'),'Менеджер');saveLead(l);});
-  q('#roleSel').addEventListener('change',e=>{S.role=e.target.value;mountWorkspace(id,host===$('#drawer')?null:host);});
+  q('#roleSel').addEventListener('change',e=>{
+    S.role=e.target.value;
+    const ta=q('#cmpText');
+    const lead=S.leads.find(x=>x.id===id);
+    const ch=lead && CH[lead.channel] ? (lead.channel==='call'||lead.channel==='site'?'MAX':CH[lead.channel].n) : '';
+    if(ta) ta.placeholder = S.role==='client' ? 'Напишите как клиент…' : ('Сообщение клиенту в '+ch+'…');
+  });
   const send=()=>{const ta=q('#cmpText');const txt=ta.value.trim();if(!txt)return;ta.value='';draftsTyped[id]='';
     const l=cur(); if(S.role==='client'){ addMsg(l,'client',txt); saveLead(l); runAgent(l.id,'Новое сообщение клиента'); }
     else { addMsg(l,'manager',txt); l.unread=false; saveLead(l); }};

@@ -174,9 +174,9 @@
   grid-template-rows: minmax(0, 1fr) !important;
 }
 #desk-crm-root .msgs{
-  flex: 1 1 auto !important;
+  flex: 1 1 0% !important;
   min-height: 0 !important;
-  overflow: auto !important;
+  overflow-y: auto !important;
 }
 #desk-crm-root .ipane{
   height: 100% !important;
