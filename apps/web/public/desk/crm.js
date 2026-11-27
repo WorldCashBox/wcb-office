@@ -783,7 +783,9 @@ function viewPipeline(){
   const banner = !S.leads.length ? `<div class="banner info">Воронка пуста. Нажмите <b>«Новая сделка»</b>.</div>` : '';
   const list = S.leads.filter(l=>leadPass(l,'p_'));
   const bar = fbar([['q','q','Имя, компания, телефон, ИНН, задача…'],['s','dir','Все направления',dirOpts()],['s','owner','Все ответственные',ownerOpts()],['s','ch','Все каналы',chOpts()],['s','period','За всё время',PERIODS.slice(1)],['s','flag','Все сделки',FLAG_OPTS]],'p_');
-  const filt = bar.replace(/(<div class="fbar[^"]*">)/, '$1<button class="btn pri" id="newDealBtn" type="button">Новая сделка</button>') + (list.length!==S.leads.length?`<div class="small muted" style="margin:-4px 0 10px">Показано ${list.length} из ${S.leads.length}</div>`:'');
+  const innQ = queryInn(F.p_q||'');
+  const innHit = innQ && !S.leads.some(l=>String(l.inn||'').replace(/\D/g,'')===innQ) ? innWhere(innQ) : '';
+  const filt = bar.replace(/(<div class="fbar[^"]*">)/, '$1<button class="btn pri" id="newDealBtn" type="button">Новая сделка</button>') + innHit + (list.length!==S.leads.length?`<div class="small muted" style="margin:-4px 0 10px">Показано ${list.length} из ${S.leads.length}</div>`:'');
   const late = list.filter(dealIdle).length;
   const lateBanner = late ? `<div class="banner">Не взяли в работу больше 30 минут: <b>${late}</b>. Уведомление уходит Анищенко Карине Александровне и Даниилу.</div>` : '';
   return banner + filt + lateBanner + `<div class="kanban">${STAGES.map(s=>{
@@ -869,6 +871,7 @@ const draftsTyped = {};
 function mountWorkspace(id, container){
   const l=S.leads.find(x=>x.id===id); const host = container || $('#drawer');
   if(!l){ host.innerHTML='<div class="empty">Лид не найден</div>'; return; }
+  ensureParty(l);
   const prevMsgs = host.querySelector('.msgs');
   const prevScroll = prevMsgs ? prevMsgs.scrollTop : 0;
   const atBottom = !prevMsgs || (prevMsgs.scrollHeight-prevMsgs.scrollTop-prevMsgs.clientHeight<60);
@@ -1493,11 +1496,14 @@ async function doImport(){
   let serverErr=null;
   try{
     if(typeof window.__wcbPushBulk==='function'){
+      S.clientsSync='saving'; render();
       await window.__wcbPushBulk(kind, objs);
       await window.__wcbPushBulk('meta', LOCALDATA.meta);
+      S.clientsSync='saved';
     }
-  }catch(e){ serverErr=e; }
-  if(serverErr){ toast('Список на экране, но CRM не сохранила файл: '+(serverErr.message||serverErr)); return; }
+  }catch(e){ serverErr=e; S.clientsSync='local'; }
+  if(serverErr){ render(); toast('Список на экране, но CRM не сохранила файл: '+(serverErr.message||serverErr)); return; }
+  render();
   if(kind==='clients'){ let n=0; for(const l of S.leads.slice()){ const x=clone(l); if(attachClient(x)){ saveLead(x); n++; } } toast(`Загружено клиентов: ${objs.length}${n?` · привязано к сделкам: ${n}`:''}`); }
   else toast(`Загружено позиций каталога: ${objs.length}`);
 }
@@ -1582,9 +1588,78 @@ function enrichModal(){
 }
 /* ---- views: clients & catalog ---- */
 let CL_Q='', CL_RESP='', CL_PAGE=0, CAT_Q='', CAT_G='', CAT_PAGE=0;
+function queryInn(raw){
+  const compact=String(raw||'').replace(/\s+/g,'');
+  if(/[a-zа-яё]/i.test(compact)) return '';
+  const digits=compact.replace(/\D/g,'');
+  return (digits.length===10||digits.length===12) ? digits : '';
+}
+let PARTY_Q={inn:'', state:'', party:null, error:''};
+function schedulePartyLookup(inn){
+  if(!inn) return;
+  if(PARTY_Q.inn===inn && (PARTY_Q.state==='loading'||PARTY_Q.state==='done'||PARTY_Q.state==='error')) return;
+  const auth=platformAuth();
+  if(!auth) return;
+  PARTY_Q={inn, state:'loading', party:null, error:''};
+  deskFetch('/api/v1/desk/party/by-inn',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,'X-Org-Id':auth.org_id},body:JSON.stringify({inn})})
+    .then(async r=>{
+      if(PARTY_Q.inn!==inn) return;
+      if(!r.ok){ PARTY_Q={inn, state:'error', party:null, error:'Реестр не ответил'}; render(); return; }
+      const party=await r.json();
+      if(PARTY_Q.inn!==inn) return;
+      PARTY_Q={inn, state:'done', party, error:''};
+      const box=crmRoot()&&crmRoot().querySelector('[data-flt="cl_q"], [data-flt="p_q"]');
+      const pos=box?box.selectionStart:null;
+      const which=box&&box.dataset?box.dataset.flt:'';
+      render();
+      const again=which&&crmRoot()&&crmRoot().querySelector(`[data-flt="${which}"]`);
+      if(again){ again.focus(); try{ if(pos!=null) again.setSelectionRange(pos,pos); }catch(e){} }
+    })
+    .catch(()=>{ if(PARTY_Q.inn===inn){ PARTY_Q={inn, state:'error', party:null, error:'Реестр не ответил'}; render(); } });
+}
+function partySearchPanel(inn){
+  if(!inn) return '';
+  if(LOCALDATA.clients.some(c=>String(c.inn||'').replace(/\D/g,'')===inn)) return '';
+  if(PARTY_Q.inn!==inn || !PARTY_Q.state) schedulePartyLookup(inn);
+  if(PARTY_Q.inn!==inn || PARTY_Q.state==='loading' || !PARTY_Q.state) return `<div class="panel"><h2>ИНН ${esc(inn)}</h2><div class="small muted busy">В базе нет. Ищем в реестре…</div></div>`;
+  if(PARTY_Q.state==='error') return `<div class="panel"><h2>ИНН ${esc(inn)}</h2><div class="small">${esc(PARTY_Q.error||'Реестр не ответил')}</div></div>`;
+  const p=PARTY_Q.party||{};
+  if(!p.found) return `<div class="panel"><h2>ИНН ${esc(inn)}</h2><div class="small">${esc(p.error||p.kind_label||'В реестре не найдено')}</div></div>`;
+  const src=p.source==='dadata'?'DaData':p.source==='registry'?'реестр':'ФНС';
+  const npd=inn.length===12?(p.self_employed===true?'Самозанятый: да':p.self_employed===false?'Самозанятый: нет':'Самозанятый: ФНС не ответила'):'';
+  return `<div class="panel"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(p.name||'Организация')} <span class="tag">${esc(p.kind_label||'')}</span><span class="tag">${esc(src)}</span></h2><div class="small" style="line-height:1.6">ИНН ${esc(p.inn||inn)}${p.kpp?' · КПП '+esc(p.kpp):''}${p.ogrn?' · ОГРН '+esc(p.ogrn):''}<br>${p.director?esc(p.director)+'<br>':''}${p.address?esc(p.address)+'<br>':''}${p.status?esc(p.status)+'<br>':''}${p.okved?'ОКВЭД '+esc(p.okved)+'<br>':''}${npd?esc(npd):''}</div><div class="small muted" style="margin-top:6px">Этой фирмы не было в вашей базе. Данные взяты из реестра.</div><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn pri sm" data-party-add>Добавить в базу</button><button class="btn sm" data-party-deal>Создать сделку</button></div></div>`;
+}
+function innWhere(inn){
+  const idx=LOCALDATA.clients.findIndex(c=>String(c.inn||'').replace(/\D/g,'')===inn);
+  if(idx>=0){ const c=LOCALDATA.clients[idx]; return `<div class="panel"><h2>${esc(c.name||'')}</h2><div class="small">ИНН ${esc(inn)} есть в базе клиентов, отдельной сделки с этим ИНН нет.</div><div style="display:flex;gap:8px;margin-top:10px"><button class="btn pri sm" data-client-lead="${idx}">Создать сделку</button><button class="btn sm" data-client="${idx}">Карточка</button></div></div>`; }
+  return partySearchPanel(inn);
+}
+async function addFoundParty(openDeal){
+  const p=PARTY_Q.party;
+  if(!p||!p.found) return;
+  const inn=String(p.inn||'').replace(/\D/g,'');
+  let idx=LOCALDATA.clients.findIndex(c=>String(c.inn||'').replace(/\D/g,'')===inn);
+  if(idx<0){
+    LOCALDATA.clients.push({name:p.name||('ИНН '+inn), inn, kpp:p.kpp||'', address:p.address||'', director:p.director||'', okved:p.okved||'', comment:[p.status, p.ogrn?('ОГРН '+p.ogrn):'', p.kind_label].filter(Boolean).join(' · ')});
+    idx=LOCALDATA.clients.length-1;
+    LOCALDATA.meta={...LOCALDATA.meta, clients:{...(LOCALDATA.meta.clients||{}), count:LOCALDATA.clients.length}};
+    buildClientIndex();
+    try{ await IDB.put('bulk','clients',LOCALDATA.clients,{localOnly:true}); await IDB.put('bulk','meta',LOCALDATA.meta,{localOnly:true}); }catch(e){}
+    try{
+      if(typeof window.__wcbPushBulk==='function'){
+        await window.__wcbPushBulk('clients', LOCALDATA.clients);
+        await window.__wcbPushBulk('meta', LOCALDATA.meta);
+      }
+    }catch(e){ toast('Фирма на экране, CRM не сохранила: '+(e.message||e)); }
+  }
+  if(openDeal) createLeadFromClient(idx);
+  else { setF('cl_q', inn); toast('Добавлено в базу'); render(); }
+}
 function viewClients(){
   const all=Array.isArray(LOCALDATA.clients)?LOCALDATA.clients:[], meta=LOCALDATA.meta.clients;
-  if(!all.length) return `<div class="banner info">${S.platform?'Клиентская база хранится в CRM офиса.':'Клиентская база хранится только на этом компьютере.'}</div><div class="panel"><h2>Клиентская база пуста</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите клиентов из Saby: Компании → «Клиенты» → «Выгрузить» → XLSX. Файл «Компании.xlsx» появится в папке «Загрузки». Затем нажмите кнопку ниже и выберите этот файл.</div><button class="btn pri" data-imp-open="clients">Импортировать из файла Saby</button></div>`;
+  const innQ=queryInn(F.cl_q||'');
+  const partyHtml=partySearchPanel(innQ);
+  if(!all.length) return `${syncBanner()}${partyHtml}<div class="panel"><input class="btn fq" data-flt="cl_q" placeholder="ИНН — найти фирму, даже если её нет в базе" value="${esc(F.cl_q||'')}" style="width:100%;text-align:left"></div><div class="banner info" style="margin-top:12px">${S.platform?'Клиентская база хранится в CRM офиса.':'Клиентская база хранится только на этом компьютере.'}</div><div class="panel"><h2>Клиентская база пуста</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите клиентов из Saby: Компании → «Клиенты» → «Выгрузить» → XLSX. Файл «Компании.xlsx» появится в папке «Загрузки». Затем нажмите кнопку ниже и выберите этот файл. Любой ИНН можно найти в реестре строкой поиска выше.</div><button class="btn pri" data-imp-open="clients">Импортировать из файла Saby</button></div>`;
   const Q=F.cl_q||''; const q=fnorm(Q); const qd=Q.replace(/\D/g,'');
   const linked=new Set(S.leads.filter(l=>l.clientIdx>=0).map(l=>l.clientIdx));
   let list=all.map((c,i)=>({c,i}));
@@ -1607,8 +1682,9 @@ function viewClients(){
   const kassaOpts=freq(all.map(c=>c.kassa)).slice(0,60).map(([v,n])=>[v,v+' ('+n+')']);
   const regions=freq(all.map(c=>String(c.address||'').split(',')[0].trim())).slice(0,80).map(([v,n])=>[v,v+' ('+n+')']);
   const stPh=all.filter(c=>c.phone).length, stEm=all.filter(c=>c.email).length, stEdo=all.filter(c=>c.edoOp).length, stDir=all.filter(c=>c.director).length;
-  return `<div class="kpis"><div class="kpi"><div class="l">С телефоном</div><div class="v">${stPh.toLocaleString('ru-RU')}</div><div class="s">из ${all.length.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С email</div><div class="v">${stEm.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С руководителем</div><div class="v">${stDir.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">Известен оператор ЭДО</div><div class="v">${stEdo.toLocaleString('ru-RU')}</div></div></div><div class="banner info">${all.length.toLocaleString('ru-RU')} клиентов из Saby${meta?` (файл «${esc(meta.file)}», загружен ${fmtT(meta.at)})`:''}. ${S.platform?'База в CRM офиса, её видят все сотрудники.':'Данные хранятся только в этом браузере на этом компьютере.'} <a href="#" data-imp-open="clients">Обновить из нового файла</a></div>
+  return `${syncBanner()}<div class="kpis"><div class="kpi"><div class="l">С телефоном</div><div class="v">${stPh.toLocaleString('ru-RU')}</div><div class="s">из ${all.length.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С email</div><div class="v">${stEm.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С руководителем</div><div class="v">${stDir.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">Известен оператор ЭДО</div><div class="v">${stEdo.toLocaleString('ru-RU')}</div></div></div><div class="banner info">${all.length.toLocaleString('ru-RU')} клиентов из Saby${meta?` (файл «${esc(meta.file)}», загружен ${fmtT(meta.at)})`:''}. ${S.platform?'База в CRM офиса, её видят все сотрудники.':'Данные хранятся только в этом браузере на этом компьютере.'} <a href="#" data-imp-open="clients">Обновить из нового файла</a></div>
   ${fbar([['q','q','Название, ИНН, телефон, город, тег, комментарий…'],['s','resp','Все ответственные',[['none','— Без ответственного —'],...resp.map(r=>[r,r])]],['s','region','Все города / регионы',regions],['s','folder','Все папки / типы',folders],['s','tag','Все теги',tags],['s','deal','Сделки: все',[['yes','Есть сделка в CRM'],['no','Нет сделки']]],['s','contact','Контакты: любые',[['phone','Есть телефон'],['nophone','Нет телефона'],['email','Есть email'],['director','Есть руководитель'],['inn','Есть ИНН'],['none','Нет телефона и email']]],['s','edo','ЭДО: любой',[...edoOpts,['none','Нет данных об ЭДО']]],['s','kassa','Касса: любая',kassaOpts]],'cl_')}
+  ${partyHtml}
   ${meta&&meta.stats?`<details class="panel" style="padding:10px 14px"><summary class="small" style="cursor:pointer"><b>Сведения об импорте</b>: файл «${esc(meta.file)}»${meta.fileDate?' от '+fmtT(meta.fileDate):''} — колонки и заполненность (без данных)</summary><div style="margin-top:8px;max-height:300px;overflow:auto">${statsTable(meta.stats,meta.total)}</div></details>`:''}
   <div class="panel"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Найдено: ${list.length.toLocaleString('ru-RU')}<span style="margin-left:auto"></span><button class="btn sm" id="innExport" title="Выгрузить только ИНН и названия текущего списка для поиска контактов в интернете">ИНН для поиска (CSV)</button><button class="btn sm" id="ctImp">Контактные лица Saby</button><button class="btn sm" id="enrichImp">Найденные контакты</button><button class="btn sm" data-cl-remove>Удалить по файлу</button></h2>
   <table><tr><th>Клиент</th><th>ИНН</th><th>Руководитель</th><th>Телефон</th><th>Email</th><th>ЭДО</th><th>Адрес / регион</th><th>Ответственный</th><th></th></tr>
@@ -1768,6 +1844,8 @@ function removeClientsModal(){
 document.addEventListener('click',e=>{
   const io=e.target.closest('[data-imp-open]'); if(io){ e.preventDefault(); importModal(io.dataset.impOpen); return; }
   if(e.target.closest('[data-cl-remove]')){ removeClientsModal(); return; }
+  if(e.target.closest('[data-party-add]')){ addFoundParty(false); return; }
+  if(e.target.closest('[data-party-deal]')){ addFoundParty(true); return; }
   const cl=e.target.closest('[data-client-lead]'); if(cl){ e.stopPropagation(); createLeadFromClient(+cl.dataset.clientLead); return; }
   const cr=e.target.closest('[data-client]'); if(cr){ clientModal(+cr.dataset.client); return; }
   const cp=e.target.closest('[data-clpage]'); if(cp){ CL_PAGE+=+cp.dataset.clpage; render(); return; }
@@ -1849,6 +1927,16 @@ function partyBox(l){
   const src=p.source==='dadata'?'DaData':p.source==='registry'?'реестр':'ФНС';
   const npd=String(p.inn||'').length===12?(p.self_employed===true?'Самозанятый: да<br>':p.self_employed===false?'Самозанятый: нет<br>':'Самозанятый: ФНС не ответила<br>'):'';
   return `<div class="box"><h3>По ИНН · ${esc(p.kind_label||'')}</h3><div class="small" style="line-height:1.6"><b>${esc(p.name||'')}</b><br>${p.ogrn?'ОГРН '+esc(p.ogrn)+'<br>':''}${p.kpp?'КПП '+esc(p.kpp)+'<br>':''}${p.director?esc(p.director)+'<br>':''}${p.address?esc(p.address)+'<br>':''}${p.status?esc(p.status)+'<br>':''}${npd}<span class="muted">${src}</span></div></div>`;
+}
+function ensureParty(l){
+  const inn=String(l&&l.inn||'').replace(/\D/g,'');
+  if(inn.length!==10 && inn.length!==12) return;
+  if(l.party && String(l.party.inn||'').replace(/\D/g,'')===inn) return;
+  if(!platformAuth()) return;
+  const key=l.id+':'+inn;
+  if(ensureParty.busy===key) return;
+  ensureParty.busy=key;
+  lookupParty(l);
 }
 async function lookupParty(l){
   const inn=String(l.inn||'').replace(/\D/g,'');
@@ -1942,45 +2030,58 @@ async function pushBulkToPlatform(key, val){
   await put(key, val);
 }
 async function fetchBulkList(auth, key){
-  const r = await deskFetch('/api/v1/desk/crm/bulk/'+encodeURIComponent(key), {headers:platformHeaders(auth)});
-  if(!r.ok) throw new Error('ошибка '+r.status);
-  const data = await r.json();
-  return Array.isArray(data) ? data : [];
+  const load = async (part) => {
+    const r = await deskFetch('/api/v1/desk/crm/bulk/'+encodeURIComponent(part), {headers:platformHeaders(auth)});
+    if(!r.ok) throw new Error('ошибка '+r.status);
+    return r.json();
+  };
+  const data = await load(key);
+  if(Array.isArray(data)) return data;
+  if(!data || !data.chunked) return [];
+  const parts = Number(data.parts)||0;
+  const all = [];
+  for(let i=0;i<parts;i++){
+    const chunk = await load(key+'-'+i);
+    if(Array.isArray(chunk)) all.push(...chunk);
+  }
+  return all;
 }
 async function hydrateBulk(auth, snap){
   const bulk = (snap && snap.bulk) || {};
   LOCALDATA.meta = (bulk.meta && typeof bulk.meta==='object' && !Array.isArray(bulk.meta)) ? bulk.meta : {};
-  const serverCount = {};
   for(const key of ['clients','catalog']){
     let rows = Array.isArray(bulk[key]) ? bulk[key] : [];
     const count = Number(bulk[key+'Count']||0);
-    serverCount[key] = Array.isArray(bulk[key]) && bulk[key].length ? bulk[key].length : count;
     if(count > rows.length){
       try{ rows = await fetchBulkList(auth, key); }
-      catch(e){ toast('Не удалось загрузить '+key+' из CRM'); }
+      catch(e){ rows = []; toast('Не удалось загрузить '+key+' из CRM'); }
     }
-    LOCALDATA[key] = rows;
+    LOCALDATA[key] = Array.isArray(rows) ? rows : [];
   }
-  if(LOCALDATA.clients.length && LOCALDATA.catalog.length){ buildClientIndex(); return; }
-  try{
-    const stored = await IDB.getAll('bulk');
-    let restored = false;
-    for(const key of ['clients','catalog']){
-      if(LOCALDATA[key].length || serverCount[key] > 0) continue;
-      if(!Array.isArray(stored[key]) || !stored[key].length) continue;
-      LOCALDATA[key] = stored[key];
-      restored = true;
-      if(typeof window.__wcbPushBulk==='function'){
-        window.__wcbPushBulk(key, stored[key]).catch(e=>toast('Не удалось сохранить '+key+' в CRM: '+(e.message||e)));
-      }
+  let stored = {};
+  try{ stored = await IDB.getAll('bulk'); }catch(e){ stored = {}; }
+  const republish = [];
+  for(const key of ['clients','catalog']){
+    const local = Array.isArray(stored[key]) ? stored[key] : [];
+    if(LOCALDATA[key].length){
+      if(local.length !== LOCALDATA[key].length) IDB.put('bulk', key, LOCALDATA[key], {localOnly:true}).catch(()=>{});
+    } else if(local.length){
+      LOCALDATA[key] = local;
+      republish.push(key);
     }
-    if(restored && stored.meta && typeof stored.meta==='object'){
-      LOCALDATA.meta = {...LOCALDATA.meta, ...stored.meta};
-      if(typeof window.__wcbPushBulk==='function') window.__wcbPushBulk('meta', LOCALDATA.meta).catch(()=>{});
-    }
-    if(restored) toast('База из этого браузера сохраняется в CRM');
-  }catch(e){}
+  }
+  if(republish.length && stored.meta && typeof stored.meta==='object') LOCALDATA.meta = {...LOCALDATA.meta, ...stored.meta};
   buildClientIndex();
+  if(!republish.length || typeof window.__wcbPushBulk!=='function') return;
+  S.clientsSync = 'saving';
+  Promise.all(republish.map(key=>window.__wcbPushBulk(key, LOCALDATA[key])).concat([window.__wcbPushBulk('meta', LOCALDATA.meta)]))
+    .then(()=>{ S.clientsSync='saved'; render(); })
+    .catch(()=>{ S.clientsSync='local'; render(); });
+}
+function syncBanner(){
+  if(S.clientsSync==='saving') return '<div class="banner info">Сохраняю базу в CRM, чтобы она открылась на других компьютерах. Эту вкладку лучше не закрывать.</div>';
+  if(S.clientsSync==='local') return '<div class="banner">База сейчас видна только в этом браузере: CRM её не приняла.</div>';
+  return '';
 }
 async function initPlatform(auth){
   const r = await deskFetch('/api/v1/desk/crm/snapshot', {headers:{Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id}});

@@ -179,9 +179,18 @@ def _parse_bulk_key(key: str) -> tuple[str, int | None]:
     return match.group(1), index
 
 
+def _unwrap_json(value: Any) -> Any:
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value
+    return value
+
+
 def assemble_bulk_list(kind: str, by_key: dict[str, Any]) -> list[Any]:
     """Собрать клиентов или каталог из одной записи или из частей clients-0, clients-1, …"""
-    head = by_key.get(kind)
+    head = _unwrap_json(by_key.get(kind))
     if isinstance(head, dict) and head.get("chunked"):
         try:
             parts = int(head.get("parts") or 0)
@@ -189,7 +198,7 @@ def assemble_bulk_list(kind: str, by_key: dict[str, Any]) -> list[Any]:
             parts = 0
         rows: list[Any] = []
         for index in range(max(0, min(parts, 5001))):
-            chunk = by_key.get(f"{kind}-{index}")
+            chunk = _unwrap_json(by_key.get(f"{kind}-{index}"))
             if isinstance(chunk, list):
                 rows.extend(chunk)
         return rows
@@ -199,7 +208,7 @@ def assemble_bulk_list(kind: str, by_key: dict[str, Any]) -> list[Any]:
 
 
 def bulk_count(kind: str, by_key: dict[str, Any]) -> int:
-    head = by_key.get(kind)
+    head = _unwrap_json(by_key.get(kind))
     if isinstance(head, list):
         return len(head)
     if isinstance(head, dict) and head.get("chunked"):
@@ -208,6 +217,17 @@ def bulk_count(kind: str, by_key: dict[str, Any]) -> int:
         except (TypeError, ValueError):
             return 0
     return 0
+
+
+def bulk_part(kind: str, by_key: dict[str, Any], index: int, size: int = 40) -> list[Any]:
+    chunk = _unwrap_json(by_key.get(f"{kind}-{index}"))
+    if isinstance(chunk, list):
+        return chunk
+    whole = _unwrap_json(by_key.get(kind))
+    if isinstance(whole, list):
+        start = index * size
+        return whole[start : start + size]
+    return []
 
 
 def snapshot_bulk(by_key: dict[str, Any]) -> dict[str, Any]:
@@ -398,13 +418,25 @@ async def read_bulk(
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     kind, index = _parse_bulk_key(key)
-    if index is not None:
-        raise HTTPException(404, "Нет такого раздела")
     by_key = await _bulk_map(db, auth.org.id)
+    if index is not None:
+        return bulk_part(kind, by_key, index)
     if kind == "meta":
-        payload = by_key.get("meta")
+        payload = _unwrap_json(by_key.get("meta"))
         return payload if isinstance(payload, dict) else {}
-    return assemble_bulk_list(kind, by_key)
+    head = _unwrap_json(by_key.get(kind))
+    if isinstance(head, dict) and head.get("chunked"):
+        try:
+            parts = max(0, int(head.get("parts") or 0))
+            count = max(0, int(head.get("count") or 0))
+        except (TypeError, ValueError):
+            parts, count = 0, 0
+        return {"chunked": True, "parts": parts, "count": count}
+    whole = assemble_bulk_list(kind, by_key)
+    if len(whole) > _BULK_INLINE:
+        parts = (len(whole) + 39) // 40
+        return {"chunked": True, "parts": parts, "count": len(whole)}
+    return whole
 
 
 @router.put("/bulk/{key}")
