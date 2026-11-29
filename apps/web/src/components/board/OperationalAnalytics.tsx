@@ -7,7 +7,6 @@ import { analyticsCounts, matchesAnalyticsDay, type AnalyticsMetric, type Analyt
 import { useBoard } from "./BoardProvider";
 import { useTasksAccess } from "./useTasksAccess";
 import styles from "./OperationalAnalytics.module.css";
-import { ProcessSettings } from "./ProcessSettings";
 import { AnalyticsBreakdown } from "./AnalyticsBreakdown";
 
 const metrics = [
@@ -101,7 +100,6 @@ export function OperationalAnalytics() {
   const summaryDepartments = (access?.departments || []).filter(d => department === "all" || d.key === department);
 
   return <section className={styles.page} aria-label="Оперативная аналитика">
-    <ProcessSettings />
     <div className={styles.filters}>
       <label>Начало периода<input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label>
       <label>Конец периода<input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></label>

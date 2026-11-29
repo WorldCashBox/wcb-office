@@ -1,17 +1,14 @@
-.settings { margin-bottom: 24px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); color: var(--ink); }
-.settings summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 16px 20px; cursor: pointer; list-style: none; font-weight: 600; }
-.settings summary::-webkit-details-marker { display: none; }
-.settings summary::after { content: "+"; margin-left: auto; font-size: 20px; font-weight: 400; }
-.settings[open] summary::after { content: "−"; }
-.settings summary small, .note { color: var(--muted); font-size: 13px; font-weight: 400; }
-.settings summary:focus-visible { outline: 2px solid var(--btn-primary-bg); outline-offset: 3px; }
-.panel { display: grid; gap: 14px; padding: 0 20px 20px; border-top: 1px solid var(--border); }
-.note { margin: 16px 0 0; }
+.settings { box-sizing: border-box; max-width: 900px; margin: 0 auto; padding: 24px; color: var(--ink); }
+.header { margin-bottom: 24px; }
+.header h1 { margin: 0 0 6px; font-size: 24px; }
+.header p, .intro { margin: 0; color: var(--muted); font-size: 14px; }
+.panel { display: grid; gap: 14px; padding: 22px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+.panel h2 { font-size: 16px; margin: 12px 0 0; padding-top: 18px; border-top: 1px solid var(--border); }
 .panel label { display: flex; align-items: flex-start; gap: 10px; line-height: 1.4; }
 .panel input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--btn-primary-bg); flex: none; margin: 1px 0 0; }
 .panel input[type="number"] { width: 5rem; min-height: 36px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
-.group { display: grid; gap: 10px; margin-left: 28px; color: var(--ink); }
+.group { display: grid; gap: 10px; margin-left: 28px; }
 .group > span { color: var(--muted); font-size: 13px; }
-.footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
 .footer span { color: var(--muted); font-size: 13px; }
-@media(max-width:700px) { .settings summary { padding: 14px; } .panel { padding: 0 14px 14px; } }
+@media(max-width:700px) { .settings { padding: 16px; } .panel { padding: 16px; } }

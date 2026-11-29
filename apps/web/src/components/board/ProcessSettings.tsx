@@ -27,13 +27,15 @@ export function ProcessSettings() {
     } catch { setMessage("Не удалось сохранить настройки"); }
     finally { setSaving(false); }
   }
-  return <details className={styles.settings}>
-    <summary><span>Правила задач</span><small>Настройки для всей организации</small></summary>
+  return <section className={styles.settings} aria-labelledby="rules-title">
+    <header className={styles.header}><h1 id="rules-title">Правила задач</h1><p>Настройки для всей организации</p></header>
     <div className={styles.panel}>
-      <p className={styles.note}>Правила применяются ко всем отделам организации.</p>
+      <div className={styles.intro}>Правила применяются ко всем отделам организации.</div>
+      <h2>Работа с задачами</h2>
       <label><input type="checkbox" checked={policy.requireAssignee} onChange={e => toggle("requireAssignee", e.target.checked)} /> Исполнитель обязателен при взятии в работу</label>
       <label><input type="checkbox" checked={policy.requireDueDate} onChange={e => toggle("requireDueDate", e.target.checked)} /> Срок обязателен при взятии в работу</label>
       <label><input type="checkbox" checked={policy.requireDueDateReason} onChange={e => toggle("requireDueDateReason", e.target.checked)} /> Причина переноса срока обязательна</label>
+      <h2>Контроль и напоминания</h2>
       <label><input type="checkbox" checked={policy.staleEnabled} onChange={e => toggle("staleEnabled", e.target.checked)} /> Подсвечивать задачи без обновлений</label>
       {policy.staleEnabled && <label>Дней без обновлений <input type="number" min={1} max={365} value={policy.staleDays} onChange={e => toggle("staleDays", Number(e.target.value))} /></label>}
       <label><input type="checkbox" checked={policy.remindersEnabled} onChange={e => toggle("remindersEnabled", e.target.checked)} /> Напоминать о сроке</label>
@@ -54,5 +56,5 @@ export function ProcessSettings() {
         <span role="status">{message}</span>
       </div>
     </div>
-  </details>;
+  </section>;
 }
