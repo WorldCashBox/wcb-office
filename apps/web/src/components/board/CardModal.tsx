@@ -98,6 +98,17 @@ export function CardModal() {
   const tabPrefix = useId();
   const [priority, setPriority] = useState<Priority>(PRIORITY_DEFAULT);
   const [dueDate, setDueDate] = useState("");
+  const [requireReason, setRequireReason] = useState(false);
+  const [pendingDueDate, setPendingDueDate] = useState<string | null>(null);
+  const [dueDateReason, setDueDateReason] = useState("");
+  useEffect(() => {
+    let active = true;
+    const load = () => { void tasksFetch("process-policy").then(r => r.ok ? r.json() : null).then(data => {
+      if (active) setRequireReason(Boolean(data?.policy?.requireDueDateReason));
+    }).catch(() => { if (active) setRequireReason(false); }); };
+    load(); window.addEventListener("task-policy-changed", load);
+    return () => { active = false; window.removeEventListener("task-policy-changed", load); };
+  }, []);
   const [estimateText, setEstimateText] = useState("");
   const [kind, setKind] = useState<CardKind>("task");
   const [startTime, setStartTime] = useState("10:00");
@@ -148,6 +159,8 @@ export function CardModal() {
     setDesc(found.card.description ?? "");
     setPriority(found.card.priority);
     setDueDate(found.card.dueDate ?? "");
+    setPendingDueDate(null);
+    setDueDateReason("");
     setEstimateText(found.card.estimateMin ? formatEstimate(found.card.estimateMin) : "");
     setKind(found.card.kind ?? "task");
     const fromUtc = found.card.startsAt ? utcIsoToLocalParts(found.card.startsAt) : null;
@@ -731,14 +744,30 @@ export function CardModal() {
                 <input
                   type="date"
                   className="input"
-                  value={dueDate}
+                  aria-label={isMeeting ? "Дата встречи" : "Срок задачи"}
+                  value={pendingDueDate ?? dueDate}
                   onChange={(e) => {
                     const next = e.target.value;
+                    if (!isMeeting && requireReason && card.dueDate && next !== card.dueDate) {
+                      setPendingDueDate(next);
+                      setDueDateReason("");
+                      return;
+                    }
+                    setPendingDueDate(null);
                     setDueDate(next);
                     if (isMeeting && next) void persist(meetingPatch(next, startTime, endTime));
                     else void persist({ dueDate: next || null });
                   }}
                 />
+                {pendingDueDate !== null ? <div>
+                  <label>Причина переноса срока<textarea className="input" value={dueDateReason} onChange={e => setDueDateReason(e.target.value)} maxLength={2000} /></label>
+                  <button type="button" className="btn-ghost" disabled={!dueDateReason.trim()} onClick={() => {
+                    const next = pendingDueDate;
+                    setDueDate(next); setPendingDueDate(null);
+                    void persist({ dueDate: next || null, dueDateReason: dueDateReason.trim() });
+                  }}>Сохранить срок</button>
+                  <button type="button" className="btn-ghost" onClick={() => setPendingDueDate(null)}>Отмена</button>
+                </div> : null}
               </div>
             </div>
 

@@ -151,6 +151,7 @@ export function Card({
         ) : null}
         <div className="board-card__meta">
           <div className="board-card__meta-left">
+            {card.stale ? <span className="board-chip" title="Задача давно не обновлялась">Без обновлений</span> : null}
             {dueLabel ? (
               <span className={cn("board-due", due && `is-${due}`)}>{due === "overdue" ? "Просрочено " : ""}{dueLabel}</span>
             ) : <span className="board-due">Без срока</span>}

@@ -81,6 +81,7 @@ export type CardData = {
   description: string | null;
   priority: Priority;
   dueDate: string | null;
+  stale?: boolean;
   /** Оценка в минутах (ввод «3д 2ч», день = 8 ч) */
   estimateMin: number | null;
   /** Клиент из модуля «Клиенты» (id в Office); null, если не привязан. */
@@ -130,6 +131,7 @@ export const ISSUE_LABELS = {
   overdue: "Просроченные",
   unassigned: "Без исполнителя",
   undated: "Без срока",
+  stale: "Без обновлений",
 } as const;
 export type TaskIssue = keyof typeof ISSUE_LABELS;
 

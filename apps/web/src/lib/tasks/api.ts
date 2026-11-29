@@ -11,9 +11,15 @@ export async function tasksFetch(path: string, init: RequestInit = {}): Promise<
     const department = window.sessionStorage.getItem(DEPARTMENT_STORAGE_KEY);
     if (department) headers.set("x-tasks-department", department);
   }
-  return fetch(`/api/tasks/${clean}`, {
+  const response = await fetch(`/api/tasks/${clean}`, {
     ...init,
     headers,
     credentials: "include",
   });
+  const cardPath = /^cards\/([^/?]+)(?:\/|\?|$)/.exec(clean);
+  const method = (init.method ?? "GET").toUpperCase();
+  if (response.ok && typeof window !== "undefined" && method !== "GET" && cardPath && cardPath[1] !== "reorder") {
+    window.dispatchEvent(new CustomEvent("task:updated", { detail: decodeURIComponent(cardPath[1]!) }));
+  }
+  return response;
 }
