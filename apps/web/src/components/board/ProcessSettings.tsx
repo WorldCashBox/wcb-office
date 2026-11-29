@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import { tasksFetch } from "@/lib/tasks/api";
@@ -56,4 +56,3 @@ export function ProcessSettings() {
     </div>
   </details>;
 }
-
