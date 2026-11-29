@@ -28,9 +28,9 @@ export function ProcessSettings() {
     finally { setSaving(false); }
   }
   return <details className={styles.settings}>
-    <summary>Правила задач</summary>
+    <summary><span>Правила задач</span><small>Настройки для всей организации</small></summary>
     <div className={styles.panel}>
-      <h3>Правила задач организации</h3>
+      <p className={styles.note}>Правила применяются ко всем отделам организации.</p>
       <label><input type="checkbox" checked={policy.requireAssignee} onChange={e => toggle("requireAssignee", e.target.checked)} /> Исполнитель обязателен при взятии в работу</label>
       <label><input type="checkbox" checked={policy.requireDueDate} onChange={e => toggle("requireDueDate", e.target.checked)} /> Срок обязателен при взятии в работу</label>
       <label><input type="checkbox" checked={policy.requireDueDateReason} onChange={e => toggle("requireDueDateReason", e.target.checked)} /> Причина переноса срока обязательна</label>
@@ -50,7 +50,7 @@ export function ProcessSettings() {
         <label><input type="checkbox" checked={policy.overdueAuthor} onChange={e => toggle("overdueAuthor", e.target.checked)} /> Автору</label>
       </div>}
       <div className={styles.footer}>
-        <button type="button" className="btn-ghost" disabled={saving} onClick={() => void save()}>Сохранить</button>
+        <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>Сохранить</button>
         <span role="status">{message}</span>
       </div>
     </div>

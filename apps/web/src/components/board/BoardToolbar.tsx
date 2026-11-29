@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { useBoard } from "./BoardProvider";
 import { TasksViewTabs } from "./TasksViewTabs";
 import { TaskPresets } from "./TaskPresets";
-import { ProcessSettings } from "./ProcessSettings";
 import { IssueSummary } from "./IssueSummary";
 import { Select } from "@/components/Select";
 import { PRIORITIES, PRIORITY_LEVELS, type CustomFieldFilter, type Priority, type TasksView } from "@/lib/tasks/types";
@@ -82,7 +81,6 @@ export function BoardToolbar({ view, showLayouts, dueDate, hasColumnFilters, cle
 
   return (
     <div className="board-toolbar">
-      <ProcessSettings />
       <input
         className="input board-toolbar__search"
         value={filters.search}
