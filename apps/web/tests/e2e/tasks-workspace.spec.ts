@@ -46,6 +46,7 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
   const posted: Array<{ title: string; projectIds: string[]; columnId: string }> = [];
   const patches: Array<Partial<CardData>> = [];
   let activityAvailable = false;
+  const chatMessages: Array<{id: string; author_id: string; author_name: string; mine: boolean; kind: string; body: string; file: null; entity_url: null; entity_id: null; created_at: string}> = [];
 
   await page.route("**/api/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -54,9 +55,25 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
     }
     if (path === "/api/v1/users/directory") return route.fulfill({ json: [person] });
     if (path === "/api/v1/workspaces/current") return route.fulfill({ json: { active_role: null, roles: [], visible_modules: ["board"] } });
+    if (path === "/api/v1/engineering/state") return route.fulfill({ json: {
+      canManage: false, mySkills: [], fns: { ok: false, detail: "" }, jobs: [], prompts: [], stats: [], checklists: [],
+    } });
     if (path === "/api/v1/clients") return route.fulfill({ json: { items: [] } });
     if (path === "/api/v1/task-schedules") return route.fulfill({ json: { items: [], total: 0 } });
     if (path === "/api/v1/task-schedules/calendar/month") return route.fulfill({ json: { items: [] } });
+    if (path === "/api/v1/messages/task-room/primary") return route.fulfill({ json: { id: "fixture-room" } });
+    if (path === "/api/v1/messages/rooms/fixture-room/members") return route.fulfill({ json: [{ user_id: person.id, name: person.name, is_owner: true }] });
+    if (path === "/api/v1/messages/rooms/fixture-room/read") return route.fulfill({ json: { count: 0 } });
+    if (path === "/api/v1/messages/rooms/fixture-room") {
+      if (route.request().method() === "POST") {
+        const message = { id: `chat-${chatMessages.length}`, author_id: person.id, author_name: person.name,
+          mine: true, kind: "text", body: route.request().postDataJSON().body as string,
+          file: null, entity_url: null, entity_id: null, created_at: new Date().toISOString() };
+        chatMessages.push(message);
+        return route.fulfill({ status: 201, json: message });
+      }
+      return route.fulfill({ json: { conversation_id: "fixture-room", messages: chatMessages } });
+    }
     if (path.endsWith("unread-count")) return route.fulfill({ json: { count: 0 } });
     return route.fulfill({ json: {} });
   });
@@ -191,8 +208,8 @@ test("closing task details preserves search and the selected project across view
   await expect(properties.getByText("Проекты")).toBeVisible();
   await details.getByRole("tab", { name: /^Чек-лист/ }).click();
   await expect(details.getByLabel("Новый пункт чек-листа")).toBeInViewport();
-  await details.getByRole("tab", { name: "Комментарии" }).click();
-  const comment = details.getByRole("textbox", { name: "Комментарий", exact: true });
+  await details.getByRole("tab", { name: "Сообщения" }).click();
+  const comment = details.getByRole("textbox", { name: "Сообщение", exact: true });
   await expect(comment).toBeInViewport();
   await comment.fill("Проверка комментария");
   await details.getByRole("tab", { name: "Лента" }).click();
@@ -200,7 +217,7 @@ test("closing task details preserves search and the selected project across view
   allowActivity();
   await details.getByRole("button", { name: "Повторить" }).click();
   await expect(details.getByText("Анна обновила срок")).toBeVisible();
-  await details.getByRole("tab", { name: "Комментарии" }).click();
+  await details.getByRole("tab", { name: "Сообщения" }).click();
   await expect(comment).toHaveValue("Проверка комментария");
   await details.getByRole("button", { name: "Отправить", exact: true }).click();
   await expect(details.getByText("Проверка комментария", { exact: true })).toBeVisible();

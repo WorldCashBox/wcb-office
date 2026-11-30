@@ -44,6 +44,7 @@ export type ChatRoom = {
   can_manage: boolean;
   unread: number;
   last_message: ChatContact["last_message"];
+  task_card_id?: string | null;
 };
 
 export type ChatMember = {

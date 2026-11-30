@@ -419,13 +419,17 @@ class Conversation(Base):
     """Personal conversation, closed group, or organization department chat."""
 
     __tablename__ = "conversations"
-    __table_args__ = (UniqueConstraint("org_id", "direct_key", name="uq_conversations_org_direct"),)
+    __table_args__ = (
+        UniqueConstraint("org_id", "direct_key", name="uq_conversations_org_direct"),
+        UniqueConstraint("org_id", "task_card_id", name="uq_conversations_org_task"),
+    )
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String(20), default="direct")
     # One direct thread per pair within each organization.
     direct_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    task_card_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     title: Mapped[str | None] = mapped_column(String(100), nullable=True)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     department_id: Mapped[str | None] = mapped_column(
@@ -474,6 +478,24 @@ class Message(Base):
     entity_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     entity_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     event_id: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MessageRead(Base):
+    """Individual read receipts originating outside a conversation view."""
+    __tablename__ = "message_reads"
+
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NotificationReadOutbox(Base):
+    __tablename__ = "notification_read_outbox"
+    org_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(500), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

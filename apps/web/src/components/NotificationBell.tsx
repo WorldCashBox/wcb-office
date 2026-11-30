@@ -179,6 +179,7 @@ export function NotificationBell() {
           return next;
         });
         setLiveMessage("Уведомление прочитано");
+        window.dispatchEvent(new Event("office:messages-changed"));
       } catch {
         /* ignore */
       }
@@ -202,6 +203,7 @@ export function NotificationBell() {
       setCount(0);
       announcedCountRef.current = 0;
       setLiveMessage("Все уведомления прочитаны");
+      window.dispatchEvent(new Event("office:messages-changed"));
     } catch {
       /* ignore */
     }

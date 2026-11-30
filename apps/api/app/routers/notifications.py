@@ -1,15 +1,17 @@
 from typing import Any
+from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug, require_roles
-from app.models import User
+from app.models import Conversation, ConversationMember, Message, MessageRead, Notification, User
 from app.schemas import (
     NotificationCreateIn,
     NotificationMarkAllOut,
@@ -19,6 +21,7 @@ from app.schemas import (
 from app.services import notification_prefs as prefs_svc
 from app.services import notify_client
 from app.services import notifications as notif_svc
+from app.routers import messages as chat
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -109,7 +112,18 @@ async def read_all_notifications(
             result = await _inbox_call("POST", user, "/notifications/read-all")
         except httpx.HTTPError:
             raise HTTPException(status_code=502, detail="Notify is unavailable") from None
+        suffix = ":" + user.email.strip().lower()
+        for key in result.get("keys", []):
+            if isinstance(key, str) and key.endswith(suffix):
+                await _read_linked_message(db, user, key[:-len(suffix)])
+        await db.commit()
         return NotificationMarkAllOut(marked=result["marked"])
+    keys = (await db.scalars(select(Notification.idempotency_key).where(
+        Notification.org_id == require_org_slug(user), Notification.user_id == user.id,
+        Notification.read_at.is_(None), Notification.idempotency_key.is_not(None),
+    ))).all()
+    for key in keys:
+        await _read_linked_message(db, user, key)
     marked = await notif_svc.mark_all_read(db, user.id, require_org_slug(user))
     await db.commit()
     return NotificationMarkAllOut(marked=marked)
@@ -225,6 +239,42 @@ async def agent_inbox(
     return resp.json()
 
 
+async def _read_linked_message(db: AsyncSession, user: User, key: str | None) -> None:
+    """Mark exactly the linked message, only if it is visible to this user."""
+    if not key:
+        return
+    if key.startswith("message:") and key.endswith(":" + user.id):
+        message_id = key[len("message:"):-len(user.id) - 1]
+        try:
+            UUID(message_id)
+        except ValueError:
+            return
+        condition = Message.id == message_id
+    elif key.startswith("task-event:"):
+        event_id = key[len("task-event:"):]
+        if not event_id.endswith(":" + user.email.strip().lower()):
+            return
+        condition = Message.event_id == event_id
+    else:
+        return
+    message = await db.scalar(select(Message).join(Conversation).join(ConversationMember).where(
+        condition, Conversation.org_id == require_org_slug(user), ConversationMember.user_id == user.id,
+        or_(Conversation.kind == "direct", and_(
+            Conversation.kind.in_(chat.ROOM_KINDS), chat._room_member_active(),
+            Message.created_at >= ConversationMember.joined_at,
+        )),
+    ))
+    if not message or message.author_id == user.id:
+        return
+    if await db.get(MessageRead, (message.id, user.id)) is None:
+        try:
+            async with db.begin_nested():
+                db.add(MessageRead(message_id=message.id, user_id=user.id))
+                await db.flush()
+        except IntegrityError:
+            pass
+
+
 @router.post("/{notification_id}/read", response_model=NotificationOut)
 async def read_notification(
     notification_id: str,
@@ -233,7 +283,14 @@ async def read_notification(
 ) -> NotificationOut:
     if _from_notify():
         try:
-            return _notify_out(await _inbox_call("POST", user, f"/notifications/{notification_id}/read"))
+            notice = await _inbox_call("POST", user, f"/notifications/{notification_id}/read")
+            if notice.get("producer") == "office":
+                key = notice.get("idempotency_key") or ""
+                suffix = ":" + user.email.strip().lower()
+                if key.endswith(suffix):
+                    await _read_linked_message(db, user, key[:-len(suffix)])
+                    await db.commit()
+            return _notify_out(notice)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 raise HTTPException(status_code=404, detail="Not found") from None
@@ -243,6 +300,7 @@ async def read_notification(
     row = await notif_svc.mark_read(db, user.id, require_org_slug(user), notification_id)
     if not row:
         raise HTTPException(status_code=404, detail="Not found")
+    await _read_linked_message(db, user, row.idempotency_key)
     await db.commit()
     return NotificationOut(**notif_svc.to_out(row))
 

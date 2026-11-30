@@ -48,7 +48,8 @@ class MessageRoomTests(unittest.IsolatedAsyncioTestCase):
         for table in Base.metadata.tables.values():
             if table.name not in {
                 "users", "organizations", "organization_memberships", "organization_departments",
-                "files", "conversations", "conversation_members", "messages",
+                "files", "conversations", "conversation_members", "messages", "message_reads", "notifications",
+                "notification_deliveries", "notification_preferences", "notification_read_outbox",
             }:
                 continue
             copy = table.to_metadata(metadata)
@@ -107,6 +108,71 @@ class MessageRoomTests(unittest.IsolatedAsyncioTestCase):
         return (await self.call("POST", "/groups", 201, json={
             "title": "Релиз", "user_ids": [self.peer.id],
         })).json()["id"]
+
+    async def test_room_message_creates_and_reads_only_recipient_notice(self):
+        from app.models import Notification
+
+        room = await self.group()
+        first = (await self.call("POST", f"/rooms/{room}", 201, json={"body": "Первое"})).json()
+        await self.call("POST", f"/rooms/{room}", 201, json={"body": "Второе"})
+        self.as_user(self.peer)
+        recipient_id = self.peer.id
+        await self.call("POST", f"/rooms/{room}/read", json={"through": first["id"]})
+        self.db.expire_all()
+        notes = (await self.db.scalars(select(Notification).order_by(Notification.created_at))).all()
+        self.assertEqual(len(notes), 2)
+        by_key = {note.idempotency_key: note for note in notes}
+        self.assertIsNotNone(by_key[f"message:{first['id']}:{recipient_id}"].read_at)
+        self.assertEqual(sum(note.read_at is None for note in notes), 1)
+
+    async def test_signed_assignment_and_message_share_task_group(self):
+        import hashlib
+        import hmac
+        import json
+        import time
+        from app.models import Notification
+
+        event = {"event_id": f"assignment:{self.peer.email}", "type": "assigned", "org_id": "a",
+                 "card_id": "card-1", "card_title": "Подготовить отчёт",
+                 "actor_email": self.owner.email, "recipient_email": self.peer.email}
+        body = json.dumps(event).encode()
+        timestamp = str(int(time.time()))
+        signature = hmac.new(b"test-secret", timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+        headers = {"Content-Type": "application/json", "X-Tasks-Timestamp": timestamp,
+                   "X-Tasks-Signature": signature}
+        with patch.object(settings, "tasks_events_secret", "test-secret"):
+            created = await self.client.post("/api/v1/messages/events", content=body, headers=headers)
+            self.assertTrue(created.json()["created"])
+            duplicate = await self.client.post("/api/v1/messages/events", content=body, headers=headers)
+            self.assertFalse(duplicate.json()["created"])
+        room = (await self.call("GET", "/task-room/card-1")).json()["id"]
+        self.as_user(self.peer)
+        history = (await self.call("GET", f"/rooms/{room}")).json()["messages"]
+        self.assertEqual(len(history), 1)
+        self.assertIn("Коллега", history[0]["body"])
+        self.assertNotIn("вас", history[0]["body"])
+        await self.call("POST", f"/rooms/{room}/read", json={"through": history[0]["id"]})
+        sent = (await self.call("POST", f"/rooms/{room}", 201, json={"body": "Принято"})).json()
+        self.as_user(self.owner, role="admin")
+        history = (await self.call("GET", f"/rooms/{room}")).json()["messages"]
+        self.assertEqual([item["id"] for item in history], [created.json()["id"], sent["id"]])
+        self.db.expire_all()
+        notices = (await self.db.scalars(select(Notification))).all()
+        self.assertEqual(len(notices), 2)
+        self.assertEqual(sum(item.read_at is None for item in notices), 1)
+
+    async def test_last_task_group_member_cannot_orphan_the_conversation(self):
+        from app.routers.messages import _task_room
+
+        room = await _task_room(self.db, "a", "card-orphan", "Задача", self.owner.id, self.peer.id)
+        await self.db.commit()
+        rooms = (await self.call("GET", "/rooms")).json()
+        self.assertEqual(next(item for item in rooms if item["id"] == room.id)["task_card_id"], "card-orphan")
+        await self.call("DELETE", f"/groups/{room.id}/membership", 204)
+        self.as_user(self.peer)
+        await self.call("DELETE", f"/groups/{room.id}/membership", 409)
+        lookup = (await self.call("GET", "/task-room/card-orphan")).json()
+        self.assertEqual(lookup["id"], room.id)
 
     async def test_cannot_invite_a_user_only_active_in_another_organization(self):
         await self.call("POST", "/groups", 404, json={"title": "Релиз", "user_ids": [self.foreign.id]})

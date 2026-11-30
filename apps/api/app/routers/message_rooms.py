@@ -14,12 +14,16 @@ from sqlalchemy.orm import aliased
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug
 from app.models import (
-    Conversation, ConversationMember, Message, Organization,
+    Conversation, ConversationMember, Message, Notification, Organization,
     OrganizationDepartment, OrganizationMembership, User,
 )
 from app.roles import is_org_admin_membership
 from app.routers import messages as chat
 from app.services import files_storage as storage
+from app.services import notify_client
+from app.services import notify_outbox
+from app.services import notifications as notif_svc
+from app.config import settings
 
 router = APIRouter(prefix="/messages", tags=["messages"])
 MAX_GROUP_MEMBERS = 100
@@ -49,6 +53,7 @@ class RoomOut(BaseModel):
     can_manage: bool
     unread: int = 0
     last_message: chat.LastMessageOut | None = None
+    task_card_id: str | None = None
 
 
 class MemberOut(BaseModel):
@@ -164,6 +169,16 @@ async def _replace_members(db: AsyncSession, room: Conversation, memberships: di
     await db.flush()
 
 
+@router.get("/task-room/{card_id}")
+async def task_room(card_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Resolve a task room only for an active member; outsiders learn nothing about it."""
+    room_id = await db.scalar(select(Conversation.id).join(ConversationMember).where(
+        Conversation.org_id == require_org_slug(user), Conversation.task_card_id == card_id,
+        ConversationMember.user_id == user.id, chat._room_member_active(),
+    ))
+    return {"id": room_id}
+
+
 @router.get("/rooms", response_model=list[RoomOut])
 async def list_rooms(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     scoped_messages = and_(Message.conversation_id == Conversation.id,
@@ -188,7 +203,8 @@ async def list_rooms(user: User = Depends(get_current_user), db: AsyncSession = 
     return [
         RoomOut(
             id=room.id, kind=room.kind, title=room.title or "", member_count=count,
-            can_manage=room.kind == "group" and room.owner_id == user.id, unread=unread_count,
+            can_manage=room.kind == "group" and room.task_card_id is None and room.owner_id == user.id, unread=unread_count,
+            task_card_id=room.task_card_id,
             last_message=chat.LastMessageOut(
                 kind=msg.kind, preview=chat._preview(msg.kind, msg.body), created_at=msg.created_at
             ) if msg else None,
@@ -220,7 +236,7 @@ async def set_group_members(
     room_id: UUID, payload: MembersIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     room, me = await _room(db, user, room_id, lock=True)
-    if room.kind != "group" or room.owner_id != user.id:
+    if room.kind != "group" or room.task_card_id is not None or room.owner_id != user.id:
         raise HTTPException(403, "Состав может изменить только создатель группы")
     ids = {str(uid) for uid in payload.user_ids} - {user.id}
     memberships = await _invitees(db, room.org_id, ids)
@@ -236,6 +252,10 @@ async def leave_group(room_id: UUID, user: User = Depends(get_current_user), db:
     room, me = await _room(db, user, room_id, lock=True)
     if room.kind != "group":
         raise HTTPException(403, "Состав чата отдела задаётся в разделе «Люди»")
+    if room.task_card_id is not None:
+        remaining = [member for member in await _roster(db, room) if member.user_id != user.id]
+        if not remaining:
+            raise HTTPException(409, "В переписке должен остаться хотя бы один участник")
     await db.delete(me)
     await db.flush()
     if room.owner_id == user.id:
@@ -292,6 +312,45 @@ async def read_through(
         ConversationMember.conversation_id == room.id, ConversationMember.user_id == user.id,
         or_(ConversationMember.last_read_at.is_(None), ConversationMember.last_read_at < msg.created_at),
     ).values(last_read_at=msg.created_at))
+    event_ids = (await db.scalars(select(Message.event_id).where(
+        Message.conversation_id == room.id, Message.kind == "task_event",
+        Message.author_id != user.id, Message.created_at >= member.joined_at,
+        Message.created_at <= msg.created_at, Message.event_id.is_not(None),
+    ))).all()
+    # Event ids are recipient-specific; never mark another user's event as read.
+    suffix = ":" + user.email.strip().lower()
+    keys = [f"task-event:{event_id}" for event_id in event_ids if event_id.endswith(suffix)]
+    if keys:
+        await db.execute(update(Notification).where(
+            Notification.org_id == room.org_id, Notification.user_id == user.id,
+            Notification.idempotency_key.in_(keys), Notification.read_at.is_(None),
+        ).values(read_at=datetime.now(UTC)))
+        if settings.notify_inbox and notify_client.configured():
+            path = notify_client.user_path(room.org_id, user.email, "/notifications/read-task-events")
+            for offset in range(0, len(keys), 200):
+                try:
+                    await notify_client.request("POST", path, {"keys": keys[offset:offset + 200]})
+                except Exception:  # noqa: BLE001 — preserve the local receipt
+                    await notify_outbox.queue_receipts(db, room.org_id, user.id, "task", keys[offset:offset + 200])
+    message_ids = (await db.scalars(select(Message.id).where(
+        Message.conversation_id == room.id, Message.author_id != user.id,
+        Message.kind.in_(("text", "file", "voice")), Message.created_at >= member.joined_at,
+        Message.created_at <= msg.created_at,
+    ))).all()
+    message_keys = [f"message:{message_id}:{user.id}" for message_id in message_ids]
+    if message_keys:
+        await db.execute(update(Notification).where(
+            Notification.org_id == room.org_id, Notification.user_id == user.id,
+            Notification.source == "messages", Notification.idempotency_key.in_(message_keys),
+            Notification.read_at.is_(None),
+        ).values(read_at=datetime.now(UTC)))
+        if settings.notify_inbox and notify_client.configured():
+            path = notify_client.user_path(room.org_id, user.email, "/notifications/read-messages")
+            for offset in range(0, len(message_keys), 200):
+                try:
+                    await notify_client.request("POST", path, {"keys": message_keys[offset:offset + 200]})
+                except Exception:  # noqa: BLE001 — preserve the local receipt
+                    await notify_outbox.queue_receipts(db, room.org_id, user.id, "message", message_keys[offset:offset + 200])
     await db.commit()
     return await chat.unread_count(user=user, db=db)
 
@@ -307,6 +366,20 @@ def _add_message(
     return msg
 
 
+async def _notify_room_members(db: AsyncSession, room: Conversation, author: User, msg: Message) -> None:
+    await db.flush()
+    recipients = (await db.scalars(select(User).join(ConversationMember, ConversationMember.user_id == User.id)
+        .join(Conversation, Conversation.id == ConversationMember.conversation_id)
+        .where(Conversation.id == room.id, User.id != author.id, chat._room_member_active()))).all()
+    for recipient in recipients:
+        await notif_svc.create(
+            db, org_id=room.org_id, user_id=recipient.id, source="messages",
+            title=f"{author.name}: {room.title}", body=chat._preview(msg.kind, msg.body)[:120],
+            entity_namespace="messages", entity_type="conversation", entity_id=room.id,
+            entity_url=f"/messages?room={room.id}", idempotency_key=f"message:{msg.id}:{recipient.id}",
+        )
+
+
 @router.post("/rooms/{room_id}", response_model=chat.MessageOut, status_code=201)
 async def post_text(
     room_id: UUID, payload: chat.SendIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
@@ -316,6 +389,7 @@ async def post_text(
     if not body:
         raise HTTPException(400, "Пустое сообщение")
     msg = _add_message(db, room, user, "text", body)
+    await _notify_room_members(db, room, user, msg)
     await db.commit()
     return (await chat._message_out(db, [msg], user.id))[0]
 
@@ -331,6 +405,7 @@ async def post_file(
         await db.flush()
         message_kind = "file" if kind == "screenshot" else kind
         msg = _add_message(db, room, user, message_kind, body.strip()[:chat.MAX_BODY_CHARS], row.id)
+        await _notify_room_members(db, room, user, msg)
         await db.commit()
     except Exception:
         storage.delete_blob(row.stored_name)

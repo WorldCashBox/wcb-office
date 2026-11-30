@@ -195,7 +195,6 @@ function MessagesInbox() {
         pendingReceipt.current = through;
         await api(path, { method: "POST", body: JSON.stringify({ through }) });
         if (threadVersion.current === version) {
-          setRooms((prev) => prev.map((c) => c.id === id ? { ...c, unread: 0 } : c));
           if (pendingReceipt.current === through) pendingReceipt.current = null;
         }
       } else {
@@ -263,8 +262,7 @@ function MessagesInbox() {
     try {
       const list = await api<ChatRoom[]>(roomsPath + "/rooms");
       if (roomsLoadVersion.current !== version) return;
-      const current = roomId(activeRef.current);
-      setRooms(list.map((room) => room.id === current ? { ...room, unread: 0 } : room));
+      setRooms(list);
       setRoomsError("");
     } catch {
       if (roomsLoadVersion.current === version) setRoomsError("Не удалось загрузить группы и отделы");
@@ -279,13 +277,15 @@ function MessagesInbox() {
       .catch(() => undefined);
     void loadContacts();
     void loadRooms();
+    const refresh = () => { void loadContacts(); void loadRooms(); };
+    window.addEventListener(MESSAGES_CHANGED_EVENT, refresh);
     const t = window.setInterval(() => {
       if (!document.hidden) {
         void loadContacts();
         void loadRooms();
       }
     }, CONTACTS_POLL_MS);
-    return () => window.clearInterval(t);
+    return () => { window.clearInterval(t); window.removeEventListener(MESSAGES_CHANGED_EVENT, refresh); };
   }, [loadContacts, loadRooms]);
 
   const activeRoom = rooms.find((room) => room.id === roomId(activeId));
@@ -648,8 +648,11 @@ function MessagesInbox() {
               <div>
                 {activeName}
                 {activeRoom && <div className="chat__room-kind">
-                  {activeRoom.kind === "department" ? "Участники по назначению в отдел" : "Закрытая группа"}
+                  {activeRoom.task_card_id ? "Переписка по задаче" : activeRoom.kind === "department" ? "Участники по назначению в отдел" : "Закрытая группа"}
                 </div>}
+                {activeRoom?.task_card_id && <Link href={`/tasks?card=${encodeURIComponent(activeRoom.task_card_id)}`}>
+                  Открыть задачу
+                </Link>}
               </div>
               {activeRoom && <button className="btn btn-ghost" type="button" onClick={() => setMembersOpen(true)}>
                 <IconPeople aria-hidden /> {memberLabel(activeRoom.member_count)}

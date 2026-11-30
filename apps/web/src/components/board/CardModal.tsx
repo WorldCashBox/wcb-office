@@ -10,6 +10,7 @@ import checklistStyles from "./ChecklistEditor.module.css";
 import workspaceStyles from "./TaskWorkspace.module.css";
 import { CardActivity } from "./CardActivity";
 import { CardComments } from "./CardComments";
+import { TaskMessages } from "./TaskMessages";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
 import { ClientSelect, EngineerClientCard, useClientOptions } from "./ClientLink";
@@ -45,7 +46,7 @@ const CARD_TABS = [
   ["description", "Описание"],
   ["properties", "Свойства"],
   ["checklist", "Чек-лист"],
-  ["comments", "Комментарии"],
+  ["comments", "Сообщения"],
   ["activity", "Лента"],
 ] as const;
 type CardTab = (typeof CARD_TABS)[number][0];
@@ -993,7 +994,9 @@ export function CardModal() {
           hidden={tab !== "comments"}
           tabIndex={0}
         >
-          <CardComments key={card.id} cardId={card.id} />
+          <TaskMessages key={`messages-${card.id}`} cardId={card.id} active={tab === "comments"} />
+          <h3>Ранее в комментариях</h3>
+          <CardComments key={`comments-${card.id}`} cardId={card.id} readOnly />
         </section>
         <section
           className={workspaceStyles.cardPane}

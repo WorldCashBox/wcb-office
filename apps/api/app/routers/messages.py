@@ -20,13 +20,14 @@ from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug
 from app.models import (
-    Conversation, ConversationMember, Message, Notification, Organization,
+    Conversation, ConversationMember, Message, MessageRead, Notification, Organization,
     OrganizationMembership, StoredFile, User,
 )
 from app.services import files_storage as storage
 from app.services import notification_prefs as prefs_svc
 from app.services import notifications as notif_svc
 from app.services import notify_client
+from app.services import notify_outbox
 
 MAX_BODY_CHARS = 4000
 EVENT_MAX_SKEW_SEC = 300
@@ -94,10 +95,21 @@ class TaskEventIn(BaseModel):
     type: str = Field(pattern="^(assigned|updated|commented|mentioned|overdue|due_soon|moved)$")
     org_id: str | None = None
     actor_email: str = ""
+    task_author_email: str | None = Field(default=None, max_length=320)
     recipient_email: str
     card_id: str = Field(min_length=1, max_length=255)
     card_title: str = Field(default="", max_length=300)
     text: str = Field(default="", max_length=2000)
+
+
+class TaskRoomIn(BaseModel):
+    org_id: str = Field(min_length=1, max_length=100)
+    card_id: str = Field(min_length=1, max_length=255)
+    card_title: str = Field(min_length=1, max_length=300)
+    actor_email: str = Field(min_length=1, max_length=320)
+    recipient_email: str = Field(min_length=1, max_length=320)
+    board_department: str = Field(pattern="^(development|engineering|managers|marketing)$")
+    origin_department: str | None = Field(default=None, pattern="^(development|engineering|managers|marketing)$")
 
 
 def _direct_key(a: str, b: str) -> str:
@@ -203,6 +215,60 @@ async def _get_or_create_direct(db: AsyncSession, org_id: str, a: str, b: str) -
     return conv
 
 
+async def _task_room(db: AsyncSession, org_id: str, card_id: str, title: str, actor_id: str,
+                     recipient_id: str, *, require_existing_member: bool = False) -> Conversation:
+    """Create the task room once, then add participants without removing existing ones."""
+    query = select(Conversation).where(
+        Conversation.org_id == org_id, Conversation.task_card_id == card_id,
+    ).with_for_update()
+    room = await db.scalar(query)
+    created = False
+    if room is None:
+        try:
+            async with db.begin_nested():
+                room = Conversation(org_id=org_id, kind="group", task_card_id=card_id,
+                                    title=title[:100], owner_id=actor_id)
+                db.add(room)
+                await db.flush()
+                created = True
+        except IntegrityError:
+            room = await db.scalar(query)
+            if room is None:
+                raise
+    if require_existing_member and not created:
+        allowed = await db.scalar(select(ConversationMember.user_id).join(Conversation).where(
+            Conversation.id == room.id, ConversationMember.user_id == actor_id, _room_member_active(),
+        ))
+        if not allowed:
+            raise HTTPException(404, "Чат недоступен")
+    memberships = (await db.scalars(
+        select(OrganizationMembership)
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .where(Organization.slug == org_id, Organization.status == "active",
+               OrganizationMembership.status == "active",
+               OrganizationMembership.user_id.in_([actor_id, recipient_id]))
+    )).all()
+    if {m.user_id for m in memberships} != {actor_id, recipient_id}:
+        raise HTTPException(404, "Участник задачи недоступен")
+    existing = {m.user_id: m for m in (await db.scalars(select(ConversationMember).where(
+        ConversationMember.conversation_id == room.id,
+        ConversationMember.user_id.in_([actor_id, recipient_id]),
+    ))).all()}
+    now = datetime.now(UTC)
+    for membership in memberships:
+        member = existing.get(membership.user_id)
+        if member is None:
+            db.add(ConversationMember(conversation_id=room.id, user_id=membership.user_id,
+                                      organization_membership_id=membership.id, joined_at=now))
+        elif member.organization_membership_id != membership.id:
+            member.organization_membership_id = membership.id
+            member.joined_at = now
+            member.last_read_at = None
+    room.title = title[:100]
+    await db.flush()
+    return room
+
+
 async def _message_out(
     db: AsyncSession, rows: list[Message], me_id: str
 ) -> list[MessageOut]:
@@ -291,6 +357,9 @@ def _unread_clause(me_id: str):
     return and_(
         or_(Message.author_id.is_(None), Message.author_id != me_id),
         Message.created_at > func.coalesce(ConversationMember.last_read_at, EPOCH),
+        ~select(MessageRead.message_id).where(
+            MessageRead.message_id == Message.id, MessageRead.user_id == me_id,
+        ).exists(),
     )
 
 
@@ -491,7 +560,28 @@ async def mark_thread_read(
                 try:
                     await notify_client.request("POST", path, {"keys": keys})
                 except Exception:  # noqa: BLE001 — the local receipt must still commit
-                    pass
+                    await notify_outbox.queue_receipts(db, conv.org_id, user.id, "message", keys)
+        # Historical task events remain in direct messages. Their notification
+        # keys are separate from ordinary chat message keys.
+        events = await db.stream_scalars(select(Message.event_id).where(
+            Message.conversation_id == conv.id, Message.author_id == user_id,
+            Message.kind == "task_event", Message.created_at <= cutoff, Message.event_id.is_not(None),
+        ))
+        suffix = ":" + user.email.strip().lower()
+        async for batch in events.partitions(200):
+            keys = [f"task-event:{event_id}" for event_id in batch if event_id.endswith(suffix)]
+            if not keys:
+                continue
+            await db.execute(Notification.__table__.update().where(
+                Notification.org_id == conv.org_id, Notification.user_id == user.id,
+                Notification.read_at.is_(None), Notification.idempotency_key.in_(keys),
+            ).values(read_at=receipt))
+            if settings.notify_inbox and notify_client.configured():
+                path = notify_client.user_path(conv.org_id, user.email, "/notifications/read-task-events")
+                try:
+                    await notify_client.request("POST", path, {"keys": keys})
+                except Exception:  # noqa: BLE001 — retry alongside the saved receipt
+                    await notify_outbox.queue_receipts(db, conv.org_id, user.id, "task", keys)
         await db.commit()
     return await unread_count(user=user, db=db)
 
@@ -648,6 +738,68 @@ def _verify_signature(raw: bytes, timestamp: str | None, signature: str | None) 
         raise HTTPException(status_code=401, detail="Bad signature")
 
 
+@events_router.post("/task-rooms")
+async def create_task_room_from_tasks(
+    request: Request, x_tasks_timestamp: str | None = Header(default=None),
+    x_tasks_signature: str | None = Header(default=None), db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    raw = await request.body()
+    _verify_signature(raw, x_tasks_timestamp, x_tasks_signature)
+    try:
+        payload = TaskRoomIn.model_validate_json(raw)
+    except ValueError as exc:
+        raise HTTPException(422, "Некорректный запрос") from exc
+    emails = {payload.actor_email.strip().lower(), payload.recipient_email.strip().lower()}
+    if len(emails) != 2:
+        raise HTTPException(400, "Выберите другого участника")
+    people = {u.email.lower(): u for u in (await db.scalars(select(User).where(
+        func.lower(User.email).in_(emails), User.deleted_at.is_(None), _active_colleague_clause(payload.org_id),
+    ))).all()}
+    if set(people) != emails:
+        raise HTTPException(404, "Участник недоступен")
+    actor = people[payload.actor_email.strip().lower()]
+    recipient = people[payload.recipient_email.strip().lower()]
+    # Match the Tasks workspace/department authorization for the invitee, using
+    # their own active organization membership rather than the caller's context.
+    from app.routers.workspaces import current_workspace
+    from app.roles import legacy_role_from_membership
+    from app.services.entitlements.materialize import entitled_module_keys, modules_for_membership
+    from app.session_context import project_device_context
+    membership = await db.scalar(select(OrganizationMembership).join(Organization).where(
+        Organization.slug == payload.org_id, Organization.status == "active",
+        OrganizationMembership.user_id == recipient.id, OrganizationMembership.status == "active",
+    ))
+    organization = await db.scalar(select(Organization).where(Organization.slug == payload.org_id))
+    if membership is None or organization is None:
+        raise HTTPException(404, "Участник недоступен")
+    recipient_modules = await modules_for_membership(
+        db, entitled=await entitled_module_keys(db, organization.id), slug=payload.org_id,
+        membership=membership, prev_modules=recipient.modules if recipient.org_id == payload.org_id else [],
+    )
+    recipient_role = legacy_role_from_membership(membership.role)
+    project_device_context(recipient, org_slug=payload.org_id, role=recipient_role, modules=recipient_modules)
+    policy = await current_workspace(db, recipient)
+    role = policy.active_role or ("administrator" if recipient_role == "admin" else None)
+    department = {"developer": "development", "engineer": "engineering", "manager": "managers",
+                  "marketer": "marketing"}.get(role, "development")
+    if "board" not in recipient_modules or (role not in ("administrator", "leader") and
+            department not in (payload.board_department, payload.origin_department)):
+        raise HTTPException(403, "У сотрудника нет доступа к задаче")
+    existing = await db.scalar(select(Conversation).where(
+        Conversation.org_id == payload.org_id, Conversation.task_card_id == payload.card_id,
+    ).with_for_update())
+    if existing is not None:
+        allowed = await db.scalar(select(ConversationMember.user_id).join(Conversation).where(
+            Conversation.id == existing.id, ConversationMember.user_id == actor.id, _room_member_active(),
+        ))
+        if not allowed:
+            raise HTTPException(404, "Чат недоступен")
+    room = await _task_room(db, payload.org_id, payload.card_id, payload.card_title, actor.id, recipient.id,
+                            require_existing_member=True)
+    await db.commit()
+    return {"id": room.id}
+
+
 @events_router.post("/events")
 async def receive_task_event(
     request: Request,
@@ -671,6 +823,8 @@ async def receive_task_event(
     emails = [event.recipient_email.strip().lower()]
     if event.type not in ("overdue", "due_soon"):
         emails.append(event.actor_email.strip().lower())
+    if event.type == "assigned" and event.task_author_email:
+        emails.append(event.task_author_email.strip().lower())
     users = {
         u.email.lower(): u
         for u in (
@@ -725,7 +879,17 @@ async def receive_task_event(
     if actor is None or actor.id == recipient.id or (not event.org_id and actor.org_id != recipient.org_id):
         return {"id": None, "created": False, "ignored": True}
 
-    conv = await _get_or_create_direct(db, org_id, actor.id, recipient.id)
+    if event.type == "assigned":
+        conv = await _task_room(db, org_id, event.card_id, title, actor.id, recipient.id)
+        creator = users.get((event.task_author_email or "").strip().lower())
+        if (creator and creator.id not in (actor.id, recipient.id)
+                and (event.org_id or creator.org_id == org_id)):
+            conv = await _task_room(db, org_id, event.card_id, title, actor.id, creator.id)
+        # The same event is visible to every group member, so address the
+        # assignee by name instead of copying the personal "вас" notification.
+        body = f"{actor.name} назначил(а) {recipient.name} на задачу «{title}»"
+    else:
+        conv = await _get_or_create_direct(db, org_id, actor.id, recipient.id)
     now = datetime.now(UTC)
     msg = Message(
         conversation_id=conv.id,

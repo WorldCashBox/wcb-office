@@ -11,9 +11,11 @@ const commentsCache = new Map<string, CommentData[]>();
 export function CardComments({
   cardId,
   onCommentAdded,
+  readOnly = false,
 }: {
   cardId: string;
   onCommentAdded?: () => void;
+  readOnly?: boolean;
 }) {
   const { board } = useBoard();
   const [comments, setComments] = useState<CommentData[]>([]);
@@ -72,7 +74,7 @@ export function CardComments({
 
   return (
     <section className="board-comments">
-      <div className="board-comments__compose">
+      {!readOnly && <div className="board-comments__compose">
         <textarea
           className="input"
           rows={2}
@@ -95,7 +97,7 @@ export function CardComments({
         >
           Отправить
         </button>
-      </div>
+      </div>}
       {sendError ? <p className="error" role="alert">Не удалось отправить комментарий</p> : null}
       {loading && comments.length === 0 ? (
         <p className="muted">Загрузка…</p>

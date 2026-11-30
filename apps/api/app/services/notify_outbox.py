@@ -7,10 +7,11 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Notification, User
+from app.models import Notification, NotificationReadOutbox, User
 from app.services import notify_client
 
 log = logging.getLogger("office.notify_outbox")
@@ -18,6 +19,42 @@ log = logging.getLogger("office.notify_outbox")
 SWEEP_EVERY_SEC = 300
 MAX_AGE = timedelta(days=7)
 BATCH = 100
+
+
+async def queue_receipts(db, org_id: str, user_id: str, kind: str, keys: list[str]) -> None:
+    """Store failed acknowledgements in the same transaction as the chat receipt."""
+    for key in keys:
+        identity = (org_id, user_id, key)
+        if await db.get(NotificationReadOutbox, identity) is not None:
+            continue
+        try:
+            async with db.begin_nested():
+                db.add(NotificationReadOutbox(org_id=org_id, user_id=user_id, key=key, kind=kind))
+                await db.flush()
+        except IntegrityError:
+            pass  # Another request queued the same receipt concurrently.
+
+
+async def resend_receipts() -> int:
+    if not (settings.notify_inbox and notify_client.configured()):
+        return 0
+    sent = 0
+    async with SessionLocal() as db:
+        rows = (await db.execute(select(NotificationReadOutbox, User.email)
+            .join(User, User.id == NotificationReadOutbox.user_id)
+            .order_by(NotificationReadOutbox.created_at).limit(BATCH))).all()
+        for row, email in rows:
+            tail = "/notifications/read-task-events" if row.kind == "task" else "/notifications/read-messages"
+            try:
+                await notify_client.request("POST", notify_client.user_path(row.org_id, email, tail),
+                                            {"keys": [row.key]})
+            except Exception:  # noqa: BLE001 — leave the receipt for the next sweep
+                log.warning("receipt resend failed", exc_info=True)
+                break
+            await db.delete(row)
+            sent += 1
+        await db.commit()
+    return sent
 
 
 async def resend_outbox() -> int:
@@ -68,6 +105,7 @@ async def run_forever() -> None:
         await asyncio.sleep(SWEEP_EVERY_SEC)
         try:
             await resend_outbox()
+            await resend_receipts()
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
