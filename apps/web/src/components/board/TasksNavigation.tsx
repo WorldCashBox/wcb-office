@@ -19,7 +19,7 @@ export function TasksNavigation({ view, access }: { view: TasksView; access: Tas
     { id: "tasks", label: "Задачи" },
     { id: "plan", label: "План" },
     { id: "recurring", label: "Повторяющиеся" },
-    ...(access?.canSeeDigest ? [{ id: "digest", label: "Итог" }, { id: "analytics", label: "Аналитика" }] : []),
+    ...(access?.canSeeDigest ? [{ id: "digest", label: "Итог" }, { id: "analytics", label: "Аналитика" }, { id: "rules", label: "Правила" }] : []),
   ];
   const active = ["table", "board", "calendar"].includes(view) ? "tasks" : view;
   const trackRef = useRef<HTMLDivElement>(null);

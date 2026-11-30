@@ -169,7 +169,7 @@ export function TableView({ colFilters, setColFilters }: {
                     <td className={`tv-stripe tv-stripe-${due ?? (done ? "done" : "none")}`} aria-hidden />
                     <td className="tv-cell tv-title"><button type="button" className="tv-open" title={card.title}
                       aria-current={selectedCardId === card.id ? "true" : undefined}
-                      onClick={(e) => { e.stopPropagation(); selectCard(card.id); }}>{card.title}</button></td>
+                      onClick={(e) => { e.stopPropagation(); selectCard(card.id); }}>{card.title}</button>{card.stale ? <span className="board-chip">Без обновлений</span> : null}</td>
                     <td className="tv-cell" title={values.client}>
                       <span className="tv-edit">
                         <span className="tv-edit__text">{values.client || <span className="tv-muted">Не указан</span>}</span>

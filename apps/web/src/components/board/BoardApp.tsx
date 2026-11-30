@@ -15,6 +15,7 @@ import { PlanView } from "./PlanView";
 import { TableView, type TableFilters } from "./TableView";
 import { OperationalAnalytics } from "./OperationalAnalytics";
 import analyticsStyles from "./OperationalAnalytics.module.css";
+import { ProcessSettings } from "./ProcessSettings";
 import { RecurringTasks } from "./RecurringTasks";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
@@ -33,12 +34,12 @@ export function BoardApp({
   const access = useTasksAccess();
   const requestedView = parseTasksView(searchParams.get("view"));
   // «Итог» — только руководителю (Tasks всё равно не отдаст ленту доски остальным).
-  const view = ["digest", "analytics"].includes(requestedView) && !access?.canSeeDigest ? "plan" : requestedView;
+  const view = ["digest", "analytics", "rules"].includes(requestedView) && !access?.canSeeDigest ? "plan" : requestedView;
   const [colFilters, setColFilters] = useState<TableFilters>({});
   const [calendarDate, setCalendarDate] = useState(() => toIsoDate(new Date()));
-  const isSection = ["plan", "digest", "analytics", "recurring"].includes(view);
+  const isSection = ["plan", "digest", "analytics", "recurring", "rules"].includes(view);
   const presetMyOverdue = searchParams.get("filter") === "my-overdue";
-  const hasWorkspace = view !== "digest" && view !== "analytics" && view !== "recurring";
+  const hasWorkspace = view !== "digest" && view !== "analytics" && view !== "recurring" && view !== "rules";
   const missingCard = selectedCardId && !board.columns.some((column) => column.cards.some((card) => card.id === selectedCardId));
   const project = board.projects.find((item) => item.id === filters.projectId);
 
@@ -82,7 +83,7 @@ export function BoardApp({
 
       <div className={styles.workspace}>
         <div
-          className={"board-canvas " + styles.canvas + (view === "analytics" ? " " + analyticsStyles.analyticsCanvas : "")}
+          className={"board-canvas " + styles.canvas + ((view === "analytics" || view === "rules") ? " " + analyticsStyles.analyticsCanvas : "")}
           role={isSection ? "region" : "tabpanel"}
           id={`tasks-panel-${view}`}
           aria-labelledby={`tasks-${isSection ? "section" : "tab"}-${view}`}
@@ -94,6 +95,7 @@ export function BoardApp({
           {view === "recurring" ? <RecurringTasks /> : null}
           {view === "digest" ? <DigestView /> : null}
           {view === "analytics" ? <OperationalAnalytics /> : null}
+          {view === "rules" ? <ProcessSettings /> : null}
         </div>
         <CardModal />
       </div>

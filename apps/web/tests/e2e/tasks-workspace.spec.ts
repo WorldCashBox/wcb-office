@@ -251,6 +251,7 @@ test("project search combines with scope and keeps management separate", async (
   await expect(page).toHaveURL(/projectFilter=pilot/);
   await expect(page.getByLabel("Выборка задач")).toHaveText("Мои задачи");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await toggleFilters(page);
   await page.getByRole("button", { name: "Сбросить всё" }).click();
   await toggleFilters(page);
   await expect(page.getByLabel("Выборка задач")).toHaveText("Все задачи");

@@ -114,6 +114,7 @@ type CardPatch = Partial<
   >
 > & {
   durationMin?: number;
+  dueDateReason?: string;
   tagIds?: string[];
   customFieldValues?: Record<string, string>;
 };
@@ -321,6 +322,22 @@ export function BoardProvider({
   children: ReactNode;
 }) {
   const [board, setBoard] = useState<BoardData>(initialBoard);
+  useEffect(() => {
+    const refresh = () => { void tasksFetch("boards/current").then(r => r.ok ? r.json() : null).then(data => {
+      if (data) setBoard(data as BoardData);
+    }).catch(() => {}); };
+    window.addEventListener("task-policy-changed", refresh);
+    return () => window.removeEventListener("task-policy-changed", refresh);
+  }, []);
+  useEffect(() => {
+    const clearStale = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      setBoard(board => ({ ...board, columns: board.columns.map(column => ({ ...column,
+        cards: column.cards.map(card => card.id === id ? { ...card, stale: false } : card) })) }));
+    };
+    window.addEventListener("task:updated", clearStale);
+    return () => window.removeEventListener("task:updated", clearStale);
+  }, []);
   const issueStorageKey = "office.tasks.issue." + JSON.stringify([organizationId, initialBoard.id, sessionUser?.id]);
   const [filterState, setFiltersState] = useState<Filters>(() => {
     try {
@@ -497,6 +514,7 @@ export function BoardProvider({
     if (card.kind === "meeting" || done) return false;
     if (issue === "unassigned") return card.assignees.length === 0;
     if (issue === "undated") return !card.dueDate;
+    if (issue === "stale") return Boolean(card.stale);
     return dueState(card.dueDate) === "overdue";
   }, [doneColumnIds]);
 
@@ -521,7 +539,7 @@ export function BoardProvider({
   );
 
   const filterStats = useMemo(() => {
-    const issues = { overdue: 0, unassigned: 0, undated: 0 };
+    const issues = { overdue: 0, unassigned: 0, undated: 0, stale: 0 };
     const seen = new Set<string>();
     let total = 0;
     let visible = 0;
@@ -684,7 +702,7 @@ export function BoardProvider({
     title: string,
     projectIds?: string[] | null,
     dueDate?: string | null,
-    fields?: Pick<CreateCardInput, "description" | "estimateMin" | "clientId" | "priority" | "tagIds" | "customFieldValues">,
+    fields?: Pick<CreateCardInput, "description" | "estimateMin" | "clientId" | "priority" | "tagIds" | "customFieldValues" | "assigneeIds">,
   ) => {
     const ids = projectIds?.length ? projectIds : [];
     const res = await tasksFetch("cards", {
@@ -924,6 +942,7 @@ export function BoardProvider({
             moved = {
               ...found,
               ...updated,
+              stale: false,
               columnId: updated.columnId!,
               kind,
               meetingStatus: normalizeMeetingStatus(kind, updated.meetingStatus ?? found.meetingStatus),
@@ -1035,8 +1054,12 @@ export function BoardProvider({
         });
         if (!res.ok) {
           restoreBoard(snapshot);
-          apiError();
+          apiError(await cardSaveError(res, "Не удалось переместить задачу"));
           return;
+        }
+        if (fromColumnId !== toColumnId) {
+          replaceBoard(b => ({ ...b, columns: b.columns.map(c => ({ ...c,
+            cards: c.cards.map(card => card.id === cardId ? { ...card, stale: false } : card) })) }));
         }
         if (fromColumnId) await resortColumn(fromColumnId);
         if (toColumnId !== fromColumnId) await resortColumn(toColumnId);
@@ -1206,6 +1229,7 @@ export function BoardProvider({
           priority: input.priority,
           tagIds: input.tagIds,
           customFieldValues: input.customFieldValues,
+          assigneeIds: input.assigneeIds,
         });
       }
 
