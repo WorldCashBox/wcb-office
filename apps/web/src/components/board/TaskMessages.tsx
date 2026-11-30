@@ -3,20 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import type { ChatMember, ChatMessage, ChatThread } from "@/lib/messages";
+import type { ChatMessage, ChatThread } from "@/lib/messages";
 import { fileUrl, formatSize, formatWhen } from "@/lib/messages";
-import { tasksFetch } from "@/lib/tasks/api";
 import { MESSAGES_CHANGED_EVENT } from "@/components/Shell";
-import { useBoard } from "./BoardProvider";
 
 export function TaskMessages({ cardId, active }: { cardId: string; active: boolean }) {
   const [room, setRoom] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [members, setMembers] = useState<ChatMember[]>([]);
   const [body, setBody] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const [recipient, setRecipient] = useState("");
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [visible, setVisible] = useState(true);
@@ -24,7 +20,6 @@ export function TaskMessages({ cardId, active }: { cardId: string; active: boole
   const acknowledged = useRef<string | null>(null);
   const initialized = useRef(false);
   const loadVersion = useRef(0);
-  const { board, myBoardUserId } = useBoard();
 
   const load = useCallback(async () => {
     if (document.hidden) return;
@@ -35,20 +30,15 @@ export function TaskMessages({ cardId, active }: { cardId: string; active: boole
       if (!found.id) {
         setRoom(null);
         setMessages([]);
-        setMembers([]);
         setHasOlder(false);
         initialized.current = false;
         acknowledged.current = null;
         setError("");
         return;
       }
-      const [thread, roster] = await Promise.all([
-        api<ChatThread>(`/api/v1/messages/rooms/${found.id}`),
-        api<ChatMember[]>(`/api/v1/messages/rooms/${found.id}/members`),
-      ]);
+      const thread = await api<ChatThread>(`/api/v1/messages/rooms/${found.id}`);
       if (version !== loadVersion.current) return;
       setRoom(found.id);
-      setMembers(roster);
       setMessages((previous) => {
         const latest = new Set(thread.messages.map((message) => message.id));
         return [...previous.filter((message) => !latest.has(message.id)), ...thread.messages];
@@ -62,7 +52,6 @@ export function TaskMessages({ cardId, active }: { cardId: string; active: boole
       if (version !== loadVersion.current) return;
       setRoom(null);
       setMessages([]);
-      setMembers([]);
       setHasOlder(false);
       initialized.current = false;
       acknowledged.current = null;
@@ -127,43 +116,11 @@ export function TaskMessages({ cardId, active }: { cardId: string; active: boole
     }
   }
 
-  async function invite() {
-    if (!recipient || sending) return;
-    setSending(true);
-    try {
-      const response = await tasksFetch(`cards/${encodeURIComponent(cardId)}/message-room`, {
-        method: "POST", body: JSON.stringify({ userId: recipient }),
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => null);
-        throw new Error(result?.error || "Не удалось добавить участника");
-      }
-      setRecipient("");
-      await load();
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Не удалось добавить участника");
-    } finally {
-      setSending(false);
-    }
-  }
-
   return <section className="board-comments" aria-label="Переписка по задаче">
     {room && <>
       <Link href={`/messages?room=${encodeURIComponent(room)}`}>Открыть переписку</Link>
-      <p className="muted">Участники: {members.map((member) => member.name).join(", ")}</p>
     </>}
     {error && <p className="muted" role="status">{error}</p>}
-    {!room && !error && <p className="muted">Выберите коллегу, чтобы начать переписку.</p>}
-    <div className="board-comments__compose">
-      <label htmlFor={`task-recipient-${cardId}`}>Добавить участника</label>
-      <select id={`task-recipient-${cardId}`} className="input" value={recipient} onChange={(e) => setRecipient(e.target.value)}>
-        <option value="">Выберите коллегу</option>
-        {board.users.filter((user) => user.email && user.id !== myBoardUserId &&
-          !members.some((member) => member.user_id === user.id)).map((user) =>
-          <option key={user.id} value={user.id}>{user.name}</option>)}
-      </select>
-      <button type="button" className="btn" disabled={!recipient || sending} onClick={() => void invite()}>Добавить</button>
-    </div>
     {room && <>
       {hasOlder && <button type="button" className="btn" disabled={loadingOlder} onClick={() => void loadOlder()}>
         {loadingOlder ? "Загрузка…" : "Предыдущие сообщения"}

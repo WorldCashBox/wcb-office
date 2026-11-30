@@ -6,7 +6,7 @@ import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from httpx import ASGITransport, AsyncClient
@@ -81,6 +81,17 @@ class MessageRoomTests(unittest.IsolatedAsyncioTestCase):
             ))
         await self.db.commit()
         self.as_user(self.owner, role="admin")
+        self.task_allowed = {self.owner.id, self.peer.id, self.late.id}
+        self.task_recipients = [self.owner.email, self.peer.email]
+
+        async def fake_task_access(request, db, user, card_id):
+            from fastapi import HTTPException
+            if user.id not in self.task_allowed:
+                raise HTTPException(404, "Chat unavailable")
+            return {"title": "Task", "recipients": self.task_recipients}
+
+        self.enterContext(patch("app.routers.message_rooms.task_access", side_effect=fake_task_access))
+        self.enterContext(patch("app.routers.message_rooms._task_recipient_can_read", new=AsyncMock(return_value=True)))
 
         async def local_db():
             async with sessions() as session:
@@ -168,11 +179,42 @@ class MessageRoomTests(unittest.IsolatedAsyncioTestCase):
         await self.db.commit()
         rooms = (await self.call("GET", "/rooms")).json()
         self.assertEqual(next(item for item in rooms if item["id"] == room.id)["task_card_id"], "card-orphan")
-        await self.call("DELETE", f"/groups/{room.id}/membership", 204)
+        await self.call("DELETE", f"/groups/{room.id}/membership", 403)
         self.as_user(self.peer)
-        await self.call("DELETE", f"/groups/{room.id}/membership", 409)
+        await self.call("DELETE", f"/groups/{room.id}/membership", 403)
         lookup = (await self.call("GET", "/task-room/card-orphan")).json()
         self.assertEqual(lookup["id"], room.id)
+
+    async def test_task_access_history_notifications_and_revocation(self):
+        from app.models import Notification
+
+        late_id, peer_id = self.late.id, self.peer.id
+        owner_email, late_email = self.owner.email, self.late.email
+        room = (await self.call("GET", "/task-room/card-access")).json()["id"]
+        sent = (await self.call("POST", f"/rooms/{room}", 201, json={"body": "First"})).json()
+        uploaded = (await self.call("POST", f"/rooms/{room}/files", 201,
+            files={"file": ("brief.txt", b"private", "text/plain")})).json()
+        self.as_user(self.late)
+        self.assertEqual(len((await self.call("GET", f"/rooms/{room}")).json()["messages"]), 2)
+        self.assertEqual((await self.call("GET", "/unread-count")).json()["count"], 0)
+        await self.call("POST", f"/rooms/{room}", 201, json={"body": "Reply"})
+        self.db.expire_all()
+        notices = (await self.db.scalars(select(Notification))).all()
+        self.assertFalse(any(note.user_id == late_id for note in notices))
+        self.assertTrue(any(note.user_id == peer_id for note in notices))
+        self.task_recipients = [owner_email, late_email]
+        await self.db.refresh(self.late)
+        self.as_user(self.late)
+        await self.call("POST", f"/rooms/{room}", 201, json={"body": "Changed"})
+        self.db.expire_all()
+        notices = (await self.db.scalars(select(Notification))).all()
+        self.assertEqual(sum(note.user_id == peer_id for note in notices), 3)
+        self.task_allowed.remove(late_id)
+        await self.db.refresh(self.late)
+        self.as_user(self.late)
+        await self.call("GET", f"/rooms/{room}", 404)
+        await self.call("GET", "/files/" + uploaded["file"]["id"] + "/content", 404)
+        self.assertFalse(any(item["id"] == room for item in (await self.call("GET", "/rooms")).json()))
 
     async def test_cannot_invite_a_user_only_active_in_another_organization(self):
         await self.call("POST", "/groups", 404, json={"title": "Релиз", "user_ids": [self.foreign.id]})
@@ -323,3 +365,53 @@ class MessageRoomTests(unittest.IsolatedAsyncioTestCase):
         await self.call("PUT", path, json={"user_ids": [self.late.id]})
         self.as_user(self.peer)
         await self.call("GET", "/rooms/" + room, 404)
+
+
+class TaskAccessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_access_forwards_identity_and_denies_rejected_tasks(self):
+        from types import SimpleNamespace
+        from fastapi import HTTPException
+        from app.routers import message_rooms
+
+        request = SimpleNamespace(headers={"authorization": "Bearer token"}, cookies={})
+        user = SimpleNamespace(id="u")
+        response = SimpleNamespace(status_code=200, json=lambda: {"title": "Task", "recipients": []})
+        client = AsyncMock()
+        client.get.return_value = response
+        context = AsyncMock()
+        context.__aenter__.return_value = client
+        with patch.object(message_rooms, "require_modules", return_value=AsyncMock()), \
+             patch("app.routers.workspaces.tasks_workspace_token", new=AsyncMock(return_value=("signed", "manager"))), \
+             patch.object(message_rooms.httpx, "AsyncClient", return_value=context):
+            result = await message_rooms.task_access(request, None, user, "card-id")
+            self.assertEqual(result["title"], "Task")
+            self.assertEqual(client.get.await_args.kwargs["headers"],
+                             {"authorization": "Bearer token", "x-workspace-context": "signed"})
+            response.status_code = 404
+            with self.assertRaises(HTTPException) as denied:
+                await message_rooms.task_access(request, None, user, "card-id")
+            self.assertEqual(denied.exception.status_code, 404)
+            response.status_code = 500
+            with self.assertRaises(HTTPException) as unavailable:
+                await message_rooms.task_access(request, None, user, "card-id")
+            self.assertEqual(unavailable.exception.status_code, 503)
+
+    async def test_notification_recipient_must_retain_task_access(self):
+        from types import SimpleNamespace
+        from app.routers import message_rooms
+
+        db = AsyncMock()
+        org = SimpleNamespace(id="org")
+        membership = SimpleNamespace(role="manager")
+        user = SimpleNamespace(id="u", org_id="a", modules=["board"])
+        policy = SimpleNamespace(active_role="engineer")
+        with patch("app.roles.legacy_role_from_membership", return_value="user"), \
+             patch("app.routers.workspaces.current_workspace", new=AsyncMock(return_value=policy)), \
+             patch("app.services.entitlements.materialize.entitled_module_keys", new=AsyncMock(return_value={"board"})), \
+             patch("app.services.entitlements.materialize.modules_for_membership", new=AsyncMock(return_value=["board"])), \
+             patch("app.session_context.project_device_context"):
+            db.scalar.side_effect = [org, membership, org, membership]
+            access = {"board_department": "engineering", "origin_department": "marketing"}
+            self.assertTrue(await message_rooms._task_recipient_can_read(db, user, "a", access))
+            policy.active_role = "manager"
+            self.assertFalse(await message_rooms._task_recipient_can_read(db, user, "a", access))
