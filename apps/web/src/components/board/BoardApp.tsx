@@ -20,6 +20,7 @@ import { RecurringTasks } from "./RecurringTasks";
 import { ProjectModal } from "./ProjectModal";
 import { useTasksAccess } from "./useTasksAccess";
 import { TasksNavigation } from "./TasksNavigation";
+import { EngineeringPanel } from "./EngineeringPanel";
 import styles from "./TaskWorkspace.module.css";
 
 export function BoardApp({
@@ -81,6 +82,7 @@ export function BoardApp({
         </div>
       ) : null}
 
+      {access?.current === "engineering" ? <EngineeringPanel /> : null}
       <div className={styles.workspace}>
         <div
           className={"board-canvas " + styles.canvas + ((view === "analytics" || view === "rules") ? " " + analyticsStyles.analyticsCanvas : "")}

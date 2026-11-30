@@ -1195,3 +1195,66 @@ class ClientMaintenanceIssue(Base):
     notices: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EngineeringSkill(Base):
+    """Подтверждённый навык инженера. К доскам других отделов не относится."""
+
+    __tablename__ = "engineering_skills"
+    __table_args__ = (UniqueConstraint("org_id", "user_id", "skill", name="uq_engineering_skill"),)
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    skill: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EngineeringChecklist(Base):
+    __tablename__ = "engineering_checklists"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    client_in_office: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EngineeringJob(Base):
+    """Надстройка инженерной задачи. card_id — карточка доски инженерного отдела, не разработки."""
+
+    __tablename__ = "engineering_jobs"
+    __table_args__ = (UniqueConstraint("org_id", "card_id", name="uq_engineering_job_card"),)
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    card_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    client_in_office: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pool")
+    assignee_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    waiting_comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    waiting_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completion_comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    recommendations: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    amount: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    kpi: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    checklist: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    time_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EngineeringFns(Base):
+    __tablename__ = "engineering_fns"
+    __table_args__ = (UniqueConstraint("org_id", name="uq_engineering_fns_org"),)
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    detail: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
