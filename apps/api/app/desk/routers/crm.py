@@ -489,6 +489,7 @@ async def snapshot(
         "leads": out,
         "settings": settings_row.payload if settings_row else None,
         "bulk": bulk,
+        "agentsAutoreply": bool((auth.org.settings or {}).get("agents_autoreply")),
     }
 
 

@@ -85,7 +85,7 @@ const S = {
   leads:[], settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   db:null, sample:null, aiState:'pending',
   openId:null, inboxId:null, inboxFilter:'all', busy:{}, view:'pipeline',
-  role:'manager', mtab:'chat', loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[],
+  role:'manager', mtab:'chat', loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[], agentsAutoreply:false,
 };
 const NAV = [
   {id:'pipeline', n:'Воронка', i:''},
@@ -352,6 +352,7 @@ async function assignBb(leadId){
 }
 async function runAgent(leadId, trigger, opts){
   opts=opts||{};
+  if(!S.agentsAutoreply && !opts.draftOnly) return;
   if(S.busy[leadId]) return;
   let l = S.leads.find(x=>x.id===leadId); if(!l) return;
   S.busy[leadId]=true; render();
@@ -388,7 +389,7 @@ async function applyAgent(l, r, src, opts){
     if(changed.length) addLog(l, 'ИИ заполнил поля: '+changed.map(k=>FIELD_N[k]||k).join(', '), 'ai');
   }
   if(rule('r_route') && l.direction && !l.owner){ l.owner=pickMgr(l); addLog(l,`Направление «${l.direction}» → ответственный: ${l.owner}`); }
-  const canSend = !opts.draftOnly && S.settings.autopilot && l.autopilot && rule('r_autoreply');
+  const canSend = S.agentsAutoreply && !opts.draftOnly && S.settings.autopilot && l.autopilot && rule('r_autoreply');
   const doc = r.document && r.document.url ? {file:r.document.url, fileName:r.document.name} : null;
   if(r.reply && String(r.reply).trim()){
     if(canSend){ addMsg(l,'ai',String(r.reply).trim(), Object.assign({src, who:r.agentName||''}, doc||{})); l.draft=''; l.pendingFile=''; l.pendingName=''; }
@@ -482,7 +483,7 @@ async function moveStage(l, to, by, ctx){
   await onEnter(l, to, ctx);
 }
 function clientNotify(l, text){
-  if(S.settings.autopilot && l.autopilot && l.channel!=='call') addMsg(l,'ai',text,{src:'auto'});
+  if(S.agentsAutoreply && S.settings.autopilot && l.autopilot && l.channel!=='call') addMsg(l,'ai',text,{src:'auto'});
   else if(l.channel!=='call') l.draft = text;
 }
 async function onEnter(l, to, ctx){
@@ -2096,6 +2097,7 @@ async function initPlatform(auth){
   const r = await deskFetch('/api/v1/desk/crm/snapshot', {headers:{Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id}});
   if(!r.ok) throw new Error((await r.text()).slice(0,200));
   const snap = await r.json();
+  S.agentsAutoreply = snap.agentsAutoreply === true;
   if(snap.bulk && snap.bulk.meta && typeof snap.bulk.meta==='object') LOCALDATA.meta = {...LOCALDATA.meta, ...(snap.bulk.meta||{})};
   S.sample = { async json(prompt, opts){
     const res = await deskFetch('/api/v1/desk/crm/ai', {

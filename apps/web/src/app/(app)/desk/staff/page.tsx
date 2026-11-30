@@ -47,6 +47,8 @@ export default function StaffPage() {
     pipeline_id: "",
   });
   const [error, setError] = useState("");
+  const [autoreply, setAutoreply] = useState(false);
+  const [autoreplyBusy, setAutoreplyBusy] = useState(false);
 
   async function load() {
     const [a, p, c] = await Promise.all([
@@ -58,6 +60,25 @@ export default function StaffPage() {
     setPipelines(p);
     setChannels(c);
     if (!form.pipeline_id && p[0]) setForm((f) => ({ ...f, pipeline_id: p[0].id }));
+    const flag = await api<{ enabled: boolean }>("/api/v1/desk/agents/autoreply");
+    setAutoreply(!!flag.enabled);
+  }
+
+  async function onAutoreply(next: boolean) {
+    setAutoreply(next);
+    setAutoreplyBusy(true);
+    try {
+      const saved = await api<{ enabled: boolean }>("/api/v1/desk/agents/autoreply", {
+        method: "PUT",
+        body: JSON.stringify({ enabled: next }),
+      });
+      setAutoreply(!!saved.enabled);
+    } catch (e) {
+      setAutoreply(!next);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAutoreplyBusy(false);
+    }
   }
 
   useEffect(() => {
@@ -94,6 +115,26 @@ export default function StaffPage() {
         У каждого своя воронка и свои каналы. Карточка уходит коллеге, переписки между сотрудниками нет.
       </p>
       {error && <p className="error">{error}</p>}
+
+      <div className="card" style={{ marginBottom: "1rem", display: "flex", alignItems: "center", gap: "1rem" }}>
+        <div style={{ flex: 1 }}>
+          <h3 style={{ margin: 0, fontSize: "1rem" }}>Ответы клиентам</h3>
+          <p style={{ margin: "0.35rem 0 0", color: "var(--muted)", fontSize: "0.9rem" }}>
+            {autoreply
+              ? "Агенты сами отвечают в воронках и мессенджерах."
+              : "Агенты клиентам сами не пишут. Включить можно здесь."}
+          </p>
+        </div>
+        <input
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={autoreply}
+          disabled={autoreplyBusy}
+          aria-label="Ответы клиентам"
+          onChange={(e) => onAutoreply(e.target.checked)}
+        />
+      </div>
 
       <div className="card" style={{ marginBottom: "1rem" }}>
         <div className="org-tree">

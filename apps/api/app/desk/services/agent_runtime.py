@@ -210,6 +210,9 @@ async def _process_conversation_turn(
         return None
 
     org = await db.get(Organization, conv.org_id)
+    settings = org.settings if org and isinstance(org.settings, dict) else {}
+    if not settings.get("agents_autoreply"):
+        return None
     if org and org.dialogs_used >= org.dialog_limit:
         reply = Message(
             org_id=conv.org_id,

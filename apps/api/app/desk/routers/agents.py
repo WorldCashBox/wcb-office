@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.desk.access import require_admin
 from app.desk.db import get_db
@@ -13,6 +15,7 @@ from app.desk.models import (
     CrmRecord,
     DesktopTask,
     Lead,
+    Organization,
     Pipeline,
     Stage,
 )
@@ -25,6 +28,37 @@ async def _admin_auth(auth: AuthContext = Depends(get_current_auth)) -> AuthCont
 
 
 router = APIRouter(prefix="/desk/agents", tags=["agents"])
+
+
+class AutoreplyIn(BaseModel):
+    enabled: bool
+
+
+def _autoreply_on(org: Organization | None) -> bool:
+    settings = org.settings if org and isinstance(org.settings, dict) else {}
+    return bool(settings.get("agents_autoreply"))
+
+
+@router.get("/autoreply")
+async def get_autoreply(auth: AuthContext = Depends(_admin_auth)) -> dict[str, bool]:
+    return {"enabled": _autoreply_on(auth.org)}
+
+
+@router.put("/autoreply")
+async def set_autoreply(
+    body: AutoreplyIn,
+    auth: AuthContext = Depends(_admin_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    org = await db.get(Organization, auth.org.id)
+    if org is None:
+        raise HTTPException(404, "Организация не найдена")
+    settings = dict(org.settings or {})
+    settings["agents_autoreply"] = bool(body.enabled)
+    org.settings = settings
+    flag_modified(org, "settings")
+    await db.commit()
+    return {"enabled": bool(body.enabled)}
 
 
 @router.get("", response_model=list[AgentOut])
