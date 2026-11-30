@@ -101,6 +101,9 @@ const NAV = [
   {id:'integrations', n:'Интеграции', i:''},
   {id:'settings', n:'Настройки', i:''},
 ];
+function ownBase(){ return !!(PLATFORM_AUTH && PLATFORM_AUTH.org_slug==='wcb'); }
+function navItems(){ return NAV.filter(n=>ownBase() || (n.id!=='clients' && n.id!=='catalog')); }
+function allowedView(id){ return navItems().some(n=>n.id===id) ? id : 'pipeline'; }
 /* ============================ UTILS ============================ */
 function crmRoot(){ return document.getElementById("desk-crm-root"); }
 const $ = s => crmRoot().querySelector(s);
@@ -727,7 +730,7 @@ if(!window.__deskFitInbox){
   window.addEventListener('resize', function(){ if(window.__deskCrmMount) fitInbox(); });
 }
 function renderTop(){
-  $('#title').textContent = (NAV.find(n=>n.id===S.view)||{}).n||'';
+  $('#title').textContent = (navItems().find(n=>n.id===S.view)||{}).n||'';
   $('#clock').textContent = fmtT(now())+(S.settings.clockOffset?` (+${S.settings.clockOffset} дн.)`:'');
 }
 function renderSide(){
@@ -735,7 +738,7 @@ function renderSide(){
   const tasksDue = S.leads.reduce((s,l)=>s+(l.tasks||[]).filter(t=>!t.done&&t.due<=now()+3600000).length,0);
   const hand = S.leads.filter(l=>(l.handoff||l.stage==='ticket') && !['won','lost'].includes(l.stage) && (l.tasks||[]).some(t=>!t.done)).length;
   const ren = renewalRows().filter(r=>r.days<=30).length;
-  $('#nav').innerHTML = NAV.map(n=>{
+  $('#nav').innerHTML = navItems().map(n=>{
     let cnt='';
     if(n.id==='inbox'&&unread) cnt=`<span class="cnt hot">${unread}</span>`;
     if(n.id==='tasks'&&tasksDue) cnt=`<span class="cnt">${tasksDue}</span>`;
@@ -750,7 +753,7 @@ function renderSide(){
 }
 function renderBnav(unread, tasksDue){
   const el=byId('bnav'); if(!el) return;
-  const items=[['pipeline','Воронка',0],['inbox','Чаты',unread],['tasks','Задачи',tasksDue],[NAV.some(n=>n.id==='clients')?'clients':'calls',NAV.some(n=>n.id==='clients')?'Клиенты':'Звонки',0]];
+  const items=[['pipeline','Воронка',0],['inbox','Чаты',unread],['tasks','Задачи',tasksDue],[navItems().some(n=>n.id==='clients')?'clients':'calls',navItems().some(n=>n.id==='clients')?'Клиенты':'Звонки',0]];
   el.innerHTML = items.map(([id,n,c])=>`<a href="#${id}" class="${S.view===id?'on':''}">${n}${c?`<span class="cnt">${c}</span>`:''}</a>`).join('') + `<a id="bnavMore" class="${items.some(x=>x[0]===S.view)?'':'on'}">Ещё</a>`;
 }
 function openSide(on){ crmRoot().querySelector('.side').classList.toggle('open',on); byId('sideOverlay').classList.toggle('on',on); }
@@ -1160,7 +1163,7 @@ function viewSettings(){
   <div class="small muted" style="margin-bottom:10px">Сотрудники, распределение и эскалации настраиваются на вкладке <a href="#team">«Команда»</a>.</div>
   <div class="fld full"><label>Тон общения</label><input data-s="tone" value="${esc(st.tone)}"></div>
   </div>
-  ${LOCAL?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div class="small muted" style="margin-bottom:10px">Клиенты и каталог сохраняются в CRM офиса и видны всем сотрудникам. Резервная копия нужна, если файл понадобится снова.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" data-cl-remove>Удалить клиентов по файлу</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div></div>`:''}
+  ${LOCAL && ownBase()?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div class="small muted" style="margin-bottom:10px">Клиенты и каталог сохраняются в CRM офиса и видны всем сотрудникам. Резервная копия нужна, если файл понадобится снова.</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" data-cl-remove>Удалить клиентов по файлу</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div></div>`:''}
   <div class="panel"><h2>Сервис</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="resetClock">Сбросить внутренние часы</button><button class="btn" id="resetSettings">Вернуть настройки WorldCashbox по умолчанию</button></div></div>`;
 }
 
@@ -1239,13 +1242,13 @@ document.addEventListener('change',e=>{
 });
 function route(){
   const h = window.__deskCrmView || (location.hash||'').slice(1);
-  S.view = NAV.some(n=>n.id===h)?h:'pipeline';
+  S.view = allowedView(h);
   render();
 }
 window.__deskCrmSetView = function(view){
   window.__deskCrmView = view;
   if(typeof S === 'undefined') return;
-  const next = NAV.some(n=>n.id===view)?view:'pipeline';
+  const next = allowedView(view);
   if(S.view!==next || (crmRoot() && crmRoot().querySelector('#content') && !crmRoot().querySelector('#content').innerHTML)){
     S.view = next;
     if(crmRoot() && crmRoot().querySelector('#content')) render();
@@ -1292,7 +1295,7 @@ function makeLocalDb(initialLeads, initialSettings){
 async function initLocal(){
   try{
     const [L,St,B] = await Promise.all([IDB.getAll('leads'), IDB.getAll('settings'), IDB.getAll('bulk')]);
-    LOCALDATA.clients = B.clients||[]; LOCALDATA.catalog = B.catalog||[]; LOCALDATA.meta = B.meta||{};
+    if(ownBase()){ LOCALDATA.clients = B.clients||[]; LOCALDATA.catalog = B.catalog||[]; LOCALDATA.meta = B.meta||{}; }
     buildClientIndex();
     return makeLocalDb(L, St.main||null);
   }catch(e){ toast('Локальное хранилище недоступно: '+(e&&e.message||e)); return null; }
@@ -1965,7 +1968,7 @@ async function loadPlatformAuth(){
     const r = await deskFetch('/api/v1/desk/session');
     if(!r.ok){ PLATFORM_AUTH = null; return null; }
     const s = await r.json();
-    PLATFORM_AUTH = {access_token:'office', org_id:s.org_id||'', full_name:s.full_name||''};
+    PLATFORM_AUTH = {access_token:'office', org_id:s.org_id||'', org_slug:s.org_slug||'', full_name:s.full_name||''};
     return PLATFORM_AUTH;
   }catch(e){ PLATFORM_AUTH = null; return null; }
 }
@@ -2064,6 +2067,7 @@ async function fetchBulkList(auth, key){
 }
 let serverBulkApplied = false;
 async function paintCachedBulk(){
+  if(!ownBase()) return;
   let stored = {};
   try{ stored = await IDB.getAll('bulk'); }catch(e){ return; }
   if(serverBulkApplied) return;
@@ -2076,6 +2080,7 @@ async function paintCachedBulk(){
   if(hit){ buildClientIndex(); if(crmRoot() && crmRoot().querySelector('#content')) render(); }
 }
 async function hydrateBulk(auth){
+  if(!ownBase()){ LOCALDATA.clients=[]; LOCALDATA.catalog=[]; S.clientsSync='saved'; return; }
   if(!LOCALDATA.clients.length) S.clientsSync = 'loading';
   let clients = null, catalog = null;
   try{
@@ -2141,8 +2146,9 @@ async function init(){
   route();
   let db=null;
   if(LOCAL){
-    const cachePromise = paintCachedBulk();
     const auth = await loadPlatformAuth();
+    if(window.__deskCrmView) S.view = allowedView(window.__deskCrmView);
+    const cachePromise = ownBase() ? paintCachedBulk() : Promise.resolve();
     let platformPromise = null;
     if(auth && auth.org_id) platformPromise = initPlatform(auth);
     await cachePromise;
@@ -2178,7 +2184,7 @@ document.addEventListener('click', function(e){
   const a = e.target && e.target.closest && e.target.closest("#desk-crm-root a[href^='#']");
   if(!a) return;
   const id = (a.getAttribute('href')||'').slice(1);
-  if(!NAV.some(n=>n.id===id)) return;
+  if(allowedView(id)!==id) return;
   e.preventDefault();
   if(window.__deskCrmGo) window.__deskCrmGo(id);
   else window.__deskCrmSetView(id);
@@ -2189,7 +2195,7 @@ window.__deskCrmMount = function(){
   if(!el.querySelector('.app')) el.innerHTML = MARKUP;
   bindStaticChrome();
   if(window.__deskCrmView){
-    const next = NAV.some(n=>n.id===window.__deskCrmView)?window.__deskCrmView:'pipeline';
+    const next = allowedView(window.__deskCrmView);
     S.view = next;
   }
   if(!window.__deskCrmInited){

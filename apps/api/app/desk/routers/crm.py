@@ -168,6 +168,10 @@ _BULK_INLINE = 400
 _BULK_PAGE = 200
 
 
+def _wcb_base(auth: AuthContext) -> bool:
+    return auth.org.slug == "wcb"
+
+
 def _parse_bulk_key(key: str) -> tuple[str, int | None]:
     match = _BULK_KEY.fullmatch(key or "")
     if not match:
@@ -503,7 +507,13 @@ async def snapshot(
 
     settings_row = await _record(db, auth.org.id, "settings", "main")
     try:
-        bulk = await snapshot_bulk(db, auth.org.id)
+        bulk = await snapshot_bulk(db, auth.org.id) if _wcb_base(auth) else {
+            "meta": {},
+            "clients": [],
+            "clientsCount": 0,
+            "catalog": [],
+            "catalogCount": 0,
+        }
     except Exception:
         log.exception("crm bulk snapshot")
         bulk = {"meta": {}, "clients": [], "clientsCount": 0, "catalog": [], "catalogCount": 0}
@@ -588,6 +598,8 @@ async def read_bulk(
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     kind, index = _parse_bulk_key(key)
+    if not _wcb_base(auth) and kind in ("clients", "catalog", "meta"):
+        return {} if kind == "meta" else []
     if index is not None:
         return await _read_part(db, auth.org.id, kind, index)
     if kind == "meta":
@@ -604,6 +616,8 @@ async def save_bulk(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, bool]:
     kind, index = _parse_bulk_key(key)
+    if not _wcb_base(auth) and kind in ("clients", "catalog", "meta"):
+        raise HTTPException(404, "Раздел недоступен")
     if index is not None and not isinstance(body, list):
         raise HTTPException(400, "Часть базы должна быть списком")
     await _put_record(db, auth.org.id, "bulk", key, body)

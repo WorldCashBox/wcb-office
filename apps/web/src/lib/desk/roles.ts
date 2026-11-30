@@ -54,7 +54,9 @@ export function menuRole(role: string | undefined): string | undefined {
 }
 
 /** Меню под роль: менеджеру — очередь и воронка, бухгалтеру — продления, админу — всё, включая кабинет. */
-export function navForRole(role: string | undefined): NavItem[] {
+const WCB_BASE_HREFS = new Set(["/desk/crm/clients", "/desk/crm/catalog"]);
+
+export function navForRole(role: string | undefined, orgSlug?: string): NavItem[] {
   const r = normalizeRole(menuRole(role));
   if (r === "accountant") {
     return [
@@ -73,7 +75,7 @@ export function navForRole(role: string | undefined): NavItem[] {
       { href: "/desk/crm/tasks", label: "Задачи" },
       { href: "/desk/crm/renewals", label: "Продления" },
       { href: "/desk/tasks", label: "Задачи на ПК" },
-    ];
+    ].filter((item) => orgSlug === "wcb" || !WCB_BASE_HREFS.has(item.href));
   }
   return [
     { href: "/desk/crm/pipeline", label: "Воронка" },
@@ -88,12 +90,12 @@ export function navForRole(role: string | undefined): NavItem[] {
     { href: "/desk/channels", label: "Каналы" },
     { href: "/desk/knowledge", label: "База знаний" },
     { href: "/desk/settings", label: "Настройки" },
-  ];
+  ].filter((item) => orgSlug === "wcb" || !WCB_BASE_HREFS.has(item.href));
 }
 
 /** Основные разделы роли и, у владельца, служебные экраны отдельными группами. */
-export function navGroupsForRole(role: string | undefined): NavGroup[] {
-  const groups: NavGroup[] = [{ title: "", items: navForRole(role) }];
+export function navGroupsForRole(role: string | undefined, orgSlug?: string): NavGroup[] {
+  const groups: NavGroup[] = [{ title: "", items: navForRole(role, orgSlug) }];
   if (normalizeRole(menuRole(role)) === "admin") groups.push(...EXTRA_GROUPS);
   return groups;
 }

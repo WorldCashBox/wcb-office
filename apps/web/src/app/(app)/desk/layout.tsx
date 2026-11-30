@@ -11,14 +11,16 @@ import "./desk.css";
 export default function DeskLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [role, setRole] = useState<string | undefined>("admin");
+  const [orgSlug, setOrgSlug] = useState("");
 
   useEffect(() => {
     refreshSession().then((session) => {
       if (session?.role) setRole(session.role);
+      setOrgSlug(session?.org_slug || "");
     });
   }, []);
 
-  const groups = navGroupsForRole(role);
+  const groups = navGroupsForRole(role, orgSlug);
   return (
     <div className="desk-app">
       <aside className="desk-nav">

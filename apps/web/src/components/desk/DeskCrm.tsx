@@ -53,7 +53,7 @@ export function DeskCrm({ view }: { view: string }) {
     let script = document.querySelector("script[data-desk-crm]") as HTMLScriptElement | null;
     if (!script) {
       script = document.createElement("script");
-      script.src = "/desk/crm.js?v=20261130b";
+      script.src = "/desk/crm.js?v=20261130c";
       script.dataset.deskCrm = "1";
       script.onload = start;
       document.body.appendChild(script);
