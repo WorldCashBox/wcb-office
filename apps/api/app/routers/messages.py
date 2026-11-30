@@ -461,6 +461,7 @@ async def list_contacts(
 
 @router.get("/unread-count", response_model=UnreadOut)
 async def unread_count(
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> UnreadOut:
@@ -476,8 +477,29 @@ async def unread_count(
             ),
         )
         .join(Conversation, Conversation.id == Message.conversation_id)
-        .where(Conversation.org_id == org_id, _unread_clause(user.id), _visible_chat_message())
+        .where(Conversation.org_id == org_id, Conversation.task_card_id.is_(None), _unread_clause(user.id), _visible_chat_message())
     )
+    task_rows = (await db.execute(
+        select(Conversation.task_card_id, func.count()).select_from(Message)
+        .join(ConversationMember, and_(ConversationMember.conversation_id == Message.conversation_id,
+                                       ConversationMember.user_id == user.id))
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(Conversation.org_id == org_id, Conversation.task_card_id.is_not(None),
+               _unread_clause(user.id), _visible_chat_message())
+        .group_by(Conversation.task_card_id)
+    )).all()
+    from app.routers.message_rooms import task_access
+    for card_id, count in task_rows:
+        try:
+            access = await task_access(request, db, user, card_id)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                continue
+            if exc.status_code == 503:
+                break
+            raise
+        if user.email.strip().lower() in {email.strip().lower() for email in access["recipients"] if isinstance(email, str)}:
+            total = (total or 0) + count
     return UnreadOut(count=int(total or 0))
 
 
@@ -521,6 +543,7 @@ async def get_thread(
 @router.post("/dm/{user_id}/read", response_model=UnreadOut)
 async def mark_thread_read(
     user_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     through: str | None = None,
@@ -583,7 +606,7 @@ async def mark_thread_read(
                 except Exception:  # noqa: BLE001 — retry alongside the saved receipt
                     await notify_outbox.queue_receipts(db, conv.org_id, user.id, "task", keys)
         await db.commit()
-    return await unread_count(user=user, db=db)
+    return await unread_count(user=user, db=db, request=request)
 
 
 @router.post("/dm/{user_id}", response_model=MessageOut, status_code=201)
@@ -672,6 +695,7 @@ async def send_file(
 @router.get("/files/{file_id}/content")
 async def download_file(
     file_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
@@ -689,6 +713,14 @@ async def download_file(
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(Message.file_id == file_id, Conversation.org_id == org_id, _visible_chat_message())
     )
+    if allowed:
+        task_card_id = await db.scalar(select(Conversation.task_card_id).join(Message).where(
+            Message.file_id == file_id, Conversation.org_id == org_id,
+            Conversation.task_card_id.is_not(None),
+        ))
+        if task_card_id:
+            from app.routers.message_rooms import task_access
+            await task_access(request, db, user, task_card_id)
     row = await db.get(StoredFile, file_id) if allowed else None
     if row is None or row.deleted_at or row.org_id != org_id:
         raise HTTPException(status_code=404, detail="Not found")

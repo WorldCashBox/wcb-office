@@ -77,6 +77,12 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
                                     body=f"{conv.org_id}-{i}", created_at=datetime.now(UTC),
                                     file_id=self.file.id if conv is self.a else None))
         await self.db.commit()
+        from app.routers import message_rooms
+        async def access(request, db, user, card_id):
+            if user.org_id != "a" or user.id == self.outsider.id:
+                raise HTTPException(404, "Chat unavailable")
+            return {"title": "Example", "recipients": [self.me.email, self.peer.email]}
+        self.enterContext(patch.object(message_rooms, "task_access", side_effect=access))
 
     async def cleanup_database(self):
         await self.db.close()
@@ -179,7 +185,7 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         project_device_context(self.peer, org_slug="a", role="manager", modules=[])
         from uuid import UUID
         await message_rooms.read_through(UUID(msg.conversation_id), message_rooms.ReceiptIn(through=UUID(msg.id)),
-                                         user=self.peer, db=self.db)
+                                         user=self.peer, db=self.db, request=None)
         await self.db.refresh(notice)
         self.assertIsNotNone(notice.read_at)
 
@@ -198,7 +204,7 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
              patch.object(message_rooms.notify_client, "configured", return_value=True), \
              patch.object(message_rooms.notify_client, "request", new=AsyncMock(side_effect=OSError("offline"))):
             await message_rooms.read_through(UUID(room.id), message_rooms.ReceiptIn(through=UUID(msg.id)),
-                                             user=self.peer, db=self.db)
+                                             user=self.peer, db=self.db, request=None)
         pending = (await self.db.scalars(select(NotificationReadOutbox))).one()
         self.assertEqual((pending.org_id, pending.user_id, pending.key),
                          ("a", self.peer.id, f"message:{msg.id}:{self.peer.id}"))
@@ -229,7 +235,7 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         project_device_context(self.peer, org_slug="a", role="manager", modules=[])
         with patch.object(message_rooms.settings, "notify_inbox", False):
             await message_rooms.read_through(UUID(room.id), message_rooms.ReceiptIn(through=UUID(msg.id)),
-                                             user=self.peer, db=self.db)
+                                             user=self.peer, db=self.db, request=None)
         with patch.object(notify_outbox.settings, "notify_inbox", True), \
              patch.object(notify_outbox, "SessionLocal", async_sessionmaker(self.engine, expire_on_commit=False)), \
              patch.object(notify_outbox.notify_client, "configured", return_value=True), \
@@ -246,15 +252,17 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         room = await messages._task_room(self.db, "a", "task-private", "Example", self.me.id, self.peer.id)
         await self.db.commit()
         self.switch("a")
-        self.assertEqual((await message_rooms.task_room("task-private", user=self.me, db=self.db))["id"], room.id)
+        self.assertEqual((await message_rooms.task_room("task-private", request=None, user=self.me, db=self.db))["id"], room.id)
         from uuid import UUID
         with self.assertRaises(HTTPException):
             await message_rooms.set_group_members(UUID(room.id), message_rooms.MembersIn(user_ids=[]),
-                                                   user=self.me, db=self.db)
+                                                   user=self.me, db=self.db, request=None)
         self.switch("b")
-        self.assertIsNone((await message_rooms.task_room("task-private", user=self.me, db=self.db))["id"])
+        with self.assertRaises(HTTPException):
+            await message_rooms.task_room("task-private", request=None, user=self.me, db=self.db)
         project_device_context(self.outsider, org_slug="a", role="manager", modules=[])
-        self.assertIsNone((await message_rooms.task_room("task-private", user=self.outsider, db=self.db))["id"])
+        with self.assertRaises(HTTPException):
+            await message_rooms.task_room("task-private", request=None, user=self.outsider, db=self.db)
 
     async def test_task_room_creation_cannot_join_existing_private_room(self):
         room = await messages._task_room(self.db, "a", "task-private", "Example", self.me.id, self.peer.id)
@@ -326,13 +334,13 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(result["id"])
 
     async def test_counts_and_read_receipts_are_independent(self):
-        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 2)
+        self.assertEqual((await messages.unread_count(request=None, user=self.me, db=self.db)).count, 2)
         self.switch("b")
-        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 1)
-        await messages.mark_thread_read(self.peer.id, user=self.me, db=self.db)
-        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 0)
+        self.assertEqual((await messages.unread_count(request=None, user=self.me, db=self.db)).count, 1)
+        await messages.mark_thread_read(self.peer.id, request=None, user=self.me, db=self.db)
+        self.assertEqual((await messages.unread_count(request=None, user=self.me, db=self.db)).count, 0)
         self.switch("a")
-        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 2)
+        self.assertEqual((await messages.unread_count(request=None, user=self.me, db=self.db)).count, 2)
 
     async def test_read_legacy_task_event_marks_its_notification(self):
         self.switch("a")
@@ -343,7 +351,7 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
                             idempotency_key=f"task-event:{event_id}")
         self.db.add_all([event, note])
         await self.db.commit()
-        await messages.mark_thread_read(self.peer.id, user=self.me, db=self.db, through=event.id)
+        await messages.mark_thread_read(self.peer.id, request=None, user=self.me, db=self.db, through=event.id)
         await self.db.refresh(note)
         self.assertIsNotNone(note.read_at)
 
@@ -360,7 +368,7 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         await self.db.commit()
         with patch.object(notifications, "_from_notify", return_value=False):
             await notifications.read_notification(notice.id, user=self.me, db=self.db)
-        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 1)
+        self.assertEqual((await messages.unread_count(request=None, user=self.me, db=self.db)).count, 1)
 
     @unittest.skipUnless(os.environ.get("TEST_NOTIFY_URL"), "requires disposable local Notify")
     async def test_real_notify_and_office_sync_receipts_both_directions(self):
@@ -383,11 +391,11 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
             notices = await notifications.list_notifications(limit=100, unread_only=False, user=self.peer, db=self.db)
             notice = next(item for item in notices if item.body == "First")
             await notifications.read_notification(notice.id, user=self.peer, db=self.db)
-            self.assertEqual((await messages.unread_count(user=self.peer, db=self.db)).count, 0)
+            self.assertEqual((await messages.unread_count(request=None, user=self.peer, db=self.db)).count, 0)
             self.switch("a")
             sent2 = await messages.send_text(self.peer.id, messages.SendIn(body="Second"), user=self.me, db=self.db)
             project_device_context(self.peer, org_slug="a", role="manager", modules=[])
-            await messages.mark_thread_read(self.me.id, user=self.peer, db=self.db, through=sent2.id)
+            await messages.mark_thread_read(self.me.id, request=None, user=self.peer, db=self.db, through=sent2.id)
             refreshed = await notifications.list_notifications(limit=100, unread_only=False, user=self.peer, db=self.db)
             self.assertFalse(next(item for item in refreshed if item.body == "Second").unread)
             self.assertNotEqual(sent.id, sent2.id)
@@ -407,9 +415,9 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
             room_message = await message_rooms.post_text(UUID(assigned.conversation_id),
                 messages.SendIn(body="Group integration"), user=self.me, db=self.db)
             project_device_context(self.peer, org_slug="a", role="manager", modules=[])
-            self.assertEqual((await messages.unread_count(user=self.peer, db=self.db)).count, 1)
+            self.assertEqual((await messages.unread_count(request=None, user=self.peer, db=self.db)).count, 1)
             await notifications.read_all_notifications(user=self.peer, db=self.db)
-            self.assertEqual((await messages.unread_count(user=self.peer, db=self.db)).count, 0)
+            self.assertEqual((await messages.unread_count(request=None, user=self.peer, db=self.db)).count, 0)
             read = await self.db.get(MessageRead, (room_message.id, self.peer.id))
             self.assertIsNotNone(read)
 
@@ -426,10 +434,10 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(notifications, "_from_notify", return_value=False):
             result = await notifications.read_all_notifications(user=self.me, db=self.db)
         self.assertEqual(result.marked, 1)
-        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 1)
+        self.assertEqual((await messages.unread_count(request=None, user=self.me, db=self.db)).count, 1)
         await notifications._read_linked_message(self.db, self.me, f"message:{first.id}:{self.me.id}")
         await self.db.commit()
-        self.assertEqual((await messages.unread_count(user=self.me, db=self.db)).count, 1)
+        self.assertEqual((await messages.unread_count(request=None, user=self.me, db=self.db)).count, 1)
 
     async def test_history_and_send_use_separate_threads(self):
         self.assertNotEqual(self.a.id, self.b.id)
@@ -445,7 +453,7 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(notice.body, "new-b")
         later = await messages.send_text(self.peer.id, messages.SendIn(body="later"), user=self.me, db=self.db)
         project_device_context(self.peer, org_slug="b", role="manager", modules=[])
-        await messages.mark_thread_read(self.me.id, user=self.peer, db=self.db, through=sent.id)
+        await messages.mark_thread_read(self.me.id, request=None, user=self.peer, db=self.db, through=sent.id)
         await self.db.refresh(notice)
         self.assertIsNotNone(notice.read_at)
         pending = (await self.db.scalars(select(Notification).where(Notification.read_at.is_(None)))).one()
@@ -463,7 +471,7 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
 
         project_device_context(self.peer, org_slug="a", role="manager", modules=[])
         await messages.send_text(self.me.id, messages.SendIn(body="reply"), user=self.peer, db=self.db)
-        await messages.mark_thread_read(self.me.id, user=self.peer, db=self.db, through=sent.id)
+        await messages.mark_thread_read(self.me.id, request=None, user=self.peer, db=self.db, through=sent.id)
         self.switch("a")
         poll = await messages.get_thread(
             self.peer.id, after=datetime.now(UTC), limit=50, user=self.me, db=self.db,
@@ -500,11 +508,11 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(row.private_chat)
         project_device_context(self.outsider, org_slug="a", role="manager", modules=[])
         with self.assertRaises(HTTPException) as outsider:
-            await messages.download_file(row.id, user=self.outsider, db=self.db)
+            await messages.download_file(row.id, request=None, user=self.outsider, db=self.db)
         self.assertEqual(outsider.exception.status_code, 404)
         project_device_context(self.peer, org_slug="a", role="manager", modules=[])
         with patch.object(messages.storage, "read_bytes", return_value=png):
-            response = await messages.download_file(row.id, user=self.peer, db=self.db)
+            response = await messages.download_file(row.id, request=None, user=self.peer, db=self.db)
         self.assertEqual(response.body, png)
         self.assertTrue(response.headers["Content-Disposition"].startswith("inline"))
 
@@ -527,16 +535,16 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         self.switch("b")
         with patch.object(messages.storage, "read_bytes") as read:
             with self.assertRaises(HTTPException) as ctx:
-                await messages.download_file(self.file.id, user=self.me, db=self.db)
+                await messages.download_file(self.file.id, request=None, user=self.me, db=self.db)
             self.assertEqual(ctx.exception.status_code, 404)
             read.assert_not_called()
         self.switch("a")
         with patch.object(messages.storage, "read_bytes", return_value=b"test"):
-            response = await messages.download_file(self.file.id, user=self.me, db=self.db)
+            response = await messages.download_file(self.file.id, request=None, user=self.me, db=self.db)
             self.assertEqual(response.body, b"test")
 
     async def test_missing_org_fails_closed(self):
         self.switch("")
         with self.assertRaises(HTTPException) as ctx:
-            await messages.unread_count(user=self.me, db=self.db)
+            await messages.unread_count(request=None, user=self.me, db=self.db)
         self.assertEqual(ctx.exception.status_code, 403)

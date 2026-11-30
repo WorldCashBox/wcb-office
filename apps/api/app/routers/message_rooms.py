@@ -3,8 +3,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+import httpx
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.database import get_db
-from app.dependencies import get_current_user, require_org_slug
+from app.dependencies import get_current_user, require_modules, require_org_slug
 from app.models import (
     Conversation, ConversationMember, Message, Notification, Organization,
     OrganizationDepartment, OrganizationMembership, User,
@@ -24,6 +27,7 @@ from app.services import notify_client
 from app.services import notify_outbox
 from app.services import notifications as notif_svc
 from app.config import settings
+from app.security import access_cookie_name
 
 router = APIRouter(prefix="/messages", tags=["messages"])
 MAX_GROUP_MEMBERS = 100
@@ -118,7 +122,80 @@ def _member(user_id: str, membership_id: str, joined_at: datetime) -> Conversati
     return ConversationMember(user_id=user_id, organization_membership_id=membership_id, joined_at=joined_at)
 
 
-async def _room(db: AsyncSession, user: User, room_id: UUID, *, lock: bool = False):
+async def task_access(request: Request, db: AsyncSession, user: User, card_id: str) -> dict:
+    from app.routers.workspaces import tasks_workspace_token
+    try:
+        await require_modules("board")(user)
+    except HTTPException:
+        raise HTTPException(404, "Chat unavailable") from None
+    auth = request.headers.get("authorization") or ""
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else request.cookies.get(access_cookie_name())
+    if not token:
+        raise HTTPException(401, "Authentication required")
+    context, _ = await tasks_workspace_token(db, user)
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(
+                f"{settings.tasks_api_url.rstrip('/')}/api/cards/{quote(card_id, safe='')}/message-room",
+                headers={"authorization": f"Bearer {token}", "x-workspace-context": context},
+            )
+    except httpx.HTTPError:
+        raise HTTPException(503, "Task access unavailable") from None
+    if response.status_code in (401, 403, 404):
+        raise HTTPException(404, "Chat unavailable")
+    if response.status_code != 200:
+        raise HTTPException(503, "Task access unavailable")
+    data = response.json()
+    if not isinstance(data, dict) or not isinstance(data.get("recipients"), list):
+        raise HTTPException(503, "Task access unavailable")
+    return data
+
+
+async def _task_recipient_can_read(db: AsyncSession, user: User, org_id: str, access: dict) -> bool:
+    from app.roles import legacy_role_from_membership
+    from app.routers.workspaces import current_workspace
+    from app.services.entitlements.materialize import entitled_module_keys, modules_for_membership
+    from app.session_context import project_device_context
+
+    organization = await db.scalar(select(Organization).where(Organization.slug == org_id, Organization.status == "active"))
+    if organization is None:
+        return False
+    membership = await db.scalar(select(OrganizationMembership).where(
+        OrganizationMembership.organization_id == organization.id,
+        OrganizationMembership.user_id == user.id, OrganizationMembership.status == "active",
+    ))
+    if membership is None:
+        return False
+    modules = await modules_for_membership(
+        db, entitled=await entitled_module_keys(db, organization.id), slug=org_id,
+        membership=membership, prev_modules=user.modules if user.org_id == org_id else [],
+    )
+    role = legacy_role_from_membership(membership.role)
+    project_device_context(user, org_slug=org_id, role=role, modules=modules)
+    if "board" not in modules:
+        return False
+    policy = await current_workspace(db, user)
+    workspace_role = policy.active_role or ("administrator" if role == "admin" else None)
+    department = {"developer": "development", "engineer": "engineering", "manager": "managers",
+                  "marketer": "marketing"}.get(workspace_role, "development")
+    return workspace_role in ("administrator", "leader") or department in (
+        access.get("board_department"), access.get("origin_department"),
+    )
+
+
+async def _room(db: AsyncSession, user: User, room_id: UUID, *, request: Request, lock: bool = False):
+    task = await db.scalar(select(Conversation).where(
+        Conversation.id == str(room_id), Conversation.org_id == require_org_slug(user),
+        Conversation.task_card_id.is_not(None),
+    ))
+    if task is not None:
+        data = await task_access(request, db, user, task.task_card_id)
+        await _actor(db, user)
+        task = await chat._task_room(db, require_org_slug(user), task.task_card_id,
+                                    data.get("title") or task.title or "Task", user.id, user.id)
+        member = await db.get(ConversationMember, {"conversation_id": task.id, "user_id": user.id})
+        member.joined_at = chat.EPOCH
+        await db.commit()
     condition = (Conversation.id == str(room_id), Conversation.org_id == require_org_slug(user),
                  Conversation.kind.in_(chat.ROOM_KINDS))
     allowed = and_(ConversationMember.user_id == user.id, chat._room_member_active())
@@ -170,17 +247,18 @@ async def _replace_members(db: AsyncSession, room: Conversation, memberships: di
 
 
 @router.get("/task-room/{card_id}")
-async def task_room(card_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """Resolve a task room only for an active member; outsiders learn nothing about it."""
-    room_id = await db.scalar(select(Conversation.id).join(ConversationMember).where(
-        Conversation.org_id == require_org_slug(user), Conversation.task_card_id == card_id,
-        ConversationMember.user_id == user.id, chat._room_member_active(),
-    ))
-    return {"id": room_id}
+async def task_room(card_id: str, request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    data = await task_access(request, db, user, card_id)
+    await _actor(db, user)
+    room = await chat._task_room(db, require_org_slug(user), card_id, data.get("title") or "Task", user.id, user.id)
+    member = await db.get(ConversationMember, {"conversation_id": room.id, "user_id": user.id})
+    member.joined_at = chat.EPOCH
+    await db.commit()
+    return {"id": room.id}
 
 
 @router.get("/rooms", response_model=list[RoomOut])
-async def list_rooms(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def list_rooms(request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     scoped_messages = and_(Message.conversation_id == Conversation.id,
                            Message.created_at >= ConversationMember.joined_at)
     last_id = (select(Message.id).where(scoped_messages)
@@ -200,6 +278,27 @@ async def list_rooms(user: User = Depends(get_current_user), db: AsyncSession = 
                ConversationMember.user_id == user.id, chat._room_member_active())
         .order_by(Message.created_at.desc().nulls_last(), func.lower(Conversation.title), Conversation.id)
     )).all()
+    visible_rows = []
+    tasks_unavailable = False
+    for row in rows:
+        room, msg, unread_count, count = row
+        if room.task_card_id is not None:
+            if tasks_unavailable:
+                continue
+            try:
+                access = await task_access(request, db, user, room.task_card_id)
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    continue
+                if exc.status_code == 503:
+                    tasks_unavailable = True
+                    continue
+                raise
+            emails = {email.strip().lower() for email in access["recipients"] if isinstance(email, str)}
+            if user.email.strip().lower() not in emails:
+                unread_count = 0
+            row = (room, msg, unread_count, count)
+        visible_rows.append(row)
     return [
         RoomOut(
             id=room.id, kind=room.kind, title=room.title or "", member_count=count,
@@ -209,7 +308,7 @@ async def list_rooms(user: User = Depends(get_current_user), db: AsyncSession = 
                 kind=msg.kind, preview=chat._preview(msg.kind, msg.body), created_at=msg.created_at
             ) if msg else None,
         )
-        for room, msg, unread_count, count in rows
+        for room, msg, unread_count, count in visible_rows
     ]
 
 
@@ -233,9 +332,9 @@ async def create_group(payload: GroupIn, user: User = Depends(get_current_user),
 
 @router.put("/groups/{room_id}/members", response_model=list[MemberOut])
 async def set_group_members(
-    room_id: UUID, payload: MembersIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    room_id: UUID, payload: MembersIn, request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    room, me = await _room(db, user, room_id, lock=True)
+    room, me = await _room(db, user, room_id, request=request, lock=True)
     if room.kind != "group" or room.task_card_id is not None or room.owner_id != user.id:
         raise HTTPException(403, "Состав может изменить только создатель группы")
     ids = {str(uid) for uid in payload.user_ids} - {user.id}
@@ -248,14 +347,12 @@ async def set_group_members(
 
 
 @router.delete("/groups/{room_id}/membership", status_code=204)
-async def leave_group(room_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    room, me = await _room(db, user, room_id, lock=True)
+async def leave_group(room_id: UUID, request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    room, me = await _room(db, user, room_id, request=request, lock=True)
     if room.kind != "group":
         raise HTTPException(403, "Состав чата отдела задаётся в разделе «Люди»")
     if room.task_card_id is not None:
-        remaining = [member for member in await _roster(db, room) if member.user_id != user.id]
-        if not remaining:
-            raise HTTPException(409, "В переписке должен остаться хотя бы один участник")
+        raise HTTPException(403, "Доступ к переписке определяется доступом к задаче")
     await db.delete(me)
     await db.flush()
     if room.owner_id == user.id:
@@ -265,8 +362,8 @@ async def leave_group(room_id: UUID, user: User = Depends(get_current_user), db:
 
 
 @router.get("/rooms/{room_id}/members", response_model=list[MemberOut])
-async def room_members(room_id: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    room, _ = await _room(db, user, room_id)
+async def room_members(room_id: UUID, request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    room, _ = await _room(db, user, room_id, request=request)
     return await _roster(db, room)
 
 
@@ -281,10 +378,10 @@ async def _visible_message(db: AsyncSession, room: Conversation, member: Convers
 
 @router.get("/rooms/{room_id}", response_model=chat.ThreadOut)
 async def read_room(
-    room_id: UUID, after: UUID | None = None, before: UUID | None = None,
+    room_id: UUID, request: Request, after: UUID | None = None, before: UUID | None = None,
     limit: int = Query(50, ge=1, le=200), user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
-    room, member = await _room(db, user, room_id)
+    room, member = await _room(db, user, room_id, request=request)
     query = select(Message).where(Message.conversation_id == room.id, Message.created_at >= member.joined_at)
     if after is not None and before is not None:
         raise HTTPException(400, "Укажите один курсор")
@@ -304,9 +401,9 @@ async def read_room(
 
 @router.post("/rooms/{room_id}/read", response_model=chat.UnreadOut)
 async def read_through(
-    room_id: UUID, payload: ReceiptIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+    room_id: UUID, payload: ReceiptIn, request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
-    room, member = await _room(db, user, room_id, lock=True)
+    room, member = await _room(db, user, room_id, request=request, lock=True)
     msg = await _visible_message(db, room, member, payload.through)
     await db.execute(update(ConversationMember).where(
         ConversationMember.conversation_id == room.id, ConversationMember.user_id == user.id,
@@ -352,7 +449,7 @@ async def read_through(
                 except Exception:  # noqa: BLE001 — preserve the local receipt
                     await notify_outbox.queue_receipts(db, room.org_id, user.id, "message", message_keys[offset:offset + 200])
     await db.commit()
-    return await chat.unread_count(user=user, db=db)
+    return await chat.unread_count(user=user, db=db, request=request)
 
 
 def _add_message(
@@ -366,11 +463,25 @@ def _add_message(
     return msg
 
 
-async def _notify_room_members(db: AsyncSession, room: Conversation, author: User, msg: Message) -> None:
+async def _notify_room_members(db: AsyncSession, room: Conversation, author: User, msg: Message, request: Request) -> None:
     await db.flush()
-    recipients = (await db.scalars(select(User).join(ConversationMember, ConversationMember.user_id == User.id)
-        .join(Conversation, Conversation.id == ConversationMember.conversation_id)
-        .where(Conversation.id == room.id, User.id != author.id, chat._room_member_active()))).all()
+    if room.task_card_id is not None:
+        access = await task_access(request, db, author, room.task_card_id)
+        emails = {email.strip().lower() for email in access["recipients"] if isinstance(email, str)}
+        recipients = (await db.scalars(select(User).where(
+            func.lower(User.email).in_(emails), User.id != author.id, User.deleted_at.is_(None),
+            chat._active_colleague_clause(room.org_id),
+        ))).all()
+        recipients = [recipient for recipient in recipients
+                      if await _task_recipient_can_read(db, recipient, room.org_id, access)]
+        for recipient in recipients:
+            await chat._task_room(db, room.org_id, room.task_card_id, room.title or "Task", author.id, recipient.id)
+            member = await db.get(ConversationMember, {"conversation_id": room.id, "user_id": recipient.id})
+            member.joined_at = chat.EPOCH
+    else:
+        recipients = (await db.scalars(select(User).join(ConversationMember, ConversationMember.user_id == User.id)
+            .join(Conversation, Conversation.id == ConversationMember.conversation_id)
+            .where(Conversation.id == room.id, User.id != author.id, chat._room_member_active()))).all()
     for recipient in recipients:
         await notif_svc.create(
             db, org_id=room.org_id, user_id=recipient.id, source="messages",
@@ -382,30 +493,30 @@ async def _notify_room_members(db: AsyncSession, room: Conversation, author: Use
 
 @router.post("/rooms/{room_id}", response_model=chat.MessageOut, status_code=201)
 async def post_text(
-    room_id: UUID, payload: chat.SendIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+    room_id: UUID, payload: chat.SendIn, request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
-    room, _ = await _room(db, user, room_id, lock=True)
+    room, _ = await _room(db, user, room_id, request=request, lock=True)
     body = payload.body.strip()
     if not body:
         raise HTTPException(400, "Пустое сообщение")
     msg = _add_message(db, room, user, "text", body)
-    await _notify_room_members(db, room, user, msg)
+    await _notify_room_members(db, room, user, msg, request)
     await db.commit()
     return (await chat._message_out(db, [msg], user.id))[0]
 
 
 @router.post("/rooms/{room_id}/files", response_model=chat.MessageOut, status_code=201)
 async def post_file(
-    room_id: UUID, file: UploadFile = File(...), kind: str = Form("file"), body: str = Form(""),
+    room_id: UUID, request: Request, file: UploadFile = File(...), kind: str = Form("file"), body: str = Form(""),
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
-    room, _ = await _room(db, user, room_id, lock=True)
+    room, _ = await _room(db, user, room_id, request=request, lock=True)
     row = await chat._store_chat_file(db, user, file, kind, private_chat=True)
     try:
         await db.flush()
         message_kind = "file" if kind == "screenshot" else kind
         msg = _add_message(db, room, user, message_kind, body.strip()[:chat.MAX_BODY_CHARS], row.id)
-        await _notify_room_members(db, room, user, msg)
+        await _notify_room_members(db, room, user, msg, request)
         await db.commit()
     except Exception:
         storage.delete_blob(row.stored_name)

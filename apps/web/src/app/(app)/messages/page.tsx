@@ -654,7 +654,7 @@ function MessagesInbox() {
                   Открыть задачу
                 </Link>}
               </div>
-              {activeRoom && <button className="btn btn-ghost" type="button" onClick={() => setMembersOpen(true)}>
+              {activeRoom && !activeRoom.task_card_id && <button className="btn btn-ghost" type="button" onClick={() => setMembersOpen(true)}>
                 <IconPeople aria-hidden /> {memberLabel(activeRoom.member_count)}
               </button>}
             </header>
