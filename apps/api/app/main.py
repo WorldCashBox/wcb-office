@@ -87,11 +87,14 @@ async def lifespan(app: FastAPI):
 
         outbox = asyncio.create_task(notify_outbox.run_forever())
         untaken = asyncio.create_task(untaken_forever())
+        from app.desk.services.baobab_sync import run_forever as baobab_forever
+
+        baobab = asyncio.create_task(baobab_forever())
         maintenance = asyncio.create_task(maintenance_worker.run_forever()) if settings.maintenance_worker_enabled else None
         try:
             yield
         finally:
-            tasks = [outbox, untaken, *([maintenance] if maintenance else [])]
+            tasks = [outbox, untaken, baobab, *([maintenance] if maintenance else [])]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

@@ -53,6 +53,10 @@ def _mask_settings(settings: dict | None) -> dict:
     if wh.get("secret"):
         wh["secret"] = "***"
     data["webhooks"] = wh
+    baobab = data.get("baobab") or {}
+    if isinstance(baobab, dict) and baobab.get("api_key"):
+        baobab["api_key"] = "***"
+        data["baobab"] = baobab
     return data
 
 

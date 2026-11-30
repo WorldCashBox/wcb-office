@@ -58,6 +58,7 @@ class ChannelKind(str, enum.Enum):
     web = "web"
     email = "email"
     whatsapp = "whatsapp"
+    max = "max"
 
 
 class MessageRole(str, enum.Enum):

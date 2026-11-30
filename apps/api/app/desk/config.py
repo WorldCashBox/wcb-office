@@ -27,6 +27,8 @@ class DeskSettings(BaseSettings):
     computer_model: str = "claude-sonnet-5"
     computer_backend: str = "grok"
     dadata_api_key: str = ""
+    baobab_api_url: str = ""
+    baobab_api_key: str = ""
     bb_url: str = "http://127.0.0.1:38886"
     docs_dir: str = ""
 

@@ -16,6 +16,10 @@ type Agent = { id: string; name: string };
 type Org = { public_key: string };
 
 function deliveryInfo(kind: string, cfg: Record<string, string>) {
+  if (cfg.source === "baobab") {
+    const name = kind === "max" ? "MAX" : kind === "telegram" ? "Telegram" : kind === "whatsapp" ? "WhatsApp" : kind;
+    return { title: `${name} через Baobab`, detail: "Новые диалоги приходят в CRM" };
+  }
   if (kind === "telegram") {
     return {
       title: cfg.bot_token && cfg.bot_token !== "***" ? "Ответы уходят в Telegram" : "Нужен bot token",
@@ -60,6 +64,15 @@ export default function ChannelsPage() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [origin, setOrigin] = useState("");
+  const [baobabUrl, setBaobabUrl] = useState("https://baobab.worldcashbox.ru/v1");
+  const [baobabKey, setBaobabKey] = useState("");
+  const [baobab, setBaobab] = useState<{ configured: boolean; url: string; error: string; channels: { id: string; transport: string; label: string; status: string }[] }>({
+    configured: false,
+    url: "",
+    error: "",
+    channels: [],
+  });
+  const [syncing, setSyncing] = useState(false);
 
   async function load() {
     const [c, a, o] = await Promise.all([
@@ -71,6 +84,37 @@ export default function ChannelsPage() {
     setAgents(a);
     setOrg(o);
     if (!agentId && a[0]) setAgentId(a[0].id);
+    const remote = await api<{ configured: boolean; url: string; error: string; channels: { id: string; transport: string; label: string; status: string }[] }>("/api/v1/desk/channels/baobab");
+    setBaobab(remote);
+    if (remote.url) setBaobabUrl(remote.url);
+  }
+
+  async function saveBaobab(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setSaved("");
+    await api("/api/v1/desk/channels/baobab", {
+      method: "PUT",
+      body: JSON.stringify({ url: baobabUrl, api_key: baobabKey }),
+    });
+    setBaobabKey("");
+    setSaved("Baobab сохранён");
+    await load();
+  }
+
+  async function syncBaobab() {
+    setError("");
+    setSaved("");
+    setSyncing(true);
+    try {
+      const result = await api<{ imported: number; linked: number }>("/api/v1/desk/channels/baobab/sync", { method: "POST" });
+      setSaved(`Каналы Baobab в CRM: ${result.linked}. Новых сообщений: ${result.imported}.`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncing(false);
+    }
   }
 
   useEffect(() => {
@@ -120,6 +164,41 @@ export default function ChannelsPage() {
       {saved && <p className="hint">{saved}</p>}
 
       <div className="card" style={{ marginBottom: "1rem" }}>
+        <strong>Baobab</strong>
+        <p style={{ color: "var(--muted)", fontSize: "0.9rem", margin: "0.4rem 0 0.8rem" }}>
+          Telegram, MAX и WhatsApp из Baobab попадают в CRM. Новые сообщения подтягиваются сами.
+        </p>
+        {baobab.error && <p className="error">{baobab.error}</p>}
+        {baobab.configured && !baobab.error ? (
+          <>
+            <ul style={{ margin: "0 0 0.8rem", paddingLeft: "1.2rem" }}>
+              {baobab.channels.map((item) => (
+                <li key={item.id}>
+                  {item.label} · {item.transport} · {item.status === "connected" ? "подключён" : item.status}
+                </li>
+              ))}
+              {!baobab.channels.length && <li>Каналов в Baobab нет</li>}
+            </ul>
+            <button className="btn" type="button" onClick={syncBaobab} disabled={syncing}>
+              {syncing ? "Подключаю…" : "Забрать каналы в CRM"}
+            </button>
+          </>
+        ) : (
+          <form onSubmit={saveBaobab}>
+            <div className="field">
+              <label>Адрес API</label>
+              <input value={baobabUrl} onChange={(e) => setBaobabUrl(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Ключ</label>
+              <input type="password" value={baobabKey} onChange={(e) => setBaobabKey(e.target.value)} required />
+            </div>
+            <button className="btn" type="submit">Сохранить Baobab</button>
+          </form>
+        )}
+      </div>
+
+      <div className="card" style={{ marginBottom: "1rem" }}>
         <strong>WhatsApp — как это работает</strong>
         <ol style={{ margin: "0.6rem 0 0", paddingLeft: "1.2rem", color: "var(--muted)", lineHeight: 1.55, fontSize: "0.9rem" }}>
           <li>Подключаете номер через Wazzup (или аналог) и получаете API key + channelId.</li>
@@ -153,12 +232,14 @@ export default function ChannelsPage() {
                       <div style={{ color: "var(--muted)", fontSize: "0.75rem" }}>{d.detail}</div>
                     </td>
                     <td style={{ fontSize: "0.72rem", maxWidth: 220, wordBreak: "break-all" }}>
-                      {c.config.webhook_url ||
-                        (c.kind === "whatsapp"
-                          ? `${publicBase}/api/v1/desk/webhooks/wazzup/${c.id}`
-                          : c.kind === "telegram"
-                            ? `${publicBase}/api/v1/desk/webhooks/telegram/${c.id}`
-                            : "—")}
+                      {c.config.source === "baobab"
+                        ? "Baobab"
+                        : c.config.webhook_url ||
+                          (c.kind === "whatsapp"
+                            ? `${publicBase}/api/v1/desk/webhooks/wazzup/${c.id}`
+                            : c.kind === "telegram"
+                              ? `${publicBase}/api/v1/desk/webhooks/telegram/${c.id}`
+                              : "—")}
                     </td>
                   </tr>
                 );

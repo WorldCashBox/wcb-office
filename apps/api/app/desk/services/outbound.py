@@ -41,6 +41,9 @@ async def deliver_to_channel(
             )
         ).scalars().first()
 
+    thread = conversation.external_thread_id or ""
+    if thread.startswith("bb:"):
+        return await _send_baobab(db, conversation, text)
     if kind == "telegram" or (ch and ch.kind == ChannelKind.telegram):
         return await _send_telegram(conversation, ch, text)
     if kind == "whatsapp" or (ch and ch.kind == ChannelKind.whatsapp):
@@ -51,6 +54,23 @@ async def deliver_to_channel(
         # Widget gets reply in the same HTTP response — nothing to push.
         return {"ok": True, "channel": "web", "mode": "sync_response"}
     return {"ok": False, "reason": "unsupported_channel", "channel": kind}
+
+
+async def _send_baobab(db: AsyncSession, conversation: Conversation, text: str) -> dict[str, Any]:
+    from app.desk.models import Organization
+    from app.desk.services import baobab
+
+    org = await db.get(Organization, conversation.org_id)
+    url, key = baobab.credentials(org)
+    chat_id = conversation.external_thread_id[3:]
+    if not key or not chat_id:
+        return {"ok": False, "reason": "missing_credentials", "channel": "baobab"}
+    try:
+        await baobab.send_message(url, key, chat_id, text)
+        return {"ok": True, "channel": "baobab"}
+    except Exception as exc:
+        logger.warning("baobab outbound failed: %s", exc)
+        return {"ok": False, "reason": "baobab", "channel": "baobab"}
 
 
 async def _send_telegram(

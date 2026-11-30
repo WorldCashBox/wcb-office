@@ -1985,6 +1985,24 @@ function makePlatformDb(auth, initialLeads, initialSettings){
     if(!r.ok) throw {message: (await r.text()).slice(0,240)};
     return r.status===204 ? null : r.json().catch(()=>null);
   }
+  if(window.__wcbLeadPoll) clearInterval(window.__wcbLeadPoll);
+  window.__wcbLeadPoll = setInterval(async ()=>{
+    try{
+      const r = await deskFetch('/api/v1/desk/crm/snapshot', {headers: headers()});
+      if(!r.ok) return;
+      const snap = await r.json();
+      const incoming = snap.leads || {};
+      let changed = false;
+      for(const [id, d] of Object.entries(incoming)){
+        if(pending[id]) continue;
+        const prev = leads.get(id);
+        const prevSig = prev && Array.isArray(prev.messages) ? prev.messages.map(m=>m && m.id).join(',') : '';
+        const nextSig = Array.isArray(d.messages) ? d.messages.map(m=>m && m.id).join(',') : '';
+        if(!prev || prevSig !== nextSig){ leads.set(id, d); changed = true; }
+      }
+      if(changed) emitL();
+    }catch(e){}
+  }, 20000);
   return {
     collection(){ return {
       doc(id){ return {

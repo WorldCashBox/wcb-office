@@ -434,16 +434,17 @@ async def snapshot(
             .order_by(Conversation.updated_at.desc())
         )
     ).scalars().all()
+    lead_by_conv = {
+        lead.conversation_id: lead.id
+        for lead in leads
+        if lead.pipeline_id == pipeline.id and lead.conversation_id and lead.id in out
+    }
     for conv in convs:
-        if conv.id in seen_conversations or conv.id in foreign_convs or (conv.lead_id and conv.lead_id in out):
-            continue
-        if conv.lead_id and conv.lead_id in foreign_ids:
-            continue
-        msgs = []
+        conv_msgs = []
         for m in conv.messages or []:
             if not isinstance(m, Message):
                 continue
-            msgs.append(
+            conv_msgs.append(
                 {
                     "id": m.id,
                     "from": ROLE_TO_CRM.get(m.role.value if hasattr(m.role, "value") else str(m.role), "system"),
@@ -451,6 +452,27 @@ async def snapshot(
                     "ts": _ms(m.created_at),
                 }
             )
+        target_id = ""
+        if conv.lead_id and conv.lead_id in out:
+            target_id = conv.lead_id
+        elif conv.id in lead_by_conv:
+            target_id = lead_by_conv[conv.id]
+        elif conv.id in out:
+            target_id = conv.id
+        if target_id:
+            doc = out[target_id]
+            have = {item.get("id") for item in doc.get("messages") or [] if isinstance(item, dict)}
+            for item in conv_msgs:
+                if item["id"] not in have:
+                    doc.setdefault("messages", []).append(item)
+            if str(conv.external_thread_id or "").startswith("bb:"):
+                doc["handle"] = conv.external_thread_id
+                doc["conversationId"] = conv.id
+            continue
+        if conv.id in seen_conversations or conv.id in foreign_convs or (conv.lead_id and conv.lead_id in out):
+            continue
+        if conv.lead_id and conv.lead_id in foreign_ids:
+            continue
         out[conv.id] = {
             "channel": CHANNEL_TO_CRM.get(conv.channel_kind, "site"),
             "name": conv.contact_name or "Клиент",
@@ -466,7 +488,7 @@ async def snapshot(
             "handoff": bool(conv.human_takeover),
             "unread": True,
             "owner": "",
-            "messages": msgs,
+            "messages": conv_msgs,
             "calls": [],
             "tasks": [],
             "log": [],
@@ -526,6 +548,12 @@ async def save_lead(
         lead.pipeline_id = pipeline.id
     _apply_doc(lead, body, None if keep_funnel else stage)
     await db.commit()
+    try:
+        from app.desk.services.baobab_sync import relay_crm_reply
+
+        await relay_crm_reply(db, auth.org, body)
+    except Exception:
+        log.exception("baobab reply failed")
     return {"ok": True}
 
 
