@@ -61,6 +61,8 @@
 .body > :global(.main) { min-width: 0; }
 .shell:has(:global(.board)) { height: 100dvh; overflow: hidden; }
 .body:has(:global(.board)) { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.shell:has(:global([data-engineering])) { height: auto; max-height: none; min-height: 100dvh; overflow: auto; }
+.body:has(:global([data-engineering])) { height: auto; min-height: calc(100dvh - 3.5rem); overflow: visible; }
 .body:has(:global(.board)) .top { position: relative; flex: none; }
 .body > :global(.main):has([data-office-overview]) { width: 100%; padding: 0; }
 .top { position: sticky; z-index: 12; top: 0; min-height: 58px; display: flex; align-items: center; gap: .75rem; padding: 8px clamp(12px,2.6vw,35px); background: var(--office-canvas); border-radius: 19px 19px 0 0; border-bottom: 1px solid var(--office-line); }

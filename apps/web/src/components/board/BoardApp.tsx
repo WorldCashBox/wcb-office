@@ -63,7 +63,7 @@ export function BoardApp({
   }, [toast, clearToast]);
 
   return (
-    <div className="board">
+    <div className="board" {...(access?.current === "engineering" ? { "data-engineering-board": "" } : {})}>
       {navigationHost && createPortal(<TasksNavigation view={view} access={access} />, navigationHost)}
       {hasWorkspace ? <BoardToolbar view={view} showLayouts={!isSection} dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
       {hasWorkspace && project ? (
@@ -83,6 +83,7 @@ export function BoardApp({
       ) : null}
 
       {access?.current === "engineering" ? <EngineeringPanel /> : null}
+      {access?.current === "engineering" ? <h2 className={styles.engTasksTitle}>Задачи отдела</h2> : null}
       <div className={styles.workspace} {...(access?.current === "engineering" ? { "data-eng": "" } : {})}>
         <div
           className={"board-canvas " + styles.canvas + ((view === "analytics" || view === "rules") ? " " + analyticsStyles.analyticsCanvas : "")}

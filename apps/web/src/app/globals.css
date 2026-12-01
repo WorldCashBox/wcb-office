@@ -5410,11 +5410,34 @@ html[data-theme="dark"] .audit-pill--reveal {
   overflow: hidden;
 }
 
+/* Engineering: unlock the shell so settings stay full size and tasks sit below with page scroll. */
+.shell:has([data-engineering]) {
+  height: auto;
+  max-height: none;
+  min-height: 100dvh;
+  overflow: auto;
+}
+
+.shell:has([data-engineering]) .shell-body {
+  height: auto;
+  min-height: calc(100dvh - 3.5rem);
+  overflow: visible;
+}
+
+.main:has([data-engineering]) {
+  flex: 1 0 auto;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  padding-bottom: 1.5rem;
+}
+
 .board:has([data-engineering]) {
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-bottom: 1.25rem;
+  flex: 1 0 auto;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  padding-bottom: 1rem;
 }
 
 .board:has([data-engineering]) [data-engineering] {
@@ -5425,9 +5448,22 @@ html[data-theme="dark"] .audit-pill--reveal {
 
 .board:has([data-engineering]) .board-canvas {
   flex: none;
-  min-height: 32rem;
-  height: max(32rem, 60dvh);
-  overflow: auto;
+  height: auto;
+  min-height: 28rem;
+  overflow: visible;
+}
+
+.board:has([data-engineering]) .board-scroll {
+  height: auto;
+  min-height: 24rem;
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+.board:has([data-engineering]) .board-plan {
+  height: auto;
+  min-height: 24rem;
+  overflow: visible;
 }
 
 .board-toolbar {

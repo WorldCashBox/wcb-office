@@ -8,15 +8,21 @@
 
 .workspace[data-eng] {
   flex: none;
-  min-height: 32rem;
-  height: max(32rem, 60dvh);
+  height: auto;
+  min-height: 28rem;
 }
 
 .workspace[data-eng] .canvas :global(.tv) {
-  height: 100%;
+  height: auto;
   max-height: none;
   min-height: 0;
-  overflow: auto;
+  overflow: visible;
+}
+
+.engTasksTitle {
+  margin: 0.25rem 0 0;
+  font-size: 1rem;
+  font-weight: 650;
 }
 
 .workspace > .canvas {
