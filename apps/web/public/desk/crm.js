@@ -1363,10 +1363,39 @@ function callModal(id){
     saveLead(x); if(tr && rule('r_callsum')) await summarizeCall(id,c.id);
   };
 }
+function localInputValue(ts){
+  const d=new Date(ts), p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 function taskModal(id){
-  openModal(`<h2>Новая задача</h2><div class="fld"><label>Что сделать</label><input id="tT"></div><div class="grid2"><div class="fld"><label>Исполнитель</label><select id="tW">${[...team().filter(m=>m.active!==false&&m.routing!=='none').map(m=>m.name),'Склад'].map(x=>`<option>${esc(x)}</option>`).join('')}</select></div><div class="fld"><label>Через, часов</label><input id="tH" value="2"></div></div><div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mGo">Создать</button></div>`);
+  const defDue=localInputValue(now()+2*3600000);
+  openModal(`<h2>Новая задача</h2>
+    <div class="fld"><label>Что сделать</label><input id="tT"></div>
+    <div class="grid2">
+      <div class="fld"><label>Исполнитель</label><select id="tW">${[...team().filter(m=>m.active!==false&&m.routing!=='none').map(m=>m.name),'Склад'].map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
+      <div class="fld"><label>Срок</label><input type="datetime-local" id="tDue" value="${defDue}"></div>
+      <div class="fld"><label>Быстро: через, часов</label><input id="tH" type="number" min="0" step="0.5" placeholder="например 2"></div>
+    </div>
+    <div class="small muted" style="margin:6px 0 10px">Укажите дату и время напоминания. Поле «через, часов» только подставляет срок от текущего момента.</div>
+    <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mGo">Создать</button></div>`);
   $('#mNo').onclick=closeModal;
-  $('#mGo').onclick=()=>{const t=$('#tT').value.trim();if(!t)return;const l=clone(S.leads.find(x=>x.id===id));addTask(l,t,(parseFloat($('#tH').value)||1)*60,$('#tW').value,false);closeModal();saveLead(l);};
+  const syncFromHours=()=>{
+    const h=parseFloat($('#tH').value);
+    if(!(h>=0)) return;
+    $('#tDue').value=localInputValue(now()+Math.round(h*3600000));
+  };
+  $('#tH').addEventListener('input', syncFromHours);
+  $('#tH').addEventListener('change', syncFromHours);
+  $('#mGo').onclick=()=>{
+    const t=$('#tT').value.trim(); if(!t) return;
+    const raw=$('#tDue').value;
+    const dueTs=raw? new Date(raw).getTime() : NaN;
+    if(!Number.isFinite(dueTs)){ toast('Укажите срок задачи'); return; }
+    const mins=Math.max(1, Math.round((dueTs-now())/60000));
+    const l=clone(S.leads.find(x=>x.id===id));
+    addTask(l,t,mins,$('#tW').value,false);
+    closeModal(); saveLead(l);
+  };
 }
 
 /* ============================ GLOBAL EVENTS ============================ */
