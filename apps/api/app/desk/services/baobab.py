@@ -139,21 +139,51 @@ def _json_link(data: Any, depth: int = 0) -> str:
     return ""
 
 
+def _seed_urls(start: str, base_url: str) -> list[str]:
+    first = _normalize(start)
+    seeds = [first]
+    parsed = urlparse(first)
+    parts = [part for part in parsed.path.split("/") if part]
+    if "attachments" in parts:
+        att = parts[parts.index("attachments") + 1] if parts.index("attachments") + 1 < len(parts) else ""
+        if att:
+            root = base_url.rstrip("/")
+            seeds.extend(
+                [
+                    f"{root}/attachments/{att}",
+                    f"{root}/attachments/{att}/content",
+                    f"{root}/attachments/{att}/download",
+                    f"{root}/attachments/{att}/file",
+                    f"{root}/files/{att}",
+                    f"{root}/media/{att}",
+                ]
+            )
+    for suffix in ("/content", "/file", "/download", "/raw", "/data"):
+        if not first.rstrip("/").endswith(suffix):
+            seeds.append(first.rstrip("/") + suffix)
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in seeds:
+        item = _normalize(item)
+        if item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
 async def fetch_media(start: str, key: str, base_url: str) -> tuple[bytes, str]:
     """Скачать вложение. Ключ уходит только на Baobab, редирект на хранилище — без ключа."""
     baobab_host = urlparse(base_url).hostname or "baobab.worldcashbox.ru"
     first = _normalize(start)
-    queue = [first]
-    for suffix in ("/content", "/file", "/download"):
-        if not first.rstrip("/").endswith(suffix):
-            queue.append(first.rstrip("/") + suffix)
+    queue = _seed_urls(start, base_url)
     seen: set[str] = set()
+    accepts = ("*/*", "application/octet-stream", "image/*,audio/*,application/octet-stream", "application/json")
     async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
         hops = 0
-        while queue and hops < 8:
+        while queue and hops < 12:
             current = queue.pop(0)
             if current.startswith("/"):
-                current = urljoin(first, current)
+                current = urljoin(base_url if base_url.endswith("/") else base_url + "/", current.lstrip("/"))
             current = _normalize(current)
             if current in seen:
                 continue
@@ -162,32 +192,43 @@ async def fetch_media(start: str, key: str, base_url: str) -> tuple[bytes, str]:
             parsed = urlparse(current)
             if parsed.scheme != "https" or not _public_host(parsed.hostname):
                 continue
-            if current == first and not _same_service(parsed.hostname, baobab_host):
+            if hops == 1 and not _same_service(parsed.hostname, baobab_host):
                 raise BaobabError(404, "media")
-            headers = {"Accept": "*/*"}
-            if _same_service(parsed.hostname, baobab_host):
-                headers["Authorization"] = f"Bearer {key}"
-                headers["X-Api-Key"] = key
-            resp = await client.get(current, headers=headers)
-            if resp.status_code in {301, 302, 303, 307, 308}:
-                loc = resp.headers.get("location") or ""
-                if loc:
-                    queue.insert(0, urljoin(current, loc))
-                continue
-            if resp.status_code >= 400 or len(resp.content) > 20_000_000:
-                continue
-            ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-            sniffed = _sniff(resp.content, ctype)
-            if sniffed and not ctype.endswith("json"):
-                return resp.content, sniffed
-            if "json" in ctype or resp.content[:1] in {b"{", b"["}:
-                try:
-                    data = resp.json()
-                except ValueError:
-                    data = None
-                link = _json_link(data)
-                if link:
-                    queue.insert(0, urljoin(current, link))
+            for accept in accepts:
+                headers = {"Accept": accept}
+                if _same_service(parsed.hostname, baobab_host):
+                    headers["Authorization"] = f"Bearer {key}"
+                    headers["X-Api-Key"] = key
+                resp = await client.get(current, headers=headers)
+                if resp.status_code in {301, 302, 303, 307, 308}:
+                    loc = resp.headers.get("location") or ""
+                    if loc:
+                        queue.insert(0, urljoin(current, loc))
+                    break
+                if resp.status_code >= 400 or len(resp.content) > 20_000_000:
+                    continue
+                ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+                sniffed = _sniff(resp.content, ctype)
+                if sniffed and "json" not in ctype and resp.content[:1] not in {b"{", b"["}:
+                    return resp.content, sniffed
+                if "json" in ctype or resp.content[:1] in {b"{", b"["}:
+                    try:
+                        data = resp.json()
+                    except ValueError:
+                        data = None
+                    link = _json_link(data)
+                    if link:
+                        queue.insert(0, urljoin(current, link))
+                        break
+                    if isinstance(data, dict):
+                        for nested in data.get("attachments") or []:
+                            if isinstance(nested, dict):
+                                link = _json_link(nested)
+                                if link:
+                                    queue.insert(0, urljoin(current, link))
+                                    break
+                elif len(resp.content) > 64:
+                    return resp.content, ctype or "application/octet-stream"
     raise BaobabError(404, "media")
 
 

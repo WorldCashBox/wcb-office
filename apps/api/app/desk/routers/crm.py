@@ -477,11 +477,14 @@ async def snapshot(
                 if old is None:
                     doc.setdefault("messages", []).append(item)
                     continue
-                if item.get("files") and not old.get("files"):
+                if item.get("files"):
                     old["files"] = item["files"]
                 if item.get("from"):
                     old["from"] = item["from"]
-                if item.get("text") and str(old.get("text") or "").startswith("Вложение:"):
+                if item.get("text") and (
+                    str(old.get("text") or "").startswith("Вложение:")
+                    or str(old.get("text") or "") in {"Фото", "Файл", "Голосовое"}
+                ):
                     old["text"] = item["text"]
             doc["messages"] = sorted(
                 [row for row in doc.get("messages") or [] if isinstance(row, dict)],

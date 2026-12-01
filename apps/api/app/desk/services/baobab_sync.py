@@ -96,13 +96,14 @@ async def _fill_files(db, conversation_id: str, message_id: str, files: list[dic
         meta = row.meta if isinstance(row.meta, dict) else {}
         if str(meta.get("baobabMessageId") or "") != message_id:
             continue
-        if meta.get("files"):
+        old = meta.get("files") if isinstance(meta.get("files"), list) else []
+        if old == files:
             return
         updated = dict(meta)
         updated["files"] = files
         row.meta = updated
         flag_modified(row, "meta")
-        if str(row.content or "").startswith("Вложение:"):
+        if str(row.content or "").startswith("Вложение:") or str(row.content or "") in {"Фото", "Файл", "Голосовое"}:
             row.content = _label(files)
         await db.commit()
         return
@@ -174,7 +175,7 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
     stored = dict(settings.get("baobab") or {})
     now = datetime.now(timezone.utc)
     cursor = _parse_dt(stored.get("cursor")) or (now - timedelta(hours=24))
-    backfill = not stored.get("mediaAt")
+    backfill = stored.get("mediaFix") != "4"
     floor = now - timedelta(days=7) if backfill else cursor
     chats = await baobab.list_chats(url, key)
     dialogs = []
@@ -269,6 +270,7 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
                 newest = created
     stored["cursor"] = newest.isoformat()
     stored["mediaAt"] = datetime.now(timezone.utc).isoformat()
+    stored["mediaFix"] = "4"
     settings["baobab"] = {**stored, "url": url}
     if "api_key" not in stored and key:
         # Ключ из окружения не копируем в базу.

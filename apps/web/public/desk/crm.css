@@ -92,7 +92,8 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root a.doc:before{content:"";width:18px;height:22px;border:1px solid #c9cdd6;border-radius:2px;background:linear-gradient(#fff,#f3f4f6);flex:none}
 #desk-crm-root .m.manager{background:color-mix(in srgb, var(--brand-600) 18%, var(--surface));color:var(--ink);align-self:flex-end;border-bottom-right-radius:4px}
 #desk-crm-root .shotbtn{display:block;margin-top:6px;padding:0;border:0;background:none;cursor:zoom-in;border-radius:8px}
-#desk-crm-root .m img.shot{display:block;max-width:min(240px,100%);max-height:240px;border-radius:8px}
+#desk-crm-root .m img.shot{display:block;max-width:min(240px,100%);max-height:240px;border-radius:8px;background:color-mix(in srgb, var(--muted) 18%, transparent)}
+#desk-crm-root .m img.shot-bad{min-width:120px;min-height:72px;object-fit:none;padding:18px 10px;box-sizing:border-box;color:var(--muted);font-size:12px}
 #desk-crm-root .photoview{position:fixed;inset:0;z-index:80;display:none;place-items:center;background:rgba(8,10,14,.88);padding:28px}
 #desk-crm-root .photoview.on{display:grid}
 #desk-crm-root .photoview img{max-width:min(1100px,100%);max-height:min(88vh,100%);object-fit:contain;border-radius:10px}

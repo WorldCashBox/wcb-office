@@ -143,17 +143,58 @@ function parseBudget(v){
 function lastMsg(l){const m=(l.messages||[]).filter(x=>x.from!=='system');return m[m.length-1];}
 function fileKind(f){ const k=String(f&&f.kind||'').toLowerCase(); const mime=String(f&&f.mime||'').toLowerCase(); if(k==='photo'||k==='image'||mime.startsWith('image/')) return 'photo'; if(k==='voice'||k==='audio'||mime.startsWith('audio/')) return 'audio'; return 'file'; }
 function previewText(m){ if(!m) return ''; if(m.kind==='call') return m.summary||'Звонок'; const f=(m.files||[])[0]; if(f){ const kind=fileKind(f); return kind==='photo'?'Фото':kind==='audio'?'Голосовое':'Файл'; } return m.text||''; }
-function mediaSrc(f){ return '/api/v1/desk/channels/baobab/media?v=3&u='+encodeURIComponent(f.url||''); }
+function mediaSrc(f){ return '/api/v1/desk/channels/baobab/media?v=4&u='+encodeURIComponent(f.url||''); }
+const mediaBlobCache = Object.create(null);
+async function mediaBlob(src){
+  if(mediaBlobCache[src]) return mediaBlobCache[src];
+  const res = await deskFetch(src);
+  if(!res.ok) throw new Error('media '+res.status);
+  const blob = await res.blob();
+  if(!blob || !blob.size) throw new Error('empty');
+  const url = URL.createObjectURL(blob);
+  mediaBlobCache[src] = url;
+  return url;
+}
 function mediaHtml(m){
   return (m.files||[]).map(f=>{
     const src=mediaSrc(f);
     const kind=fileKind(f);
-    if(kind==='photo') return `<button type="button" class="shotbtn" data-photo="${esc(src)}" title="Открыть фото"><img class="shot" src="${src}" alt="Фото"></button>`;
-    if(kind==='audio') return `<audio class="voice" controls preload="none" src="${src}"></audio>`;
-    return `<a class="doc" href="${src}" target="_blank" rel="noopener">Файл</a>`;
+    if(kind==='photo') return `<button type="button" class="shotbtn" data-photo="${esc(src)}" title="Открыть фото"><img class="shot" data-media="${esc(src)}" alt="Фото"></button>`;
+    if(kind==='audio') return `<audio class="voice" controls preload="none" data-media="${esc(src)}"></audio>`;
+    return `<a class="doc" href="#" data-media-link="${esc(src)}">Файл</a>`;
   }).join('');
 }
-function openPhoto(src){
+async function hydrateMedia(root){
+  if(!root) return;
+  const nodes = root.querySelectorAll('[data-media]');
+  for(const el of nodes){
+    const src = el.getAttribute('data-media');
+    if(!src || el.dataset.ready==='1') continue;
+    try{
+      const url = await mediaBlob(src);
+      el.src = url;
+      el.dataset.ready = '1';
+    }catch(err){
+      el.dataset.ready = '0';
+      if(el.tagName==='IMG'){
+        el.alt = 'Фото не открылось';
+        el.classList.add('shot-bad');
+      }
+    }
+  }
+  root.querySelectorAll('[data-media-link]').forEach(a=>{
+    if(a.dataset.bound==='1') return;
+    a.dataset.bound='1';
+    a.addEventListener('click', async e=>{
+      e.preventDefault();
+      try{
+        const url = await mediaBlob(a.getAttribute('data-media-link'));
+        window.open(url);
+      }catch(err){ toast('Файл не открылся'); }
+    });
+  });
+}
+async function openPhoto(src){
   const root = crmRoot() || document.body;
   let box = root.querySelector('#photoView');
   if(!box){
@@ -164,8 +205,15 @@ function openPhoto(src){
     root.appendChild(box);
     box.addEventListener('click', e=>{ if(e.target.closest('img')) return; closePhoto(); });
   }
-  box.querySelector('img').src = src;
+  const img = box.querySelector('img');
+  img.removeAttribute('src');
   box.classList.add('on');
+  try{
+    img.src = await mediaBlob(src);
+  }catch(err){
+    closePhoto();
+    toast('Фото не открылось');
+  }
 }
 function closePhoto(){
   const box = (crmRoot()||document).querySelector('#photoView');
@@ -1028,7 +1076,8 @@ function bindWorkspace(host,id){
   q('#aiDraftBtn').addEventListener('click',()=>runAgent(id,'Менеджер просит подготовить ответ клиенту',{draftOnly:true}));
   q('#bbBtn') && q('#bbBtn').addEventListener('click',()=>assignBb(id));
   q('#reAnalyze').addEventListener('click',()=>runAgent(id,'Повторный анализ диалога. Ответ клиенту не нужен — верни reply пустым.',{draftOnly:true}));
-  host.querySelectorAll('a.doc').forEach(a=>a.addEventListener('click', e=>{ e.preventDefault(); openDoc(a.dataset.doc, a.dataset.docname); }));
+  host.querySelectorAll('a.doc').forEach(a=>a.addEventListener('click', e=>{ if(a.dataset.mediaLink) return; e.preventDefault(); openDoc(a.dataset.doc, a.dataset.docname); }));
+  hydrateMedia(host);
   q('#sendDraft') && q('#sendDraft').addEventListener('click',()=>{const l=cur();addMsg(l,'ai',l.draft,{src:'claude', file:l.pendingFile||'', fileName:l.pendingName||''});l.draft='';l.pendingFile='';l.pendingName='';addLog(l,'Менеджер отправил черновик','Менеджер');saveLead(l);});
   q('#editDraft') && q('#editDraft').addEventListener('click',()=>{const l=cur();draftsTyped[id]=l.draft;l.draft='';saveLead(l);});
   q('#dropDraft') && q('#dropDraft').addEventListener('click',()=>{const l=cur();l.draft='';l.pendingFile='';l.pendingName='';saveLead(l);});
