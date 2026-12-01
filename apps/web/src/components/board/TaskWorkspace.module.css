@@ -44,7 +44,7 @@
   scrollbar-width: thin;
 }
 .navigation > button { flex-shrink: 0; }
-.department { flex: 0 0 10rem; }
+.department { flex: 0 0 14rem; }
 .headerHost { min-width: 0; width: 100%; }
 :global(.topbar):has(.headerHost) :global(.topbar-title--spacer) {
   display: none;

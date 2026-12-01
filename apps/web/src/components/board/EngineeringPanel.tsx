@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
 import { useBoard } from "./BoardProvider";
+import styles from "./EngineeringPanel.module.css";
 
 type Job = {
   id: string;
@@ -46,6 +47,10 @@ function when(value: string | null) {
   return new Date(value).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
+function fail(err: unknown) {
+  return err instanceof Error ? err.message : String(err);
+}
+
 export function EngineeringPanel() {
   const { board, selectedCardId } = useBoard();
   const [data, setData] = useState<State | null>(null);
@@ -69,7 +74,7 @@ export function EngineeringPanel() {
   }
 
   useEffect(() => {
-    load().catch((e) => setError(e instanceof Error ? e.message : "Не удалось открыть инженерный отдел"));
+    load().catch((e) => setError(fail(e)));
     api<{ ok: boolean; detail: string }>("/api/v1/engineering/fns/refresh", { method: "POST" })
       .then(() => load())
       .catch(() => undefined);
@@ -77,12 +82,20 @@ export function EngineeringPanel() {
 
   const card = board.columns.flatMap((column) => column.cards).find((item) => item.id === selectedCardId) ?? null;
   const job = data?.jobs.find((item) => item.cardId === card?.id) ?? null;
+  const pool = data?.jobs.filter((item) => item.status === "pool") ?? [];
+  const fnsOk = Boolean(data?.fns.ok);
 
   async function run(path: string, body?: unknown) {
     setError("");
-    const result = await api<{ cardId?: string; startsAt?: string | null; endsAt?: string | null }>(path, { method: "POST", body: body ? JSON.stringify(body) : undefined });
+    const result = await api<{ cardId?: string; startsAt?: string | null; endsAt?: string | null }>(path, {
+      method: "POST",
+      body: body ? JSON.stringify(body) : undefined,
+    });
     if (result?.cardId && result.startsAt && result.endsAt) {
-      await tasksFetch(`cards/${result.cardId}`, { method: "PATCH", body: JSON.stringify({ startsAt: result.startsAt, endsAt: result.endsAt }) });
+      await tasksFetch(`cards/${result.cardId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ startsAt: result.startsAt, endsAt: result.endsAt }),
+      });
     }
     await load();
   }
@@ -116,113 +129,186 @@ export function EngineeringPanel() {
     await load();
   }
 
+  function act(path: string, body?: unknown) {
+    void run(path, body).catch((err) => setError(fail(err)));
+  }
+
   return (
-    <section style={{ margin: "0 0 12px", padding: "12px 14px", border: "1px solid var(--line, #2a2a2a)", borderRadius: 12 }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-        <strong>Инженерный отдел</strong>
-        <span title={data?.fns.detail || ""}>
-          ФНС <span style={{ color: data?.fns.ok ? "#3dd68c" : "#ff5d5d" }}>{data?.fns.ok ? "● работает" : "● не отвечает"}</span>
-        </span>
-        <span className="small" style={{ color: "var(--muted)" }}>Доска разработки не изменяется.</span>
+    <section className={styles.desk}>
+      <header className={styles.head}>
+        <div>
+          <h2>Инженерный отдел</h2>
+          <p>Общий пул, время инженера и чек-лист для клиента.</p>
+        </div>
+      </header>
+      <div className={fnsOk ? `${styles.fns} ${styles.fnsOk}` : `${styles.fns} ${styles.fnsBad}`} title={data?.fns.detail || "Проверяем сайт ФНС"}>
+        <i className={styles.lamp} />
+        <span>ФНС</span>
+        <strong>{data ? (fnsOk ? "Работает" : "Не отвечает") : "…"}</strong>
       </div>
+
       {error && <p className="error">{error}</p>}
-      {data && (
-        <p className="small" style={{ margin: "8px 0" }}>
-          {data.stats.map((row) => `${row.name}: в работе ${row.active}, ожидание ${row.waiting}, готово ${row.done}, KPI ${row.kpi} ₽`).join(" · ") || "Задач пока нет"}
-        </p>
-      )}
+
+      <div className={styles.stats}>
+        {(data?.stats.length ? data.stats : [{ name: "Отдел", active: 0, waiting: 0, done: 0, kpi: 0 }]).map((row) => (
+          <div className={styles.stat} key={row.name}>
+            <b>{row.name}</b>
+            <span>{row.active} в работе · {row.waiting} ждут · {row.done} готово</span>
+            <span>KPI {row.kpi} ₽</span>
+          </div>
+        ))}
+      </div>
+
+      <section className={styles.card}>
+        <h3>Пул без ответственного</h3>
+        {pool.length === 0 ? <p className={styles.empty}>Свободных задач нет. Новая появится здесь после отправки карточки в пул.</p> : (
+          <ul className={styles.list}>
+            {pool.map((item) => (
+              <li className={styles.row} key={item.id}>
+                <div>
+                  <b>{item.title || item.kindLabel}</b>
+                  <small>{item.kindLabel}{item.clientInOffice ? " · клиент в офисе" : ""}</small>
+                </div>
+                <span />
+                <button className="btn btn-primary" type="button" onClick={() => act(`/api/v1/engineering/jobs/${item.id}/take`)}>Взять</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {card && !job && (
-        <form onSubmit={(e) => void createJob(e).catch((err) => setError(err instanceof Error ? err.message : String(err)))} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
-          <span>Карточка «{card.title}» попадает в общий пул</span>
-          <label>Вид
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>{KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+        <form className={styles.card} onSubmit={(e) => void createJob(e).catch((err) => setError(fail(err)))}>
+          <h3>В пул: {card.title}</h3>
+          <div className={styles.grid}>
+            <label className={styles.field}>
+              <span>Вид работ</span>
+              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                {KINDS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
+            <label className={styles.field}>
+              <span>Сумма реализации, ₽</span>
+              <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0" />
+            </label>
+          </div>
+          <label className={styles.check}>
+            <input type="checkbox" checked={inOffice} onChange={(e) => setInOffice(e.target.checked)} />
+            <span>Клиент в офисе. Диагностика займёт 15 минут</span>
           </label>
-          <label><input type="checkbox" checked={inOffice} onChange={(e) => setInOffice(e.target.checked)} /> Клиент в офисе</label>
-          <label>Сумма реализации <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" /></label>
-          <button className="btn" type="submit">В пул</button>
+          <div className={styles.actions}>
+            <button className="btn btn-primary" type="submit">Отправить в пул</button>
+          </div>
         </form>
       )}
+
       {job && (
-        <div style={{ display: "grid", gap: 8 }}>
-          <div>{job.kindLabel} · {STATUS[job.status] || job.status} · {job.assigneeName || "без ответственного"} · {when(job.startsAt)}{job.endsAt ? ` — ${when(job.endsAt)}` : ""}</div>
-          {job.checklist.length > 0 && <div>Чек-лист клиенту: {job.checklist.join("; ")}</div>}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {job.status === "pool" && <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${job.id}/take`).catch((err) => setError(String(err.message || err)))}>Взять</button>}
-            {job.status !== "done" && <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${job.id}/schedule`, {}).catch((err) => setError(String(err.message || err)))}>Поставить время</button>}
-            {job.status === "active" && <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${job.id}/blocked`).catch((err) => setError(String(err.message || err)))}>Не могу выполнить</button>}
-          </div>
-          {job.status !== "done" && (
+        <section className={styles.card}>
+          <h3>{job.title || card?.title || job.kindLabel}</h3>
+          <p className={styles.hint}>{job.kindLabel} · {STATUS[job.status] || job.status} · {job.assigneeName || "без ответственного"} · {when(job.startsAt)}{job.endsAt ? ` — ${when(job.endsAt)}` : ""}</p>
+          {job.checklist.length > 0 && <p className={styles.hint}>Клиенту уйдёт: {job.checklist.join(" · ")}</p>}
+          {job.status === "done" ? (
+            <p className={styles.hint}>Рекомендации: {job.recommendations}. Начислено {job.kpi} ₽</p>
+          ) : (
             <>
-              <label>Ожидание данных от клиента
-                <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Чего ждёте и что запросили" />
+              <div className={styles.actions}>
+                {job.status === "pool" && <button className="btn btn-primary" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/take`)}>Взять в работу</button>}
+                <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/schedule`, {})}>Поставить время</button>
+                {job.status === "active" && <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/blocked`)}>Не могу выполнить</button>}
+              </div>
+              <label className={styles.field}>
+                <span>Почему задача ждёт клиента</span>
+                <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Какие данные запросили" />
               </label>
-              <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${job.id}/waiting`, { comment }).catch((err) => setError(String(err.message || err)))}>В ожидание</button>
-              <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${job.id}/more-time`, { reason: comment, minutes: 30 }).catch((err) => setError(String(err.message || err)))}>Нужно ещё 30 минут</button>
-              <label>Что сделано
-                <textarea value={doneComment} onChange={(e) => setDoneComment(e.target.value)} rows={2} />
-              </label>
-              <label>Рекомендации клиенту
-                <textarea value={recommendations} onChange={(e) => setRecommendations(e.target.value)} rows={2} />
-              </label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${job.id}/done`, { comment: doneComment, recommendations, use_ai: false }).catch((err) => setError(String(err.message || err)))}>Готово</button>
-                <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${job.id}/done`, { comment: doneComment, recommendations, use_ai: true }).catch((err) => setError(String(err.message || err)))}>Готово, рекомендации напишет агент</button>
+              <div className={styles.actions}>
+                <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/waiting`, { comment })}>В ожидание</button>
+                <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/more-time`, { reason: comment, minutes: 30 })}>Ещё 30 минут</button>
+              </div>
+              <div className={styles.grid}>
+                <label className={styles.field}>
+                  <span>Что сделано</span>
+                  <textarea value={doneComment} onChange={(e) => setDoneComment(e.target.value)} />
+                </label>
+                <label className={styles.field}>
+                  <span>Рекомендации клиенту</span>
+                  <textarea value={recommendations} onChange={(e) => setRecommendations(e.target.value)} />
+                </label>
+              </div>
+              <div className={styles.actions}>
+                <button className="btn btn-primary" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/done`, { comment: doneComment, recommendations, use_ai: false })}>Закрыть задачу</button>
+                <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/done`, { comment: doneComment, recommendations, use_ai: true })}>Закрыть, рекомендации напишет агент</button>
               </div>
             </>
           )}
-          {job.status === "done" && <div>Рекомендации: {job.recommendations}. KPI {job.kpi} ₽</div>}
+        </section>
+      )}
+
+      {data?.canManage && (
+        <div className={styles.setup}>
+          <form className={styles.card} onSubmit={(e) => {
+            e.preventDefault();
+            void api("/api/v1/engineering/skills", { method: "PUT", body: JSON.stringify({ user_id: skillUser, skills: skillSet }) })
+              .then(() => load())
+              .catch((err) => setError(fail(err)));
+          }}>
+            <h3>Навыки</h3>
+            <p className={styles.hint}>Инженер берёт из пула только работу, на которую у него есть навык.</p>
+            <label className={styles.field}>
+              <span>Сотрудник</span>
+              <select value={skillUser} onChange={(e) => setSkillUser(e.target.value)} required>
+                <option value="">Выберите</option>
+                {board.users.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+              </select>
+            </label>
+            <div className={styles.checks}>
+              {KINDS.map(([id, label]) => (
+                <label className={styles.check} key={id}>
+                  <input type="checkbox" checked={skillSet.includes(id)} onChange={(e) => setSkillSet((current) => e.target.checked ? [...current, id] : current.filter((item) => item !== id))} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <div className={styles.actions}>
+              <button className="btn" type="submit">Сохранить навыки</button>
+            </div>
+          </form>
+
+          <form className={styles.card} onSubmit={(e) => void addChecklist(e).catch((err) => setError(fail(err)))}>
+            <h3>Чек-листы</h3>
+            <p className={styles.hint}>Список привяжется к выбранному виду работ и сам встанет в новую задачу.</p>
+            <label className={styles.field}>
+              <span>Название</span>
+              <input value={listTitle} onChange={(e) => setListTitle(e.target.value)} required />
+            </label>
+            <label className={styles.field}>
+              <span>Пункты, каждый с новой строки</span>
+              <textarea value={listItems} onChange={(e) => setListItems(e.target.value)} />
+            </label>
+            <div className={styles.actions}>
+              <button className="btn" type="submit">Сохранить чек-лист</button>
+            </div>
+            {data.checklists.length > 0 && (
+              <ul className={styles.list}>
+                {data.checklists.map((item) => (
+                  <li key={item.id}><b>{item.title}</b> <small>{KINDS.find(([id]) => id === item.kind)?.[1] || item.kind} · {item.items.length} п.</small></li>
+                ))}
+              </ul>
+            )}
+          </form>
         </div>
       )}
-      {data && data.jobs.some((item) => item.status === "pool") && (
-        <ul>
-          {data.jobs.filter((item) => item.status === "pool").map((item) => (
-            <li key={item.id}>{item.title || item.kindLabel} · {item.kindLabel} <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${item.id}/take`).catch((err) => setError(String(err.message || err)))}>Взять</button></li>
-          ))}
-        </ul>
-      )}
-      {data?.canManage && (
-        <form onSubmit={(e) => {
-          e.preventDefault();
-          void api("/api/v1/engineering/skills", { method: "PUT", body: JSON.stringify({ user_id: skillUser, skills: skillSet }) })
-            .then(() => load())
-            .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-        }}>
-          <strong>Навыки инженеров</strong>
-          <div>
-            <select value={skillUser} onChange={(e) => setSkillUser(e.target.value)} required>
-              <option value="">Сотрудник</option>
-              {board.users.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-            </select>
-            {KINDS.map(([id, label]) => (
-              <label key={id}>
-                <input type="checkbox" checked={skillSet.includes(id)} onChange={(e) => setSkillSet((current) => e.target.checked ? [...current, id] : current.filter((item) => item !== id))} /> {label}
-              </label>
-            ))}
-            <button className="btn" type="submit">Сохранить навыки</button>
-          </div>
-        </form>
-      )}
-      {data?.canManage && (
-        <form onSubmit={(e) => void addChecklist(e).catch((err) => setError(String(err.message || err)))}>
-          <strong>Конструктор чек-листов</strong>
-          <div className="small">Привязка к виду работ и галочке «клиент в офисе». Новый чек-лист встаёт в задачу сам.</div>
-          <input value={listTitle} onChange={(e) => setListTitle(e.target.value)} placeholder="Название" required />
-          <textarea value={listItems} onChange={(e) => setListItems(e.target.value)} rows={3} placeholder="Пункт на каждой строке" />
-          <button className="btn" type="submit">Сохранить чек-лист</button>
-          <ul>{data.checklists.map((item) => <li key={item.id}>{item.title} · {item.kind} · {item.items.length} п.</li>)}</ul>
-        </form>
-      )}
+
       {prompt && (
-        <div role="dialog" aria-modal="true" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "grid", placeItems: "center", zIndex: 40 }}>
-          <div style={{ background: "var(--panel, #161616)", padding: 16, borderRadius: 12, maxWidth: 420 }}>
-            <strong>{prompt.title || prompt.kindLabel}</strong>
+        <div className={styles.dialog} role="dialog" aria-modal="true">
+          <article>
+            <h3>{prompt.title || prompt.kindLabel}</h3>
             <p>Прошло 4 часа. Вернуть задачу в работу?</p>
-            <p className="small">{prompt.waitingComment}</p>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${prompt.id}/resume`, { yes: true }).then(() => setPrompt(null))}>Да</button>
-              <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${prompt.id}/resume`, { yes: false }).then(() => setPrompt(null))}>Нет</button>
+            {prompt.waitingComment && <p className={styles.hint}>{prompt.waitingComment}</p>}
+            <div className={styles.actions}>
+              <button className="btn btn-primary" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${prompt.id}/resume`, { yes: true }).then(() => setPrompt(null))}>Да, в работу</button>
+              <button className="btn" type="button" onClick={() => void run(`/api/v1/engineering/jobs/${prompt.id}/resume`, { yes: false }).then(() => setPrompt(null))}>Нет, ещё ждём</button>
             </div>
-          </div>
+          </article>
         </div>
       )}
     </section>
