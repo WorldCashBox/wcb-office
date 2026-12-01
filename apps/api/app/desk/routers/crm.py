@@ -448,12 +448,18 @@ async def snapshot(
         for m in conv.messages or []:
             if not isinstance(m, Message):
                 continue
+            meta = m.meta if isinstance(m.meta, dict) else {}
+            files = [row for row in meta.get("files") or [] if isinstance(row, dict) and row.get("url")]
             conv_msgs.append(
                 {
                     "id": m.id,
                     "from": ROLE_TO_CRM.get(m.role.value if hasattr(m.role, "value") else str(m.role), "system"),
                     "text": m.content or "",
                     "ts": _ms(m.created_at),
+                    "files": [
+                        {"kind": str(row.get("kind") or ""), "mime": str(row.get("mime") or ""), "url": str(row.get("url") or "")}
+                        for row in files[:6]
+                    ],
                 }
             )
         target_id = ""
@@ -465,10 +471,22 @@ async def snapshot(
             target_id = conv.id
         if target_id:
             doc = out[target_id]
-            have = {item.get("id") for item in doc.get("messages") or [] if isinstance(item, dict)}
+            have = {item.get("id"): item for item in doc.get("messages") or [] if isinstance(item, dict)}
             for item in conv_msgs:
-                if item["id"] not in have:
+                old = have.get(item["id"])
+                if old is None:
                     doc.setdefault("messages", []).append(item)
+                    continue
+                if item.get("files") and not old.get("files"):
+                    old["files"] = item["files"]
+                if item.get("from"):
+                    old["from"] = item["from"]
+                if item.get("text") and str(old.get("text") or "").startswith("Вложение:"):
+                    old["text"] = item["text"]
+            doc["messages"] = sorted(
+                [row for row in doc.get("messages") or [] if isinstance(row, dict)],
+                key=lambda row: row.get("ts") or 0,
+            )
             if str(conv.external_thread_id or "").startswith("bb:"):
                 doc["handle"] = conv.external_thread_id
                 doc["conversationId"] = conv.id

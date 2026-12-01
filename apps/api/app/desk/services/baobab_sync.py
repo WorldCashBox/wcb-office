@@ -6,11 +6,12 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 from sqlalchemy import select
 from sqlalchemy.orm.attributes import flag_modified
 
-from app.desk.models import Channel, ChannelKind, Conversation, CrmRecord, Organization
+from app.desk.models import Channel, ChannelKind, Conversation, CrmRecord, Message, MessageRole, Organization
 from app.desk.services import baobab
 from app.desk.services.agent_runtime import ingest_user_message
 
@@ -35,15 +36,44 @@ def _parse_dt(value: Any) -> datetime | None:
     return dt
 
 
-def _message_text(item: dict[str, Any]) -> str:
+def _files(item: dict[str, Any], base_url: str) -> list[dict[str, str]]:
+    raw = item.get("attachments") if isinstance(item.get("attachments"), list) else []
+    root = base_url[:-3] if base_url.endswith("/v1") else base_url
+    host = urlparse(base_url).hostname or "baobab.worldcashbox.ru"
+    allowed = {host, "baobab.worldcashbox.ru"}
+    out: list[dict[str, str]] = []
+    for row in raw:
+        if not isinstance(row, dict) or len(out) >= 6:
+            continue
+        url = str(row.get("url") or "").strip()
+        if url.startswith("/"):
+            url = root + url
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or not (parsed.hostname in allowed or str(parsed.hostname or "").endswith(".worldcashbox.ru")):
+            continue
+        out.append({
+            "kind": str(row.get("kind") or "")[:32],
+            "mime": str(row.get("mime") or "")[:80],
+            "url": url[:500],
+        })
+    return out
+
+
+def _label(files: list[dict[str, str]]) -> str:
+    kinds = {row.get("kind", "") for row in files}
+    mimes = " ".join(row.get("mime", "") for row in files)
+    if kinds & {"photo", "image"} or mimes.startswith("image/") or "image/" in mimes:
+        return "Фото"
+    if kinds & {"voice", "audio"} or "audio/" in mimes:
+        return "Голосовое"
+    return "Файл" if files else ""
+
+
+def _message_text(item: dict[str, Any], files: list[dict[str, str]]) -> str:
     text = str(item.get("text") or "").strip()
     if text:
         return text
-    attachments = item.get("attachments") if isinstance(item.get("attachments"), list) else []
-    kinds = [str(a.get("kind") or "файл") for a in attachments if isinstance(a, dict)]
-    if kinds:
-        return "Вложение: " + ", ".join(kinds)
-    return ""
+    return _label(files)
 
 
 async def _seen(db, org_id: str, message_id: str) -> bool:
@@ -57,6 +87,26 @@ async def _seen(db, org_id: str, message_id: str) -> bool:
         )
     ).first()
     return row is not None
+
+
+async def _fill_files(db, conversation_id: str, message_id: str, files: list[dict[str, str]]) -> None:
+    if not files:
+        return
+    rows = (await db.execute(select(Message).where(Message.conversation_id == conversation_id))).scalars().all()
+    for row in rows:
+        meta = row.meta if isinstance(row.meta, dict) else {}
+        if str(meta.get("baobabMessageId") or "") != message_id:
+            continue
+        if meta.get("files"):
+            return
+        updated = dict(meta)
+        updated["files"] = files
+        row.meta = updated
+        flag_modified(row, "meta")
+        if str(row.content or "").startswith("Вложение:"):
+            row.content = _label(files)
+        await db.commit()
+        return
 
 
 async def _mark(db, org_id: str, message_id: str, chat_id: str) -> None:
@@ -123,14 +173,17 @@ async def upsert_channels(db, org: Organization, remote: list[dict[str, Any]]) -
 async def import_new_messages(db, org: Organization, url: str, key: str, channels: dict[str, Channel]) -> int:
     settings = dict(org.settings or {})
     stored = dict(settings.get("baobab") or {})
-    cursor = _parse_dt(stored.get("cursor")) or (datetime.now(timezone.utc) - timedelta(hours=24))
+    now = datetime.now(timezone.utc)
+    cursor = _parse_dt(stored.get("cursor")) or (now - timedelta(hours=24))
+    backfill = not stored.get("mediaAt")
+    floor = now - timedelta(days=7) if backfill else cursor
     chats = await baobab.list_chats(url, key)
     dialogs = []
     for chat in chats:
         if chat.get("kind") != "dialog":
             continue
         seen_at = _parse_dt(chat.get("lastMessageAt"))
-        if seen_at is None or seen_at < cursor:
+        if seen_at is None or seen_at < floor:
             continue
         if str(chat.get("channelId") or "") not in channels:
             continue
@@ -138,7 +191,7 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
     dialogs.sort(key=lambda row: str(row.get("lastMessageAt") or ""))
     imported = 0
     newest = cursor
-    for chat in dialogs[:40]:
+    for chat in dialogs[-40:]:
         chat_id = str(chat.get("id") or "")
         channel = channels.get(str(chat.get("channelId") or ""))
         if not chat_id or channel is None:
@@ -150,16 +203,18 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
             continue
         fresh = []
         for item in messages:
-            if item.get("direction") != "in":
+            if item.get("direction") not in ("in", "out"):
                 continue
             created = _parse_dt(item.get("createdAt"))
-            if created is None or created < cursor:
+            if created is None or (not backfill and created < cursor):
                 continue
             fresh.append(item)
-        for item in fresh[-15:]:
+        for item in fresh[-30:]:
             message_id = str(item.get("id") or "")
-            text = _message_text(item)
-            if not message_id or not text or await _seen(db, org.id, message_id):
+            files = _files(item, url)
+            text = _message_text(item, files)
+            created = _parse_dt(item.get("createdAt"))
+            if not message_id or not text:
                 continue
             thread = f"bb:{chat_id}"
             conv = (
@@ -182,22 +237,39 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
                 db.add(conv)
                 await db.commit()
                 await db.refresh(conv)
-            await ingest_user_message(
-                db,
-                conversation=conv,
-                content=text,
-                meta={"baobabMessageId": message_id, "chatId": chat_id},
-                run_agent=True,
-                wait_for_agent=False,
-                deliver_outbound=True,
-            )
+            if await _seen(db, org.id, message_id):
+                await _fill_files(db, conv.id, message_id, files)
+                continue
+            meta = {"baobabMessageId": message_id, "chatId": chat_id, "files": files}
+            if item.get("direction") == "out":
+                db.add(
+                    Message(
+                        org_id=org.id,
+                        conversation_id=conv.id,
+                        role=MessageRole.operator,
+                        content=text,
+                        meta=meta,
+                        created_at=created or datetime.now(timezone.utc),
+                    )
+                )
+                await db.commit()
+            else:
+                await ingest_user_message(
+                    db,
+                    conversation=conv,
+                    content=text,
+                    meta=meta,
+                    run_agent=not backfill,
+                    wait_for_agent=False,
+                    deliver_outbound=not backfill,
+                )
             await _mark(db, org.id, message_id, chat_id)
             await db.commit()
             imported += 1
-            created = _parse_dt(item.get("createdAt"))
             if created and created > newest:
                 newest = created
     stored["cursor"] = newest.isoformat()
+    stored["mediaAt"] = datetime.now(timezone.utc).isoformat()
     settings["baobab"] = {**stored, "url": url}
     if "api_key" not in stored and key:
         # Ключ из окружения не копируем в базу.

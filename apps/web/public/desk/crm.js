@@ -141,6 +141,39 @@ function parseBudget(v){
   return Math.round(n);
 }
 function lastMsg(l){const m=(l.messages||[]).filter(x=>x.from!=='system');return m[m.length-1];}
+function fileKind(f){ const k=String(f&&f.kind||'').toLowerCase(); const mime=String(f&&f.mime||'').toLowerCase(); if(k==='photo'||k==='image'||mime.startsWith('image/')) return 'photo'; if(k==='voice'||k==='audio'||mime.startsWith('audio/')) return 'audio'; return 'file'; }
+function previewText(m){ if(!m) return ''; if(m.kind==='call') return m.summary||'Звонок'; const f=(m.files||[])[0]; if(f){ const kind=fileKind(f); return kind==='photo'?'Фото':kind==='audio'?'Голосовое':'Файл'; } return m.text||''; }
+function mediaSrc(f){ return '/api/v1/desk/channels/baobab/media?u='+encodeURIComponent(f.url||''); }
+function mediaHtml(m){
+  return (m.files||[]).map(f=>{
+    const src=mediaSrc(f);
+    const kind=fileKind(f);
+    if(kind==='photo') return `<button type="button" class="shotbtn" data-photo="${esc(src)}" title="Открыть фото"><img class="shot" src="${src}" alt="Фото"></button>`;
+    if(kind==='audio') return `<audio class="voice" controls preload="none" src="${src}"></audio>`;
+    return `<a class="doc" href="${src}" target="_blank" rel="noopener">Файл</a>`;
+  }).join('');
+}
+function openPhoto(src){
+  const root = crmRoot() || document.body;
+  let box = root.querySelector('#photoView');
+  if(!box){
+    box = document.createElement('div');
+    box.id = 'photoView';
+    box.className = 'photoview';
+    box.innerHTML = '<button type="button" class="photox" aria-label="Закрыть">×</button><img alt="Фото">';
+    root.appendChild(box);
+    box.addEventListener('click', e=>{ if(e.target.closest('img')) return; closePhoto(); });
+  }
+  box.querySelector('img').src = src;
+  box.classList.add('on');
+}
+function closePhoto(){
+  const box = (crmRoot()||document).querySelector('#photoView');
+  if(!box) return;
+  box.classList.remove('on');
+  const img = box.querySelector('img');
+  if(img) img.removeAttribute('src');
+}
 function lastClientTs(l){const m=(l.messages||[]).filter(x=>x.from==='client');return m.length?m[m.length-1].ts:l.createdAt;}
 
 /* ============================ STORAGE ============================ */
@@ -863,7 +896,7 @@ function bindStaticChrome(){
   if(!overlay || !modal) return;
   bindStaticChrome.done=true;
   overlay.addEventListener('click',closeDrawer);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){ if($('#modal').classList.contains('on')) closeModal(); else closeDrawer(); }});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){ const photo=document.getElementById('photoView'); if(photo&&photo.classList.contains('on')){ closePhoto(); return; } if($('#modal').classList.contains('on')) closeModal(); else closeDrawer(); }});
   modal.addEventListener('click',e=>{if(e.target.id==='modal')closeModal();});
   const simLead=$('#simLeadBtn'), simCall=$('#simCallBtn'), ff=$('#ffBtn');
   if(simLead) simLead.onclick=leadModal;
@@ -961,7 +994,9 @@ function msgHtml(l,m){
   if(m.kind==='call') return `<div class="m callm"><b>${m.missed?'Пропущенный звонок':esc(m.summary||'Звонок')}</b>${m.missed?'':`<details><summary>Расшифровка разговора</summary><div style="margin-top:6px;font-size:12.5px">${esc(m.text)}</div></details>`}<div class="meta">${fmtT(m.ts)}</div></div>`;
   const who = m.from==='client'? esc(l.name||'Клиент') : m.from==='ai' ? esc(m.who||'Сотрудник')+(m.src==='rules'?' · правила':m.src==='auto'?' · авто':'') : 'Менеджер';
   const file = m.file ? `<a class="doc" href="#" data-doc="${esc(m.file)}" data-docname="${esc(m.fileName||'document.pdf')}">${esc(m.fileName||'PDF')}</a>` : '';
-  return `<div class="m ${m.from}">${esc(m.text)}${file}<div class="meta">${who} · ${fmtT(m.ts)}</div></div>`;
+  const stub = /^Вложение:/.test(m.text||'') && (m.files||[]).length;
+  const body = stub ? '' : esc(m.text);
+  return `<div class="m ${m.from}">${body}${mediaHtml(m)}${file}<div class="meta">${who} · ${fmtT(m.ts)}</div></div>`;
 }
 async function openDoc(path, name){
   const auth = platformAuth();
@@ -1013,7 +1048,7 @@ function viewInbox(){
   const ls=S.leads.filter(l=>(f==='all'||l.channel===f||(f==='unread'&&l.unread))&&leadPass(l,'i_')).sort((a,b)=>((lastMsg(b)||{}).ts||b.createdAt)-((lastMsg(a)||{}).ts||a.createdAt));
   const btn=(k,n)=>`<button data-if="${k}" class="${f===k?'on':''}">${n}</button>`;
   return `<div class="inbox ${S.inboxId?'has-sel':''}"><div class="ilist"><div style="padding:8px 8px 0">${fbar([['q','q','Поиск по диалогам…'],['s','owner','Все ответственные',ownerOpts()],['s','dir','Все направления',dirOpts()]],'i_')}</div><div class="ifilter">${btn('all','Все')}${btn('unread','Непрочит.')}${btn('max','MAX')}${btn('tg','Telegram')}${btn('wa','WhatsApp')}${btn('site','Сайт')}${btn('call','Звонки')}</div>
-  ${ls.length?ls.map(l=>{const m=lastMsg(l);return `<div class="iitem ${S.inboxId===l.id?'on':''}" data-ii="${l.id}">${chBadge(l.channel)}<div class="b"><div class="t"><span>${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread" style="margin-top:4px"></span>':''}<span class="small muted" style="font-weight:400">${m?fmtD(m.ts):''}</span></div><div class="p">${m?esc(m.kind==='call'?(m.summary||'Звонок'):m.text):''}</div></div></div>`;}).join(''):'<div class="empty small">Диалогов нет</div>'}
+  ${ls.length?ls.map(l=>{const m=lastMsg(l);return `<div class="iitem ${S.inboxId===l.id?'on':''}" data-ii="${l.id}">${chBadge(l.channel)}<div class="b"><div class="t"><span>${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread" style="margin-top:4px"></span>':''}<span class="small muted" style="font-weight:400">${m?fmtD(m.ts):''}</span></div><div class="p">${m?esc(previewText(m)):''}</div></div></div>`;}).join(''):'<div class="empty small">Диалогов нет</div>'}
   </div><div class="ipane" id="ipane">${S.inboxId?'':'<div class="empty">Выберите диалог слева.<br><span class="small">MAX, Telegram, WhatsApp, заявки с сайта и звонки — в одной ленте.</span></div>'}</div></div>`;
 }
 /* ---------- calls ---------- */
@@ -1221,6 +1256,7 @@ function taskModal(id){
 
 /* ============================ GLOBAL EVENTS ============================ */
 document.addEventListener('click',e=>{
+  const shot=e.target.closest&&e.target.closest('[data-photo]'); if(shot){ e.preventDefault(); openPhoto(shot.dataset.photo); return; }
   const df=e.target.closest('[data-df]'); if(df){S.dirFilter=df.dataset.df;render();return;}
   const t=e.target.closest('[data-if]'); if(t){S.inboxFilter=t.dataset.if;render();return;}
   const ii=e.target.closest('[data-ii]'); if(ii){S.inboxId=ii.dataset.ii;const l=S.leads.find(x=>x.id===S.inboxId);if(l&&l.unread){const x=clone(l);x.unread=false;saveLead(x);}else render();return;}
@@ -1999,8 +2035,9 @@ function makePlatformDb(auth, initialLeads, initialSettings){
       for(const [id, d] of Object.entries(incoming)){
         if(pending[id]) continue;
         const prev = leads.get(id);
-        const prevSig = prev && Array.isArray(prev.messages) ? prev.messages.map(m=>m && m.id).join(',') : '';
-        const nextSig = Array.isArray(d.messages) ? d.messages.map(m=>m && m.id).join(',') : '';
+        const sig = list => (list||[]).map(m=>m && (m.id+':'+(m.from||'')+':'+(m.files?m.files.length:0))).join(',');
+        const prevSig = prev && Array.isArray(prev.messages) ? sig(prev.messages) : '';
+        const nextSig = Array.isArray(d.messages) ? sig(d.messages) : '';
         if(!prev || prevSig !== nextSig){ leads.set(id, d); changed = true; }
       }
       if(changed) emitL();

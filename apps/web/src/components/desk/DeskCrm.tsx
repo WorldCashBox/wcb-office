@@ -47,13 +47,13 @@ export function DeskCrm({ view }: { view: string }) {
       link = document.createElement("link");
       link.id = "desk-crm-css";
       link.rel = "stylesheet";
-      link.href = "/desk/crm.css?v=20261127e";
+      link.href = "/desk/crm.css?v=20261201b";
       document.head.appendChild(link);
     }
     let script = document.querySelector("script[data-desk-crm]") as HTMLScriptElement | null;
     if (!script) {
       script = document.createElement("script");
-      script.src = "/desk/crm.js?v=20261130c";
+      script.src = "/desk/crm.js?v=20261201b";
       script.dataset.deskCrm = "1";
       script.onload = start;
       document.body.appendChild(script);
