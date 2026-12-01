@@ -7,9 +7,9 @@
 }
 
 .workspace[data-eng] {
-  flex: 1 1 0;
-  min-height: 0;
-  height: auto;
+  flex: none;
+  min-height: 32rem;
+  height: max(32rem, 60dvh);
 }
 
 .workspace[data-eng] .canvas :global(.tv) {
