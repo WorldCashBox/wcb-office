@@ -9125,12 +9125,12 @@ label.chat-dialog__person {
   display: block;
   width: 100%;
   margin: 0 0 0.4rem;
-  padding: 0.35rem 0.5rem;
+  padding: 0.4rem 0.55rem;
   border: 0;
   border-left: 3px solid color-mix(in srgb, var(--brand-600, #3a7a1f) 70%, var(--border));
   border-radius: 0.4rem;
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-  color: inherit;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
 }
@@ -9141,13 +9141,33 @@ label.chat-dialog__person {
   color: var(--brand-700, var(--ink));
 }
 .chat-msg__quote-text {
-  display: block;
-  margin-top: 0.1rem;
+  display: -webkit-box;
+  margin-top: 0.15rem;
   font-size: 0.8125rem;
-  color: var(--muted);
-  white-space: nowrap;
+  line-height: 1.35;
+  color: var(--ink);
+  opacity: 0.88;
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.chat-msg--mine .chat-msg__quote {
+  background: color-mix(in srgb, #0b1408 16%, transparent);
+  border-left-color: #2f5a1c;
+}
+.chat-msg--mine .chat-msg__quote-author {
+  color: #16350c;
+}
+.chat-msg--mine .chat-msg__quote-text {
+  color: #172218;
+  opacity: 1;
+}
+html[data-theme="dark"] .chat-msg--mine .chat-msg__quote-author {
+  color: #0f2a0a;
+}
+html[data-theme="dark"] .chat-msg--mine .chat-msg__quote-text {
+  color: #121a12;
 }
 .chat-msg__reply-btn {
   position: absolute;
@@ -9287,7 +9307,8 @@ html[data-theme="dark"] .chat-msg--mine:not(.chat-msg--task) .chat-msg__time {
 }
 .chat__reply-draft small {
   display: block;
-  color: var(--muted);
+  color: var(--ink);
+  opacity: 0.85;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
