@@ -108,10 +108,21 @@
   padding: 1.25rem 1.5rem 2rem;
 }
 
-.shell-body:has(#desk-crm-root){
+.shell:has(#desk-crm-root){
   height: 100dvh;
   max-height: 100dvh;
   overflow: hidden;
+}
+
+.shell-body:has(#desk-crm-root){
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell-body:has(#desk-crm-root) > .topbar{
+  flex: 0 0 auto;
 }
 
 .shell-body:has(#desk-crm-root) > .main{
@@ -191,12 +202,38 @@
   overflow: hidden !important;
   grid-template-rows: minmax(0, 1fr) !important;
 }
+#desk-crm-root .drawer{
+  display: flex !important;
+  flex-direction: column !important;
+  height: auto !important;
+  max-height: 100dvh;
+  overflow: hidden !important;
+}
+#desk-crm-root.embed .drawer,
+#desk-crm-root.embed .overlay{
+  top: 3.5rem;
+  bottom: 0;
+  max-height: calc(100dvh - 3.5rem);
+}
+#desk-crm-root .drawer .ws{
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+}
+#desk-crm-root .drawer .chat,
+#desk-crm-root .drawer .side-pane{
+  min-height: 0 !important;
+  max-height: 100%;
+}
 #desk-crm-root .chat{
   min-height: 0 !important;
   overflow: hidden !important;
 }
 #desk-crm-root .composer{
   flex: 0 0 auto !important;
+}
+#desk-crm-root .composer textarea{
+  resize: none !important;
+  max-height: 96px !important;
 }
 
 .desk-app a{

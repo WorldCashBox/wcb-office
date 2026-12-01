@@ -78,6 +78,8 @@ const DEFAULT_SETTINGS = {
   autopilot:true,
   rules:Object.fromEntries(RULES.map(r=>[r.id,true])),
   clockOffset:0,
+  /* Дней на этап: при входе ставится автозадача со сроком. 0 — без автосрока. */
+  stageSla:{new:1,qual:1,solution:2,proposal:3,invoice:2,deploy:7,won:0,ticket:0.5,lost:0},
 };
 
 /* ============================ STATE ============================ */
@@ -565,6 +567,19 @@ async function moveStage(l, to, by, ctx){
   addLog(l, `Стадия: ${STAGE[from].name} → ${STAGE[to].name}`, by||'auto');
   if(!ctx.silent) addMsg(l,'system',`Сделка переведена в «${STAGE[to].name}»${by?' · '+by:''}`);
   await onEnter(l, to, ctx);
+  applyStageSla(l, to);
+}
+function applyStageSla(l, to){
+  const days = Number((S.settings.stageSla||{})[to]);
+  if(!(days>0)){ l.stageDue=null; return; }
+  const dueMin = Math.max(30, Math.round(days*24*60));
+  l.stageDue = now()+dueMin*60000;
+  (l.tasks||[]).forEach(t=>{ if(t.auto && t.stageSla && !t.done) t.done=true; });
+  const who = l.owner || pickMgr(l) || 'Менеджер';
+  addTask(l, `Срок этапа «${STAGE[to].name}»: ${days} дн.`, dueMin, who, true);
+  const t = (l.tasks||[])[(l.tasks||[]).length-1];
+  if(t) t.stageSla = to;
+  addLog(l, `Автосрок этапа: ${days} дн. (до ${fmtT(l.stageDue)})`);
 }
 function clientNotify(l, text){
   if(S.agentsAutoreply && S.settings.autopilot && l.autopilot && l.channel!=='call') addMsg(l,'ai',text,{src:'auto'});
@@ -770,8 +785,27 @@ function render(){
 function fitInbox(){
   const root = crmRoot();
   if(!root) return;
-  const gap = 52;
-  root.querySelectorAll('.ipane .chat').forEach(chat => {
+  const gap = 10;
+  const topbar = document.querySelector('.topbar');
+  const topH = topbar ? Math.max(48, Math.ceil(topbar.getBoundingClientRect().bottom)) : Math.round(3.5*16);
+  const availBottom = window.innerHeight - gap;
+  const drawer = root.querySelector('.drawer.on');
+  if(drawer){
+    drawer.style.setProperty('top', topH+'px', 'important');
+    drawer.style.setProperty('bottom', '0', 'important');
+    drawer.style.setProperty('max-height', Math.max(240, availBottom - topH)+'px', 'important');
+    drawer.style.setProperty('height', Math.max(240, availBottom - topH)+'px', 'important');
+    const ws = drawer.querySelector('.ws');
+    if(ws){
+      const head = drawer.querySelector('.dhead');
+      const headH = head ? Math.ceil(head.getBoundingClientRect().height) : 0;
+      const wh = Math.max(180, Math.floor(availBottom - topH - headH));
+      ws.style.setProperty('height', wh+'px', 'important');
+      ws.style.setProperty('max-height', wh+'px', 'important');
+      ws.style.setProperty('min-height', '0', 'important');
+    }
+  }
+  root.querySelectorAll('.ipane .chat, .drawer.on .chat').forEach(chat => {
     chat.style.setProperty('display', 'flex', 'important');
     chat.style.setProperty('flex-direction', 'column', 'important');
     chat.style.setProperty('min-height', '0', 'important');
@@ -785,18 +819,32 @@ function fitInbox(){
     }
     if(box) box.style.setProperty('flex', '0 0 auto', 'important');
     const top = chat.getBoundingClientRect().top;
-    let h = Math.max(220, Math.floor(window.innerHeight - top - gap));
+    let h = Math.max(180, Math.floor(availBottom - top));
     chat.style.setProperty('height', h + 'px', 'important');
     chat.style.setProperty('max-height', h + 'px', 'important');
     if(box){
-      const over = Math.ceil(box.getBoundingClientRect().bottom - (window.innerHeight - gap));
+      const over = Math.ceil(box.getBoundingClientRect().bottom - availBottom);
       if(over > 0){
-        h = Math.max(220, h - over);
+        h = Math.max(180, h - over);
         chat.style.setProperty('height', h + 'px', 'important');
         chat.style.setProperty('max-height', h + 'px', 'important');
       }
     }
   });
+  root.querySelectorAll('.drawer.on .side-pane').forEach(pane => {
+    const top = pane.getBoundingClientRect().top;
+    const h = Math.max(180, Math.floor(availBottom - top));
+    pane.style.setProperty('max-height', h+'px', 'important');
+    pane.style.setProperty('overflow-y', 'auto', 'important');
+  });
+  const col = root.querySelector('.kanban .col');
+  if(col){
+    const top = col.getBoundingClientRect().top;
+    const h = Math.max(160, Math.floor(availBottom - top));
+    root.querySelectorAll('.kanban .col').forEach(c=>{
+      c.style.setProperty('max-height', h+'px', 'important');
+    });
+  }
   const inbox = root.querySelector('.inbox');
   const chat = root.querySelector('.ipane .chat');
   if(inbox && chat){
@@ -887,7 +935,7 @@ function cardHtml(l){
   return `<div class="card" draggable="true" data-id="${l.id}">
     <div class="r1">${chBadge(l.channel)}<span class="nm">${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread"></span>':''}</div>
     <div class="tx">${esc(l.task||l.aiSummary||(lm&&lm.text)||'')}</div>
-    <div class="r3">${dirTag(l)}${l.takenAt?'<span class="tag ok">в работе</span>':''}${dealIdle(l)?'<span class="tag hand">без действий 30 мин</span>':''}${l.clientIdx>=0?'<span class="tag ok">клиент Saby</span>':''}${S.busy[l.id]?'<span class="tag busy">пишет…</span>':''}${l.handoff?'<span class="tag hand">ждёт руководителя</span>':''}${l.budget?`<span class="tag">${money(l.budget)}</span>`:''}${l.flags&&l.flags.notTarget?'<span class="tag">нецелевой</span>':''}${openT?`<span class="tag" title="${esc(openT.title)}">${fmtD(openT.due)}</span>`:''}</div>
+    <div class="r3">${dirTag(l)}${l.takenAt?'<span class="tag ok">в работе</span>':''}${dealIdle(l)?'<span class="tag hand">без действий 30 мин</span>':''}${l.clientIdx>=0?'<span class="tag ok">клиент Saby</span>':''}${S.busy[l.id]?'<span class="tag busy">пишет…</span>':''}${l.handoff?'<span class="tag hand">ждёт руководителя</span>':''}${l.budget?`<span class="tag">${money(l.budget)}</span>`:''}${l.flags&&l.flags.notTarget?'<span class="tag">нецелевой</span>':''}${l.stageDue?`<span class="tag ${l.stageDue<now()?'hand':''}" title="Срок этапа">${fmtD(l.stageDue)}</span>`:''}${openT?`<span class="tag" title="${esc(openT.title)}">${fmtD(openT.due)}</span>`:''}</div>
     ${l.stage==='new' && !l.takenAt ? `<button class="btn sm" data-take="${l.id}" type="button" style="margin-top:6px">Взять в работу</button>` : ''}
     <div class="score" title="Скоринг ${l.score||0}/100"><i style="width:${l.score||0}%"></i></div>
   </div>`;
@@ -1002,7 +1050,7 @@ function mountWorkspace(id, container){
   const side = `<div class="side-pane">
     <div class="box"><h3>Разбор <span class="act"><button class="btn sm" id="reAnalyze" ${busy?'disabled':''}>Обновить</button></span></h3>
       <div style="display:flex;gap:14px;align-items:center"><div><div class="big-score">${l.score||0}</div><div class="small muted">скоринг</div></div>
-      <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}</div></div></div>
+      <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}${l.stageDue?` · срок этапа: ${fmtT(l.stageDue)}`:''}</div></div></div>
       <div class="ai-sum" style="margin-top:8px">${esc(l.aiSummary||'Разбора ещё нет.')}</div>
       ${l.nextAction?`<div class="small" style="margin-top:6px"><b>Следующий шаг:</b> ${esc(l.nextAction)}</div>`:''}
       ${l.handoff?`<div class="small" style="margin-top:6px;color:var(--bad)"><b>Передан руководителю.</b> <button class="btn sm" id="takeBack">Вернуть ИИ</button></div>`:''}
@@ -1032,10 +1080,8 @@ function mountWorkspace(id, container){
   const t2=host.querySelector('#cmpText'); if(draftsTyped[id]) t2.value=draftsTyped[id];
   if(focused){ const fe=host.querySelector('#'+focused); if(fe) fe.focus(); }
   bindWorkspace(host, id);
-  if(container){
-    fitInbox();
-    requestAnimationFrame(() => { fitInbox(); pinMsgs(); });
-  } else pinMsgs();
+  fitInbox();
+  requestAnimationFrame(() => { fitInbox(); pinMsgs(); });
 }
 function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
@@ -1151,14 +1197,20 @@ function viewTeam(){
   return `<div class="banner info">Состав взят из Saby (СБИС) WorldCashbox → «Сотрудники» 19.11.2026: Центральный офис и Филиал г. Владивосток с техотделом. Заблокированные и сотрудники сторонних организаций не перенесены. Колонка «Распределение» определяет, кому CRM отдаёт сделки и задачи. Неактивные сотрудники (отпуск, увольнение) ничего не получают.</div>
   <div class="kpis">${counts}</div>
   <div class="panel"><h2>Эскалации</h2><div class="grid2"><div class="fld"><label>Кому уходят эскалации ИИ (запрос человека, госзакупки, крупный бюджет, конфликт)</label><select id="escSel">${t.filter(m=>m.active!==false).map(m=>`<option ${m.name===rop()?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div><div class="small muted" style="align-self:end">По умолчанию — генеральный директор: в Saby не нашлось отдельного руководителя отдела продаж. Если сделки ведёт старший менеджер, выберите его.</div></div></div>
-  ${groups.map(g=>`<div class="panel"><h2>${esc(g)}</h2><table><tr><th>Сотрудник</th><th>Должность</th><th>Вн. номер</th><th>Распределение</th><th class="num">В работе</th><th>Активен</th></tr>
-  ${t.map((m,i)=>m.group!==g?'':`<tr style="${m.active===false?'opacity:.55':''}"><td><b>${esc(m.name)}</b></td><td class="small">${esc(m.role)}</td><td>${esc(m.ext||'—')}</td><td><select class="btn sm" data-tm="${i}" data-k="routing">${opts(m.routing)}</select></td><td class="num">${openLoad(m.name)}</td><td><label class="sw"><input type="checkbox" data-tm="${i}" data-k="active" ${m.active!==false?'checked':''}><span></span></label></td></tr>`).join('')}
+  ${groups.map(g=>`<div class="panel"><h2>${esc(g)}</h2><table><tr><th>Сотрудник</th><th>Должность</th><th>Вн. номер</th><th>Распределение</th><th class="num">В работе</th><th>Активен</th><th></th></tr>
+  ${t.map((m,i)=>m.group!==g?'':`<tr style="${m.active===false?'opacity:.55':''}"><td><b>${esc(m.name)}</b></td><td class="small">${esc(m.role)}</td><td>${esc(m.ext||'—')}</td><td><select class="btn sm" data-tm="${i}" data-k="routing">${opts(m.routing)}</select></td><td class="num">${openLoad(m.name)}</td><td><label class="sw"><input type="checkbox" data-tm="${i}" data-k="active" ${m.active!==false?'checked':''}><span></span></label></td><td><button class="btn sm ghost" type="button" data-tm-del="${i}" style="color:var(--bad)">Удалить</button></td></tr>`).join('')}
   </table></div>`).join('')}
   <div class="panel"><h2>Добавить сотрудника</h2><div class="grid2"><div class="fld"><label>ФИО</label><input id="tmName"></div><div class="fld"><label>Должность</label><input id="tmRole"></div><div class="fld"><label>Внутренний номер</label><input id="tmExt"></div><div class="fld"><label>Распределение</label><select id="tmRouting">${opts('sales')}</select></div></div><div class="mrow"><button class="btn pri" id="tmAdd">Добавить</button></div></div>`;
 }
 /* ---------- automation ---------- */
 function viewAutomation(){
+  const sla=S.settings.stageSla||{};
+  const slaRows=STAGES.filter(s=>!['won','lost'].includes(s.id)).map(s=>`<tr><td>${esc(s.name)}</td><td class="num"><input type="number" min="0" step="0.5" data-stage-sla="${s.id}" value="${sla[s.id]!=null?sla[s.id]:0}" style="width:80px;text-align:right"></td></tr>`).join('');
   return `<div class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h2 style="margin:0">Автоответ</h2><div class="small muted">Когда выключен, готовится черновик, а отправляет менеджер.</div></div><label class="sw"><input type="checkbox" id="gAuto" ${S.settings.autopilot?'checked':''}><span></span></label><button class="btn" id="runTimersBtn">Проверить таймеры</button></div></div>
+  <div class="panel"><h2>Срок этапа (авто)</h2>
+  <div class="small muted" style="margin-bottom:10px">При переходе на этап CRM сама ставит задачу ответственному со сроком. Менеджерам не нужно указывать время вручную. <b>0</b> — без автосрока. Можно дробные дни (например 0.5 = 12 часов).</div>
+  <table><tr><th>Этап</th><th class="num">Дней</th></tr>${slaRows}</table>
+  </div>
   <div class="panel"><h2>Сценарии автоматизации</h2>
   ${RULES.map(r=>`<div class="rule"><div><div class="ti">${esc(r.t)}</div><div class="de">${esc(r.d)}</div><div class="flow">${esc(r.f)}</div></div><label class="sw"><input type="checkbox" data-rule="${r.id}" ${rule(r.id)?'checked':''}><span></span></label></div>`).join('')}
   </div>
@@ -1313,6 +1365,19 @@ document.addEventListener('click',e=>{
   const sim=e.target.closest('[data-sim]'); if(sim){simCall(sim.dataset.sim);return;}
   if(e.target.id==='runTimersBtn'){runTimers(true);return;}
   if(e.target.id==='tmAdd'){const n=$('#tmName').value.trim(); if(!n) return; S.settings.team=[...team(),{name:n,role:$('#tmRole').value.trim()||'—',group:'Филиал г. Владивосток',ext:$('#tmExt').value.trim(),routing:$('#tmRouting').value,active:true}]; saveSettings(); toast('Сотрудник добавлен'); return;}
+  const tmDel=e.target.closest&&e.target.closest('[data-tm-del]');
+  if(tmDel){
+    const i=+tmDel.dataset.tmDel; const m=team()[i]; if(!m) return;
+    confirmModal('Удалить «'+m.name+'» из команды? Из списков ответственных имя пропадёт.', ()=>{
+      const name=m.name;
+      S.settings.team=team().filter((_,j)=>j!==i);
+      if(S.settings.escalation===name) S.settings.escalation=(S.settings.team.find(x=>x.active!==false&&x.routing==='head')||S.settings.team.find(x=>x.active!==false)||{}).name||'';
+      saveSettings();
+      S.leads.filter(l=>l.owner===name).forEach(l=>{ const x=clone(l); x.owner=''; addLog(x,'Ответственный удалён из команды: '+name,'Менеджер'); saveLead(x); });
+      toast('Сотрудник удалён');
+    });
+    return;
+  }
   if(e.target.id==='resetClock'){S.settings.clockOffset=0;saveSettings();toast('Часы сброшены');return;}
   if(e.target.id==='resetSettings'){S.settings={...clone(DEFAULT_SETTINGS),clockOffset:S.settings.clockOffset||0};saveSettings();toast('Настройки WorldCashbox восстановлены');return;}
 });
@@ -1320,6 +1385,7 @@ document.addEventListener('change',e=>{
   const el=e.target;
   if(el.dataset.rule){S.settings.rules={...S.settings.rules,[el.dataset.rule]:el.checked};saveSettings();toast((el.checked?'Включено: ':'Выключено: ')+RULES.find(r=>r.id===el.dataset.rule).t);}
   if(el.dataset.tm!==undefined){const t=clone(team()); const m=t[+el.dataset.tm]; if(el.dataset.k==='active') m.active=el.checked; else m.routing=el.value; S.settings.team=t; saveSettings(); toast(m.name+': '+(el.dataset.k==='active'?(m.active?'активен':'не получает сделки'):ROUTING[m.routing]));}
+  if(el.dataset.stageSla){const days=Math.max(0, parseFloat(el.value)||0); S.settings.stageSla={...(S.settings.stageSla||{}), [el.dataset.stageSla]:days}; saveSettings(); toast('Срок этапа сохранён');}
   if(el.id==='escSel'){S.settings.escalation=el.value; saveSettings(); toast('Эскалации: '+el.value);}
   if(el.id==='gAuto'){S.settings.autopilot=el.checked;saveSettings();}
   if(el.dataset.s){S.settings[el.dataset.s]=el.dataset.s==='handoffBudget'?(parseBudget(el.value)||0):el.value;saveSettings();toast('Настройки агента сохранены');}
@@ -1963,7 +2029,7 @@ function setF(k,v){ if(v===''||v==null) delete F[k]; else F[k]=v; try{ localStor
 const fnorm = s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
 const PERIODS=[['','За всё время'],['today','Сегодня'],['7','7 дней'],['30','30 дней'],['90','90 дней'],['365','Год']];
 function inPeriod(ts,p){ if(!p) return true; const t=now(); if(p==='today'){ const d=new Date(t); d.setHours(0,0,0,0); return (ts||0)>=d.getTime(); } return (ts||0)>=t-(+p)*DAY; }
-function ownerOpts(){ const names=[...new Set([...team().filter(m=>m.active!==false&&m.routing!=='none').map(m=>m.name), ...S.leads.map(l=>l.owner).filter(Boolean)])].sort(); return [['none','— Не назначен —'],...names.map(n=>[n,n])]; }
+function ownerOpts(){ const names=team().filter(m=>m.active!==false&&m.routing!=='none').map(m=>m.name).sort((a,b)=>a.localeCompare(b,'ru')); return [['none','— Не назначен —'],...names.map(n=>[n,n])]; }
 function dirOpts(){ return [...DIRS.map(d=>[d,d]),['none','— Без направления —']]; }
 function chOpts(){ return Object.entries(CH).map(([k,v])=>[k,v.n]); }
 function stageOpts(){ return STAGES.map(s=>[s.id,s.name]); }
@@ -2262,7 +2328,7 @@ async function init(){
     if(!init._timersRun && !snap.metadata.fromCache){ init._timersRun=true; setTimeout(()=>runTimers(false),500); }
   }, err=>{ clearTimeout(S.loadTimer); toast('Хранилище недоступно: '+(err&&err.code||'')); });
   db.doc('settings/main').onSnapshot(snap=>{
-    if(snap.exists){ const d=snap.data()||{}; S.settings={...clone(DEFAULT_SETTINGS), ...clone(d), rules:{...DEFAULT_SETTINGS.rules, ...(d.rules||{})}}; }
+    if(snap.exists){ const d=snap.data()||{}; S.settings={...clone(DEFAULT_SETTINGS), ...clone(d), rules:{...DEFAULT_SETTINGS.rules, ...(d.rules||{})}, stageSla:{...DEFAULT_SETTINGS.stageSla, ...(d.stageSla||{})}}; }
     render();
   }, ()=>{});
 }
