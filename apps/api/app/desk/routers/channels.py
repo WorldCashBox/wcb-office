@@ -1,5 +1,3 @@
-from urllib.parse import urlparse
-
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
@@ -74,23 +72,14 @@ async def save_baobab(
 
 @router.get("/baobab/media")
 async def baobab_media(u: str, auth: AuthContext = Depends(get_current_auth)) -> Response:
-    parsed = urlparse(u)
     url, key = baobab.credentials(auth.org)
-    host = urlparse(url).hostname
-    host_ok = parsed.hostname in {host, "baobab.worldcashbox.ru"} or str(parsed.hostname or "").endswith(".worldcashbox.ru")
-    if parsed.scheme != "https" or not host_ok or not key:
+    if not key:
         raise HTTPException(404, "Файл не найден")
-    import httpx
-
     try:
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
-            resp = await client.get(u, headers=baobab._headers(key))
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, "Файл не открылся") from exc
-    if resp.status_code >= 400 or len(resp.content) > 20_000_000:
-        raise HTTPException(404, "Файл не найден")
-    media = resp.headers.get("content-type", "application/octet-stream").split(";")[0]
-    return Response(content=resp.content, media_type=media)
+        body, media = await baobab.fetch_media(u, key, url)
+    except BaobabError as exc:
+        raise HTTPException(404, "Файл не найден") from exc
+    return Response(content=body, media_type=media, headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.post("/baobab/sync")

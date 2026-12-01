@@ -143,7 +143,7 @@ function parseBudget(v){
 function lastMsg(l){const m=(l.messages||[]).filter(x=>x.from!=='system');return m[m.length-1];}
 function fileKind(f){ const k=String(f&&f.kind||'').toLowerCase(); const mime=String(f&&f.mime||'').toLowerCase(); if(k==='photo'||k==='image'||mime.startsWith('image/')) return 'photo'; if(k==='voice'||k==='audio'||mime.startsWith('audio/')) return 'audio'; return 'file'; }
 function previewText(m){ if(!m) return ''; if(m.kind==='call') return m.summary||'Звонок'; const f=(m.files||[])[0]; if(f){ const kind=fileKind(f); return kind==='photo'?'Фото':kind==='audio'?'Голосовое':'Файл'; } return m.text||''; }
-function mediaSrc(f){ return '/api/v1/desk/channels/baobab/media?u='+encodeURIComponent(f.url||''); }
+function mediaSrc(f){ return '/api/v1/desk/channels/baobab/media?v=2&u='+encodeURIComponent(f.url||''); }
 function mediaHtml(m){
   return (m.files||[]).map(f=>{
     const src=mediaSrc(f);
@@ -994,7 +994,7 @@ function msgHtml(l,m){
   if(m.kind==='call') return `<div class="m callm"><b>${m.missed?'Пропущенный звонок':esc(m.summary||'Звонок')}</b>${m.missed?'':`<details><summary>Расшифровка разговора</summary><div style="margin-top:6px;font-size:12.5px">${esc(m.text)}</div></details>`}<div class="meta">${fmtT(m.ts)}</div></div>`;
   const who = m.from==='client'? esc(l.name||'Клиент') : m.from==='ai' ? esc(m.who||'Сотрудник')+(m.src==='rules'?' · правила':m.src==='auto'?' · авто':'') : 'Менеджер';
   const file = m.file ? `<a class="doc" href="#" data-doc="${esc(m.file)}" data-docname="${esc(m.fileName||'document.pdf')}">${esc(m.fileName||'PDF')}</a>` : '';
-  const stub = /^Вложение:/.test(m.text||'') && (m.files||[]).length;
+  const stub = (m.files||[]).length && (/^Вложение:/.test(m.text||'') || m.text==='Фото' || m.text==='Файл' || m.text==='Голосовое');
   const body = stub ? '' : esc(m.text);
   return `<div class="m ${m.from}">${body}${mediaHtml(m)}${file}<div class="meta">${who} · ${fmtT(m.ts)}</div></div>`;
 }
