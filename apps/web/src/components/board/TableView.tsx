@@ -134,7 +134,7 @@ export function TableView({ colFilters, setColFilters }: {
 
   return (
     <div className="tv">
-      <DataTable label="Задачи" footer={!rows.length ? (
+      <DataTable className="tv-card" label="Задачи" footer={!rows.length ? (
           <div className="tv-empty">
             <p className="tv-empty__title">{boardEmpty ? "Задач пока нет" : "По этим условиям задач нет"}</p>
             {filters.search.trim() ? (
