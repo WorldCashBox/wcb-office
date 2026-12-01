@@ -143,7 +143,7 @@ function parseBudget(v){
 function lastMsg(l){const m=(l.messages||[]).filter(x=>x.from!=='system');return m[m.length-1];}
 function fileKind(f){ const k=String(f&&f.kind||'').toLowerCase(); const mime=String(f&&f.mime||'').toLowerCase(); if(k==='photo'||k==='image'||mime.startsWith('image/')) return 'photo'; if(k==='voice'||k==='audio'||mime.startsWith('audio/')) return 'audio'; return 'file'; }
 function previewText(m){ if(!m) return ''; if(m.kind==='call') return m.summary||'Звонок'; const f=(m.files||[])[0]; if(f){ const kind=fileKind(f); return kind==='photo'?'Фото':kind==='audio'?'Голосовое':'Файл'; } return m.text||''; }
-function mediaSrc(f){ return '/api/v1/desk/channels/baobab/media?v=2&u='+encodeURIComponent(f.url||''); }
+function mediaSrc(f){ return '/api/v1/desk/channels/baobab/media?v=3&u='+encodeURIComponent(f.url||''); }
 function mediaHtml(m){
   return (m.files||[]).map(f=>{
     const src=mediaSrc(f);

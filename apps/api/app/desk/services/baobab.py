@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 from typing import Any
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
 
@@ -98,16 +98,71 @@ def _same_service(hostname: str | None, baobab_host: str) -> bool:
     return host == baobab_host or host == "baobab.worldcashbox.ru" or host.endswith(".worldcashbox.ru")
 
 
+def _normalize(url: str) -> str:
+    parsed = urlparse(url)
+    path = "/" + "/".join(part for part in parsed.path.split("/") if part)
+    return urlunparse(parsed._replace(path=path or "/"))
+
+
+def _sniff(body: bytes, ctype: str) -> str:
+    if body.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if body.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if body.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if body.startswith(b"RIFF") and body[8:12] == b"WEBP":
+        return "image/webp"
+    if body.startswith(b"OggS"):
+        return "audio/ogg"
+    if body.startswith(b"ID3") or body[:2] == b"\xff\xfb":
+        return "audio/mpeg"
+    if body.startswith(b"%PDF"):
+        return "application/pdf"
+    if ctype.startswith(("image/", "audio/", "video/")) or ctype == "application/pdf":
+        return ctype
+    return ""
+
+
+def _json_link(data: Any, depth: int = 0) -> str:
+    if depth > 3 or not isinstance(data, dict):
+        return ""
+    for key in ("url", "downloadUrl", "download_url", "href", "fileUrl", "contentUrl", "src"):
+        value = data.get(key)
+        if isinstance(value, str) and (value.startswith("https://") or value.startswith("/")):
+            return value.strip()
+    for value in data.values():
+        if isinstance(value, dict):
+            found = _json_link(value, depth + 1)
+            if found:
+                return found
+    return ""
+
+
 async def fetch_media(start: str, key: str, base_url: str) -> tuple[bytes, str]:
     """Скачать вложение. Ключ уходит только на Baobab, редирект на хранилище — без ключа."""
     baobab_host = urlparse(base_url).hostname or "baobab.worldcashbox.ru"
-    current = start
+    first = _normalize(start)
+    queue = [first]
+    for suffix in ("/content", "/file", "/download"):
+        if not first.rstrip("/").endswith(suffix):
+            queue.append(first.rstrip("/") + suffix)
+    seen: set[str] = set()
     async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
-        for hop in range(4):
+        hops = 0
+        while queue and hops < 8:
+            current = queue.pop(0)
+            if current.startswith("/"):
+                current = urljoin(first, current)
+            current = _normalize(current)
+            if current in seen:
+                continue
+            seen.add(current)
+            hops += 1
             parsed = urlparse(current)
             if parsed.scheme != "https" or not _public_host(parsed.hostname):
-                raise BaobabError(404, "media")
-            if hop == 0 and not _same_service(parsed.hostname, baobab_host):
+                continue
+            if current == first and not _same_service(parsed.hostname, baobab_host):
                 raise BaobabError(404, "media")
             headers = {"Accept": "*/*"}
             if _same_service(parsed.hostname, baobab_host):
@@ -116,26 +171,23 @@ async def fetch_media(start: str, key: str, base_url: str) -> tuple[bytes, str]:
             resp = await client.get(current, headers=headers)
             if resp.status_code in {301, 302, 303, 307, 308}:
                 loc = resp.headers.get("location") or ""
-                if not loc:
-                    raise BaobabError(404, "media")
-                current = urljoin(current, loc)
+                if loc:
+                    queue.insert(0, urljoin(current, loc))
                 continue
             if resp.status_code >= 400 or len(resp.content) > 20_000_000:
-                raise BaobabError(resp.status_code or 404, "media")
-            ctype = (resp.headers.get("content-type") or "application/octet-stream").split(";")[0].strip().lower()
-            if ctype in {"application/json", "text/json"} and hop < 3:
-                nested = ""
+                continue
+            ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+            sniffed = _sniff(resp.content, ctype)
+            if sniffed and not ctype.endswith("json"):
+                return resp.content, sniffed
+            if "json" in ctype or resp.content[:1] in {b"{", b"["}:
                 try:
                     data = resp.json()
                 except ValueError:
                     data = None
-                if isinstance(data, dict):
-                    nested = str(data.get("url") or data.get("downloadUrl") or data.get("href") or "").strip()
-                if nested:
-                    current = urljoin(current, nested)
-                    continue
-                raise BaobabError(404, "media")
-            return resp.content, ctype or "application/octet-stream"
+                link = _json_link(data)
+                if link:
+                    queue.insert(0, urljoin(current, link))
     raise BaobabError(404, "media")
 
 

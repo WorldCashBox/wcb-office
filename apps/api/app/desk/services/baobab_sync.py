@@ -6,7 +6,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from sqlalchemy import select
 from sqlalchemy.orm.attributes import flag_modified
@@ -38,7 +38,6 @@ def _parse_dt(value: Any) -> datetime | None:
 
 def _files(item: dict[str, Any], base_url: str) -> list[dict[str, str]]:
     raw = item.get("attachments") if isinstance(item.get("attachments"), list) else []
-    root = base_url[:-3] if base_url.endswith("/v1") else base_url
     host = urlparse(base_url).hostname or "baobab.worldcashbox.ru"
     allowed = {host, "baobab.worldcashbox.ru"}
     out: list[dict[str, str]] = []
@@ -47,7 +46,7 @@ def _files(item: dict[str, Any], base_url: str) -> list[dict[str, str]]:
             continue
         url = str(row.get("url") or "").strip()
         if url.startswith("/"):
-            url = root + url
+            url = urljoin(base_url, url)
         parsed = urlparse(url)
         if parsed.scheme != "https" or not (parsed.hostname in allowed or str(parsed.hostname or "").endswith(".worldcashbox.ru")):
             continue
