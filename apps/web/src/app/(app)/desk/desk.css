@@ -176,13 +176,27 @@
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
-  padding-bottom: 0 !important;
+  padding: 8px 12px 8px !important;
 }
 #desk-crm-root.embed .inbox{
-  flex: 1 1 auto !important;
+  flex: 1 1 0% !important;
   min-height: 0 !important;
+  max-height: 100% !important;
   overflow: hidden !important;
   grid-template-rows: minmax(0, 1fr) !important;
+}
+#desk-crm-root.embed .ipane .ws{
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+#desk-crm-root.embed .ipane .chat{
+  min-height: 0 !important;
+  max-height: 100% !important;
+}
+#desk-crm-root.embed .composer .row{
+  flex-wrap: nowrap !important;
 }
 #desk-crm-root .msgs{
   flex: 1 1 0% !important;

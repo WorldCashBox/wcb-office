@@ -754,15 +754,59 @@ function render(){
   if(v==='inbox' && S.inboxId) mountWorkspace(S.inboxId, $('#ipane'));
   if(S.openId) mountWorkspace(S.openId, null);
   fitInbox();
-  requestAnimationFrame(fitInbox);
+  requestAnimationFrame(()=>{ fitInbox(); requestAnimationFrame(fitInbox); });
+}
+function fitAvailBottom(root){
+  const pad = 12;
+  const viewH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+  let bottom = Math.floor(viewH - pad);
+  const content = root.querySelector('#content') || root.querySelector('.content');
+  if(content){
+    const cs = window.getComputedStyle(content);
+    const padB = parseFloat(cs.paddingBottom) || 0;
+    bottom = Math.min(bottom, Math.floor(content.getBoundingClientRect().bottom - padB - 2));
+  }
+  return bottom;
+}
+function fitChatBox(chat, availBottom){
+  chat.style.setProperty('display', 'flex', 'important');
+  chat.style.setProperty('flex-direction', 'column', 'important');
+  chat.style.setProperty('min-height', '0', 'important');
+  chat.style.setProperty('overflow', 'hidden', 'important');
+  const msgs = chat.querySelector('.msgs');
+  const box = chat.querySelector('.composer');
+  if(msgs){
+    msgs.style.setProperty('flex', '1 1 0%', 'important');
+    msgs.style.setProperty('min-height', '0', 'important');
+    msgs.style.setProperty('overflow-y', 'auto', 'important');
+  }
+  if(box){
+    box.style.setProperty('flex', '0 0 auto', 'important');
+    box.style.setProperty('position', 'relative', 'important');
+    box.style.setProperty('z-index', '2', 'important');
+  }
+  const host = chat.closest('.ws') || chat.parentElement;
+  const hostLimit = host ? Math.floor(host.getBoundingClientRect().bottom) : availBottom;
+  const limit = Math.min(availBottom, hostLimit);
+  const top = chat.getBoundingClientRect().top;
+  let h = Math.max(160, Math.floor(limit - top));
+  chat.style.setProperty('height', h + 'px', 'important');
+  chat.style.setProperty('max-height', h + 'px', 'important');
+  if(box){
+    const over = Math.ceil(box.getBoundingClientRect().bottom - availBottom);
+    if(over > 0){
+      h = Math.max(160, h - over - 6);
+      chat.style.setProperty('height', h + 'px', 'important');
+      chat.style.setProperty('max-height', h + 'px', 'important');
+    }
+  }
 }
 function fitInbox(){
   const root = crmRoot();
   if(!root) return;
-  const gap = 10;
   const topbar = document.querySelector('.topbar');
   const topH = topbar ? Math.max(48, Math.ceil(topbar.getBoundingClientRect().bottom)) : Math.round(3.5*16);
-  const availBottom = window.innerHeight - gap;
+  const availBottom = fitAvailBottom(root);
   const drawer = root.querySelector('.drawer.on');
   if(drawer){
     drawer.style.setProperty('top', topH+'px', 'important');
@@ -779,36 +823,37 @@ function fitInbox(){
       ws.style.setProperty('min-height', '0', 'important');
     }
   }
-  root.querySelectorAll('.ipane .chat, .drawer.on .chat').forEach(chat => {
-    chat.style.setProperty('display', 'flex', 'important');
-    chat.style.setProperty('flex-direction', 'column', 'important');
-    chat.style.setProperty('min-height', '0', 'important');
-    chat.style.setProperty('overflow', 'hidden', 'important');
-    const msgs = chat.querySelector('.msgs');
-    const box = chat.querySelector('.composer');
-    if(msgs){
-      msgs.style.setProperty('flex', '1 1 0%', 'important');
-      msgs.style.setProperty('min-height', '0', 'important');
-      msgs.style.setProperty('overflow-y', 'auto', 'important');
+  const inbox = root.querySelector('.inbox');
+  if(inbox){
+    const top = Math.ceil(inbox.getBoundingClientRect().top);
+    const h = Math.max(260, Math.floor(availBottom - top));
+    inbox.style.setProperty('height', h + 'px', 'important');
+    inbox.style.setProperty('max-height', h + 'px', 'important');
+    inbox.style.setProperty('overflow', 'hidden', 'important');
+    const ipane = inbox.querySelector('.ipane');
+    if(ipane){
+      ipane.style.setProperty('height', '100%', 'important');
+      ipane.style.setProperty('min-height', '0', 'important');
+      ipane.style.setProperty('overflow', 'hidden', 'important');
     }
-    if(box) box.style.setProperty('flex', '0 0 auto', 'important');
-    const top = chat.getBoundingClientRect().top;
-    let h = Math.max(180, Math.floor(availBottom - top));
-    chat.style.setProperty('height', h + 'px', 'important');
-    chat.style.setProperty('max-height', h + 'px', 'important');
-    if(box){
-      const over = Math.ceil(box.getBoundingClientRect().bottom - availBottom);
-      if(over > 0){
-        h = Math.max(180, h - over);
-        chat.style.setProperty('height', h + 'px', 'important');
-        chat.style.setProperty('max-height', h + 'px', 'important');
-      }
+    const ws = inbox.querySelector('.ipane .ws');
+    if(ws){
+      const head = inbox.querySelector('.ipane .dhead');
+      const headH = head ? Math.ceil(head.getBoundingClientRect().height) : 0;
+      const paneTop = Math.ceil(ws.getBoundingClientRect().top);
+      const wh = Math.max(180, Math.floor(availBottom - Math.max(paneTop, top + headH)));
+      ws.style.setProperty('height', wh + 'px', 'important');
+      ws.style.setProperty('max-height', wh + 'px', 'important');
+      ws.style.setProperty('min-height', '0', 'important');
+      ws.style.setProperty('overflow', 'hidden', 'important');
     }
-  });
-  root.querySelectorAll('.drawer.on .side-pane').forEach(pane => {
+  }
+  root.querySelectorAll('.ipane .chat, .drawer.on .chat').forEach(chat => fitChatBox(chat, availBottom));
+  root.querySelectorAll('.ipane .side-pane, .drawer.on .side-pane').forEach(pane => {
     const top = pane.getBoundingClientRect().top;
-    const h = Math.max(180, Math.floor(availBottom - top));
+    const h = Math.max(160, Math.floor(availBottom - top));
     pane.style.setProperty('max-height', h+'px', 'important');
+    pane.style.setProperty('height', h+'px', 'important');
     pane.style.setProperty('overflow-y', 'auto', 'important');
   });
   const col = root.querySelector('.kanban .col');
@@ -819,18 +864,13 @@ function fitInbox(){
       c.style.setProperty('max-height', h+'px', 'important');
     });
   }
-  const inbox = root.querySelector('.inbox');
-  const chat = root.querySelector('.ipane .chat');
-  if(inbox && chat){
-    const h = Math.max(240, Math.ceil(chat.getBoundingClientRect().bottom - inbox.getBoundingClientRect().top));
-    inbox.style.setProperty('height', h + 'px', 'important');
-    inbox.style.setProperty('max-height', h + 'px', 'important');
-    inbox.style.setProperty('overflow', 'hidden', 'important');
-  }
 }
 if(!window.__deskFitInbox){
   window.__deskFitInbox = true;
   window.addEventListener('resize', function(){ if(window.__deskCrmMount) fitInbox(); });
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', function(){ if(window.__deskCrmMount) fitInbox(); });
+  }
 }
 function renderTop(){
   $('#title').textContent = (navItems().find(n=>n.id===S.view)||{}).n||'';
@@ -1055,7 +1095,7 @@ function mountWorkspace(id, container){
   if(focused){ const fe=host.querySelector('#'+focused); if(fe) fe.focus(); }
   bindWorkspace(host, id);
   fitInbox();
-  requestAnimationFrame(() => { fitInbox(); pinMsgs(); });
+  requestAnimationFrame(() => { fitInbox(); pinMsgs(); requestAnimationFrame(() => { fitInbox(); pinMsgs(); }); });
 }
 function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
