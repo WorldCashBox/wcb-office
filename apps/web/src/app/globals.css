@@ -5411,15 +5411,21 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board:has([data-engineering]) {
+  overflow: hidden;
+}
+
+.board:has([data-engineering]) [data-engineering] {
+  flex: 0 1 auto;
+  max-height: min(40vh, 20rem);
   overflow-x: hidden;
   overflow-y: auto;
-  padding-bottom: 1.5rem;
+  overscroll-behavior: contain;
 }
 
 .board:has([data-engineering]) .board-canvas {
-  flex: none;
-  height: max(28rem, 55dvh);
-  min-height: 28rem;
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
   overflow: auto;
 }
 
