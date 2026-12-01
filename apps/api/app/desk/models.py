@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     String,
     Text,
@@ -405,6 +406,36 @@ class CrmRecord(Base):
     key: Mapped[str] = mapped_column(String(64))
     payload: Mapped[Any] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class CrmClient(Base):
+    """Stable Desk CRM client identity; imported source fields live in JSON."""
+
+    __tablename__ = "desk_crm_clients"
+    __table_args__ = (UniqueConstraint("org_id", "id", name="uq_crm_clients_org_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("desk_organizations.id"), index=True)
+    fields: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class CrmClientSource(Base):
+    """Stable source identity plus the last accepted Saby version."""
+
+    __tablename__ = "desk_crm_client_sources"
+    __table_args__ = (
+        UniqueConstraint("org_id", "source", "source_id", name="uq_crm_client_source"),
+        ForeignKeyConstraint(["org_id", "client_id"], ["desk_crm_clients.org_id", "desk_crm_clients.id"]),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("desk_organizations.id"), index=True)
+    client_id: Mapped[str] = mapped_column(String(36), index=True)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    accepted_fields: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
 
 
 class DeskThread(Base):

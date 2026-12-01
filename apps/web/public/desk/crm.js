@@ -1631,6 +1631,49 @@ function rowsToObjects(rows, det, map){
 
 /* ---- import modal ---- */
 let IMPORT_STATE=null; let IMPORT_SKIP_ARCHIVE=true;
+function sabySyncModal(){
+  if(!LOCAL || !ownBase()){ toast('Синхронизация Saby доступна только в CRM WorldCashBox'); return; }
+  openModal(`<h2>Синхронизация клиентов из Saby</h2>
+    <div class="banner info" style="margin-bottom:10px">Файл сначала проверяется. Существующие карточки не удаляются, сделки не меняются. Строки без однозначного ИНН/КПП или внешнего ID будут пропущены.</div>
+    <input type="file" id="syncFile" accept=".xlsx,.xlsm" class="btn" style="width:100%">
+    <div id="syncBody" class="small" style="margin-top:10px"></div>
+    <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="syncGo" disabled>Применить безопасные строки</button></div>`);
+  $('#mNo').onclick=closeModal;
+  let selected=null, preview=null;
+  const auth=platformAuth();
+  const call=async(path, apply)=>{
+    if(!selected) return null;
+    const form=new FormData(); form.append('file',selected,selected.name);
+    if(apply) path += '?allow_partial=true';
+    const response=await deskFetch(path,{method:'POST',body:form});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok){ const detail=data.detail; throw new Error(typeof detail==='string'?detail:(detail&&detail.message)||('Ошибка '+response.status)); }
+    return data;
+  };
+  $('#syncFile').onchange=async e=>{
+    selected=e.target.files[0]||null; preview=null; $('#syncGo').disabled=true;
+    if(!selected) return;
+    $('#syncBody').innerHTML='<span class="busy">Проверяю выгрузку и сопоставляю клиентов…</span>';
+    try{
+      preview=await call('/api/v1/desk/crm/sync/preview-file',false);
+      const p=preview||{};
+      $('#syncBody').innerHTML=`Файл: <b>${esc(selected.name)}</b><br>Строк: <b>${p.incoming||0}</b> · совпадут: <b>${p.matched||0}</b> · добавятся: <b>${p.new||0}</b> · неоднозначные: <b>${p.ambiguous||0}</b> · без идентификатора: <b>${p.unidentified||0}</b><br><span class="muted">Неоднозначные и строки без идентификатора останутся без изменений.</span>`;
+      $('#syncGo').disabled=!(p.matched||p.new);
+    }catch(err){ $('#syncBody').innerHTML=`<span style="color:var(--bad)">${esc(err.message||err)}</span>`; }
+  };
+  $('#syncGo').onclick=async()=>{
+    if(!preview||!selected) return;
+    $('#syncGo').disabled=true; $('#syncBody').innerHTML+='<br><span class="busy">Сохраняю синхронизацию…</span>';
+    try{
+      const result=await call('/api/v1/desk/crm/sync/apply-file',true);
+      closeModal();
+      await hydrateBulk(auth);
+      render();
+      const s=result.summary||{};
+      toast(`Синхронизация завершена: совпало ${s.matched||0}, добавлено ${s.new||0}, пропущено ${(s.ambiguous||0)+(s.unidentified||0)}`);
+    }catch(err){ $('#syncGo').disabled=false; $('#syncBody').innerHTML=`<span style="color:var(--bad)">${esc(err.message||err)}</span>`; }
+  };
+}
 function importModal(kind){
   if(!LOCAL){ toast('Импорт доступен только в локальной версии CRM'); return; }
   const map = kind==='clients'?MAP_CLIENTS:MAP_CATALOG;
@@ -1882,7 +1925,7 @@ function viewClients(){
   const kassaOpts=freq(all.map(c=>c.kassa)).slice(0,60).map(([v,n])=>[v,v+' ('+n+')']);
   const regions=freq(all.map(c=>String(c.address||'').split(',')[0].trim())).slice(0,80).map(([v,n])=>[v,v+' ('+n+')']);
   const stPh=all.filter(c=>c.phone).length, stEm=all.filter(c=>c.email).length, stEdo=all.filter(c=>c.edoOp).length, stDir=all.filter(c=>c.director).length;
-  return `${syncBanner()}<div class="kpis"><div class="kpi"><div class="l">С телефоном</div><div class="v">${stPh.toLocaleString('ru-RU')}</div><div class="s">из ${all.length.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С email</div><div class="v">${stEm.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С руководителем</div><div class="v">${stDir.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">Известен оператор ЭДО</div><div class="v">${stEdo.toLocaleString('ru-RU')}</div></div></div><div class="banner info">${all.length.toLocaleString('ru-RU')} клиентов из Saby${meta?` (файл «${esc(meta.file)}», загружен ${fmtT(meta.at)})`:''}. <a href="#" data-imp-open="clients">Обновить из нового файла</a></div>
+  return `${syncBanner()}<div class="kpis"><div class="kpi"><div class="l">С телефоном</div><div class="v">${stPh.toLocaleString('ru-RU')}</div><div class="s">из ${all.length.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С email</div><div class="v">${stEm.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">С руководителем</div><div class="v">${stDir.toLocaleString('ru-RU')}</div></div><div class="kpi"><div class="l">Известен оператор ЭДО</div><div class="v">${stEdo.toLocaleString('ru-RU')}</div></div></div><div class="banner info">${all.length.toLocaleString('ru-RU')} клиентов из Saby${meta?` (файл «${esc(meta.file)}», загружен ${fmtT(meta.at)})`:''}. <button class="btn sm" id="sabySync">Синхронизировать из Saby</button> <a href="#" data-imp-open="clients">Импортировать как новый список</a></div>
   ${fbar([['q','q','Название, ИНН, телефон, город, тег, комментарий…'],['s','resp','Все ответственные',[['none','— Без ответственного —'],...resp.map(r=>[r,r])]],['s','region','Все города / регионы',regions],['s','folder','Все папки / типы',folders],['s','tag','Все теги',tags],['s','deal','Сделки: все',[['yes','Есть сделка в CRM'],['no','Нет сделки']]],['s','contact','Контакты: любые',[['phone','Есть телефон'],['nophone','Нет телефона'],['email','Есть email'],['director','Есть руководитель'],['inn','Есть ИНН'],['none','Нет телефона и email']]],['s','edo','ЭДО: любой',[...edoOpts,['none','Нет данных об ЭДО']]],['s','kassa','Касса: любая',kassaOpts]],'cl_')}
   ${partyHtml}
   ${meta&&meta.stats?`<details class="panel" style="padding:10px 14px"><summary class="small" style="cursor:pointer"><b>Сведения об импорте</b>: файл «${esc(meta.file)}»${meta.fileDate?' от '+fmtT(meta.fileDate):''} — колонки и заполненность (без данных)</summary><div style="margin-top:8px;max-height:300px;overflow:auto">${statsTable(meta.stats,meta.total)}</div></details>`:''}
@@ -2053,6 +2096,7 @@ document.addEventListener('click',e=>{
   const pick=e.target.closest('[data-cat-pick]'); if(pick){ catalogPickModal(pick.dataset.catPick); return; }
   if(e.target.id==='bkExport'){ backupExport(); return; }
   if(e.target.id==='innExport'){ exportInnList(); return; }
+  if(e.target.id==='sabySync'){ sabySyncModal(); return; }
   if(e.target.id==='enrichImp'){ enrichModal(); return; }
   if(e.target.id==='ctImp'){ contactsModal(); return; }
   if(e.target.id==='bkImport'){ backupImport(); return; }

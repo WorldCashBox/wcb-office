@@ -6,9 +6,10 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
+from io import BytesIO
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import or_, select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,8 +18,20 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.desk.db import get_db
 from app.desk.deps import AuthContext, get_current_auth
-from app.desk.models import Agent, Conversation, CrmRecord, Lead, Message, Organization, Pipeline, Stage
+from app.desk.models import (
+    Agent,
+    Conversation,
+    CrmClient,
+    CrmClientSource,
+    CrmRecord,
+    Lead,
+    Message,
+    Organization,
+    Pipeline,
+    Stage,
+)
 from app.desk.services.llm import LLMProvider
+from app.desk.services.saby_clients import apply_sync, build_sync_plan, parse_saby_xlsx
 
 router = APIRouter(prefix="/desk/crm", tags=["crm"])
 log = logging.getLogger(__name__)
@@ -857,6 +870,176 @@ async def replace_all(
         await _put_record(db, auth.org.id, "settings", "main", body.settings)
     await db.commit()
     return {"ok": True}
+
+
+class SabySyncIn(BaseModel):
+    clients: list[dict[str, Any]]
+    # A partial import skips rows with no stable identity and duplicate matches.
+    allow_partial: bool = False
+
+
+async def _saby_source_snapshots(db: AsyncSession, org_id: str) -> dict[str, dict[str, Any]]:
+    rows = (
+        await db.execute(select(CrmClientSource).where(CrmClientSource.org_id == org_id))
+    ).scalars().all()
+    return {
+        str(row.source_id): dict(row.accepted_fields or {})
+        for row in rows
+        if row.source == "saby" and isinstance(row.accepted_fields, dict)
+    }
+
+
+async def _saby_preview(db: AsyncSession, org_id: str, clients: list[dict[str, Any]]) -> dict[str, Any]:
+    if len(clients) > 30_000:
+        raise HTTPException(413, "В одной синхронизации не может быть больше 30 000 клиентов")
+    existing = await load_bulk_list(db, org_id, "clients")
+    return build_sync_plan(existing, clients)
+
+
+async def _saby_apply(db: AsyncSession, auth: AuthContext, body: SabySyncIn) -> dict[str, Any]:
+    if not _wcb_base(auth):
+        raise HTTPException(404, "Синхронизация Saby доступна только для кабинета WorldCashBox")
+    if len(body.clients) > 30_000:
+        raise HTTPException(413, "В одной синхронизации не может быть больше 30 000 клиентов")
+    existing = await load_bulk_list(db, auth.org.id, "clients")
+    plan = build_sync_plan(existing, body.clients)
+    if not plan["safeToApply"] and not body.allow_partial:
+        raise HTTPException(
+            409,
+            detail={
+                "message": "Выгрузка содержит строки без однозначного идентификатора",
+                "plan": plan,
+                "hint": "Повторите запрос с allow_partial=true после проверки списка",
+            },
+        )
+    snapshots = await _saby_source_snapshots(db, auth.org.id)
+    merged, summary, source_updates = apply_sync(
+        existing, body.clients, snapshots, allow_partial=body.allow_partial
+    )
+
+    chunk_size = 200
+    parts = max(1, (len(merged) + chunk_size - 1) // chunk_size)
+    for index in range(parts):
+        await _put_record(
+            db,
+            auth.org.id,
+            "bulk",
+            f"clients-{index}",
+            merged[index * chunk_size : (index + 1) * chunk_size],
+        )
+    await _put_record(db, auth.org.id, "bulk", "clients", {"chunked": True, "parts": parts, "count": len(merged)})
+    await _drop_extra_chunks(db, auth.org.id, "clients", parts)
+
+    meta_row = await _record(db, auth.org.id, "bulk", "meta")
+    meta = dict(meta_row.payload) if meta_row and isinstance(meta_row.payload, dict) else {}
+    meta["sabySync"] = {
+        "at": int(datetime.now(timezone.utc).timestamp() * 1000),
+        "incoming": len(body.clients),
+        "matched": summary["matched"],
+        "new": summary["new"],
+        "ambiguous": plan["ambiguous"],
+        "unidentified": plan["unidentified"],
+        "total": len(merged),
+    }
+    await _put_record(db, auth.org.id, "bulk", "meta", meta)
+
+    for client_id, source_id, fields in source_updates:
+        client = await db.get(CrmClient, client_id)
+        if client is None:
+            db.add(CrmClient(id=client_id, org_id=auth.org.id, fields=fields))
+        elif client.org_id != auth.org.id:
+            raise HTTPException(409, "Источник Saby уже связан с другой организацией")
+        else:
+            client.fields = fields
+        source = (
+            await db.execute(
+                select(CrmClientSource).where(
+                    CrmClientSource.org_id == auth.org.id,
+                    CrmClientSource.source == "saby",
+                    CrmClientSource.source_id == source_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if source:
+            source.client_id = client_id
+            source.accepted_fields = fields
+        else:
+            db.add(
+                CrmClientSource(
+                    org_id=auth.org.id,
+                    client_id=client_id,
+                    source="saby",
+                    source_id=source_id,
+                    accepted_fields=fields,
+                )
+            )
+    await db.commit()
+    return {
+        "ok": True,
+        "summary": {**summary, "ambiguous": plan["ambiguous"], "unidentified": plan["unidentified"]},
+        "plan": plan,
+    }
+
+
+@router.post("/sync/preview")
+async def saby_sync_preview(
+    body: SabySyncIn,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not _wcb_base(auth):
+        raise HTTPException(404, "Синхронизация Saby доступна только для кабинета WorldCashBox")
+    return await _saby_preview(db, auth.org.id, body.clients)
+
+
+@router.post("/sync/apply")
+async def saby_sync_apply(
+    body: SabySyncIn,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await _saby_apply(db, auth, body)
+
+
+@router.post("/sync/preview-file")
+async def saby_sync_preview_file(
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not _wcb_base(auth):
+        raise HTTPException(404, "Синхронизация Saby доступна только для кабинета WorldCashBox")
+    if file.filename and not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(400, "Нужна выгрузка Saby в XLSX")
+    payload = await file.read()
+    if len(payload) > 50 * 1024 * 1024:
+        raise HTTPException(413, "Файл выгрузки слишком большой")
+    try:
+        clients = parse_saby_xlsx(BytesIO(payload))
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return await _saby_preview(db, auth.org.id, clients)
+
+
+@router.post("/sync/apply-file")
+async def saby_sync_apply_file(
+    file: UploadFile = File(...),
+    allow_partial: bool = False,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not _wcb_base(auth):
+        raise HTTPException(404, "Синхронизация Saby доступна только для кабинета WorldCashBox")
+    if file.filename and not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(400, "Нужна выгрузка Saby в XLSX")
+    payload = await file.read()
+    if len(payload) > 50 * 1024 * 1024:
+        raise HTTPException(413, "Файл выгрузки слишком большой")
+    try:
+        clients = parse_saby_xlsx(BytesIO(payload))
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return await _saby_apply(db, auth, SabySyncIn(clients=clients, allow_partial=allow_partial))
 
 
 class AiIn(BaseModel):
