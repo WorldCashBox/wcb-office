@@ -5447,23 +5447,33 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board:has([data-engineering]) .board-canvas {
-  flex: none;
-  height: auto;
-  min-height: 28rem;
-  overflow: visible;
+  flex: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
 }
 
 .board:has([data-engineering]) .board-scroll {
-  height: auto;
-  min-height: 24rem;
-  overflow-x: auto;
-  overflow-y: visible;
+  height: auto !important;
+  min-height: 16rem;
+  max-height: none !important;
+  overflow: auto !important;
 }
 
 .board:has([data-engineering]) .board-plan {
-  height: auto;
-  min-height: 24rem;
-  overflow: visible;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+.board:has([data-engineering]) .tv,
+.board:has([data-engineering]) .tv-card {
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
 }
 
 .board-toolbar {

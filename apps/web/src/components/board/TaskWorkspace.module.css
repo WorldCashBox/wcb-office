@@ -6,19 +6,6 @@
   min-width: 0;
 }
 
-.workspace[data-eng] {
-  flex: none;
-  height: auto;
-  min-height: 28rem;
-}
-
-.workspace[data-eng] .canvas :global(.tv) {
-  height: auto;
-  max-height: none;
-  min-height: 0;
-  overflow: visible;
-}
-
 .engTasksTitle {
   margin: 0.25rem 0 0;
   font-size: 1rem;
@@ -38,6 +25,32 @@
 
 .canvas :global(.tv) {
   max-height: 100%;
+}
+
+.workspace[data-eng] {
+  display: block;
+  flex: none;
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: visible;
+}
+
+.workspace[data-eng] .canvas {
+  display: block;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+.workspace[data-eng] .canvas :global(.tv),
+.workspace[data-eng] .canvas :global(.tv-card) {
+  display: block;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
 }
 
 .canvas :global(.tv-table) {
