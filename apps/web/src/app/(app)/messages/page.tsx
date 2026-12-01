@@ -3,6 +3,7 @@
 import { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Shell, MESSAGES_CHANGED_EVENT } from "@/components/Shell";
 import { ChatMembersDialog, CreateGroupDialog } from "@/components/ChatRoomDialogs";
 import { IconBoard, IconPeople } from "@/components/NavIcons";
@@ -12,6 +13,7 @@ import {
   chatTimestamp,
   ChatContact,
   ChatMessage,
+  ChatReply,
   ChatRoom,
   ChatRoomKind,
   ChatThread,
@@ -25,6 +27,8 @@ import {
   roomsPath,
   threadPath,
 } from "@/lib/messages";
+
+const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
 const CONTACTS_POLL_MS = 5_000;
 const THREAD_POLL_MS = 3_000;
@@ -44,25 +48,75 @@ function notifyChanged() {
   window.dispatchEvent(new Event(MESSAGES_CHANGED_EVENT));
 }
 
-function filePayload(file: File, kind: "file" | "voice" | "screenshot", body = "") {
+function filePayload(file: File, kind: "file" | "voice" | "screenshot", body = "", replyToId?: string | null) {
   const form = new FormData();
   form.append("file", file);
   form.append("kind", kind);
   if (body) form.append("body", body);
+  if (replyToId) form.append("reply_to_id", replyToId);
   return form;
 }
 
-function MessageBubble({ m, showAuthor, peerReadAt }: {
-  m: ChatMessage; showAuthor: boolean; peerReadAt: number;
+function replyPreview(reply: ChatReply | null | undefined): string {
+  if (!reply) return "";
+  const text = (reply.body || "").trim();
+  if (text) return text;
+  if (reply.kind === "voice") return "Голосовое";
+  if (reply.kind === "file") return "Файл";
+  if (reply.kind === "task_event") return "Задача";
+  return "Сообщение";
+}
+
+function toReplyDraft(m: ChatMessage): ChatReply {
+  return {
+    id: m.id,
+    author_name: m.author_name,
+    body: replyPreview({
+      id: m.id,
+      author_name: m.author_name,
+      body: m.body,
+      kind: m.kind,
+    }),
+    kind: m.kind,
+  };
+}
+
+function MessageBubble({ m, showAuthor, peerReadAt, selected, onReply, onSelect }: {
+  m: ChatMessage;
+  showAuthor: boolean;
+  peerReadAt: number;
+  selected: boolean;
+  onReply: (m: ChatMessage) => void;
+  onSelect: (m: ChatMessage) => void;
 }) {
   const showReceipt = !showAuthor && m.mine && m.kind !== "task_event";
   const read = showReceipt && chatTimestamp(m.created_at) <= peerReadAt;
   const status = read ? "Прочитано" : "Отправлено";
-  const cls = `chat-msg${m.mine ? " chat-msg--mine" : ""}${m.kind === "task_event" ? " chat-msg--task" : ""}`;
+  const canReply = m.kind !== "task_event";
+  const cls = `chat-msg${m.mine ? " chat-msg--mine" : ""}${m.kind === "task_event" ? " chat-msg--task" : ""}${selected ? " is-selected" : ""}`;
   return (
-    <div className={cls} data-incoming-id={m.mine ? undefined : m.id} data-incoming-at={m.mine ? undefined : m.created_at}>
+    <div
+      className={cls}
+      data-incoming-id={m.mine ? undefined : m.id}
+      data-incoming-at={m.mine ? undefined : m.created_at}
+      onClick={() => canReply && onSelect(m)}
+    >
       <div className="chat-msg__bubble">
         {showAuthor && !m.mine && m.author_name && <div className="chat-msg__author">{m.author_name}</div>}
+        {m.reply_to ? (
+          <button
+            type="button"
+            className="chat-msg__quote"
+            onClick={(e) => {
+              e.stopPropagation();
+              const el = document.getElementById(`msg-${m.reply_to!.id}`);
+              el?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }}
+          >
+            <span className="chat-msg__quote-author">{m.reply_to.author_name || "Сообщение"}</span>
+            <span className="chat-msg__quote-text">{replyPreview(m.reply_to)}</span>
+          </button>
+        ) : null}
         {m.kind === "task_event" ? <div className="chat-msg__label">Задача</div> : null}
         {m.kind === "voice" && m.file ? (
           // eslint-disable-next-line jsx-a11y/media-has-caption
@@ -70,12 +124,12 @@ function MessageBubble({ m, showAuthor, peerReadAt }: {
         ) : null}
         {m.kind === "file" && m.file ? (
           m.file.mime_type.startsWith("image/") ? (
-            <a href={fileUrl(m.file.id)} target="_blank" rel="noreferrer">
+            <a href={fileUrl(m.file.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="chat-msg__image" src={fileUrl(m.file.id)} alt={m.file.name} />
             </a>
           ) : (
-            <a className="chat-msg__file" href={fileUrl(m.file.id)} download={m.file.name}>
+            <a className="chat-msg__file" href={fileUrl(m.file.id)} download={m.file.name} onClick={(e) => e.stopPropagation()}>
               <span className="chat-msg__file-name">{m.file.name}</span>
               <span className="chat-msg__file-size">{formatSize(m.file.size)}</span>
             </a>
@@ -83,7 +137,7 @@ function MessageBubble({ m, showAuthor, peerReadAt }: {
         ) : null}
         {m.body ? <div className="chat-msg__text">{m.body}</div> : null}
         {m.kind === "task_event" && m.entity_url ? (
-          <Link className="btn btn-ghost chat-msg__go" href={m.entity_url}>
+          <Link className="btn btn-ghost chat-msg__go" href={m.entity_url} onClick={(e) => e.stopPropagation()}>
             Перейти к задаче
           </Link>
         ) : null}
@@ -96,6 +150,18 @@ function MessageBubble({ m, showAuthor, peerReadAt }: {
           )}
         </div>
       </div>
+      {canReply ? (
+        <button
+          type="button"
+          className="chat-msg__reply-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            onReply(m);
+          }}
+        >
+          Ответить
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -131,6 +197,11 @@ function MessagesInbox() {
   const [error, setError] = useState("");
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
+  const [replyTo, setReplyTo] = useState<ChatReply | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiTheme, setEmojiTheme] = useState<"light" | "dark">("light");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const activeRef = useRef<string | null>(initialTarget);
   const threadVersion = useRef(0);
@@ -159,12 +230,31 @@ function MessagesInbox() {
     setMessages([]);
     setText("");
     setScreenshot(null);
+    setReplyTo(null);
+    setSelectedId(null);
+    setEmojiOpen(false);
     setHasOlder(false);
     setOlderLoading(false);
     setMembersOpen(false);
     setError("");
     setActiveId(target);
   }, []);
+
+  useEffect(() => {
+    const theme = document.documentElement.getAttribute("data-theme");
+    setEmojiTheme(theme === "dark" ? "dark" : "light");
+  }, []);
+
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const onDoc = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest(".chat__emoji-pop") || target?.closest("[data-emoji-toggle]")) return;
+      setEmojiOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [emojiOpen]);
 
   useEffect(() => {
     if (requestedRoom) {
@@ -461,14 +551,27 @@ function MessagesInbox() {
     }
   }
 
+  function startReply(m: ChatMessage) {
+    setReplyTo(toReplyDraft(m));
+    setSelectedId(m.id);
+    setEmojiOpen(false);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   function sendDraft(e?: FormEvent) {
     e?.preventDefault();
     const body = text.trim();
     if (!body && !screenshot) return;
-    const payload = screenshot ? filePayload(screenshot, "screenshot", body) : JSON.stringify({ body });
+    const replyId = replyTo?.id || null;
+    const payload = screenshot
+      ? filePayload(screenshot, "screenshot", body, replyId)
+      : JSON.stringify({ body, reply_to_id: replyId });
     void postMessage(activeId, payload, () => {
       setText((value) => value.trim() === body ? "" : value);
       if (screenshot) setScreenshot(null);
+      setReplyTo(null);
+      setSelectedId(null);
+      setEmojiOpen(false);
     });
   }
 
@@ -498,7 +601,13 @@ function MessagesInbox() {
   function onPickFile(e: ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (f) void postMessage(activeId, filePayload(f, "file"));
+    if (f) {
+      const replyId = replyTo?.id || null;
+      void postMessage(activeId, filePayload(f, "file", "", replyId), () => {
+        setReplyTo(null);
+        setSelectedId(null);
+      });
+    }
   }
 
   function stopTimer() {
@@ -523,6 +632,7 @@ function MessagesInbox() {
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunks.push(ev.data);
       };
+      const replyId = replyTo?.id || null;
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
         if (streamRef.current === stream) streamRef.current = null;
@@ -530,7 +640,10 @@ function MessagesInbox() {
         const blob = new Blob(chunks, { type });
         if (!cancelRecRef.current && threadVersion.current === version && blob.size > 0) {
           const file = new File([blob], type.includes("mp4") ? "voice.m4a" : "voice.webm", { type });
-          void postMessage(target, filePayload(file, "voice"));
+          void postMessage(target, filePayload(file, "voice", "", replyId), () => {
+            setReplyTo(null);
+            setSelectedId(null);
+          });
         }
       };
       recorder.start();
@@ -666,7 +779,16 @@ function MessagesInbox() {
                 <p className="empty-hint">Сообщений пока нет. Напишите первым.</p>
               ) : null}
               {messages.map((m) => (
-                <MessageBubble key={m.id} m={m} showAuthor={Boolean(activeRoom)} peerReadAt={peerReadAt} />
+                <div key={m.id} id={`msg-${m.id}`}>
+                  <MessageBubble
+                    m={m}
+                    showAuthor={Boolean(activeRoom)}
+                    peerReadAt={peerReadAt}
+                    selected={selectedId === m.id}
+                    onReply={startReply}
+                    onSelect={(msg) => setSelectedId((cur) => (cur === msg.id ? null : msg.id))}
+                  />
+                </div>
               ))}
             </div>
             {error ? (
@@ -689,6 +811,24 @@ function MessagesInbox() {
               </div>
             ) : (
               <form className="chat__compose-box" onSubmit={sendDraft}>
+                {replyTo && (
+                  <div className="chat__reply-draft">
+                    <div>
+                      <strong>Ответ · {replyTo.author_name || "сообщение"}</strong>
+                      <small>{replyPreview(replyTo)}</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="chat__icon-btn"
+                      disabled={sending}
+                      aria-label="Отменить ответ"
+                      title="Отменить ответ"
+                      onClick={() => { setReplyTo(null); setSelectedId(null); }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
                 {screenshot && (
                   <div className="chat__draft">
                     {screenshotUrl && (
@@ -716,10 +856,42 @@ function MessagesInbox() {
                   >
                     📎
                   </button>
+                  <div className="chat__emoji-wrap">
+                    <button
+                      type="button"
+                      className="chat__icon-btn"
+                      data-emoji-toggle
+                      onClick={() => setEmojiOpen((open) => !open)}
+                      disabled={sending || threadLoading}
+                      aria-label="Смайлики"
+                      title="Смайлики"
+                      aria-expanded={emojiOpen}
+                    >
+                      😊
+                    </button>
+                    {emojiOpen ? (
+                      <div className="chat__emoji-pop" role="dialog" aria-label="Выбор смайлика">
+                        <EmojiPicker
+                          theme={emojiTheme}
+                          width={320}
+                          height={360}
+                          previewConfig={{ showPreview: false }}
+                          skinTonesDisabled
+                          searchPlaceHolder="Поиск…"
+                          onEmojiClick={(emoji) => {
+                            setText((value) => value + emoji.emoji);
+                            setEmojiOpen(false);
+                            requestAnimationFrame(() => inputRef.current?.focus());
+                          }}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
                   <textarea
+                    ref={inputRef}
                     className="chat__input"
                     rows={1}
-                    placeholder="Сообщение…"
+                    placeholder={replyTo ? "Ваш ответ…" : "Сообщение…"}
                     value={text}
                     maxLength={4000}
                     onChange={(e) => setText(e.target.value)}

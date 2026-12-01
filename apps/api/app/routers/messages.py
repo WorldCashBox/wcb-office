@@ -46,6 +46,13 @@ class FileBrief(BaseModel):
     size: int
 
 
+class ReplyOut(BaseModel):
+    id: str
+    author_name: str | None
+    body: str
+    kind: str
+
+
 class MessageOut(BaseModel):
     id: str
     author_id: str | None
@@ -56,6 +63,7 @@ class MessageOut(BaseModel):
     file: FileBrief | None = None
     entity_url: str | None = None
     entity_id: str | None = None
+    reply_to: ReplyOut | None = None
     created_at: datetime
 
 
@@ -88,6 +96,7 @@ class UnreadOut(BaseModel):
 
 class SendIn(BaseModel):
     body: str = Field(min_length=1, max_length=MAX_BODY_CHARS)
+    reply_to_id: str | None = None
 
 
 class TaskEventIn(BaseModel):
@@ -115,6 +124,30 @@ class TaskRoomIn(BaseModel):
 def _direct_key(a: str, b: str) -> str:
     lo, hi = sorted((a, b))
     return f"{lo}:{hi}"
+
+
+def _reply_preview_body(kind: str, body: str) -> str:
+    text = (body or "").strip()
+    if text:
+        return text[:160]
+    if kind == "voice":
+        return "Голосовое"
+    if kind == "file":
+        return "Файл"
+    if kind == "task_event":
+        return "Задача"
+    return "Сообщение"
+
+
+async def _resolve_reply_to(
+    db: AsyncSession, conversation_id: str, reply_to_id: str | None
+) -> str | None:
+    if not reply_to_id:
+        return None
+    parent = await db.get(Message, reply_to_id)
+    if parent is None or parent.conversation_id != conversation_id:
+        raise HTTPException(status_code=400, detail="Сообщение для ответа не найдено")
+    return parent.id
 
 
 def _preview(kind: str, body: str) -> str:
@@ -274,6 +307,16 @@ async def _message_out(
 ) -> list[MessageOut]:
     author_ids = {m.author_id for m in rows if m.author_id}
     file_ids = {m.file_id for m in rows if m.file_id}
+    reply_ids = {m.reply_to_id for m in rows if m.reply_to_id}
+    parents: dict[str, Message] = {}
+    if reply_ids:
+        parents = {
+            p.id: p
+            for p in (
+                await db.execute(select(Message).where(Message.id.in_(reply_ids)))
+            ).scalars()
+        }
+        author_ids |= {p.author_id for p in parents.values() if p.author_id}
     names: dict[str, str] = {}
     if author_ids:
         names = {
@@ -293,6 +336,7 @@ async def _message_out(
     out: list[MessageOut] = []
     for m in rows:
         f = files.get(m.file_id) if m.file_id else None
+        parent = parents.get(m.reply_to_id) if m.reply_to_id else None
         out.append(
             MessageOut(
                 id=m.id,
@@ -308,6 +352,16 @@ async def _message_out(
                 ),
                 entity_url=m.entity_url,
                 entity_id=m.entity_id,
+                reply_to=(
+                    ReplyOut(
+                        id=parent.id,
+                        author_name=names.get(parent.author_id) if parent.author_id else None,
+                        body=_reply_preview_body(parent.kind, parent.body),
+                        kind=parent.kind,
+                    )
+                    if parent
+                    else None
+                ),
                 created_at=m.created_at,
             )
         )
@@ -323,14 +377,17 @@ async def _post(
     kind: str,
     body: str,
     file_id: str | None = None,
+    reply_to_id: str | None = None,
 ) -> Message:
     now = datetime.now(UTC)
+    resolved_reply = await _resolve_reply_to(db, conv.id, reply_to_id)
     msg = Message(
         conversation_id=conv.id,
         author_id=author.id,
         kind=kind,
         body=body,
         file_id=file_id,
+        reply_to_id=resolved_reply,
         created_at=now,
     )
     db.add(msg)
@@ -621,7 +678,10 @@ async def send_text(
     if not body:
         raise HTTPException(status_code=400, detail="Пустое сообщение")
     conv = await _get_or_create_direct(db, require_org_slug(user), user.id, user_id)
-    msg = await _post(db, conv, author=user, recipient_id=user_id, kind="text", body=body)
+    msg = await _post(
+        db, conv, author=user, recipient_id=user_id, kind="text", body=body,
+        reply_to_id=payload.reply_to_id,
+    )
     await db.commit()
     return (await _message_out(db, [msg], user.id))[0]
 
@@ -673,6 +733,7 @@ async def send_file(
     file: UploadFile = File(...),
     kind: str = Form("file"),
     body: str = Form(""),
+    reply_to_id: str = Form(""),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> MessageOut:
@@ -684,6 +745,7 @@ async def send_file(
         msg = await _post(
             db, conv, author=user, recipient_id=user_id, kind="file" if kind == "screenshot" else kind,
             body=body.strip()[:MAX_BODY_CHARS], file_id=row.id,
+            reply_to_id=reply_to_id.strip() or None,
         )
         await db.commit()
     except Exception:

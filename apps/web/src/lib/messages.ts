@@ -7,6 +7,13 @@ export type ChatFile = {
   size: number;
 };
 
+export type ChatReply = {
+  id: string;
+  author_name: string | null;
+  body: string;
+  kind: MessageKind | string;
+};
+
 export type ChatMessage = {
   id: string;
   author_id: string | null;
@@ -17,6 +24,7 @@ export type ChatMessage = {
   file: ChatFile | null;
   entity_url: string | null;
   entity_id: string | null;
+  reply_to?: ChatReply | null;
   created_at: string;
 };
 

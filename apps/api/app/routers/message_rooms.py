@@ -454,10 +454,11 @@ async def read_through(
 
 def _add_message(
     db: AsyncSession, room: Conversation, user: User, kind: str, body: str, file_id: str | None = None,
+    reply_to_id: str | None = None,
 ) -> Message:
     created_at = _room_clock(room)
     msg = Message(conversation_id=room.id, author_id=user.id, kind=kind, body=body,
-                  file_id=file_id, created_at=created_at)
+                  file_id=file_id, reply_to_id=reply_to_id, created_at=created_at)
     db.add(msg)
     room.last_message_at = created_at
     return msg
@@ -499,7 +500,8 @@ async def post_text(
     body = payload.body.strip()
     if not body:
         raise HTTPException(400, "Пустое сообщение")
-    msg = _add_message(db, room, user, "text", body)
+    reply_to_id = await chat._resolve_reply_to(db, room.id, payload.reply_to_id)
+    msg = _add_message(db, room, user, "text", body, reply_to_id=reply_to_id)
     await _notify_room_members(db, room, user, msg, request)
     await db.commit()
     return (await chat._message_out(db, [msg], user.id))[0]
@@ -508,6 +510,7 @@ async def post_text(
 @router.post("/rooms/{room_id}/files", response_model=chat.MessageOut, status_code=201)
 async def post_file(
     room_id: UUID, request: Request, file: UploadFile = File(...), kind: str = Form("file"), body: str = Form(""),
+    reply_to_id: str = Form(""),
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
     room, _ = await _room(db, user, room_id, request=request, lock=True)
@@ -515,7 +518,11 @@ async def post_file(
     try:
         await db.flush()
         message_kind = "file" if kind == "screenshot" else kind
-        msg = _add_message(db, room, user, message_kind, body.strip()[:chat.MAX_BODY_CHARS], row.id)
+        resolved_reply = await chat._resolve_reply_to(db, room.id, reply_to_id.strip() or None)
+        msg = _add_message(
+            db, room, user, message_kind, body.strip()[:chat.MAX_BODY_CHARS], row.id,
+            reply_to_id=resolved_reply,
+        )
         await _notify_room_members(db, room, user, msg, request)
         await db.commit()
     except Exception:

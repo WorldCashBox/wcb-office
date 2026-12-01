@@ -14,6 +14,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@fontsource/onest": "^5.2.11",
     "@wcb/ui": "file:./vendor/wcb-ui",
+    "emoji-picker-react": "^5.1.4",
     "next": "14.2.35",
     "react": "18.3.1",
     "react-dom": "18.3.1"
