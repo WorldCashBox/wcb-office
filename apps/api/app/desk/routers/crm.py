@@ -23,6 +23,149 @@ from app.desk.services.llm import LLMProvider
 router = APIRouter(prefix="/desk/crm", tags=["crm"])
 log = logging.getLogger(__name__)
 
+# CRM routing ← рабочее место из раздела «Люди» / «Роли».
+_CRM_ROUTING = frozenset(
+    {"sales", "saby", "digital", "dev", "engineer", "support", "techlead", "accounting", "head", "none"}
+)
+_WS_TO_ROUTING = {
+    "administrator": "head",
+    "leader": "head",
+    "manager": "sales",
+    "developer": "dev",
+    "engineer": "engineer",
+    "marketer": "none",
+    "intern": "dev",
+}
+_WS_TO_GROUP = {
+    "administrator": "Центральный офис",
+    "leader": "Центральный офис",
+    "manager": "Отдел менеджеров",
+    "developer": "Отдел разработки",
+    "intern": "Отдел разработки",
+    "engineer": "Инженерный отдел",
+    "marketer": "Отдел маркетинга",
+}
+_ROUTING_PRIORITY = ("head", "techlead", "accounting", "sales", "saby", "digital", "dev", "engineer", "support", "none")
+_DIRECTORY_SKIP_EMAILS = frozenset({"admin@worldcashbox.ru"})
+
+
+def _routing_rank(key: str) -> int:
+    try:
+        return _ROUTING_PRIORITY.index(key)
+    except ValueError:
+        return len(_ROUTING_PRIORITY)
+
+
+async def _office_team(
+    db: AsyncSession,
+    org_slug: str,
+    saved_team: list[Any] | None,
+    team_hidden: list[Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Состав CRM «Команда» = люди офиса; routing/active/ext — из настроек CRM."""
+    from app.models import User as OfficeUser
+    from app.routers.workspaces import configuration as workspace_configuration
+
+    rows = (
+        await db.execute(
+            select(OfficeUser)
+            .where(OfficeUser.org_id == org_slug, OfficeUser.deleted_at.is_(None))
+            .order_by(OfficeUser.name)
+        )
+    ).scalars().all()
+    try:
+        _, config = await workspace_configuration(db, org_slug)
+    except Exception:
+        log.exception("crm office team: workspace configuration")
+        config = None
+    role_by_key = {r.key: r for r in (config.roles if config else [])}
+    assignments = dict(config.assignments) if config else {}
+
+    hidden_keys = {str(x).strip().lower() for x in (team_hidden or []) if x}
+    overlays: dict[str, dict[str, Any]] = {}
+    for raw in saved_team or []:
+        if not isinstance(raw, dict):
+            continue
+        uid = str(raw.get("id") or "").strip()
+        name_key = str(raw.get("name") or "").strip().lower()
+        if raw.get("hidden") is True:
+            if uid:
+                hidden_keys.add(uid.lower())
+            if name_key:
+                hidden_keys.add(name_key)
+            continue
+        if uid:
+            overlays[uid] = raw
+        if name_key:
+            overlays.setdefault(name_key, raw)
+
+    out: list[dict[str, Any]] = []
+    for user in rows:
+        email = (user.email or "").strip().lower()
+        if email in _DIRECTORY_SKIP_EMAILS or email.startswith("bot-") or email.startswith("bot@"):
+            continue
+        name = (user.name or "").strip()
+        if not name:
+            continue
+        if user.id.lower() in hidden_keys or name.lower() in hidden_keys:
+            continue
+        ov = overlays.get(user.id) or overlays.get(name.lower()) or {}
+
+        keys = [str(k) for k in (assignments.get(user.id) or []) if k]
+        default_routing = "none"
+        default_group = "Офис"
+        default_role = ""
+        for key in keys:
+            mapped = _WS_TO_ROUTING.get(key)
+            if mapped and _routing_rank(mapped) < _routing_rank(default_routing):
+                default_routing = mapped
+            if key in _WS_TO_GROUP:
+                default_group = _WS_TO_GROUP[key]
+            wr = role_by_key.get(key)
+            title = getattr(wr, "title", None) if wr is not None else None
+            if title:
+                default_role = str(title)
+
+        routing = str(ov.get("routing") if ov.get("routing") is not None else default_routing)
+        if routing not in _CRM_ROUTING:
+            routing = default_routing
+        active = bool(ov["active"]) if "active" in ov else True
+        ext = ov.get("ext")
+        if ext is None:
+            ext = getattr(user, "phone_ext", None) or ""
+        role = str(ov.get("role") or default_role or "").strip() or "сотрудник"
+        group = str(ov.get("group") or default_group).strip() or "Офис"
+        out.append(
+            {
+                "id": user.id,
+                "name": name,
+                "role": role,
+                "group": group,
+                "ext": str(ext or "").strip(),
+                "routing": routing,
+                "active": active,
+            }
+        )
+    return out
+
+
+async def _settings_with_office_team(
+    db: AsyncSession, org_id: str, org_slug: str
+) -> dict[str, Any]:
+    settings_row = await _record(db, org_id, "settings", "main")
+    payload = dict(settings_row.payload) if settings_row and isinstance(settings_row.payload, dict) else {}
+    saved = payload.get("team") if isinstance(payload.get("team"), list) else []
+    hidden = payload.get("teamHidden") if isinstance(payload.get("teamHidden"), list) else []
+    try:
+        payload["team"] = await _office_team(db, org_slug, saved, hidden)
+    except Exception:
+        log.exception("crm office team merge")
+        if "team" not in payload:
+            payload["team"] = []
+    if "teamHidden" not in payload:
+        payload["teamHidden"] = list(hidden)
+    return payload
+
 CRM_TO_DESK = {
     "new": "Новое обращение",
     "qual": "Консультация",
@@ -526,7 +669,7 @@ async def snapshot(
             "clientIdx": -1,
         }
 
-    settings_row = await _record(db, auth.org.id, "settings", "main")
+    settings_payload = await _settings_with_office_team(db, auth.org.id, auth.org.slug)
     try:
         bulk = await snapshot_bulk(db, auth.org.id) if _wcb_base(auth) else {
             "meta": {},
@@ -540,10 +683,20 @@ async def snapshot(
         bulk = {"meta": {}, "clients": [], "clientsCount": 0, "catalog": [], "catalogCount": 0}
     return {
         "leads": out,
-        "settings": settings_row.payload if settings_row else None,
+        "settings": settings_payload or None,
         "bulk": bulk,
         "agentsAutoreply": bool((auth.org.settings or {}).get("agents_autoreply")),
     }
+
+
+@router.get("/team-roster")
+async def team_roster(
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Актуальный состав CRM из раздела «Люди» офиса."""
+    settings = await _settings_with_office_team(db, auth.org.id, auth.org.slug)
+    return {"team": settings.get("team") or []}
 
 
 @router.put("/leads/{lead_id}")

@@ -43,36 +43,10 @@ const DEFAULT_SETTINGS = {
   companyName:'WorldCashbox (ООО «Ворлдкэшбокс»)',
   profile:'Владивосток, ул. Толстого, 32а, офис 308. Более 10 лет на рынке. Продажа и настройка кассового оборудования, POS-систем и ПО для розницы, общепита, аптек и сферы услуг. Официальный партнёр Эвотор (направление EVOBOX). Направление Digital: CRM, сайты, чат-боты, ИИ-ассистенты, интеграции. Поставки и поддержка по Приморскому краю и Дальнему Востоку, все задачи «в одном окне». Тел. +7 (423) 2-799-759, vl@worldcashbox.ru, пн–пт 9:00–18:00 (Владивосток).',
   services:'Онлайн-кассы и смарт-терминалы Эвотор (официальный партнёр), АТОЛ, POSCenter — подбор под бизнес. Цены и акции производителя (например, «касса за 100 ₽») уточняет менеджер\nФискальные регистраторы, POS-терминалы, сканеры, принтеры чеков и этикеток, ТСД (DataMobile — официальный партнёр, Mindeo), весы, денежные ящики — цена по прайсу\nРегистрация ККТ в ФНС и подключение ОФД (ключ ОФД — 450 ₽/мес)\nМаркировка «Честный знак», ЕГАИС, установка модуля ТС ПИоТ\nТовароучёт: 1С:Розница 8 базовая — 3 685 ₽; iiko для общепита; интеграция касс с учётными системами и сервисами\nТехническая поддержка 24/7, сервис оборудования\nСБИС (Saby) лицензии — официальные права использования: ЭДО (Saby Docs), электронная отчётность, EDI, Saby OFD, Saby Retail / Presto (кассовое ПО), Saby Report, TMS / ЭПД, Saby CRM и Desk (контакт-центр); подключение, продление, электронная подпись (КЭП), настройка кабинета и обучение — цены по прайсу и каталогу\nDigital: внедрение Битрикс24 (партнёр 1С-Битрикс, статус «Бизнес»), amoCRM, RetailCRM, Мегаплан; сайты и лендинги; чат-боты; ИИ-ассистенты; интеграции с 1С, телефонией, маркетплейсами. Первая консультация бесплатно, стоимость фиксируется в ТЗ, типовое внедрение CRM — около 4 недель\nРасходники: чековая лента 80×70 — 154 ₽, термоэтикетки 94×80 — 278 ₽',
-  // Команда из Saby (СБИС) WorldCashbox, раздел «Сотрудники», 19.11.2026. routing: кому что распределять
-  team:[
-    {name:'Мацкова Александра Сергеевна', role:'Генеральный директор', group:'Центральный офис', ext:'', routing:'head', active:true},
-    {name:'Суханова Олеся Геннадьевна', role:'Главный бухгалтер', group:'Центральный офис', ext:'', routing:'accounting', active:true},
-    {name:'Ворохобко Татьяна Александровна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'1000', routing:'sales', active:true},
-    {name:'Иванова Александра Валерьевна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'6682', routing:'sales', active:true},
-    {name:'Бондарь Ангелина Витальевна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'1009', routing:'sales', active:true},
-    {name:'Квашнин Никита Александрович', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'1011', routing:'sales', active:true},
-    {name:'Чеботарь Даниил Дмитриевич', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'6645', routing:'sales', active:true},
-    {name:'Чернова Дарина Олеговна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'6644', routing:'sales', active:true},
-    {name:'Борисова Алина Юрьевна', role:'Менеджер по продажам', group:'Филиал г. Владивосток', ext:'', routing:'sales', active:false},
-    {name:'Володько Ксения Сергеевна', role:'Специалист по сбыту ИКТ (отпуск по уходу за ребёнком до 16.05.28)', group:'Филиал г. Владивосток', ext:'6661', routing:'sales', active:false},
-    {name:'Анищенко Карина Александровна', role:'ИТ-специалист', group:'Филиал г. Владивосток', ext:'6658', routing:'digital', active:true},
-    {name:'Канаева Валерия Дмитриевна', role:'Маркетолог', group:'Филиал г. Владивосток', ext:'', routing:'none', active:true},
-    {name:'Арзамасцев Александр Евгеньевич', role:'Руководитель инженерного отдела', group:'Тех отдел', ext:'6666', routing:'techlead', active:true},
-    {name:'Барбэскумпэ Владислав Ионович', role:'Инженер', group:'Тех отдел', ext:'6676', routing:'engineer', active:true},
-    {name:'Персидский Дмитрий Сергеевич', role:'Инженер', group:'Тех отдел', ext:'1007', routing:'engineer', active:true},
-    {name:'Стронгин Максим Викторович', role:'Инженер', group:'Тех отдел', ext:'1004', routing:'engineer', active:true},
-    {name:'Тонникова Ксения Александровна', role:'Инженер', group:'Тех отдел', ext:'1002', routing:'engineer', active:true},
-    {name:'Маслобородов Алексей Иванович', role:'Инженер', group:'Филиал г. Владивосток', ext:'1010', routing:'engineer', active:true},
-    {name:'Самойлов Сергей Валентинович', role:'Инженер (работает по 26.11.26)', group:'Тех отдел', ext:'1014', routing:'engineer', active:false},
-    {name:'Борисов Максим Артемович', role:'Программист', group:'Тех отдел', ext:'1005', routing:'dev', active:true},
-    {name:'Лаумец Дмитрий Михайлович', role:'Программист', group:'Тех отдел', ext:'1006', routing:'dev', active:true},
-    {name:'Техническая Поддержка', role:'Общий аккаунт техподдержки', group:'Тех отдел', ext:'', routing:'support', active:true},
-    {name:'Новолодский Никита Владиславович', role:'должность не указана', group:'Тех отдел', ext:'1012', routing:'none', active:true},
-    {name:'Шутов Иван Павлович', role:'должность не указана', group:'Тех отдел', ext:'1003', routing:'none', active:true},
-    {name:'Яшнев Аркадий Павлович', role:'должность не указана', group:'Тех отдел', ext:'6680', routing:'none', active:true},
-    {name:'Парфёнов Степан Павлович', role:'должность не указана', group:'Филиал г. Владивосток', ext:'1008', routing:'none', active:true},
-  ],
-  escalation:'Мацкова Александра Сергеевна',
+  /* Команда подтягивается из раздела «Люди» офиса (snapshot / team-roster). */
+  team:[],
+  teamHidden:[],
+  escalation:'',
   handoffBudget:500000,
   tone:'Вежливо, по делу, на «Вы», коротко. Как опытный специалист по кассам и автоматизации, без канцелярита',
   autopilot:true,
@@ -1194,13 +1168,13 @@ function viewTeam(){
   const opts=k=>Object.entries(ROUTING).map(([v,n])=>`<option value="${v}" ${v===k?'selected':''}>${esc(n)}</option>`).join('');
   const groups=[...new Set(t.map(m=>m.group))];
   const counts=Object.keys(ROUTING).filter(k=>k!=='none').map(k=>`<div class="kpi"><div class="l">${esc(ROUTING[k])}</div><div class="v">${members(k).length}</div></div>`).join('');
-  return `<div class="banner info">Состав взят из Saby (СБИС) WorldCashbox → «Сотрудники» 19.11.2026: Центральный офис и Филиал г. Владивосток с техотделом. Заблокированные и сотрудники сторонних организаций не перенесены. Колонка «Распределение» определяет, кому CRM отдаёт сделки и задачи. Неактивные сотрудники (отпуск, увольнение) ничего не получают.</div>
+  return `<div class="banner info">Состав берётся из раздела офиса <a href="/users">«Люди»</a>. Здесь настраивается только распределение сделок и задач в CRM. Неактивные ничего не получают. Убрать из CRM можно кнопкой «Удалить» — из «Людей» человек не пропадёт.</div>
   <div class="kpis">${counts}</div>
-  <div class="panel"><h2>Эскалации</h2><div class="grid2"><div class="fld"><label>Кому уходят эскалации ИИ (запрос человека, госзакупки, крупный бюджет, конфликт)</label><select id="escSel">${t.filter(m=>m.active!==false).map(m=>`<option ${m.name===rop()?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div><div class="small muted" style="align-self:end">По умолчанию — генеральный директор: в Saby не нашлось отдельного руководителя отдела продаж. Если сделки ведёт старший менеджер, выберите его.</div></div></div>
-  ${groups.map(g=>`<div class="panel"><h2>${esc(g)}</h2><table><tr><th>Сотрудник</th><th>Должность</th><th>Вн. номер</th><th>Распределение</th><th class="num">В работе</th><th>Активен</th><th></th></tr>
+  <div class="panel"><h2>Эскалации</h2><div class="grid2"><div class="fld"><label>Кому уходят эскалации ИИ (запрос человека, госзакупки, крупный бюджет, конфликт)</label><select id="escSel">${t.filter(m=>m.active!==false).map(m=>`<option ${m.name===rop()?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div><div class="small muted" style="align-self:end">Выберите руководителя. Список — из «Людей» с активным статусом в CRM.</div></div></div>
+  ${t.length?groups.map(g=>`<div class="panel"><h2>${esc(g)}</h2><table><tr><th>Сотрудник</th><th>Должность</th><th>Вн. номер</th><th>Распределение</th><th class="num">В работе</th><th>Активен</th><th></th></tr>
   ${t.map((m,i)=>m.group!==g?'':`<tr style="${m.active===false?'opacity:.55':''}"><td><b>${esc(m.name)}</b></td><td class="small">${esc(m.role)}</td><td>${esc(m.ext||'—')}</td><td><select class="btn sm" data-tm="${i}" data-k="routing">${opts(m.routing)}</select></td><td class="num">${openLoad(m.name)}</td><td><label class="sw"><input type="checkbox" data-tm="${i}" data-k="active" ${m.active!==false?'checked':''}><span></span></label></td><td><button class="btn sm ghost" type="button" data-tm-del="${i}" style="color:var(--bad)">Удалить</button></td></tr>`).join('')}
-  </table></div>`).join('')}
-  <div class="panel"><h2>Добавить сотрудника</h2><div class="grid2"><div class="fld"><label>ФИО</label><input id="tmName"></div><div class="fld"><label>Должность</label><input id="tmRole"></div><div class="fld"><label>Внутренний номер</label><input id="tmExt"></div><div class="fld"><label>Распределение</label><select id="tmRouting">${opts('sales')}</select></div></div><div class="mrow"><button class="btn pri" id="tmAdd">Добавить</button></div></div>`;
+  </table></div>`).join(''):`<div class="panel"><div class="small muted">Пока никого нет. Добавьте сотрудников в <a href="/users">«Люди»</a> — они появятся здесь автоматически.</div></div>`}
+  <div class="panel"><h2>Люди офиса</h2><div class="small muted" style="margin-bottom:10px">Новых сотрудников заводят в офисе, не в CRM.</div><a class="btn pri" href="/users">Открыть «Люди»</a></div>`;
 }
 /* ---------- automation ---------- */
 function viewAutomation(){
@@ -1364,17 +1338,18 @@ document.addEventListener('click',e=>{
   const op=e.target.closest('[data-open]'); if(op && !e.target.matches('input')){openLead(op.dataset.open);return;}
   const sim=e.target.closest('[data-sim]'); if(sim){simCall(sim.dataset.sim);return;}
   if(e.target.id==='runTimersBtn'){runTimers(true);return;}
-  if(e.target.id==='tmAdd'){const n=$('#tmName').value.trim(); if(!n) return; S.settings.team=[...team(),{name:n,role:$('#tmRole').value.trim()||'—',group:'Филиал г. Владивосток',ext:$('#tmExt').value.trim(),routing:$('#tmRouting').value,active:true}]; saveSettings(); toast('Сотрудник добавлен'); return;}
   const tmDel=e.target.closest&&e.target.closest('[data-tm-del]');
   if(tmDel){
     const i=+tmDel.dataset.tmDel; const m=team()[i]; if(!m) return;
-    confirmModal('Удалить «'+m.name+'» из команды? Из списков ответственных имя пропадёт.', ()=>{
+    confirmModal('Убрать «'+m.name+'» из CRM? В разделе «Люди» запись останется.', ()=>{
       const name=m.name;
+      const key=m.id||m.name;
+      S.settings.teamHidden=[...new Set([...(S.settings.teamHidden||[]), key].filter(Boolean))];
       S.settings.team=team().filter((_,j)=>j!==i);
-      if(S.settings.escalation===name) S.settings.escalation=(S.settings.team.find(x=>x.active!==false&&x.routing==='head')||S.settings.team.find(x=>x.active!==false)||{}).name||'';
+      if(S.settings.escalation===name) S.settings.escalation=(team().find(x=>x.active!==false&&x.routing==='head')||team().find(x=>x.active!==false)||{}).name||'';
       saveSettings();
-      S.leads.filter(l=>l.owner===name).forEach(l=>{ const x=clone(l); x.owner=''; addLog(x,'Ответственный удалён из команды: '+name,'Менеджер'); saveLead(x); });
-      toast('Сотрудник удалён');
+      S.leads.filter(l=>l.owner===name).forEach(l=>{ const x=clone(l); x.owner=''; addLog(x,'Ответственный убран из CRM: '+name,'Менеджер'); saveLead(x); });
+      toast('Убран из CRM');
     });
     return;
   }
@@ -2328,7 +2303,7 @@ async function init(){
     if(!init._timersRun && !snap.metadata.fromCache){ init._timersRun=true; setTimeout(()=>runTimers(false),500); }
   }, err=>{ clearTimeout(S.loadTimer); toast('Хранилище недоступно: '+(err&&err.code||'')); });
   db.doc('settings/main').onSnapshot(snap=>{
-    if(snap.exists){ const d=snap.data()||{}; S.settings={...clone(DEFAULT_SETTINGS), ...clone(d), rules:{...DEFAULT_SETTINGS.rules, ...(d.rules||{})}, stageSla:{...DEFAULT_SETTINGS.stageSla, ...(d.stageSla||{})}}; }
+    if(snap.exists){ const d=snap.data()||{}; S.settings={...clone(DEFAULT_SETTINGS), ...clone(d), rules:{...DEFAULT_SETTINGS.rules, ...(d.rules||{})}, stageSla:{...DEFAULT_SETTINGS.stageSla, ...(d.stageSla||{})}, team:Array.isArray(d.team)?d.team:[], teamHidden:Array.isArray(d.teamHidden)?d.teamHidden:(S.settings.teamHidden||[])}; }
     render();
   }, ()=>{});
 }
