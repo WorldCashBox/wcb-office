@@ -83,7 +83,7 @@ export function BoardApp({
       ) : null}
 
       {access?.current === "engineering" ? <EngineeringPanel /> : null}
-      <div className={styles.workspace}>
+      <div className={styles.workspace} {...(access?.current === "engineering" ? { "data-eng": "" } : {})}>
         <div
           className={"board-canvas " + styles.canvas + ((view === "analytics" || view === "rules") ? " " + analyticsStyles.analyticsCanvas : "")}
           role={isSection ? "region" : "tabpanel"}
