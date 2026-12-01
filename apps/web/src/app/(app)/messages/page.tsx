@@ -102,67 +102,69 @@ function MessageBubble({ m, showAuthor, peerReadAt, selected, onReply, onSelect 
       data-incoming-at={m.mine ? undefined : m.created_at}
       onClick={() => canReply && onSelect(m)}
     >
-      <div className="chat-msg__bubble">
-        {showAuthor && !m.mine && m.author_name && <div className="chat-msg__author">{m.author_name}</div>}
-        {m.reply_to ? (
+      <div className="chat-msg__cluster">
+        {canReply ? (
           <button
             type="button"
-            className="chat-msg__quote"
+            className="chat-msg__reply-btn"
             onClick={(e) => {
               e.stopPropagation();
-              const el = document.getElementById(`msg-${m.reply_to!.id}`);
-              el?.scrollIntoView({ behavior: "smooth", block: "center" });
+              onReply(m);
             }}
           >
-            <span className="chat-msg__quote-author">{m.reply_to.author_name || "Сообщение"}</span>
-            <span className="chat-msg__quote-text">{replyPreview(m.reply_to)}</span>
+            Ответить
           </button>
         ) : null}
-        {m.kind === "task_event" ? <div className="chat-msg__label">Задача</div> : null}
-        {m.kind === "voice" && m.file ? (
-          // eslint-disable-next-line jsx-a11y/media-has-caption
-          <audio className="chat-msg__audio" controls preload="none" src={fileUrl(m.file.id)} />
-        ) : null}
-        {m.kind === "file" && m.file ? (
-          m.file.mime_type.startsWith("image/") ? (
-            <a href={fileUrl(m.file.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="chat-msg__image" src={fileUrl(m.file.id)} alt={m.file.name} />
-            </a>
-          ) : (
-            <a className="chat-msg__file" href={fileUrl(m.file.id)} download={m.file.name} onClick={(e) => e.stopPropagation()}>
-              <span className="chat-msg__file-name">{m.file.name}</span>
-              <span className="chat-msg__file-size">{formatSize(m.file.size)}</span>
-            </a>
-          )
-        ) : null}
-        {m.body ? <div className="chat-msg__text">{m.body}</div> : null}
-        {m.kind === "task_event" && m.entity_url ? (
-          <Link className="btn btn-ghost chat-msg__go" href={m.entity_url} onClick={(e) => e.stopPropagation()}>
-            Перейти к задаче
-          </Link>
-        ) : null}
-        <div className="chat-msg__time">
-          {formatWhen(m.created_at)}
-          {showReceipt && (
-            <span className={`chat-msg__receipt${read ? " is-read" : ""}`} role="img" aria-label={status} title={status}>
-              {read ? "✓✓" : "✓"}
-            </span>
-          )}
+        <div className="chat-msg__bubble">
+          {showAuthor && !m.mine && m.author_name && <div className="chat-msg__author">{m.author_name}</div>}
+          {m.reply_to ? (
+            <button
+              type="button"
+              className="chat-msg__quote"
+              onClick={(e) => {
+                e.stopPropagation();
+                const el = document.getElementById(`msg-${m.reply_to!.id}`);
+                el?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }}
+            >
+              <span className="chat-msg__quote-author">{m.reply_to.author_name || "Сообщение"}</span>
+              <span className="chat-msg__quote-text">{replyPreview(m.reply_to)}</span>
+            </button>
+          ) : null}
+          {m.kind === "task_event" ? <div className="chat-msg__label">Задача</div> : null}
+          {m.kind === "voice" && m.file ? (
+            // eslint-disable-next-line jsx-a11y/media-has-caption
+            <audio className="chat-msg__audio" controls preload="none" src={fileUrl(m.file.id)} />
+          ) : null}
+          {m.kind === "file" && m.file ? (
+            m.file.mime_type.startsWith("image/") ? (
+              <a href={fileUrl(m.file.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="chat-msg__image" src={fileUrl(m.file.id)} alt={m.file.name} />
+              </a>
+            ) : (
+              <a className="chat-msg__file" href={fileUrl(m.file.id)} download={m.file.name} onClick={(e) => e.stopPropagation()}>
+                <span className="chat-msg__file-name">{m.file.name}</span>
+                <span className="chat-msg__file-size">{formatSize(m.file.size)}</span>
+              </a>
+            )
+          ) : null}
+          {m.body ? <div className="chat-msg__text">{m.body}</div> : null}
+          {m.kind === "task_event" && m.entity_url ? (
+            <Link className="btn btn-ghost chat-msg__go" href={m.entity_url} onClick={(e) => e.stopPropagation()}>
+              Перейти к задаче
+            </Link>
+          ) : null}
+          <div className="chat-msg__time">
+            {formatWhen(m.created_at)}
+            {showReceipt && (
+              <span className={`chat-msg__receipt${read ? " is-read" : ""}`} role="img" aria-label={status} title={status}>
+                {read ? "✓✓" : "✓"}
+              </span>
+            )}
+          </div>
         </div>
       </div>
-      {canReply ? (
-        <button
-          type="button"
-          className="chat-msg__reply-btn"
-          onClick={(e) => {
-            e.stopPropagation();
-            onReply(m);
-          }}
-        >
-          Ответить
-        </button>
-      ) : null}
     </div>
   );
 }

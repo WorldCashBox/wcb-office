@@ -9097,17 +9097,24 @@ label.chat-dialog__person {
   display: flex;
   width: 100%;
   justify-content: flex-start;
-  align-items: flex-end;
-  gap: 0.35rem;
 }
 .chat-msg--mine {
+  justify-content: flex-end;
+}
+.chat-msg__cluster {
+  position: relative;
+  display: flex;
+  max-width: min(32rem, 92%);
+  align-items: flex-end;
+}
+.chat-msg--mine .chat-msg__cluster {
   justify-content: flex-end;
 }
 .chat-msg.is-selected .chat-msg__bubble {
   outline: 2px solid color-mix(in srgb, var(--brand-600, #3a7a1f) 55%, transparent);
 }
 .chat-msg__bubble {
-  max-width: min(32rem, 85%);
+  max-width: 100%;
   padding: 0.5rem 0.75rem;
   border-radius: 0.75rem;
   background: var(--nav-hover);
@@ -9143,15 +9150,25 @@ label.chat-dialog__person {
   text-overflow: ellipsis;
 }
 .chat-msg__reply-btn {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 0.15rem;
+  z-index: 1;
   opacity: 0;
   border: 0;
-  background: transparent;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
   color: var(--muted);
   font: inherit;
   font-size: 0.75rem;
   cursor: pointer;
-  padding: 0.2rem 0.35rem;
+  padding: 0.2rem 0.4rem;
+  white-space: nowrap;
+}
+.chat-msg:not(.chat-msg--mine) .chat-msg__reply-btn {
+  left: calc(100% + 0.25rem);
+}
+.chat-msg--mine .chat-msg__reply-btn {
+  right: calc(100% + 0.25rem);
 }
 .chat-msg:hover .chat-msg__reply-btn,
 .chat-msg.is-selected .chat-msg__reply-btn,
