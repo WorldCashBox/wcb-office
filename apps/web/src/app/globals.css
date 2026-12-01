@@ -5417,9 +5417,10 @@ html[data-theme="dark"] .audit-pill--reveal {
 }
 
 .board:has([data-engineering]) .board-canvas {
-  overflow: visible;
   flex: none;
-  min-height: 16rem;
+  height: max(28rem, 55dvh);
+  min-height: 28rem;
+  overflow: auto;
 }
 
 .board-toolbar {
