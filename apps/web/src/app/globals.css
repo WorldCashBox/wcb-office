@@ -9095,13 +9095,13 @@ label.chat-dialog__person {
 }
 .chat-msg {
   display: flex;
+  width: 100%;
   justify-content: flex-start;
   align-items: flex-end;
   gap: 0.35rem;
 }
 .chat-msg--mine {
   justify-content: flex-end;
-  flex-direction: row-reverse;
 }
 .chat-msg.is-selected .chat-msg__bubble {
   outline: 2px solid color-mix(in srgb, var(--brand-600, #3a7a1f) 55%, transparent);

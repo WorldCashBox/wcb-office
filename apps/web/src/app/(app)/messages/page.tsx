@@ -96,6 +96,7 @@ function MessageBubble({ m, showAuthor, peerReadAt, selected, onReply, onSelect 
   const cls = `chat-msg${m.mine ? " chat-msg--mine" : ""}${m.kind === "task_event" ? " chat-msg--task" : ""}${selected ? " is-selected" : ""}`;
   return (
     <div
+      id={`msg-${m.id}`}
       className={cls}
       data-incoming-id={m.mine ? undefined : m.id}
       data-incoming-at={m.mine ? undefined : m.created_at}
@@ -779,16 +780,15 @@ function MessagesInbox() {
                 <p className="empty-hint">Сообщений пока нет. Напишите первым.</p>
               ) : null}
               {messages.map((m) => (
-                <div key={m.id} id={`msg-${m.id}`}>
-                  <MessageBubble
-                    m={m}
-                    showAuthor={Boolean(activeRoom)}
-                    peerReadAt={peerReadAt}
-                    selected={selectedId === m.id}
-                    onReply={startReply}
-                    onSelect={(msg) => setSelectedId((cur) => (cur === msg.id ? null : msg.id))}
-                  />
-                </div>
+                <MessageBubble
+                  key={m.id}
+                  m={m}
+                  showAuthor={Boolean(activeRoom)}
+                  peerReadAt={peerReadAt}
+                  selected={selectedId === m.id}
+                  onReply={startReply}
+                  onSelect={(msg) => setSelectedId((cur) => (cur === msg.id ? null : msg.id))}
+                />
               ))}
             </div>
             {error ? (
