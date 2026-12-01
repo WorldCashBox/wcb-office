@@ -6,6 +6,28 @@
   min-width: 0;
 }
 
+:global(.board):has([data-engineering]) {
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-bottom: 1.5rem;
+}
+
+:global(.board):has([data-engineering]) .workspace {
+  flex: none;
+  min-height: 24rem;
+  height: auto;
+}
+
+:global(.board):has([data-engineering]) :global(.board-canvas) {
+  overflow: visible;
+  flex: none;
+  min-height: 16rem;
+}
+
+:global(.board):has([data-engineering]) .canvas :global(.tv) {
+  max-height: none;
+}
+
 .workspace > .canvas {
   margin: 0;
 }

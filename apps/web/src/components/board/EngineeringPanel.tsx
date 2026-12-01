@@ -134,7 +134,7 @@ export function EngineeringPanel() {
   }
 
   return (
-    <section className={styles.desk}>
+    <section className={styles.desk} data-engineering="">
       <header className={styles.head}>
         <div>
           <h2>Инженерный отдел</h2>
