@@ -210,8 +210,14 @@
   display: flex !important;
   flex-direction: column !important;
 }
-/* На телефоне список и чат по очереди: desk.css иначе оставляет пустой ipane поверх списка. */
+/* Телефон CRM: список↔чат, без бокового меню офиса — навигация через #bnav. */
 @media (max-width: 760px) {
+  .desk-app:has(#desk-crm-root) .desk-nav{
+    display: none !important;
+  }
+  .desk-app:has(#desk-crm-root) .desk-main{
+    padding: 0 !important;
+  }
   #desk-crm-root .inbox{
     grid-template-columns: 1fr !important;
     grid-template-rows: minmax(0, 1fr) !important;
@@ -237,32 +243,37 @@
     height: 100% !important;
     min-height: 0 !important;
   }
+  #desk-crm-root .dhead-tools,
+  #desk-crm-root .desk-hide-mob,
+  #desk-crm-root .composer-tools{
+    display: none !important;
+  }
+  #desk-crm-root .mob-only-block{
+    display: block !important;
+  }
   #desk-crm-root.embed .composer .row{
     flex-wrap: wrap !important;
   }
   #desk-crm-root.embed .content:has(.inbox){
-    padding: 6px 8px 8px !important;
+    padding: 6px 8px calc(64px + env(safe-area-inset-bottom)) !important;
   }
-  .desk-app:has(#desk-crm-root) .desk-nav{
-    padding: 8px;
+  #desk-crm-root.embed:has(.inbox.has-sel) .content{
+    padding: 0 !important;
   }
-  .desk-app:has(#desk-crm-root) .desk-nav nav,
-  .desk-app:has(#desk-crm-root) .desk-nav-extra{
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    gap: 4px;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
+  #desk-crm-root.embed:has(.inbox.has-sel) .top{
+    display: none !important;
   }
-  .desk-app:has(#desk-crm-root) .desk-nav a,
-  .desk-app:has(#desk-crm-root) .desk-nav-label{
-    flex: 0 0 auto;
-    white-space: nowrap;
+  #desk-crm-root.embed #bnav{
+    display: flex !important;
   }
-  .desk-app:has(#desk-crm-root) .desk-nav-label{
-    display: flex;
-    align-items: center;
+  #desk-crm-root.embed:has(.inbox.has-sel) #bnav{
+    display: none !important;
+  }
+  #desk-crm-root.embed .side.open{
+    display: flex !important;
+  }
+  #desk-crm-root.embed #sideOverlay.on{
+    display: block !important;
   }
 }
 #desk-crm-root .ws{

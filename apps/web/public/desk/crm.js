@@ -757,9 +757,16 @@ function render(){
   requestAnimationFrame(()=>{ fitInbox(); requestAnimationFrame(fitInbox); });
 }
 function fitAvailBottom(root){
-  const pad = 12;
+  const pad = 8;
   const viewH = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
   let bottom = Math.floor(viewH - pad);
+  const bnav = root.querySelector('#bnav');
+  if(bnav){
+    const st = window.getComputedStyle(bnav);
+    if(st.display !== 'none'){
+      bottom = Math.min(bottom, Math.floor(bnav.getBoundingClientRect().top - 4));
+    }
+  }
   const content = root.querySelector('#content') || root.querySelector('.content');
   if(content){
     const cs = window.getComputedStyle(content);
@@ -1066,26 +1073,30 @@ function mountWorkspace(id, container){
   const sidePrev = host.querySelector('.side-pane'); const sideScroll = sidePrev?sidePrev.scrollTop:0;
   const busy = S.busy[id];
   const head = `<div class="dhead">
-    ${container?'<button class="btn sm mob-only" data-inbox-back aria-label="Назад">←</button>':''}${chBadge(l.channel)}<h2>${leadTitle(l)}</h2>${dirTag(l)}
-    <select id="stageSel" class="btn sm">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
-    ${busy?'<span class="tag busy">пишет…</span>':''}
-    <span style="margin-left:auto"></span>
-    <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
-    ${l.takenAt?`<span class="tag ok" title="${esc(l.takenBy||'Менеджер')}">В работе</span>`:`<button class="btn sm pri" id="takeBtn" type="button">Взять в работу</button>`}
-    <button class="btn sm" id="callBtn">Позвонить</button>
-    ${container?'':'<button class="btn sm ghost" id="closeBtn">Закрыть</button>'}
-    <div class="mtabs"><button class="btn sm ${S.mtab==='chat'?'on':''}" data-mtab="chat">Чат</button><button class="btn sm ${S.mtab==='card'?'on':''}" data-mtab="card">Карточка${(l.tasks||[]).some(t=>!t.done)?' · '+(l.tasks||[]).filter(t=>!t.done).length:''}</button></div>
+    <div class="dhead-main">
+      ${container?'<button class="btn sm mob-only" data-inbox-back aria-label="Назад">←</button>':''}${chBadge(l.channel)}<h2>${leadTitle(l)}</h2>
+      ${busy?'<span class="tag busy">пишет…</span>':''}
+      ${l.takenAt?`<span class="tag ok desk-hide-mob" title="${esc(l.takenBy||'Менеджер')}">В работе</span>`:`<button class="btn sm pri" id="takeBtn" type="button">Взять</button>`}
+      <div class="mtabs"><button class="btn sm ${S.mtab==='chat'?'on':''}" data-mtab="chat">Чат</button><button class="btn sm ${S.mtab==='card'?'on':''}" data-mtab="card">Карточка${(l.tasks||[]).some(t=>!t.done)?' · '+(l.tasks||[]).filter(t=>!t.done).length:''}</button></div>
+    </div>
+    <div class="dhead-tools">
+      ${dirTag(l)}
+      <select id="stageSel" class="btn sm">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
+      <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
+      <button class="btn sm" id="callBtn">Позвонить</button>
+      ${container?'':'<button class="btn sm ghost" id="closeBtn">Закрыть</button>'}
+    </div>
   </div>`;
   const msgs = (l.messages||[]).map(m=>msgHtml(l,m)).join('') || '<div class="empty">Сообщений пока нет</div>';
-  const roleSel = `<select id="roleSel" class="btn sm" title="Тест: можно писать от имени клиента, чтобы проверить сотрудника"><option value="manager" ${S.role==='manager'?'selected':''}>Я — менеджер</option><option value="client" ${S.role==='client'?'selected':''}>Я — клиент (тест)</option></select>`;
+  const roleSel = `<select id="roleSel" class="btn sm desk-hide-mob" title="Тест: можно писать от имени клиента, чтобы проверить сотрудника"><option value="manager" ${S.role==='manager'?'selected':''}>Я — менеджер</option><option value="client" ${S.role==='client'?'selected':''}>Я — клиент (тест)</option></select>`;
   const bbOpts = (S.bbProviders||[]).filter(p=>p.available!==false);
-  const bbSel = bbOpts.length ? `<select id="bbProv" class="btn sm" title="Агент bb на этом компьютере">${bbOpts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button class="btn sm" id="bbBtn" ${busy?'disabled':''}>Поручить bb</button>` : '';
+  const bbSel = bbOpts.length ? `<select id="bbProv" class="btn sm desk-hide-mob" title="Агент bb на этом компьютере">${bbOpts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button class="btn sm desk-hide-mob" id="bbBtn" ${busy?'disabled':''}>Поручить bb</button>` : '';
   const outCh = l.channel==='call'||l.channel==='site' ? 'MAX' : CH[l.channel].n;
   const chat = `<div class="chat"><div class="msgs">${msgs}</div>
     <div class="composer">
       ${l.draft?`<div class="draft"><b>Черновик ИИ:</b>\n${esc(l.draft)}${l.pendingName?`\n${esc(l.pendingName)}`:''}<div class="row"><button class="btn sm pri" id="sendDraft">Отправить</button><button class="btn sm" id="editDraft">В редактор</button><button class="btn sm ghost" id="dropDraft">Удалить</button></div></div>`:''}
-      <textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':'Сообщение клиенту в '+outCh+'…'}"></textarea>
-      <div class="row">${roleSel}<button class="btn sm" id="aiDraftBtn" ${busy?'disabled':''}>Черновик</button>${bbSel}<span style="margin-left:auto" class="small muted">${l.channel==='call'?'Клиент из телефонии: ответ уйдёт в MAX/SMS после подключения шлюза':l.channel==='site'?'Заявка с сайта: ответ — на почту или в MAX по телефону':CH[l.channel].n}</span><button class="btn sm pri" id="sendBtn">Отправить</button></div>
+      <div class="composer-line"><textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':'Сообщение в '+outCh+'…'}"></textarea><button class="btn sm pri" id="sendBtn">➤</button></div>
+      <div class="row composer-tools">${roleSel}<button class="btn sm desk-hide-mob" id="aiDraftBtn" ${busy?'disabled':''}>Черновик</button>${bbSel}<span class="small muted desk-hide-mob">${l.channel==='call'?'Клиент из телефонии: ответ уйдёт в MAX/SMS после подключения шлюза':l.channel==='site'?'Заявка с сайта: ответ — на почту или в MAX по телефону':CH[l.channel].n}</span></div>
     </div></div>`;
   const fld = (k,full,ph)=>`<div class="fld ${full?'full':''}"><label>${FIELD_N[k]}</label><input data-f="${k}" value="${esc(k==='budget'?(l.budget||''):l[k])}" placeholder="${ph||''}"></div>`;
   const dirSel = `<div class="fld"><label>${FIELD_N.direction}</label><select data-f="direction"><option value="">— не выбрано —</option>${DIRS.map(d=>`<option ${l.direction===d?'selected':''}>${esc(d)}</option>`).join('')}</select></div>`;
@@ -1101,6 +1112,11 @@ function mountWorkspace(id, container){
   const cc = (l.clientIdx>=0) ? LOCALDATA.clients[l.clientIdx] : null;
   const clientBox = cc ? `<div class="box"><h3>Клиент из базы Saby <span class="act"><button class="btn sm" data-client="${l.clientIdx}">Карточка</button></span></h3><div class="small" style="line-height:1.6"><b>${esc(cc.name)}</b>${cc.inn?' · ИНН '+esc(cc.inn):''}<br>${cc.director?'Руководитель: '+esc(cc.director)+'<br>':''}${cc.phone?'Тел.: '+esc(cc.phone)+'<br>':''}${cc.email?'Email: '+esc(cc.email)+'<br>':''}${cc.edoOp?'ЭДО: '+esc(cc.edoOp)+'<br>':''}${cc.kassa?'Касса: '+esc(cc.kassa)+'<br>':''}${cc.responsible?'Ответственный в Saby: '+esc(cc.responsible)+'<br>':''}${cc.folder||cc.tags?esc([cc.folder,cc.tags].filter(Boolean).join(' · '))+'<br>':''}${cc.last?'<span class="muted">'+esc(cc.last)+'</span>':''}</div></div>` : '';
   const side = `<div class="side-pane">
+    <div class="box mob-only-block"><h3>Действия</h3>
+      <div class="fld"><label>Этап</label><select id="stageSelMob" class="btn sm" style="width:100%">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
+      <label class="small" style="display:flex;align-items:center;gap:8px;margin:8px 0">Автоответ <span class="sw"><input type="checkbox" id="apTglMob" ${l.autopilot?'checked':''}><span></span></span></label>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" id="callBtnMob" type="button">Позвонить</button>${l.takenAt?`<span class="tag ok">В работе · ${esc(l.takenBy||'Менеджер')}</span>`:`<button class="btn sm pri" id="takeBtnMob" type="button">Взять в работу</button>`}</div>
+    </div>
     <div class="box"><h3>Разбор <span class="act"><button class="btn sm" id="reAnalyze" ${busy?'disabled':''}>Обновить</button></span></h3>
       <div style="display:flex;gap:14px;align-items:center"><div><div class="big-score">${l.score||0}</div><div class="small muted">скоринг</div></div>
       <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}${l.stageDue?` · срок этапа: ${fmtT(l.stageDue)}`:''}</div></div></div>
@@ -1158,8 +1174,13 @@ function bindWorkspace(host,id){
   const cur=()=>clone(S.leads.find(x=>x.id===id));
   q('#closeBtn') && q('#closeBtn').addEventListener('click',closeDrawer);
   q('#takeBtn') && q('#takeBtn').addEventListener('click',()=>takeDeal(id));
-  q('#stageSel').addEventListener('change',async e=>{const l=cur();await moveStage(l,e.target.value,'Менеджер');saveLead(l);});
-  q('#apTgl').addEventListener('change',e=>{const l=cur();l.autopilot=e.target.checked;if(l.autopilot)l.handoff=false;addLog(l,'Автопилот '+(l.autopilot?'включён':'выключен'),'Менеджер');saveLead(l);});
+  q('#takeBtnMob') && q('#takeBtnMob').addEventListener('click',()=>takeDeal(id));
+  const onStage=async e=>{const l=cur();await moveStage(l,e.target.value,'Менеджер');saveLead(l);};
+  q('#stageSel') && q('#stageSel').addEventListener('change',onStage);
+  q('#stageSelMob') && q('#stageSelMob').addEventListener('change',onStage);
+  const onAp=e=>{const l=cur();l.autopilot=e.target.checked;if(l.autopilot)l.handoff=false;addLog(l,'Автопилот '+(l.autopilot?'включён':'выключен'),'Менеджер');saveLead(l);};
+  q('#apTgl') && q('#apTgl').addEventListener('change',onAp);
+  q('#apTglMob') && q('#apTglMob').addEventListener('change',onAp);
   q('#roleSel').addEventListener('change',e=>{
     S.role=e.target.value;
     const ta=q('#cmpText');
@@ -1186,7 +1207,8 @@ function bindWorkspace(host,id){
   host.querySelectorAll('input[data-est]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const it=l.docs.items[+inp.dataset.est];const k=inp.dataset.k;it[k]=k==='name'?inp.value:(Number(String(inp.value).replace(/\s/g,''))||0);saveLead(l);}));
   q('#sendKP') && q('#sendKP').addEventListener('click',async()=>{const l=cur();await moveStage(l,'proposal','Менеджер');saveLead(l);});
   q('#addTaskBtn').addEventListener('click',()=>taskModal(id));
-  q('#callBtn').addEventListener('click',()=>callModal(id));
+  q('#callBtn') && q('#callBtn').addEventListener('click',()=>callModal(id));
+  q('#callBtnMob') && q('#callBtnMob').addEventListener('click',()=>callModal(id));
   q('#delLead').addEventListener('click',()=>confirmModal('Удалить лида и всю переписку?',()=>deleteLead(id)));
 }
 

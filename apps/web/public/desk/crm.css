@@ -79,8 +79,14 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .overlay.on{display:block}
 #desk-crm-root .drawer{position:fixed;top:0;right:0;bottom:0;width:min(1100px,96vw);max-height:100dvh;background:var(--surface);z-index:21;transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box}
 #desk-crm-root .drawer.on{transform:none}
-#desk-crm-root .dhead{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;flex:none}
-#desk-crm-root .dhead h2{margin:0;font-size:16px}
+#desk-crm-root .dhead{display:flex;flex-direction:column;gap:8px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+#desk-crm-root .dhead-main,#desk-crm-root .dhead-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;min-width:0}
+#desk-crm-root .dhead h2{margin:0;font-size:16px;min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#desk-crm-root .dhead .mtabs{margin-left:auto}
+#desk-crm-root .mob-only-block{display:none}
+#desk-crm-root .composer-line{display:flex;gap:8px;align-items:flex-end}
+#desk-crm-root .composer-line textarea{flex:1;min-width:0}
+#desk-crm-root .composer-line #sendBtn{flex:none;min-width:44px;min-height:44px}
 #desk-crm-root .ws{flex:1;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0;overflow:hidden}
 #desk-crm-root .chat{display:flex;flex-direction:column;min-height:0;overflow:hidden;border-right:1px solid var(--line);background:var(--soft)}
 #desk-crm-root .msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
@@ -201,6 +207,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .mob-only, #desk-crm-root .ftoggle, #desk-crm-root .mtabs{display:none}
 #desk-crm-root #bnav, #desk-crm-root #sideOverlay{display:none}
 #desk-crm-root.embed .side, #desk-crm-root.embed #bnav, #desk-crm-root.embed #sideOverlay{display:none !important}
+/* На телефоне нижние вкладки CRM включаются отдельно в @media */
 #desk-crm-root.embed .main{flex:1;width:100%}
 #desk-crm-root.embed .overlay,
 #desk-crm-root.embed .drawer{top:3.5rem;bottom:0;max-height:calc(100dvh - 3.5rem)}
@@ -224,17 +231,19 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
   #desk-crm-root .kanban{scroll-snap-type:x mandatory;overflow-x:auto;gap:10px;margin:0 -10px;padding:0 10px 6px;-webkit-overflow-scrolling:touch}
   #desk-crm-root .col{width:84vw;scroll-snap-align:center;max-height:calc(100dvh - 250px)}
   #desk-crm-root .drawer{width:100vw}
-  #desk-crm-root .dhead{padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top));gap:6px}
-  #desk-crm-root .dhead h2{font-size:15px;flex:1 1 50%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #desk-crm-root .dhead #stageSel{order:5;flex:1 1 100%}
-  #desk-crm-root .dhead label.small{order:6}
-  #desk-crm-root .dhead #callBtn{order:6}
-  #desk-crm-root .mtabs{display:flex;order:7;flex:1 1 100%;gap:6px}
-  #desk-crm-root .mtabs button{flex:1}#desk-crm-root .mtabs button.on{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}
+  #desk-crm-root .dhead{padding:6px 8px;gap:0}
+  #desk-crm-root .dhead-main{flex-wrap:nowrap;gap:6px}
+  #desk-crm-root .dhead h2{font-size:14px;flex:1 1 auto}
+  #desk-crm-root .dhead-tools,#desk-crm-root .desk-hide-mob,#desk-crm-root .composer-tools{display:none!important}
+  #desk-crm-root .mob-only-block{display:block}
+  #desk-crm-root .dhead .mtabs{display:flex;order:0;flex:none;margin-left:auto;gap:4px}
+  #desk-crm-root .mtabs button{flex:none;padding:6px 10px;min-height:34px}#desk-crm-root .mtabs button.on{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}
   #desk-crm-root .ws{grid-template-columns:1fr;overflow:hidden}
   #desk-crm-root .ws.mt-chat .side-pane{display:none}#desk-crm-root .ws.mt-card .chat{display:none}
   #desk-crm-root .chat{border-right:0;min-height:0}
-  #desk-crm-root .composer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  #desk-crm-root .composer{padding:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  #desk-crm-root .composer-line{gap:6px}
+  #desk-crm-root .composer textarea{min-height:40px;max-height:88px;font-size:16px!important}
   #desk-crm-root .side-pane{padding:10px 10px calc(20px + env(safe-area-inset-bottom))}
   #desk-crm-root .grid2{grid-template-columns:1fr}
   #desk-crm-root .m{max-width:90%}
@@ -245,6 +254,16 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
   #desk-crm-root .inbox.has-sel .ipane{display:flex!important;flex-direction:column;height:100%;min-height:0}
   #desk-crm-root .ilist{max-height:none}
   #desk-crm-root .dhead .mob-only{display:inline-flex!important}
+  #desk-crm-root .msgs{padding:10px 8px}
+  #desk-crm-root.embed .top{padding:6px 8px}
+  #desk-crm-root.embed:has(.inbox.has-sel) .top{display:none!important}
+  #desk-crm-root.embed #bnav{display:flex!important}
+  #desk-crm-root.embed:has(.inbox.has-sel) #bnav{display:none!important}
+  #desk-crm-root.embed .side.open{display:flex!important}
+  #desk-crm-root.embed #sideOverlay.on{display:block!important}
+  #desk-crm-root.embed .content{padding:6px 8px calc(64px + env(safe-area-inset-bottom))!important}
+  #desk-crm-root.embed:has(.inbox.has-sel) .content{padding:0!important}
+  #desk-crm-root.embed:has(.inbox.has-sel) .inbox{border:0;border-radius:0}
   #desk-crm-root .kpis{grid-template-columns:1fr 1fr;gap:8px}#desk-crm-root .kpi{padding:10px}#desk-crm-root .kpi .v{font-size:19px}
   #desk-crm-root .panel{padding:10px;border-radius:10px}
   #desk-crm-root .panel table, #desk-crm-root .box table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
