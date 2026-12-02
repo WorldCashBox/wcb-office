@@ -326,7 +326,7 @@ export function EngineeringPanel() {
           </div>
           <label className={styles.check}>
             <input type="checkbox" checked={inOffice} onChange={(e) => setInOffice(e.target.checked)} />
-            <span>Клиент в офисе. Диагностика займёт 15 минут</span>
+            <span>Клиент в офисе</span>
           </label>
           <h4 className={styles.sub}>Время (необязательно)</h4>
           {slotGrid}

@@ -202,7 +202,7 @@ type BoardContextValue = {
   }) => Promise<string>;
   createCard: (input: CreateCardInput) => Promise<string>;
   /** Подать задачу в другой отдел: она живёт на его доске, здесь не появляется. */
-  submitToDepartment: (input: SubmitToDepartmentInput) => Promise<void>;
+  submitToDepartment: (input: SubmitToDepartmentInput) => Promise<string | null>;
   updateCard: (id: string, patch: CardPatch) => Promise<boolean>;
   deleteCard: (id: string) => Promise<void>;
   moveCard: (cardId: string, toColumnId: string, toIndex: number) => Promise<void>;
@@ -1187,6 +1187,12 @@ export function BoardProvider({
       });
       if (!res.ok) throw new Error("Не удалось отправить задачу в отдел");
       apiSuccess(`Задача отправлена в отдел «${input.departmentTitle}»`);
+      try {
+        const created = (await res.json()) as { id?: string };
+        return created.id ?? null;
+      } catch {
+        return null;
+      }
     },
     [apiSuccess],
   );

@@ -82,6 +82,8 @@ export function CreateCardModal() {
   const [subtaskInput, setSubtaskInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [clientInOffice, setClientInOffice] = useState(false);
+  const [engKind, setEngKind] = useState("repair");
 
   useEffect(() => {
     if (!createIntent) return;
@@ -112,6 +114,8 @@ export function CreateCardModal() {
     setSubtaskInput("");
     setSubmitting(false);
     setError("");
+    setClientInOffice(false);
+    setEngKind("repair");
     const schedule=createIntent.schedule;
     setRepeat(!!schedule || !!createIntent.repeat);
     setInterval(String(schedule?.interval_months || 1));
@@ -176,6 +180,21 @@ export function CreateCardModal() {
     [board.users, assigneeIds, repeat, eligibleIds],
   );
   const repeatDepartment = targetDept || (access?.current !== "all" ? access?.current : "");
+  const effectiveDept = targetDept || (access?.current !== "all" ? access?.current || "" : "");
+  const isEngineeringTask = !isMeeting && !repeat && effectiveDept === "engineering";
+
+  async function openEngineeringJob(cardId: string, title: string) {
+    await api("/api/v1/engineering/jobs", {
+      method: "POST",
+      body: JSON.stringify({
+        card_id: cardId,
+        title,
+        kind: engKind,
+        client_in_office: clientInOffice,
+        amount: 0,
+      }),
+    });
+  }
   useEffect(() => {
     if(!createIntent || !repeat || !repeatDepartment) return;
     let alive=true; setEligibility("loading");
@@ -256,7 +275,7 @@ export function CreateCardModal() {
       }
       const target = !isMeeting ? submitTargets.find((d) => d.key === targetDept) : undefined;
       if (target) {
-        await submitToDepartment({
+        const submittedId = await submitToDepartment({
           department: target.key,
           departmentTitle: target.title,
           subtaskTitles: subtasks,
@@ -267,6 +286,9 @@ export function CreateCardModal() {
           clientId,
           priority,
         });
+        if (target.key === "engineering" && submittedId) {
+          await openEngineeringJob(submittedId, t);
+        }
         closeCreate();
         return;
       }
@@ -290,6 +312,9 @@ export function CreateCardModal() {
         subtaskTitles: subtasks,
         columnId: createIntent.columnId ?? undefined,
       });
+      if (isEngineeringTask) {
+        await openEngineeringJob(id, t);
+      }
       closeCreate();
       selectCard(id);
     } catch (err) {
@@ -545,6 +570,34 @@ export function CreateCardModal() {
                 ]}
               />
             </label>
+          ) : null}
+
+          {isEngineeringTask || targetDept === "engineering" ? (
+            <div className="board-field">
+              <span>Инженерная задача</span>
+              <label className="board-field">
+                <span>Вид работ</span>
+                <Select
+                  aria-label="Вид работ"
+                  value={engKind}
+                  onChange={setEngKind}
+                  options={[
+                    { value: "diagnostics", label: "Диагностика" },
+                    { value: "repair", label: "Ремонт" },
+                    { value: "registration", label: "Регистрация" },
+                    { value: "reregistration", label: "Перерегистрация" },
+                  ]}
+                />
+              </label>
+              <label className="clients-check">
+                <input
+                  type="checkbox"
+                  checked={clientInOffice}
+                  onChange={(e) => setClientInOffice(e.target.checked)}
+                />
+                Клиент в офисе
+              </label>
+            </div>
           ) : null}
 
           {!isMeeting && clientOptions ? (
