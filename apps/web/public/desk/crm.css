@@ -192,7 +192,8 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 @media (max-width:900px){
   #desk-crm-root .side{width:62px}#desk-crm-root .side .lbl, #desk-crm-root .side .foot, #desk-crm-root .side .nav-split, #desk-crm-root .brand span{display:none}#desk-crm-root .nav .cnt{display:none}
   #desk-crm-root .ws{grid-template-columns:1fr;overflow:auto}#desk-crm-root .chat{min-height:60vh}
-  #desk-crm-root .inbox{grid-template-columns:1fr}#desk-crm-root .ilist{max-height:35vh}
+  #desk-crm-root .inbox{grid-template-columns:1fr}
+  /* До 760px список/чат переключаются; здесь не режем список на 35vh — иначе на узком десктопе пустая панель съедает экран. */
   #desk-crm-root .arch{grid-template-columns:1fr}#desk-crm-root .arrow{transform:rotate(90deg)}
 }
 #desk-crm-root .fbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}#desk-crm-root .fbar .fq{flex:1;min-width:220px;text-align:left}#desk-crm-root .fbar select{max-width:230px;text-overflow:ellipsis}#desk-crm-root .fbar select.fon{border-color:var(--accent);background-color:var(--accentSoft);color:var(--ink)}#desk-crm-root .fbar .fn{width:110px}#desk-crm-root .ilist .fbar{margin-bottom:6px}#desk-crm-root .ilist .fbar .fq{min-width:0;width:100%}#desk-crm-root .ilist .fbar select{max-width:100%;flex:1}
@@ -237,9 +238,13 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
   #desk-crm-root .side-pane{padding:10px 10px calc(20px + env(safe-area-inset-bottom))}
   #desk-crm-root .grid2{grid-template-columns:1fr}
   #desk-crm-root .m{max-width:90%}
-  #desk-crm-root .inbox{grid-template-columns:1fr;height:calc(100dvh - 140px);border-radius:10px}
-  #desk-crm-root .inbox.has-sel .ilist{display:none}#desk-crm-root .inbox:not(.has-sel) .ipane{display:none}
+  #desk-crm-root .inbox{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr);height:calc(100dvh - 140px);border-radius:10px}
+  #desk-crm-root .inbox.has-sel .ilist{display:none!important}
+  #desk-crm-root .inbox:not(.has-sel) .ipane{display:none!important}
+  #desk-crm-root .inbox:not(.has-sel) .ilist{display:flex!important;flex-direction:column;height:100%;max-height:none;min-height:0;overflow:auto;border-right:0}
+  #desk-crm-root .inbox.has-sel .ipane{display:flex!important;flex-direction:column;height:100%;min-height:0}
   #desk-crm-root .ilist{max-height:none}
+  #desk-crm-root .dhead .mob-only{display:inline-flex!important}
   #desk-crm-root .kpis{grid-template-columns:1fr 1fr;gap:8px}#desk-crm-root .kpi{padding:10px}#desk-crm-root .kpi .v{font-size:19px}
   #desk-crm-root .panel{padding:10px;border-radius:10px}
   #desk-crm-root .panel table, #desk-crm-root .box table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}

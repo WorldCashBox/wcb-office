@@ -210,6 +210,61 @@
   display: flex !important;
   flex-direction: column !important;
 }
+/* На телефоне список и чат по очереди: desk.css иначе оставляет пустой ipane поверх списка. */
+@media (max-width: 760px) {
+  #desk-crm-root .inbox{
+    grid-template-columns: 1fr !important;
+    grid-template-rows: minmax(0, 1fr) !important;
+  }
+  #desk-crm-root .inbox:not(.has-sel) .ilist{
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: auto !important;
+    border-right: 0 !important;
+  }
+  #desk-crm-root .inbox:not(.has-sel) .ipane{
+    display: none !important;
+  }
+  #desk-crm-root .inbox.has-sel .ilist{
+    display: none !important;
+  }
+  #desk-crm-root .inbox.has-sel .ipane{
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    min-height: 0 !important;
+  }
+  #desk-crm-root.embed .composer .row{
+    flex-wrap: wrap !important;
+  }
+  #desk-crm-root.embed .content:has(.inbox){
+    padding: 6px 8px 8px !important;
+  }
+  .desk-app:has(#desk-crm-root) .desk-nav{
+    padding: 8px;
+  }
+  .desk-app:has(#desk-crm-root) .desk-nav nav,
+  .desk-app:has(#desk-crm-root) .desk-nav-extra{
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .desk-app:has(#desk-crm-root) .desk-nav a,
+  .desk-app:has(#desk-crm-root) .desk-nav-label{
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .desk-app:has(#desk-crm-root) .desk-nav-label{
+    display: flex;
+    align-items: center;
+  }
+}
 #desk-crm-root .ws{
   flex: 1 1 0% !important;
   min-height: 0 !important;

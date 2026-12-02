@@ -801,12 +801,16 @@ function fitChatBox(chat, availBottom){
     }
   }
 }
+function fitNarrow(){
+  return window.matchMedia('(max-width: 760px)').matches;
+}
 function fitInbox(){
   const root = crmRoot();
   if(!root) return;
   const topbar = document.querySelector('.topbar');
   const topH = topbar ? Math.max(48, Math.ceil(topbar.getBoundingClientRect().bottom)) : Math.round(3.5*16);
   const availBottom = fitAvailBottom(root);
+  const narrow = fitNarrow();
   const drawer = root.querySelector('.drawer.on');
   if(drawer){
     drawer.style.setProperty('top', topH+'px', 'important');
@@ -826,18 +830,49 @@ function fitInbox(){
   const inbox = root.querySelector('.inbox');
   if(inbox){
     const top = Math.ceil(inbox.getBoundingClientRect().top);
-    const h = Math.max(260, Math.floor(availBottom - top));
+    const h = Math.max(220, Math.floor(availBottom - top));
     inbox.style.setProperty('height', h + 'px', 'important');
     inbox.style.setProperty('max-height', h + 'px', 'important');
     inbox.style.setProperty('overflow', 'hidden', 'important');
+    const hasSel = inbox.classList.contains('has-sel');
+    const list = inbox.querySelector('.ilist');
     const ipane = inbox.querySelector('.ipane');
-    if(ipane){
+    if(narrow){
+      if(list){
+        if(hasSel){
+          list.style.setProperty('display', 'none', 'important');
+        }else{
+          list.style.setProperty('display', 'flex', 'important');
+          list.style.setProperty('flex-direction', 'column', 'important');
+          list.style.setProperty('height', '100%', 'important');
+          list.style.setProperty('max-height', 'none', 'important');
+          list.style.setProperty('overflow', 'auto', 'important');
+        }
+      }
+      if(ipane){
+        if(hasSel){
+          ipane.style.setProperty('display', 'flex', 'important');
+          ipane.style.setProperty('flex-direction', 'column', 'important');
+          ipane.style.setProperty('height', '100%', 'important');
+          ipane.style.setProperty('min-height', '0', 'important');
+          ipane.style.setProperty('overflow', 'hidden', 'important');
+        }else{
+          ipane.style.setProperty('display', 'none', 'important');
+        }
+      }
+    }else if(ipane){
+      ipane.style.setProperty('display', 'flex', 'important');
       ipane.style.setProperty('height', '100%', 'important');
       ipane.style.setProperty('min-height', '0', 'important');
       ipane.style.setProperty('overflow', 'hidden', 'important');
+      if(list){
+        list.style.removeProperty('display');
+        list.style.removeProperty('height');
+        list.style.removeProperty('max-height');
+      }
     }
     const ws = inbox.querySelector('.ipane .ws');
-    if(ws){
+    if(ws && (!narrow || hasSel)){
       const head = inbox.querySelector('.ipane .dhead');
       const headH = head ? Math.ceil(head.getBoundingClientRect().height) : 0;
       const paneTop = Math.ceil(ws.getBoundingClientRect().top);
@@ -848,8 +883,12 @@ function fitInbox(){
       ws.style.setProperty('overflow', 'hidden', 'important');
     }
   }
-  root.querySelectorAll('.ipane .chat, .drawer.on .chat').forEach(chat => fitChatBox(chat, availBottom));
+  root.querySelectorAll('.ipane .chat, .drawer.on .chat').forEach(chat => {
+    if(narrow && inbox && !inbox.classList.contains('has-sel')) return;
+    fitChatBox(chat, availBottom);
+  });
   root.querySelectorAll('.ipane .side-pane, .drawer.on .side-pane').forEach(pane => {
+    if(narrow && inbox && !inbox.classList.contains('has-sel')) return;
     const top = pane.getBoundingClientRect().top;
     const h = Math.max(160, Math.floor(availBottom - top));
     pane.style.setProperty('max-height', h+'px', 'important');
@@ -1158,7 +1197,7 @@ function viewInbox(){
   const btn=(k,n)=>`<button data-if="${k}" class="${f===k?'on':''}">${n}</button>`;
   return `<div class="inbox ${S.inboxId?'has-sel':''}"><div class="ilist"><div style="padding:8px 8px 0">${fbar([['q','q','Поиск по диалогам…'],['s','owner','Все ответственные',ownerOpts()],['s','dir','Все направления',dirOpts()]],'i_')}</div><div class="ifilter">${btn('all','Все')}${btn('unread','Непрочит.')}${btn('max','MAX')}${btn('tg','Telegram')}${btn('wa','WhatsApp')}${btn('site','Сайт')}${btn('call','Звонки')}</div>
   ${ls.length?ls.map(l=>{const m=lastMsg(l);return `<div class="iitem ${S.inboxId===l.id?'on':''}" data-ii="${l.id}">${chBadge(l.channel)}<div class="b"><div class="t"><span>${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread" style="margin-top:4px"></span>':''}<span class="small muted" style="font-weight:400">${m?fmtD(m.ts):''}</span></div><div class="p">${m?esc(previewText(m)):''}</div></div></div>`;}).join(''):'<div class="empty small">Диалогов нет</div>'}
-  </div><div class="ipane" id="ipane">${S.inboxId?'':'<div class="empty">Выберите диалог слева.<br><span class="small">MAX, Telegram, WhatsApp, заявки с сайта и звонки — в одной ленте.</span></div>'}</div></div>`;
+  </div><div class="ipane" id="ipane">${S.inboxId?'':'<div class="empty">Выберите диалог в списке.<br><span class="small">MAX, Telegram, WhatsApp, заявки с сайта и звонки — в одной ленте.</span></div>'}</div></div>`;
 }
 /* ---------- calls ---------- */
 function viewCalls(){

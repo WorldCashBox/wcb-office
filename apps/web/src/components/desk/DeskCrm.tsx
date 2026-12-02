@@ -42,18 +42,21 @@ export function DeskCrm({ view }: { view: string }) {
       start();
       return;
     }
+    const cssHref = "/desk/crm.css?v=20261202a";
+    const jsSrc = "/desk/crm.js?v=20261202a";
     let link = document.getElementById("desk-crm-css") as HTMLLinkElement | null;
     if (!link) {
       link = document.createElement("link");
       link.id = "desk-crm-css";
       link.rel = "stylesheet";
-      link.href = "/desk/crm.css?v=20261201i";
       document.head.appendChild(link);
     }
+    if (link.href !== new URL(cssHref, window.location.origin).href) link.href = cssHref;
     let script = document.querySelector("script[data-desk-crm]") as HTMLScriptElement | null;
-    if (!script) {
+    if (!script || script.getAttribute("src") !== jsSrc) {
+      if (script) script.remove();
       script = document.createElement("script");
-      script.src = "/desk/crm.js?v=20261201j";
+      script.src = jsSrc;
       script.dataset.deskCrm = "1";
       script.onload = start;
       document.body.appendChild(script);
