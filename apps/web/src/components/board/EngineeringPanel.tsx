@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
 import { useBoard } from "./BoardProvider";
@@ -14,6 +14,7 @@ type Job = {
   kindLabel: string;
   clientInOffice: boolean;
   status: string;
+  assigneeId?: string | null;
   assigneeName: string;
   startsAt: string | null;
   endsAt: string | null;
@@ -51,6 +52,93 @@ function fail(err: unknown) {
   return err instanceof Error ? err.message : String(err);
 }
 
+function todayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function durationMinutes(kind: string, clientInOffice: boolean) {
+  return kind === "diagnostics" && clientInOffice ? 15 : 60;
+}
+
+function slotIso(dateIso: string, hhmm: string) {
+  return new Date(`${dateIso}T${hhmm}:00`).toISOString();
+}
+
+function buildSlots(dateIso: string) {
+  const slots: { label: string; iso: string }[] = [];
+  for (let hour = 8; hour <= 19; hour += 1) {
+    for (const minute of [0, 30] as const) {
+      if (hour === 19 && minute === 30) continue;
+      const label = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+      slots.push({ label, iso: slotIso(dateIso, label) });
+    }
+  }
+  return slots;
+}
+
+function ceilHalfHourMs(ms: number) {
+  const step = 30 * 60 * 1000;
+  return Math.ceil(ms / step) * step;
+}
+
+function SlotGrid({
+  day,
+  onDay,
+  duration,
+  durationHint,
+  slots,
+  selected,
+  onSelect,
+  busyStarts,
+}: {
+  day: string;
+  onDay: (value: string) => void;
+  duration: number;
+  durationHint: string;
+  slots: { label: string; iso: string }[];
+  selected: string;
+  onSelect: (iso: string) => void;
+  busyStarts: Set<number>;
+}) {
+  return (
+    <div className={styles.slotBox}>
+      <div className={styles.grid}>
+        <label className={styles.field}>
+          <span>День</span>
+          <input type="date" value={day} onChange={(e) => onDay(e.target.value || todayIso())} />
+        </label>
+        <div className={styles.field}>
+          <span>Длительность</span>
+          <strong className={styles.duration}>{duration} мин{durationHint}</strong>
+        </div>
+      </div>
+      <p className={styles.hint}>Слоты по 30 минут. Занятые у инженера отмечены. При конфликте система сдвинет на +30 мин.</p>
+      <div className={styles.slots} role="group" aria-label="Слоты времени">
+        {slots.map((slot) => {
+          const busy = busyStarts.has(ceilHalfHourMs(new Date(slot.iso).getTime()));
+          const on = selected === slot.iso;
+          return (
+            <button
+              key={slot.label}
+              type="button"
+              className={`${styles.slot}${on ? ` ${styles.slotOn}` : ""}${busy ? ` ${styles.slotBusy}` : ""}`}
+              aria-pressed={on}
+              onClick={() => onSelect(slot.iso)}
+            >
+              {slot.label}
+            </button>
+          );
+        })}
+      </div>
+      {selected ? <p className={styles.hint}>Выбрано: {new Date(selected).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</p> : null}
+    </div>
+  );
+}
+
 export function EngineeringPanel() {
   const { board, selectedCardId } = useBoard();
   const [data, setData] = useState<State | null>(null);
@@ -66,6 +154,8 @@ export function EngineeringPanel() {
   const [listTitle, setListTitle] = useState("");
   const [listItems, setListItems] = useState("");
   const [prompt, setPrompt] = useState<Job | null>(null);
+  const [slotDay, setSlotDay] = useState(todayIso);
+  const [slotIsoValue, setSlotIsoValue] = useState("");
 
   async function load() {
     const next = await api<State>("/api/v1/engineering/state");
@@ -84,6 +174,22 @@ export function EngineeringPanel() {
   const job = data?.jobs.find((item) => item.cardId === card?.id) ?? null;
   const pool = data?.jobs.filter((item) => item.status === "pool") ?? [];
   const fnsOk = Boolean(data?.fns.ok);
+  const workKind = job?.kind || kind;
+  const workInOffice = job ? job.clientInOffice : inOffice;
+  const duration = durationMinutes(workKind, workInOffice);
+  const slots = useMemo(() => buildSlots(slotDay), [slotDay]);
+  const busyStarts = useMemo(() => {
+    const owner = job?.assigneeId;
+    if (!owner || !data) return new Set<number>();
+    const taken = new Set<number>();
+    for (const item of data.jobs) {
+      if (item.id === job?.id) continue;
+      if (item.assigneeId !== owner || !item.startsAt) continue;
+      if (item.status !== "active" && item.status !== "waiting") continue;
+      taken.add(ceilHalfHourMs(new Date(item.startsAt).getTime()));
+    }
+    return taken;
+  }, [data, job]);
 
   async function run(path: string, body?: unknown) {
     setError("");
@@ -109,7 +215,9 @@ export function EngineeringPanel() {
       kind,
       client_in_office: inOffice,
       amount: Number(amount) || 0,
+      starts_at: slotIsoValue || null,
     });
+    setSlotIsoValue("");
   }
 
   async function addChecklist(e: FormEvent) {
@@ -133,6 +241,25 @@ export function EngineeringPanel() {
     void run(path, body).catch((err) => setError(fail(err)));
   }
 
+  function schedule(selected?: string | null) {
+    if (!job) return;
+    act(`/api/v1/engineering/jobs/${job.id}/schedule`, { starts_at: selected || null });
+    setSlotIsoValue("");
+  }
+
+  const slotGrid = (
+    <SlotGrid
+      day={slotDay}
+      onDay={(value) => { setSlotDay(value); setSlotIsoValue(""); }}
+      duration={duration}
+      durationHint={workKind === "diagnostics" && workInOffice ? " · клиент в офисе" : ""}
+      slots={slots}
+      selected={slotIsoValue}
+      onSelect={setSlotIsoValue}
+      busyStarts={busyStarts}
+    />
+  );
+
   return (
     <section className={styles.desk} data-engineering="">
       <header className={styles.head}>
@@ -146,6 +273,7 @@ export function EngineeringPanel() {
         <span>ФНС</span>
         <strong>{data ? (fnsOk ? "Работает" : "Не отвечает") : "…"}</strong>
       </div>
+      {data?.fns.detail ? <p className={styles.fnsDetail}>{data.fns.detail}</p> : null}
 
       {error && <p className="error">{error}</p>}
 
@@ -177,6 +305,10 @@ export function EngineeringPanel() {
         )}
       </section>
 
+      {!card && (
+        <p className={styles.hint}>Чтобы увидеть галочку «Клиент в офисе», выберите задачу в списке ниже и отправьте её в пул.</p>
+      )}
+
       {card && !job && (
         <form className={styles.card} onSubmit={(e) => void createJob(e).catch((err) => setError(fail(err)))}>
           <h3>В пул: {card.title}</h3>
@@ -196,6 +328,8 @@ export function EngineeringPanel() {
             <input type="checkbox" checked={inOffice} onChange={(e) => setInOffice(e.target.checked)} />
             <span>Клиент в офисе. Диагностика займёт 15 минут</span>
           </label>
+          <h4 className={styles.sub}>Время (необязательно)</h4>
+          {slotGrid}
           <div className={styles.actions}>
             <button className="btn btn-primary" type="submit">Отправить в пул</button>
           </div>
@@ -205,7 +339,7 @@ export function EngineeringPanel() {
       {job && (
         <section className={styles.card}>
           <h3>{job.title || card?.title || job.kindLabel}</h3>
-          <p className={styles.hint}>{job.kindLabel} · {STATUS[job.status] || job.status} · {job.assigneeName || "без ответственного"} · {when(job.startsAt)}{job.endsAt ? ` — ${when(job.endsAt)}` : ""}</p>
+          <p className={styles.hint}>{job.kindLabel} · {STATUS[job.status] || job.status} · {job.assigneeName || "без ответственного"} · {when(job.startsAt)}{job.endsAt ? ` — ${when(job.endsAt)}` : ""}{job.clientInOffice ? " · клиент в офисе" : ""}</p>
           {job.checklist.length > 0 && <p className={styles.hint}>Клиенту уйдёт: {job.checklist.join(" · ")}</p>}
           {job.status === "done" ? (
             <p className={styles.hint}>Рекомендации: {job.recommendations}. Начислено {job.kpi} ₽</p>
@@ -213,8 +347,13 @@ export function EngineeringPanel() {
             <>
               <div className={styles.actions}>
                 {job.status === "pool" && <button className="btn btn-primary" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/take`)}>Взять в работу</button>}
-                <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/schedule`, {})}>Поставить время</button>
                 {job.status === "active" && <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/blocked`)}>Не могу выполнить</button>}
+              </div>
+              <h4 className={styles.sub}>Какое время поставить</h4>
+              {slotGrid}
+              <div className={styles.actions}>
+                <button className="btn btn-primary" type="button" disabled={!slotIsoValue} onClick={() => schedule(slotIsoValue)}>Поставить выбранное время</button>
+                <button className="btn" type="button" onClick={() => schedule(null)}>Система назначит сама</button>
               </div>
               <label className={styles.field}>
                 <span>Почему задача ждёт клиента</span>

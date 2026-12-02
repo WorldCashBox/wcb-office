@@ -36,8 +36,8 @@ export function BoardApp({
   const requestedView = parseTasksView(searchParams.get("view"));
   // «Итог» — только руководителю (Tasks всё равно не отдаст ленту доски остальным).
   const rawView = ["digest", "analytics", "rules"].includes(requestedView) && !access?.canSeeDigest ? "plan" : requestedView;
-  // В инженерном отделе список задач всегда таблицей — доска/календарь здесь схлопывались в пустую полосу.
-  const view = access?.current === "engineering" && ["table", "board", "calendar"].includes(rawView) ? "table" : rawView;
+  // В инженерном отделе доска схлопывалась в пустую полосу — оставляем таблицу/календарь.
+  const view = access?.current === "engineering" && rawView === "board" ? "table" : rawView;
   const [colFilters, setColFilters] = useState<TableFilters>({});
   const [calendarDate, setCalendarDate] = useState(() => toIsoDate(new Date()));
   const isSection = ["plan", "digest", "analytics", "recurring", "rules"].includes(view);

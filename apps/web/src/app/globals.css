@@ -5461,7 +5461,8 @@ html[data-theme="dark"] .audit-pill--reveal {
   overflow: auto !important;
 }
 
-.board:has([data-engineering]) .board-plan {
+.board:has([data-engineering]) .board-plan,
+.board:has([data-engineering]) .board-cal {
   height: auto !important;
   min-height: 0 !important;
   max-height: none !important;
