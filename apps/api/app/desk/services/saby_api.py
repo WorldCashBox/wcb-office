@@ -30,7 +30,12 @@ DOC_KINDS: tuple[tuple[str, str], ...] = (
     ("ЗаказИсх", "order"),
     ("ЗаказВх", "order_in"),
     ("АктСверкиДок", "reconciliation"),
+    ("SimpleDoc", "other"),
 )
+
+# Задачи в Saby живут не в СписокДокументов, а в API3.TaskList.
+TASK_LIST_TYPES: tuple[str, ...] = ("Выполненные", "Мои", "ОтМеня", "Нераспределенные")
+EVENT_REGISTRIES: tuple[str, ...] = ("Отправленные", "Входящие")
 
 KIND_LABELS: dict[str, str] = {
     "invoice": "Счета",
@@ -275,6 +280,48 @@ async def rpc(method: str, params: dict[str, Any] | None = None, *, retry_auth: 
         return payload.get("result")
 
 
+def _extract_docs(result: Any) -> list[dict[str, Any]]:
+    if isinstance(result, list):
+        return [row for row in result if isinstance(row, dict)]
+    if not isinstance(result, dict):
+        return []
+    docs = result.get("Документ")
+    if isinstance(docs, list):
+        return [row for row in docs if isinstance(row, dict)]
+    registry = result.get("Реестр")
+    if isinstance(registry, list):
+        out: list[dict[str, Any]] = []
+        for row in registry:
+            if not isinstance(row, dict):
+                continue
+            doc = row.get("Документ") if isinstance(row.get("Документ"), dict) else row
+            if isinstance(doc, dict):
+                out.append(doc)
+        return out
+    return []
+
+
+def _party_filters(inn: str) -> list[dict[str, Any]]:
+    """Несколько форм фильтра контрагента — у задач и писем форматы отличаются."""
+    base = _counterparty_filter(inn)
+    flat = {"ИНН": inn}
+    variants = [base, flat]
+    if len(inn) == 10:
+        variants.append({"СвЮЛ": {"ИНН": inn, "КПП": ""}})
+    else:
+        variants.append({"СвФЛ": {"ИНН": inn, "КодФилиала": ""}})
+    # уникальные по json-ключу
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for item in variants:
+        key = str(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+    return out
+
+
 async def list_documents_by_inn(inn: str, doc_type: str) -> list[dict[str, Any]]:
     inn = normalize_inn(inn)
     if len(inn) not in (10, 12):
@@ -291,19 +338,120 @@ async def list_documents_by_inn(inn: str, doc_type: str) -> list[dict[str, Any]]
                 }
             },
         )
-        docs = []
-        if isinstance(result, dict):
-            docs = result.get("Документ") or []
-        elif isinstance(result, list):
-            docs = result
-        if not isinstance(docs, list) or not docs:
+        docs = _extract_docs(result)
+        if not docs:
             break
-        for row in docs:
-            if isinstance(row, dict):
-                out.append(row)
+        out.extend(docs)
         if len(docs) < _PAGE:
             break
         await asyncio.sleep(0.15)
+    return out
+
+
+async def list_tasks_by_inn(inn: str) -> list[dict[str, Any]]:
+    """Задачи по контрагенту через API3.TaskList (Мои/ОтМеня/Выполненные/…)."""
+    inn = normalize_inn(inn)
+    if len(inn) not in (10, 12):
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for list_type in TASK_LIST_TYPES:
+        got_any = False
+        for party in _party_filters(inn):
+            page_got = False
+            for page in range(min(_MAX_PAGES, 20)):
+                try:
+                    result = await rpc(
+                        "API3.TaskList",
+                        {
+                            "Фильтр": {
+                                "Тип": list_type,
+                                "Контрагент": party,
+                                "Навигация": {"РазмерСтраницы": 100, "Страница": page},
+                            }
+                        },
+                    )
+                except SabyApiError as exc:
+                    log.info("API3.TaskList %s skip: %s", list_type, exc)
+                    break
+                docs = _extract_docs(result)
+                if not docs:
+                    break
+                page_got = True
+                got_any = True
+                for doc in docs:
+                    sid = _text(doc.get("Идентификатор") or doc.get("ИдСБИС") or doc.get("ИдСбис"))
+                    if not sid or sid in seen:
+                        continue
+                    party_inn = _doc_inn(doc)
+                    if party_inn and party_inn != inn:
+                        continue
+                    seen.add(sid)
+                    if not doc.get("Тип"):
+                        doc = {**doc, "Тип": "СлужЗап"}
+                    out.append(doc)
+                nav = result.get("Навигация") if isinstance(result, dict) else None
+                more = False
+                if isinstance(nav, dict):
+                    more = str(nav.get("ЕстьЕще") or "").lower() in {"true", "1", "да", "yes"}
+                if not more and len(docs) < 100:
+                    break
+                await asyncio.sleep(0.12)
+            if page_got:
+                break  # этот Тип уже отдал данные с одним форматом контрагента
+        if got_any:
+            await asyncio.sleep(0.08)
+    return out
+
+
+async def list_event_docs_by_inn(inn: str) -> list[tuple[str, dict[str, Any]]]:
+    """Письма/корреспонденция из входящих и отправленных по событиям."""
+    inn = normalize_inn(inn)
+    if len(inn) not in (10, 12):
+        return []
+    out: list[tuple[str, dict[str, Any]]] = []
+    seen: set[str] = set()
+    attachment_types = (None, "КоррИсх", "КоррВх", "ПисьмоЭДО")
+    for registry in EVENT_REGISTRIES:
+        for attach in attachment_types:
+            for page in range(min(_MAX_PAGES, 15)):
+                filt: dict[str, Any] = {
+                    "ТипРеестра": registry,
+                    "Контрагент": _counterparty_filter(inn),
+                    "Навигация": {"РазмерСтраницы": str(_PAGE), "Страница": str(page)},
+                }
+                if attach:
+                    filt["ТипВложения"] = attach
+                try:
+                    result = await rpc("СБИС.СписокДокументовПоСобытиям", {"Фильтр": filt})
+                except SabyApiError as exc:
+                    log.info("СписокДокументовПоСобытиям %s skip: %s", registry, exc)
+                    break
+                docs = _extract_docs(result)
+                if not docs:
+                    break
+                for doc in docs:
+                    sid = _text(doc.get("Идентификатор"))
+                    if not sid or sid in seen:
+                        continue
+                    party_inn = _doc_inn(doc)
+                    if party_inn and party_inn != inn:
+                        continue
+                    seen.add(sid)
+                    dtype = _text(doc.get("Тип") or attach or "")
+                    if dtype in {"КоррИсх", "ПисьмоЭДО"} or registry == "Отправленные":
+                        kind = "correspondence_out"
+                    elif dtype == "КоррВх" or registry == "Входящие":
+                        kind = "correspondence_in"
+                    else:
+                        kind = "other"
+                    out.append((kind, doc))
+                if len(docs) < _PAGE:
+                    break
+                await asyncio.sleep(0.12)
+            # если без ТипВложения уже нашли письма — не дублируем узкими фильтрами
+            if not attach and any(1 for k, _ in out if k.startswith("correspondence")):
+                break
     return out
 
 
@@ -388,6 +536,16 @@ async def fetch_client_history(inn: str, *, with_messages: bool = True) -> dict[
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
 
+    def _add(doc: dict[str, Any], kind: str, doc_type: str) -> None:
+        sid = _text(doc.get("Идентификатор") or doc.get("ИдСБИС") or doc.get("ИдСбис"))
+        if not sid or sid in seen:
+            return
+        party_inn = _doc_inn(doc)
+        if party_inn and party_inn != inn:
+            return
+        seen.add(sid)
+        items.append(normalize_document(doc, kind=kind, doc_type=doc_type or kind))
+
     for doc_type, kind in DOC_KINDS:
         try:
             docs = await list_documents_by_inn(inn, doc_type)
@@ -396,16 +554,22 @@ async def fetch_client_history(inn: str, *, with_messages: bool = True) -> dict[
             log.warning("list %s for %s failed: %s", doc_type, inn, exc)
             continue
         for doc in docs:
-            sid = _text(doc.get("Идентификатор"))
-            if not sid or sid in seen:
-                continue
-            # если API вернул чужой ИНН — отсекаем
-            party_inn = _doc_inn(doc)
-            if party_inn and party_inn != inn:
-                continue
-            seen.add(sid)
-            items.append(normalize_document(doc, kind=kind, doc_type=doc_type))
+            _add(doc, kind, doc_type)
         await asyncio.sleep(0.12)
+
+    try:
+        for doc in await list_tasks_by_inn(inn):
+            _add(doc, "task", _text(doc.get("Тип") or "СлужЗап"))
+    except SabyApiError as exc:
+        warnings.append(f"tasks: {exc}")
+        log.warning("tasks for %s failed: %s", inn, exc)
+
+    try:
+        for kind, doc in await list_event_docs_by_inn(inn):
+            _add(doc, kind, _text(doc.get("Тип") or kind))
+    except SabyApiError as exc:
+        warnings.append(f"events: {exc}")
+        log.warning("events for %s failed: %s", inn, exc)
 
     if with_messages:
         message_docs = [it for it in items if it.get("kind") in _MESSAGE_KINDS][:_MAX_MESSAGE_DOCS]

@@ -2346,12 +2346,20 @@ async function mountClientDocs(root, inn){
   }
   root.innerHTML=renderClientDocsHtml(null, digits, 'task');
   try{
-    let data=await fetchSabyHistory(digits, false);
-    const stale=!data.synced_at || !(data.items||[]).length;
-    if(stale && data.configured!==false){
-      try{ data=await fetchSabyHistory(digits, true); }catch(syncErr){ /* оставляем кэш/пусто */ }
+    let data=null;
+    try{ data=await fetchSabyHistory(digits, false); }catch(e){ data=null; }
+    if(data) root.innerHTML=renderClientDocsHtml(data, digits, 'task');
+    // Всегда дотягиваем свежие задачи/письма из кабинета (счета могли прийти раньше).
+    if(data && data.configured===false) return;
+    try{
+      data=await fetchSabyHistory(digits, true);
+      const wrap=document.querySelector('.client-docs[data-saby-inn="'+digits+'"]');
+      const tab=(wrap&&wrap.dataset.activeTab)||'task';
+      const target=document.getElementById('sabyHistMount')||wrap;
+      if(target) target.innerHTML=renderClientDocsHtml(data, digits, tab);
+    }catch(syncErr){
+      if(!data) throw syncErr;
     }
-    root.innerHTML=renderClientDocsHtml(data, digits, 'task');
   }catch(e){
     root.innerHTML=`<div class="client-docs" data-saby-inn="${esc(digits)}"><div class="small" style="color:var(--bad)">${esc(e.message||e)}</div></div>`;
   }
