@@ -2282,7 +2282,7 @@ async function fetchSabyHistory(inn, forceSync){
   return data;
 }
 function sabyDocTitle(it){
-  return it.title||it.number||it.type||'Документ';
+  return it.reglament||it.title||it.number||it.type||'Документ';
 }
 function renderClientDocsHtml(data, inn, activeTab){
   const digits=String(inn||'').replace(/\D/g,'');
@@ -2319,10 +2319,13 @@ let CLIENT_CARD_OPTS=null;
 function openSabyDocModal(docId){
   const it=SABY_DOC_INDEX[docId];
   if(!it){ toast('Документ не найден'); return; }
-  const msgs=(it.messages||[]).map(m=>`<div class="saby-msg-card"><div class="small muted">${esc(m.datetime||'')}</div><div>${esc(m.text||'(без текста)')}</div>${(m.files||[]).length?`<div class="small muted">Файлы: ${esc(m.files.map(f=>f.name||f.id).filter(Boolean).join(', '))}</div>`:''}</div>`).join('');
+  const msgs=(it.messages||[]).map(m=>{
+    const who=[m.from,m.datetime].filter(Boolean).join(' · ');
+    return `<div class="saby-msg-card"><div class="small muted">${esc(who||'')}</div><div>${esc(m.text||'(без текста)')}</div>${(m.files||[]).length?`<div class="small muted">Файлы: ${esc(m.files.map(f=>f.name||f.id).filter(Boolean).join(', '))}</div>`:''}</div>`;
+  }).join('');
   openModal(`<h2>${esc(sabyDocTitle(it))}</h2>
     <div class="grid2">
-      <div class="fld"><label>Тип</label><div class="small">${esc(it.kind_label||it.type||'')}</div></div>
+      <div class="fld"><label>Тип</label><div class="small">${esc(it.reglament||it.kind_label||it.type||'')}</div></div>
       <div class="fld"><label>Дата</label><div class="small">${esc(it.date||it.created_at||'')}</div></div>
       <div class="fld"><label>Номер</label><div class="small">${esc(it.number||'—')}</div></div>
       <div class="fld"><label>Сумма</label><div class="small">${esc(it.sum||'—')}</div></div>

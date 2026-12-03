@@ -6,6 +6,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 
@@ -132,10 +133,77 @@ def _doc_inn(doc: dict[str, Any]) -> str:
     return ""
 
 
+def _reglament_name(doc: dict[str, Any]) -> str:
+    reg = doc.get("Регламент")
+    if isinstance(reg, dict):
+        return _text(reg.get("Название"))
+    return _text(reg)
+
+
+def _guid_from_link(link: str) -> str:
+    if not link:
+        return ""
+    try:
+        qs = parse_qs(urlparse(link).query)
+    except Exception:  # noqa: BLE001
+        return ""
+    for key in ("guid", "id", "object"):
+        vals = qs.get(key) or []
+        if vals and _text(vals[0]):
+            return _text(vals[0])
+    return ""
+
+
+def _doc_title(doc: dict[str, Any]) -> str:
+    # В Saby у нарядов «Название» = «Наряд № …», смысловое имя — в Регламент.
+    reg = _reglament_name(doc)
+    raw = _text(doc.get("Название"))
+    if reg:
+        return reg
+    return raw
+
+
+def _recordset_rows(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, list):
+        return [row for row in payload if isinstance(row, dict)]
+    if not isinstance(payload, dict):
+        return []
+    rows = payload.get("d")
+    schema = payload.get("s")
+    if isinstance(rows, list) and isinstance(schema, list) and schema:
+        names = [_text(col.get("n")) for col in schema if isinstance(col, dict)]
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            if isinstance(row, dict):
+                out.append(row)
+            elif isinstance(row, list):
+                out.append({names[i]: row[i] for i in range(min(len(names), len(row))) if names[i]})
+        return out
+    for key in ("result", "messages", "Запись"):
+        if isinstance(payload.get(key), list):
+            return [row for row in payload[key] if isinstance(row, dict)]
+    return []
+
+
+def _unwrap_record(value: Any) -> Any:
+    if isinstance(value, dict) and "d" in value and isinstance(value.get("d"), (dict, list)):
+        return value["d"]
+    return value
+
+
+def _sbis_record(data: dict[str, Any]) -> dict[str, Any]:
+    # DocumentMessage.* ждёт Filter/Pagination в протоколе записи (d/s).
+    return {"d": data, "s": {key: "Строка" for key in data}, "_type": "record"}
+
+
 def normalize_document(doc: dict[str, Any], *, kind: str, doc_type: str) -> dict[str, Any]:
     saby_id = _text(doc.get("Идентификатор"))
+    link = _text(doc.get("СсылкаДляНашаОрганизация") or doc.get("СсылкаНаАрхив"))
+    dialog_id = _guid_from_link(link)
+    reglament = _reglament_name(doc)
     return {
         "saby_id": saby_id,
+        "dialog_id": dialog_id,
         "kind": kind,
         "kind_label": KIND_LABELS.get(kind, kind),
         "type": _text(doc.get("Тип") or doc_type),
@@ -143,11 +211,12 @@ def normalize_document(doc: dict[str, Any], *, kind: str, doc_type: str) -> dict
         "date": _text(doc.get("Дата") or doc.get("ДатаВремяСоздания")),
         "created_at": _text(doc.get("ДатаВремяСоздания")),
         "sum": _text(doc.get("Сумма")),
-        "title": _text(doc.get("Название")),
+        "title": _doc_title(doc),
+        "reglament": reglament,
         "note": _text(doc.get("Примечание")),
         "state": _state_name(doc),
         "direction": _text(doc.get("Направление")),
-        "link": _text(doc.get("СсылкаДляНашаОрганизация") or doc.get("СсылкаНаАрхив")),
+        "link": link,
         "counterparty_inn": _doc_inn(doc),
         "messages": [],
     }
@@ -158,41 +227,70 @@ def _flatten_jsonml(node: Any) -> str:
         return ""
     if isinstance(node, str):
         return node
-    if isinstance(node, (int, float)):
-        return str(node)
+    if isinstance(node, (int, float, bool)):
+        return ""
     if isinstance(node, list):
         if not node:
             return ""
+        # JsonML: [tag, {attrs}?, ...children]
         if isinstance(node[0], str):
-            parts = [_flatten_jsonml(x) for x in node[1:]]
+            start = 1
+            if len(node) > 1 and isinstance(node[1], dict):
+                start = 2
+            parts = [_flatten_jsonml(x) for x in node[start:]]
             return " ".join(p for p in parts if p).strip()
-        return " ".join(_flatten_jsonml(x) for x in node if x is not None).strip()
+        return " ".join(p for p in (_flatten_jsonml(x) for x in node) if p).strip()
     if isinstance(node, dict):
-        return _flatten_jsonml(node.get("text_model") or node.get("d") or "")
+        for key in ("treeMessageText", "text_model", "text", "d"):
+            if key in node:
+                got = _flatten_jsonml(node.get(key))
+                if got:
+                    return got
+        return ""
     return ""
 
 
+def _normalize_files(raw_files: Any) -> tuple[list[dict[str, Any]], str]:
+    files: list[dict[str, Any]] = []
+    author = ""
+    rows: list[Any]
+    if isinstance(raw_files, dict):
+        rows = _recordset_rows(raw_files)
+    elif isinstance(raw_files, list):
+        rows = raw_files
+    else:
+        rows = []
+    for f in rows:
+        if not isinstance(f, dict):
+            continue
+        name = _text(f.get("fileName") or f.get("title") or f.get("name"))
+        files.append(
+            {
+                "name": name,
+                "size": f.get("size") or f.get("lastRedactionSize"),
+                "id": _text(f.get("attachId") or f.get("msgFileId") or f.get("uuid")),
+            }
+        )
+        if not author:
+            author = _text(f.get("responsibleName") or f.get("editorName") or f.get("Owner"))
+    return files, author
+
+
 def normalize_message(row: dict[str, Any]) -> dict[str, Any]:
-    model = row.get("model") if isinstance(row.get("model"), dict) else row
-    text = _flatten_jsonml(model.get("text_model") if isinstance(model, dict) else None)
+    raw_model = row.get("model") if isinstance(row.get("model"), dict) else row
+    model = _unwrap_record(raw_model) if isinstance(raw_model, dict) else {}
+    if not isinstance(model, dict):
+        model = {}
+    text = _flatten_jsonml(model.get("treeMessageText") or model.get("text_model"))
     if not text:
-        text = _text(row.get("text") or (model.get("text") if isinstance(model, dict) else ""))
-    files = []
-    raw_files = model.get("files") if isinstance(model, dict) else row.get("files")
-    if isinstance(raw_files, list):
-        for f in raw_files:
-            if not isinstance(f, dict):
-                continue
-            files.append(
-                {
-                    "name": _text(f.get("fileName") or f.get("name")),
-                    "size": f.get("size"),
-                    "id": _text(f.get("attachId") or f.get("uuid")),
-                }
-            )
+        text = _text(row.get("text") or model.get("text") or model.get("forwardText"))
+    if not text and _text(model.get("typeMsg")) == "dialog_invite":
+        text = "Приглашение к диалогу"
+    files, author = _normalize_files(model.get("files") if model else row.get("files"))
     return {
-        "id": _text(row.get("message") or (model.get("uuid") if isinstance(model, dict) else "")),
-        "datetime": _text(row.get("datetime") or (model.get("timestamp") if isinstance(model, dict) else "")),
+        "id": _text(row.get("message") or model.get("uuid")),
+        "datetime": _text(row.get("datetime") or model.get("dateSend") or model.get("timestamp")),
+        "from": author,
         "text": text[:4000],
         "files": files,
     }
@@ -464,31 +562,40 @@ async def list_document_messages(document_id: str) -> list[dict[str, Any]]:
         result = await rpc(
             "DocumentMessage.List",
             {
-                "Filter": {"document": document_id, "order": "asc"},
+                "Filter": _sbis_record({"document": document_id, "order": "asc"}),
                 "Sorting": None,
-                "Pagination": {"РазмерСтраницы": _MAX_MESSAGES_PER_DOC, "Страница": 0},
-                "ExtraFields": None,
+                "Pagination": _sbis_record(
+                    {"РазмерСтраницы": _MAX_MESSAGES_PER_DOC, "Страница": 0}
+                ),
+                "ExtraFields": ["model"],
             },
         )
     except SabyApiError as exc:
         log.info("DocumentMessage.List skip %s: %s", document_id, exc)
         return []
-    rows: list[Any] = []
-    if isinstance(result, list):
-        rows = result
-    elif isinstance(result, dict):
-        for key in ("d", "result", "messages", "Запись"):
-            if isinstance(result.get(key), list):
-                rows = result[key]
-                break
-        if not rows and isinstance(result.get("s"), list) and isinstance(result.get("d"), list):
-            # recordset protocol:6 — упрощённо пропускаем сырой формат
-            rows = []
     out = []
-    for row in rows:
-        if isinstance(row, dict):
-            out.append(normalize_message(row))
+    for row in _recordset_rows(result):
+        msg = normalize_message(row)
+        if msg.get("id") or msg.get("text") or msg.get("files"):
+            out.append(msg)
     return out
+
+
+async def list_item_messages(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Обсуждения в Saby привязаны к guid из opendoc-ссылки, не к Идентификатор документа."""
+    candidates: list[str] = []
+    for key in ("dialog_id", "saby_id"):
+        val = _text(item.get(key))
+        if val and val not in candidates:
+            candidates.append(val)
+    link_guid = _guid_from_link(_text(item.get("link")))
+    if link_guid and link_guid not in candidates:
+        candidates.insert(0, link_guid)
+    for doc_id in candidates:
+        msgs = await list_document_messages(doc_id)
+        if msgs:
+            return msgs
+    return []
 
 
 def merge_history(existing: dict[str, Any] | None, fresh_items: list[dict[str, Any]], *, inn: str) -> dict[str, Any]:
@@ -574,11 +681,14 @@ async def fetch_client_history(inn: str, *, with_messages: bool = True) -> dict[
         log.warning("events for %s failed: %s", inn, exc)
 
     if with_messages:
-        message_docs = [it for it in items if it.get("kind") in _MESSAGE_KINDS][:_MAX_MESSAGE_DOCS]
-        for it in message_docs:
+        # Сначала наряды/задачи — там живая переписка сотрудников.
+        ranked = sorted(
+            [it for it in items if it.get("kind") in _MESSAGE_KINDS],
+            key=lambda it: 0 if it.get("kind") == "task" else 1,
+        )[:_MAX_MESSAGE_DOCS]
+        for it in ranked:
             try:
-                msgs = await list_document_messages(str(it["saby_id"]))
-                it["messages"] = msgs
+                it["messages"] = await list_item_messages(it)
             except Exception as exc:  # noqa: BLE001
                 warnings.append(f"messages {it.get('saby_id')}: {exc}")
             await asyncio.sleep(0.1)
