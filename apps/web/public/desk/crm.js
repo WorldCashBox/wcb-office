@@ -1057,9 +1057,7 @@ function viewPipeline(){
   const innQ = queryInn(F.p_q||'');
   const innHit = innQ && !S.leads.some(l=>String(l.inn||'').replace(/\D/g,'')===innQ) ? innWhere(innQ) : '';
   const filt = bar.replace(/(<div class="fbar[^"]*">)/, '$1<button class="btn pri" id="newDealBtn" type="button">Новая сделка</button>') + innHit + (list.length!==S.leads.length?`<div class="small muted" style="margin:-4px 0 10px">Показано ${list.length} из ${S.leads.length}</div>`:'');
-  const late = list.filter(dealIdle).length;
-  const lateBanner = late ? `<div class="banner">Не взяли в работу больше 30 минут: <b>${late}</b>. Уведомление уходит Анищенко Карине Александровне и Даниилу.</div>` : '';
-  return banner + filt + lateBanner + `<div class="kanban">${STAGES.map(s=>{
+  return banner + filt + `<div class="kanban">${STAGES.map(s=>{
     const ls = list.filter(l=>l.stage===s.id).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
     const sum = ls.reduce((a,l)=>a+(Number(l.budget)||estTotal(l.docs)||0),0);
     return `<div class="col" data-stage="${s.id}">

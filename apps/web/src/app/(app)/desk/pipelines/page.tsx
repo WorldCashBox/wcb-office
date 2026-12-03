@@ -97,15 +97,10 @@ function PipelinesPage() {
 
   const stages = [...board.pipeline.stages].sort((a, b) => a.position - b.position);
   const firstStageId = stages[0]?.id;
-  const waiting = board.leads.filter((lead) => lead.waiting).length;
-
   return (
     <>
       <h1 className="page-title">{board.pipeline.name}</h1>
-      <p className="page-sub">
-        Заявки по этапам. Заявку берёт агент. Если 30 минут нет действий и менеджер не нажал «Взять в работу»,
-        уведомление уходит Анищенко Карине Александровне и Даниилу.
-      </p>
+      <p className="page-sub">Заявки по этапам. Заявку берёт агент.</p>
       {funnels.length > 1 && (
         <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
           {funnels.map((funnel) => (
@@ -119,12 +114,6 @@ function PipelinesPage() {
             </button>
           ))}
         </div>
-      )}
-      {waiting > 0 && (
-        <p className="error">
-          Не взяли в работу больше 30 минут: {waiting}. Руководители уже уведомлены или получат уведомление
-          в ближайшую минуту.
-        </p>
       )}
       {error && <p className="error">{error}</p>}
       <div className="kanban">
