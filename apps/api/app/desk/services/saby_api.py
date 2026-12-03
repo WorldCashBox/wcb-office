@@ -56,11 +56,12 @@ KIND_LABELS: dict[str, str] = {
     "message": "Сообщения",
 }
 
-_MESSAGE_KINDS = {"correspondence_out", "correspondence_in", "task", "contract"}
+# Обсуждения сотрудников живут в нарядах; ЭДО-письма (Корр*) в карточке не показываем.
+_MESSAGE_KINDS = {"task"}
 _PAGE = 100
 _MAX_PAGES = 50
 _MAX_MESSAGES_PER_DOC = 40
-_MAX_MESSAGE_DOCS = 30
+_MAX_MESSAGE_DOCS = 250
 
 _token: str | None = None
 _session_id: str | None = None

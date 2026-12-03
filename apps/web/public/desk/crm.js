@@ -2237,10 +2237,10 @@ function viewClients(){
 }
 const SABY_HIST_CACHE = {};
 const SABY_DOC_INDEX = {};
-const SABY_HIST_ORDER = ['task','correspondence_out','correspondence_in','invoice','invoice_in','realization','realization_in','contract','order','order_in','reconciliation','other'];
+const SABY_HIST_ORDER = ['task','invoice','invoice_in','realization','realization_in','contract','order','order_in','reconciliation','other'];
+const SABY_HIST_HIDDEN = new Set(['correspondence_out','correspondence_in']);
 const SABY_HIST_TABS = [
   {id:'task', kinds:['task'], title:'Наряды'},
-  {id:'mail', kinds:['correspondence_out','correspondence_in'], title:'Переписка'},
   {id:'invoice', kinds:['invoice','invoice_in'], title:'Счета'},
   {id:'ship', kinds:['realization','realization_in'], title:'Реализации'},
   {id:'docs', kinds:['contract','order','order_in','reconciliation','other'], title:'Документы'},
@@ -2289,10 +2289,10 @@ function renderClientDocsHtml(data, inn, activeTab){
   if(!data){
     return `<div class="client-docs" data-saby-inn="${esc(digits)}"><div class="small muted">Загрузка задач, переписки и документов…</div></div>`;
   }
-  const items=Array.isArray(data.items)?data.items:[];
+  const items=(Array.isArray(data.items)?data.items:[]).filter(it=>!SABY_HIST_HIDDEN.has(it.kind));
   indexSabyDocs(data);
   const tab=activeTab||SABY_HIST_TABS[0].id;
-  const primaryKinds=new Set(SABY_HIST_TABS.slice(0,4).flatMap(t=>t.kinds));
+  const primaryKinds=new Set(SABY_HIST_TABS.filter(t=>t.id!=='docs').flatMap(t=>t.kinds));
   const rowsFor=t=>{
     if(t.id==='docs') return items.filter(it=>t.kinds.includes(it.kind)||!primaryKinds.has(it.kind));
     return items.filter(it=>t.kinds.includes(it.kind));
