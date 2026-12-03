@@ -38,6 +38,11 @@ class SyncIn(BaseModel):
     with_messages: bool = True
 
 
+class DocMessagesIn(BaseModel):
+    inn: str = Field(min_length=10, max_length=20)
+    saby_id: str = Field(min_length=8, max_length=80)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -126,8 +131,9 @@ async def sync_history(
             "Saby API не настроен на сервере. Задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
             "или SBIS_LOGIN/PASSWORD (см. docs/saby-history-import.md).",
         )
+    # Сначала документы без ленты — иначе длинный sync упирается в таймаут и UI остаётся на старом кэше.
     try:
-        fresh = await saby_api.fetch_client_history(inn_n, with_messages=body.with_messages)
+        fresh = await saby_api.fetch_client_history(inn_n, with_messages=False)
     except saby_api.SabyNotConfigured as exc:
         raise HTTPException(503, str(exc)) from exc
     except ValueError as exc:
@@ -141,13 +147,58 @@ async def sync_history(
     existing = await _get_record(db, auth.org.id, inn_n)
     prev = existing.payload if existing and isinstance(existing.payload, dict) else None
     merged = saby_api.merge_history(prev, list(fresh.get("items") or []), inn=inn_n)
-    merged["warnings"] = list(fresh.get("warnings") or [])
+    warnings = list(fresh.get("warnings") or [])
+    merged["warnings"] = warnings
     merged["auth_mode"] = fresh.get("auth_mode") or saby_api.auth_mode()
     merged["configured"] = True
     merged["synced_by"] = auth.user.email if auth.user else None
     await _put_payload(db, auth.org.id, inn_n, merged)
     await db.commit()
+
+    if body.with_messages:
+        try:
+            await saby_api.attach_messages(list(merged.get("items") or []), limit=20, warnings=warnings)
+            merged["warnings"] = warnings
+            await _put_payload(db, auth.org.id, inn_n, merged)
+            await db.commit()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("saby messages enrich failed for %s: %s", inn_n, exc)
+            warnings.append(f"messages: {exc}")
+            merged["warnings"] = warnings
     return merged
+
+
+@router.post("/history/messages")
+async def load_doc_messages(
+    body: DocMessagesIn,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    inn_n = _norm_inn(body.inn)
+    if not _INN_RE.match(inn_n):
+        raise HTTPException(400, "ИНН должен содержать 10 или 12 цифр")
+    if not saby_api.is_configured():
+        raise HTTPException(503, "Saby API не настроен на сервере")
+    row = await _get_record(db, auth.org.id, inn_n)
+    payload = row.payload if row and isinstance(row.payload, dict) else None
+    if not payload:
+        raise HTTPException(404, "Сначала обновите историю клиента из Saby")
+    items = list(payload.get("items") or [])
+    item = next((it for it in items if isinstance(it, dict) and it.get("saby_id") == body.saby_id), None)
+    if not item:
+        raise HTTPException(404, "Документ не найден в сохранённой истории")
+    try:
+        msgs = await saby_api.load_item_messages(item)
+    except saby_api.SabyApiError as exc:
+        raise HTTPException(502, f"Saby: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001
+        log.exception("saby doc messages failed %s", body.saby_id)
+        raise HTTPException(502, f"Не удалось получить переписку: {exc}") from exc
+    item["messages"] = msgs
+    payload["items"] = items
+    await _put_payload(db, auth.org.id, inn_n, payload)
+    await db.commit()
+    return {"saby_id": body.saby_id, "messages": msgs, "count": len(msgs)}
 
 
 def _client_inn(row: Any) -> str:

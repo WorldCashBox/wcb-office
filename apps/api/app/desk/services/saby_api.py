@@ -61,7 +61,8 @@ _MESSAGE_KINDS = {"task"}
 _PAGE = 100
 _MAX_PAGES = 50
 _MAX_MESSAGES_PER_DOC = 40
-_MAX_MESSAGE_DOCS = 250
+# Во время sync только свежие наряды (иначе таймаут шлюза и откат к старому кэшу).
+_MAX_MESSAGE_DOCS = 20
 
 _token: str | None = None
 _session_id: str | None = None
@@ -202,6 +203,7 @@ def normalize_document(doc: dict[str, Any], *, kind: str, doc_type: str) -> dict
     link = _text(doc.get("СсылкаДляНашаОрганизация") or doc.get("СсылкаНаАрхив"))
     dialog_id = _guid_from_link(link)
     reglament = _reglament_name(doc)
+    note = _text(doc.get("Примечание"))
     return {
         "saby_id": saby_id,
         "dialog_id": dialog_id,
@@ -214,7 +216,9 @@ def normalize_document(doc: dict[str, Any], *, kind: str, doc_type: str) -> dict
         "sum": _text(doc.get("Сумма")),
         "title": _doc_title(doc),
         "reglament": reglament,
-        "note": _text(doc.get("Примечание")),
+        "note": note,
+        # Saby в API часто режет Примечание ~100 символов с «...».
+        "note_truncated": ("..." in note) or len(note) >= 100,
         "state": _state_name(doc),
         "direction": _text(doc.get("Направление")),
         "link": link,
@@ -297,7 +301,7 @@ def normalize_message(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _fetch_service_token(client: httpx.AsyncClient) -> str:
+async def _fetch_service_auth(client: httpx.AsyncClient) -> tuple[str, str | None]:
     s = get_settings()
     response = await client.post(
         AUTH_URL,
@@ -313,7 +317,8 @@ async def _fetch_service_token(client: httpx.AsyncClient) -> str:
     token = payload.get("token") or payload.get("access_token")
     if not token:
         raise SabyApiError("Saby OAuth не вернул token", details=payload)
-    return str(token)
+    sid = payload.get("sid") or payload.get("session_id") or None
+    return str(token), (str(sid) if sid else None)
 
 
 async def _fetch_login_session(client: httpx.AsyncClient) -> str:
@@ -336,14 +341,25 @@ async def _fetch_login_session(client: httpx.AsyncClient) -> str:
     return str(sid)
 
 
+def _auth_headers() -> dict[str, str]:
+    if _token:
+        headers = {"X-SBISAccessToken": _token}
+        if _session_id:
+            headers["X-SBISSessionID"] = _session_id
+            headers["Cookie"] = f"sid={_session_id}"
+        return headers
+    if _session_id:
+        return {"X-SBISSessionID": _session_id, "Cookie": f"sid={_session_id}"}
+    return {}
+
+
 async def _ensure_auth(client: httpx.AsyncClient, *, force: bool = False) -> dict[str, str]:
     global _token, _session_id
     async with _auth_lock:
         if not force:
-            if _token:
-                return {"X-SBISAccessToken": _token}
-            if _session_id:
-                return {"X-SBISSessionID": _session_id}
+            cached = _auth_headers()
+            if cached:
+                return cached
         if not is_configured():
             raise SabyNotConfigured(
                 "Saby API не настроен: задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
@@ -351,12 +367,12 @@ async def _ensure_auth(client: httpx.AsyncClient, *, force: bool = False) -> dic
             )
         mode = auth_mode()
         if mode == "service":
-            _token = await _fetch_service_token(client)
-            _session_id = None
-            return {"X-SBISAccessToken": _token}
+            _token, sid = await _fetch_service_auth(client)
+            _session_id = sid
+            return _auth_headers()
         _session_id = await _fetch_login_session(client)
         _token = None
-        return {"X-SBISSessionID": _session_id}
+        return _auth_headers()
 
 
 async def rpc(method: str, params: dict[str, Any] | None = None, *, retry_auth: bool = True) -> Any:
@@ -682,19 +698,37 @@ async def fetch_client_history(inn: str, *, with_messages: bool = True) -> dict[
         log.warning("events for %s failed: %s", inn, exc)
 
     if with_messages:
-        # Сначала наряды/задачи — там живая переписка сотрудников.
-        ranked = sorted(
-            [it for it in items if it.get("kind") in _MESSAGE_KINDS],
-            key=lambda it: 0 if it.get("kind") == "task" else 1,
-        )[:_MAX_MESSAGE_DOCS]
-        for it in ranked:
-            try:
-                it["messages"] = await list_item_messages(it)
-            except Exception as exc:  # noqa: BLE001
-                warnings.append(f"messages {it.get('saby_id')}: {exc}")
-            await asyncio.sleep(0.1)
+        await attach_messages(items, limit=_MAX_MESSAGE_DOCS, warnings=warnings)
 
     payload = merge_history(None, items, inn=inn)
     payload["warnings"] = warnings
     payload["auth_mode"] = auth_mode()
     return payload
+
+
+async def attach_messages(
+    items: list[dict[str, Any]],
+    *,
+    limit: int | None = None,
+    warnings: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Подтянуть обсуждения. Свежие наряды первыми — полный проход делаем по клику в карточке."""
+    warn = warnings if warnings is not None else []
+    ranked = sorted(
+        [it for it in items if it.get("kind") in _MESSAGE_KINDS],
+        key=lambda it: (str(it.get("date") or ""), str(it.get("number") or "")),
+        reverse=True,
+    )
+    if limit is not None:
+        ranked = ranked[: max(0, int(limit))]
+    for it in ranked:
+        try:
+            it["messages"] = await list_item_messages(it)
+        except Exception as exc:  # noqa: BLE001
+            warn.append(f"messages {it.get('saby_id')}: {exc}")
+        await asyncio.sleep(0.08)
+    return items
+
+
+async def load_item_messages(item: dict[str, Any]) -> list[dict[str, Any]]:
+    return await list_item_messages(item)

@@ -2304,7 +2304,7 @@ function renderClientDocsHtml(data, inn, activeTab){
   const cur=SABY_HIST_TABS.find(t=>t.id===tab)||SABY_HIST_TABS[0];
   const rows=rowsFor(cur);
   const list=rows.length?rows.slice(0,120).map(it=>`<button type="button" class="client-doc-row" data-saby-doc="${esc(it.saby_id)}">
-      <span class="client-doc-main"><b>${esc(sabyDocTitle(it))}</b>${it.number&&it.title&&it.number!==it.title?`<span class="muted"> · № ${esc(it.number)}</span>`:''}<span class="muted"> · ${esc(it.date||'')}</span></span>
+      <span class="client-doc-main"><b>${esc(sabyDocTitle(it))}</b>${it.number?`<span class="muted"> · № ${esc(it.number)}</span>`:''}<span class="muted"> · ${esc(it.date||'')}</span></span>
       <span class="client-doc-meta">${it.sum?`<b>${esc(it.sum)}</b>`:''}${it.state?`<span class="tag">${esc(it.state)}</span>`:''}${(it.messages||[]).length?`<span class="tag">${(it.messages||[]).length} сообщ.</span>`:''}</span>
     </button>`).join('')
     :`<div class="small muted" style="padding:8px 0">${data.configured===false?'Подключение к кабинету Saby на сервере ещё не настроено.':'В этом разделе пока пусто.'}</div>`;
@@ -2316,29 +2316,62 @@ function renderClientDocsHtml(data, inn, activeTab){
   </div>`;
 }
 let CLIENT_CARD_OPTS=null;
-function openSabyDocModal(docId){
-  const it=SABY_DOC_INDEX[docId];
-  if(!it){ toast('Документ не найден'); return; }
-  const msgs=(it.messages||[]).map(m=>{
+function sabyMsgsHtml(messages){
+  const list=messages||[];
+  if(!list.length) return '<div class="small muted" id="sabyMsgEmpty">Сообщений нет</div>';
+  return list.map(m=>{
     const who=[m.from,m.datetime].filter(Boolean).join(' · ');
     return `<div class="saby-msg-card"><div class="small muted">${esc(who||'')}</div><div>${esc(m.text||'(без текста)')}</div>${(m.files||[]).length?`<div class="small muted">Файлы: ${esc(m.files.map(f=>f.name||f.id).filter(Boolean).join(', '))}</div>`:''}</div>`;
   }).join('');
-  openModal(`<h2>${esc(sabyDocTitle(it))}</h2>
+}
+function openSabyDocModal(docId){
+  const it=SABY_DOC_INDEX[docId];
+  if(!it){ toast('Документ не найден'); return; }
+  const title=sabyDocTitle(it);
+  const typeLabel=it.reglament||it.kind_label||it.type||'';
+  const noteBlock=it.note?`<div class="fld full"><label>Примечание</label><div class="small" style="white-space:pre-wrap;line-height:1.45">${esc(it.note)}</div>${it.note_truncated||/\.\.\./.test(it.note)?`<div class="small muted" style="margin-top:4px">В API Saby примечание обрезано. Полный текст — в карточке наряда в кабинете.</div>`:''}</div>`:'';
+  openModal(`<h2>${esc(title)}</h2>
     <div class="grid2">
-      <div class="fld"><label>Тип</label><div class="small">${esc(it.reglament||it.kind_label||it.type||'')}</div></div>
+      <div class="fld"><label>Тип</label><div class="small">${esc(typeLabel)}</div></div>
       <div class="fld"><label>Дата</label><div class="small">${esc(it.date||it.created_at||'')}</div></div>
       <div class="fld"><label>Номер</label><div class="small">${esc(it.number||'—')}</div></div>
       <div class="fld"><label>Сумма</label><div class="small">${esc(it.sum||'—')}</div></div>
       <div class="fld"><label>Состояние</label><div class="small">${esc(it.state||'—')}</div></div>
       <div class="fld"><label>Направление</label><div class="small">${esc(it.direction||'—')}</div></div>
-      ${it.note?`<div class="fld full"><label>Примечание</label><div class="small">${esc(it.note)}</div></div>`:''}
+      ${noteBlock}
     </div>
     <h3 style="font-size:13px;margin:14px 0 6px">Переписка / комментарии</h3>
-    ${msgs||'<div class="small muted">Сообщений нет</div>'}
+    <div id="sabyMsgBox">${(it.messages||[]).length?sabyMsgsHtml(it.messages):'<div class="small muted">Загрузка переписки…</div>'}</div>
     <div class="mrow"><button class="btn" id="mBack" type="button">← К клиенту</button>${it.link?`<a class="btn" href="${esc(it.link)}" target="_blank" rel="noopener">В кабинете Saby</a>`:''}<button class="btn pri" id="mNo" type="button">Закрыть</button></div>`);
   const back=()=>{ if(CLIENT_CARD_OPTS!=null) openClientCard(CLIENT_CARD_OPTS); else closeModal(); };
   $('#mBack').onclick=back;
   $('#mNo').onclick=closeModal;
+  // Диалоги нарядов догружаем по клику — полный sync по 100+ нарядам не успевает до таймаута.
+  if(!(it.messages||[]).length){
+    const headers=sabyAuthHeaders();
+    let inn=it.counterparty_inn||'';
+    if(!inn && CLIENT_CARD_OPTS && typeof CLIENT_CARD_OPTS==='object') inn=CLIENT_CARD_OPTS.inn||'';
+    if(!inn && typeof CLIENT_CARD_OPTS==='number' && LOCALDATA.clients[CLIENT_CARD_OPTS]) inn=LOCALDATA.clients[CLIENT_CARD_OPTS].inn||'';
+    const digits=String(inn||'').replace(/\D/g,'');
+    if(headers && digits && it.saby_id){
+      deskFetch('/api/v1/desk/saby/history/messages',{method:'POST',headers,body:JSON.stringify({inn:digits,saby_id:it.saby_id})})
+        .then(async r=>{
+          const data=await r.json().catch(()=>({}));
+          if(!r.ok) throw new Error(_sabyErr(data,r.status));
+          it.messages=data.messages||[];
+          SABY_DOC_INDEX[it.saby_id]=it;
+          const box=document.getElementById('sabyMsgBox');
+          if(box) box.innerHTML=sabyMsgsHtml(it.messages);
+        })
+        .catch(err=>{
+          const box=document.getElementById('sabyMsgBox');
+          if(box) box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(err.message||err)}</div>`;
+        });
+    }else{
+      const box=document.getElementById('sabyMsgBox');
+      if(box) box.innerHTML=sabyMsgsHtml([]);
+    }
+  }
 }
 async function mountClientDocs(root, inn){
   if(!root) return;
