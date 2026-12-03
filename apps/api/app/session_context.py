@@ -47,10 +47,22 @@ async def apply_session_context(
     user: User,
     session: Session,
 ) -> None:
-    org = await db.get(Organization, session.organization_id)
+    await apply_membership_context(
+        db, user=user, organization_id=session.organization_id, membership_id=session.membership_id
+    )
+
+
+async def apply_membership_context(
+    db: AsyncSession,
+    *,
+    user: User,
+    organization_id: str,
+    membership_id: str,
+) -> None:
+    org = await db.get(Organization, organization_id)
     if org is None or org.status != "active" or not (org.slug or "").strip():
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Organization inactive")
-    membership = await db.get(OrganizationMembership, session.membership_id)
+    membership = await db.get(OrganizationMembership, membership_id)
     if (
         membership is None
         or membership.status != "active"

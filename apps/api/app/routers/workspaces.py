@@ -132,12 +132,16 @@ async def get_current_workspace(user: User = Depends(get_current_user), db: Asyn
     return await current_workspace(db, user)
 
 
+async def tasks_workspace_role(db, user) -> str | None:
+    policy = await current_workspace(db, user)
+    if policy.active_role is None and user.role == "admin":
+        return "administrator"  # администратор без назначенного рабочего места видит всё, как раньше
+    return policy.active_role
+
+
 async def tasks_workspace_token(db, user, department: str | None = None) -> tuple[str, str | None]:
     """Signed workspace context for Tasks plus the role it carries (also used for server-to-server calls)."""
-    policy = await current_workspace(db, user)
-    role = policy.active_role
-    if role is None and user.role == "admin":
-        role = "administrator"  # администратор без назначенного рабочего места видит всё, как раньше
+    role = await tasks_workspace_role(db, user)
     return create_tasks_workspace_token(user.id, role, department), role
 
 

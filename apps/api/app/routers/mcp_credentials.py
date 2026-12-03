@@ -1,0 +1,118 @@
+"""Manage the signed-in employee's own MCP connections."""
+
+from datetime import UTC, datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.models import McpCredential, User
+from app.services import audit, mcp_access
+from app.services.mcp_access import McpScope
+from app.session_context import apply_membership_context
+from app.sessions import assert_cookie_csrf
+
+router = APIRouter(prefix="/mcp-credentials", tags=["mcp-credentials"])
+
+
+class CredentialCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    scopes: set[McpScope] = Field(min_length=1)
+    expires_in_days: int = Field(default=30, ge=1, le=90)
+
+
+class CredentialOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    scopes: list[McpScope]
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None
+
+
+class CredentialCreated(CredentialOut):
+    token: str
+
+
+@router.get("", response_model=list[CredentialOut])
+async def list_credentials(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    membership = await mcp_access.current_membership(db, user)
+    response.headers["Cache-Control"] = "no-store"
+    return (
+        await db.scalars(
+            select(McpCredential)
+            .where(McpCredential.membership_id == membership.id)
+            .order_by(McpCredential.created_at.desc(), McpCredential.id)
+        )
+    ).all()
+
+
+@router.post("", response_model=CredentialCreated, status_code=201)
+async def create_credential(
+    body: CredentialCreate,
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    assert_cookie_csrf(request)
+    membership = await mcp_access.current_membership(db, user)
+    # Read the active membership even when the ordinary Office session uses legacy claims.
+    await apply_membership_context(
+        db, user=user, organization_id=membership.organization_id, membership_id=membership.id
+    )
+    if not body.scopes <= await mcp_access.available_scopes(db, user):
+        raise HTTPException(403, "Запрошенные права недоступны")
+    credential, token = mcp_access.new_credential(membership, body.name, body.scopes, body.expires_in_days)
+    db.add(credential)
+    await db.flush()
+    await audit.record(
+        db, actor=user, action="mcp.credential_created", entity_type="mcp_credential",
+        entity_id=credential.id, meta={"scopes": credential.scopes}, request=request,
+    )
+    result = CredentialCreated(**CredentialOut.model_validate(credential).model_dump(), token=token)
+    await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.delete("/{credential_id}", status_code=204)
+async def revoke_credential(
+    credential_id: UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    assert_cookie_csrf(request)
+    membership = await mcp_access.current_membership(db, user)
+    target = select(McpCredential.id).where(
+        McpCredential.id == str(credential_id), McpCredential.membership_id == membership.id
+    )
+    changed = await db.scalar(
+        update(McpCredential)
+        .where(McpCredential.id.in_(target), McpCredential.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+        .returning(McpCredential.id)
+    )
+    if changed:
+        await audit.record(
+            db, actor=user, action="mcp.credential_revoked", entity_type="mcp_credential",
+            entity_id=changed, request=request,
+        )
+        await db.commit()
+    elif await db.scalar(target) is None:
+        raise HTTPException(404, "Подключение не найдено")
+    return Response(status_code=204)

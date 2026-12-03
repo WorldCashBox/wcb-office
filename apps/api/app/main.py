@@ -1,8 +1,9 @@
 import os
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
 from app.config import settings
 from app.desk.routers import (
@@ -60,6 +61,14 @@ from app.routers import (
     workspaces,
 )
 
+if settings.mcp_enabled:
+    from app.mcp_server import MCP_PATH, McpTransport
+    from app.routers import mcp_credentials
+
+    mcp_transport = McpTransport()
+else:
+    mcp_transport = None
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -85,7 +94,10 @@ async def lifespan(app: FastAPI):
 
     from app.services import maintenance_worker, notify_client, notify_outbox
 
-    async with notify_client.lifespan():
+    async with AsyncExitStack() as stack:
+        if mcp_transport is not None:
+            await stack.enter_async_context(mcp_transport.server.session_manager.run())
+        await stack.enter_async_context(notify_client.lifespan())
         from app.desk.services.untaken import run_forever as untaken_forever
 
         outbox = asyncio.create_task(notify_outbox.run_forever())
@@ -129,6 +141,9 @@ app.add_middleware(
 )
 
 app.include_router(auth.router, prefix="/api/v1")
+if mcp_transport is not None:
+    app.include_router(mcp_credentials.router, prefix="/api/v1")
+    app.router.routes.append(Route(MCP_PATH, endpoint=mcp_transport))
 app.include_router(signup.router, prefix="/api/v1")
 app.include_router(organizations.router, prefix="/api/v1")
 app.include_router(organizations.public_router, prefix="/api/v1")

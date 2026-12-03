@@ -1,0 +1,109 @@
+"""Office credentials for the MCP resource and its live access checks."""
+
+import hashlib
+import re
+import secrets
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import McpCredential, Organization, OrganizationMembership, User
+from app.services.clients import access as clients_access
+from app.session_context import apply_membership_context
+from app.tenant_gates import modules_for_org
+
+McpScope = Literal["clients:read", "board:read"]
+TOKEN_PATTERN = re.compile(r"wcb_mcp_[A-Za-z0-9_-]{43}")
+
+
+@dataclass(frozen=True)
+class McpIdentity:
+    credential: McpCredential
+    user: User
+
+
+async def available_scopes(db: AsyncSession, user: User) -> set[McpScope]:
+    modules = modules_for_org(user.modules, org_id=user.org_id)
+    scopes: set[McpScope] = set()
+    if "board" in modules:
+        scopes.add("board:read")
+    if "clients" in modules:
+        try:
+            await clients_access.load_access(db, user)
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            scopes.add("clients:read")
+    return scopes
+
+
+async def current_membership(db: AsyncSession, user: User) -> OrganizationMembership:
+    membership = await db.scalar(
+        select(OrganizationMembership)
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .where(
+            Organization.slug == user.org_id,
+            Organization.status == "active",
+            OrganizationMembership.user_id == user.id,
+            OrganizationMembership.status == "active",
+        )
+    )
+    if membership is None:
+        raise HTTPException(403, "Требуется активное членство в организации")
+    return membership
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def new_credential(
+    membership: OrganizationMembership, name: str, scopes: set[McpScope], expires_in_days: int
+) -> tuple[McpCredential, str]:
+    token = f"wcb_mcp_{secrets.token_urlsafe(32)}"
+    credential = McpCredential(
+        membership_id=membership.id,
+        name=name,
+        token_hash=_token_hash(token),
+        scopes=sorted(scopes),
+        expires_at=datetime.now(UTC) + timedelta(days=expires_in_days),
+    )
+    return credential, token
+
+
+async def authenticate(db: AsyncSession, authorization: str) -> McpIdentity:
+    scheme, _, token = authorization.partition(" ")
+    unauthorized = HTTPException(401, "Недействительный MCP-токен", headers={"WWW-Authenticate": "Bearer"})
+    if scheme.lower() != "bearer" or not TOKEN_PATTERN.fullmatch(token):
+        raise unauthorized
+    row = (
+        await db.execute(
+            select(McpCredential, OrganizationMembership, User)
+            .join(OrganizationMembership, OrganizationMembership.id == McpCredential.membership_id)
+            .join(User, User.id == OrganizationMembership.user_id)
+            .where(
+                McpCredential.token_hash == _token_hash(token),
+                McpCredential.revoked_at.is_(None),
+                McpCredential.expires_at > datetime.now(UTC),
+                OrganizationMembership.status == "active",
+                User.deleted_at.is_(None),
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        raise unauthorized
+    credential, membership, user = row
+    try:
+        await apply_membership_context(
+            db, user=user, organization_id=membership.organization_id, membership_id=membership.id
+        )
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            raise unauthorized from None
+        raise
+    return McpIdentity(credential=credential, user=user)
