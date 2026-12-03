@@ -699,6 +699,7 @@ async def snapshot(
         "settings": settings_payload or None,
         "bulk": bulk,
         "agentsAutoreply": bool((auth.org.settings or {}).get("agents_autoreply")),
+        "agentsMessengerWrite": bool((auth.org.settings or {}).get("agents_messenger_write")),
     }
 
 
@@ -1107,7 +1108,16 @@ async def crm_ai(
     catalog = await catalog_for(body.prompt)
     user = body.prompt[:20000]
     if catalog:
-        user += "\n\nСайт worldcashbox.ru, факты о цене и наличии. Это не текст ответа:\n" + catalog
+        user += (
+            "\n\nКаталог worldcashbox.ru — предлагай ТОЛЬКО эти позиции, названия копируй буквально. "
+            "Это не текст ответа:\n"
+            + catalog
+        )
+    from app.desk.services.manager_study import study_brief_from_org
+
+    study = study_brief_from_org(org)
+    if study:
+        user += "\n\nОбучение по диалогам менеджеров (стиль и ситуации, не замена каталогу):\n" + study[:4000]
     llm = LLMProvider(dict((org.settings or {}).get("llm") or {}) if org else {})
     await db.commit()
     messages = [
@@ -1116,7 +1126,9 @@ async def crm_ai(
             "content": (
                 who
                 + "Следуй инструкции этого сотрудника. Не подменяй её общим сценарием. "
-                + "Цену и наличие бери только из блока «Сайт worldcashbox.ru». Нет строки — не называй сумму и не обещай наличие. "
+                + "Товары — только из блоков каталога сайта/CRM в запросе, названия буквально. "
+                + "Диалоги менеджеров — стиль и типичные предложения, не выдуманная номенклатура. "
+                + "Цену для позиции из каталога бери из каталога; нет строки — не называй сумму и не обещай наличие. "
                 + "Не называй себя ИИ, ботом, нейросетью или ассистентом. "
                 + "Если сам решил оформить документ, начни reply со слова «Счёт» или «Коммерческое предложение» и заполни items: система соберёт PDF. "
                 + "Поле stage — один из id: new, qual, solution, proposal, invoice, deploy, won, ticket, lost, по смыслу переписки. "

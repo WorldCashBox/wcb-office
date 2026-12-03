@@ -48,7 +48,16 @@ export default function StaffPage() {
   });
   const [error, setError] = useState("");
   const [autoreply, setAutoreply] = useState(false);
+  const [messengerWrite, setMessengerWrite] = useState(false);
   const [autoreplyBusy, setAutoreplyBusy] = useState(false);
+  const [writeBusy, setWriteBusy] = useState(false);
+  const [studyInfo, setStudyInfo] = useState<{
+    studied: boolean;
+    pairs: number;
+    brief: string;
+    updatedAt?: string | null;
+    products?: { name: string; count: number }[];
+  } | null>(null);
 
   async function load() {
     const [a, p, c] = await Promise.all([
@@ -60,24 +69,52 @@ export default function StaffPage() {
     setPipelines(p);
     setChannels(c);
     if (!form.pipeline_id && p[0]) setForm((f) => ({ ...f, pipeline_id: p[0].id }));
-    const flag = await api<{ enabled: boolean }>("/api/v1/desk/agents/autoreply");
+    const flag = await api<{ enabled: boolean; messengerWrite?: boolean }>("/api/v1/desk/agents/autoreply");
     setAutoreply(!!flag.enabled);
+    setMessengerWrite(!!flag.messengerWrite);
+    const study = await api<{
+      studied: boolean;
+      pairs: number;
+      brief: string;
+      updatedAt?: string | null;
+      products?: { name: string; count: number }[];
+    }>("/api/v1/desk/agents/manager-study");
+    setStudyInfo(study);
   }
 
   async function onAutoreply(next: boolean) {
     setAutoreply(next);
     setAutoreplyBusy(true);
     try {
-      const saved = await api<{ enabled: boolean }>("/api/v1/desk/agents/autoreply", {
+      const saved = await api<{ enabled: boolean; messengerWrite?: boolean }>("/api/v1/desk/agents/autoreply", {
         method: "PUT",
         body: JSON.stringify({ enabled: next }),
       });
       setAutoreply(!!saved.enabled);
+      if (typeof saved.messengerWrite === "boolean") setMessengerWrite(saved.messengerWrite);
     } catch (e) {
       setAutoreply(!next);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setAutoreplyBusy(false);
+    }
+  }
+
+  async function onMessengerWrite(next: boolean) {
+    setMessengerWrite(next);
+    setWriteBusy(true);
+    try {
+      const saved = await api<{ enabled: boolean; messengerWrite?: boolean }>("/api/v1/desk/agents/messenger-write", {
+        method: "PUT",
+        body: JSON.stringify({ enabled: next }),
+      });
+      setMessengerWrite(!!saved.messengerWrite);
+      if (typeof saved.enabled === "boolean") setAutoreply(saved.enabled);
+    } catch (e) {
+      setMessengerWrite(!next);
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setWriteBusy(false);
     }
   }
 
@@ -116,24 +153,56 @@ export default function StaffPage() {
       </p>
       {error && <p className="error">{error}</p>}
 
-      <div className="card" style={{ marginBottom: "1rem", display: "flex", alignItems: "center", gap: "1rem" }}>
-        <div style={{ flex: 1 }}>
-          <h3 style={{ margin: 0, fontSize: "1rem" }}>Ответы клиентам</h3>
+      <div className="card" style={{ marginBottom: "1rem", display: "grid", gap: "0.85rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+          <div style={{ flex: 1 }}>
+            <h3 style={{ margin: 0, fontSize: "1rem" }}>Агенты активны</h3>
+            <p style={{ margin: "0.35rem 0 0", color: "var(--muted)", fontSize: "0.9rem" }}>
+              {autoreply
+                ? "Читают диалоги в мессенджерах CRM, учатся стилю менеджеров, готовят разбор и черновики."
+                : "Выключены: диалоги не разбирают."}
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={autoreply}
+            disabled={autoreplyBusy}
+            aria-label="Агенты активны"
+            onChange={(e) => onAutoreply(e.target.checked)}
+          />
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+          <div style={{ flex: 1 }}>
+            <h3 style={{ margin: 0, fontSize: "1rem" }}>Писать клиентам в мессенджеры</h3>
+            <p style={{ margin: "0.35rem 0 0", color: "var(--muted)", fontSize: "0.9rem" }}>
+              {messengerWrite
+                ? "Агенты сами отправляют ответы людям в MAX / Telegram / WhatsApp."
+                : "По умолчанию выкл: агент не пишет людям, даже если активен. Ответ остаётся черновиком."}
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={messengerWrite}
+            disabled={writeBusy || !autoreply}
+            aria-label="Писать клиентам в мессенджеры"
+            onChange={(e) => onMessengerWrite(e.target.checked)}
+          />
+        </div>
+        <div>
+          <h3 style={{ margin: 0, fontSize: "1rem" }}>Обучение по диалогам</h3>
           <p style={{ margin: "0.35rem 0 0", color: "var(--muted)", fontSize: "0.9rem" }}>
-            {autoreply
-              ? "Агенты сами отвечают в воронках и мессенджерах."
-              : "Агенты клиентам сами не пишут. Включить можно здесь."}
+            Каждый день в фоне читает диалоги менеджеров (стиль и типичные предложения). Товары и цены при ответах берёт из каталога сайта и CRM-номенклатуры — не выдумывает модели. Пока ответы в мессенджеры выключены, база успеет наполниться.
+          </p>
+          <p style={{ margin: "0.35rem 0 0", color: "var(--muted)", fontSize: "0.85rem" }}>
+            {studyInfo?.studied
+              ? `${studyInfo.brief || "База обновлена."}${studyInfo.updatedAt ? ` Обновлено: ${new Date(studyInfo.updatedAt).toLocaleString("ru-RU")}.` : ""}`
+              : "Пока база пустая — фоновый цикл ещё не успел пройти."}
           </p>
         </div>
-        <input
-          type="checkbox"
-          role="switch"
-          className="switch"
-          checked={autoreply}
-          disabled={autoreplyBusy}
-          aria-label="Ответы клиентам"
-          onChange={(e) => onAutoreply(e.target.checked)}
-        />
       </div>
 
       <div className="card" style={{ marginBottom: "1rem" }}>

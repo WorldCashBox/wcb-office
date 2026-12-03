@@ -61,7 +61,7 @@ const S = {
   leads:[], settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   db:null, sample:null, aiState:'pending',
   openId:null, inboxId:null, inboxFilter:'all', busy:{}, view:'pipeline',
-  role:'manager', mtab:'chat', loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[], agentsAutoreply:false,
+  role:'manager', mtab:'chat', loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[], agentsAutoreply:false, agentsMessengerWrite:false,
 };
 const NAV = [
   {id:'pipeline', n:'Воронка', i:''},
@@ -294,8 +294,11 @@ ${teamForPrompt()}
 
 Направления (поле direction): "Кассы и оборудование", "Эвотор", "СБИС лицензии (Saby)", "Digital: CRM, боты, ИИ", "Сервис и техподдержка".
 Говори с клиентом по инструкции сотрудника, которая придёт вместе с запросом. Ответь на последнее сообщение своими словами. Канал: ${CH[l.channel].n}.
+В переписке изучай реплики «Менеджер:» — так живые сотрудники писали клиентам; держи тот же тон и длину.
+Товары и услуги предлагай ТОЛЬКО из каталога сайта worldcashbox.ru и из каталога CRM в конце запроса — названия копируй буквально, не выдумывай модели.
+Обучение по диалогам менеджеров — для стиля, тона и того, что обычно предлагают в похожей ситуации; чужие названия товаров из чатов не подставляй, если их нет в каталоге.
 Клиенту нельзя понять, что отвечает программа: никаких слов «ИИ», «бот», «нейросеть», «ассистент».
-Цену и наличие бери только из блока «Сайт worldcashbox.ru», если он добавлен к запросу. Нет строки — не называй сумму и не обещай наличие.
+${!S.agentsMessengerWrite ? 'Сейчас писать клиенту в мессенджер нельзя: reply — черновик для менеджера, сам клиенту не уйдёт.\n' : ''}Цену для позиции из каталога бери из каталога/сайта; из диалогов менеджеров — только как доп. формулировку. Нет суммы — не называй.
 Если сам решил оформить документ, начни reply со слова «Счёт» или «Коммерческое предложение» и заполни items. PDF собирает система, таблицу в reply не расписывай.
 Поле stage — id по смыслу переписки: new, qual, solution, proposal, invoice, deploy, won, ticket, lost.
 Если клиент согласился на встречу — meetingAgreed=true, meetingDate и meetingType ("демо в офисе" | "выезд инженера" | "созвон-аудит").
@@ -318,9 +321,30 @@ ${convo(l)}
 stage — один из id: new, qual, solution, proposal, invoice, deploy, won, ticket, lost.
 В fields — только то, что точно известно (budget — число в рублях или 0).`;
 }
+function crmCatalogBlock(prompt, leadId){
+  if(!Array.isArray(LOCALDATA.catalog) || !LOCALDATA.catalog.length) return '';
+  const lead = leadId ? S.leads.find(x=>x.id===leadId) : null;
+  const q = [
+    prompt,
+    lead && lead.task,
+    lead && lead.requirements,
+    lead && lead.direction,
+    lead && lead.businessType,
+    lead && (lead.messages||[]).slice(-4).map(m=>m.text||'').join(' '),
+  ].filter(Boolean).join(' ');
+  const rows = catalogSearch(q, 20);
+  if(!rows.length) return '';
+  return '\n\nКаталог CRM (номенклатура). Предлагай только эти позиции, названия копируй буквально:\n'
+    + rows.map(({c})=>`- ${c.name}${c.price?` — ${Number(c.price).toLocaleString('ru-RU')} ₽`:''}${c.sku?` · ${c.sku}`:''}`).join('\n');
+}
 async function askAI(prompt, leadId){
   if(!S.sample) throw {code:'no_ai'};
-  try{ const v = await S.sample.json(prompt,{modelTier:'default', leadId:leadId||''}); S.aiState='on'; return v; }
+  try{
+    const full = prompt + crmCatalogBlock(prompt, leadId);
+    const v = await S.sample.json(full,{modelTier:'default', leadId:leadId||''});
+    S.aiState='on';
+    return v;
+  }
   catch(e){
     if(e && e.code==='not_granted'){ S.sample=null; S.aiState='off'; renderSide(); }
     if(e && e.code==='rate_limited'){ toast('ИИ: слишком много запросов, пауза'); }
@@ -449,7 +473,7 @@ async function applyAgent(l, r, src, opts){
     if(changed.length) addLog(l, 'ИИ заполнил поля: '+changed.map(k=>FIELD_N[k]||k).join(', '), 'ai');
   }
   if(rule('r_route') && l.direction && !l.owner){ l.owner=pickMgr(l); addLog(l,`Направление «${l.direction}» → ответственный: ${l.owner}`); }
-  const canSend = S.agentsAutoreply && !opts.draftOnly && S.settings.autopilot && l.autopilot && rule('r_autoreply');
+  const canSend = S.agentsAutoreply && S.agentsMessengerWrite && !opts.draftOnly && S.settings.autopilot && l.autopilot && rule('r_autoreply');
   const doc = r.document && r.document.url ? {file:r.document.url, fileName:r.document.name} : null;
   if(r.reply && String(r.reply).trim()){
     if(canSend){ addMsg(l,'ai',String(r.reply).trim(), Object.assign({src, who:r.agentName||''}, doc||{})); l.draft=''; l.pendingFile=''; l.pendingName=''; }
@@ -556,7 +580,7 @@ function applyStageSla(l, to){
   addLog(l, `Автосрок этапа: ${days} дн. (до ${fmtT(l.stageDue)})`);
 }
 function clientNotify(l, text){
-  if(S.agentsAutoreply && S.settings.autopilot && l.autopilot && l.channel!=='call') addMsg(l,'ai',text,{src:'auto'});
+  if(S.agentsAutoreply && S.agentsMessengerWrite && S.settings.autopilot && l.autopilot && l.channel!=='call') addMsg(l,'ai',text,{src:'auto'});
   else if(l.channel!=='call') l.draft = text;
 }
 async function onEnter(l, to, ctx){
@@ -2422,6 +2446,7 @@ async function initPlatform(auth){
   if(!r.ok) throw new Error((await r.text()).slice(0,200));
   const snap = await r.json();
   S.agentsAutoreply = snap.agentsAutoreply === true;
+  S.agentsMessengerWrite = snap.agentsMessengerWrite === true;
   if(snap.bulk && snap.bulk.meta && typeof snap.bulk.meta==='object') LOCALDATA.meta = {...LOCALDATA.meta, ...(snap.bulk.meta||{})};
   S.sample = { async json(prompt, opts){
     const res = await deskFetch('/api/v1/desk/crm/ai', {

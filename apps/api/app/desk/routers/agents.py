@@ -34,14 +34,30 @@ class AutoreplyIn(BaseModel):
     enabled: bool
 
 
+class MessengerWriteIn(BaseModel):
+    enabled: bool
+
+
+def _org_settings(org: Organization | None) -> dict:
+    return org.settings if org and isinstance(org.settings, dict) else {}
+
+
 def _autoreply_on(org: Organization | None) -> bool:
-    settings = org.settings if org and isinstance(org.settings, dict) else {}
-    return bool(settings.get("agents_autoreply"))
+    """Агенты активны: читают диалоги, готовят разбор/черновики."""
+    return bool(_org_settings(org).get("agents_autoreply"))
+
+
+def _messenger_write_on(org: Organization | None) -> bool:
+    """Можно ли агентам самим писать клиентам в мессенджеры. По умолчанию выкл."""
+    return bool(_org_settings(org).get("agents_messenger_write"))
 
 
 @router.get("/autoreply")
 async def get_autoreply(auth: AuthContext = Depends(_admin_auth)) -> dict[str, bool]:
-    return {"enabled": _autoreply_on(auth.org)}
+    return {
+        "enabled": _autoreply_on(auth.org),
+        "messengerWrite": _messenger_write_on(auth.org),
+    }
 
 
 @router.put("/autoreply")
@@ -58,7 +74,53 @@ async def set_autoreply(
     org.settings = settings
     flag_modified(org, "settings")
     await db.commit()
-    return {"enabled": bool(body.enabled)}
+    return {"enabled": bool(body.enabled), "messengerWrite": _messenger_write_on(org)}
+
+
+@router.put("/messenger-write")
+async def set_messenger_write(
+    body: MessengerWriteIn,
+    auth: AuthContext = Depends(_admin_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    org = await db.get(Organization, auth.org.id)
+    if org is None:
+        raise HTTPException(404, "Организация не найдена")
+    settings = dict(org.settings or {})
+    settings["agents_messenger_write"] = bool(body.enabled)
+    org.settings = settings
+    flag_modified(org, "settings")
+    await db.commit()
+    return {"enabled": _autoreply_on(org), "messengerWrite": bool(body.enabled)}
+
+
+@router.get("/manager-study")
+async def get_manager_study(auth: AuthContext = Depends(_admin_auth)) -> dict:
+    stored = _org_settings(auth.org).get("agents_manager_study")
+    if not isinstance(stored, dict):
+        return {"studied": False, "pairs": 0, "products": [], "prices": [], "brief": "", "updatedAt": None}
+    return {
+        "studied": True,
+        "pairs": int(stored.get("pairs") or 0),
+        "products": stored.get("products") or [],
+        "prices": stored.get("prices") or [],
+        "brief": str(stored.get("brief") or ""),
+        "updatedAt": stored.get("updatedAt"),
+        "sourceId": stored.get("sourceId"),
+    }
+
+
+@router.post("/manager-study")
+async def run_manager_study(
+    auth: AuthContext = Depends(_admin_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    org = await db.get(Organization, auth.org.id)
+    if org is None:
+        raise HTTPException(404, "Организация не найдена")
+    from app.desk.services.manager_study import study_manager_dialogs
+
+    return await study_manager_dialogs(db, org, force=True)
 
 
 @router.get("", response_model=list[AgentOut])

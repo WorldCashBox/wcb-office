@@ -213,6 +213,7 @@ async def _process_conversation_turn(
     settings = org.settings if org and isinstance(org.settings, dict) else {}
     if not settings.get("agents_autoreply"):
         return None
+    may_write = bool(settings.get("agents_messenger_write"))
     if org and org.dialogs_used >= org.dialog_limit:
         reply = Message(
             org_id=conv.org_id,
@@ -246,14 +247,31 @@ async def _process_conversation_turn(
 
     sibling_names = await _sibling_agent_names(db, conv.org_id, exclude_id=agent.id if agent else None)
     open_handoff = await _has_open_handoff(db, conv.id)
+    style_examples = await _manager_style_examples(db, conv.org_id, exclude_conversation_id=conv.id)
+    from app.desk.services.manager_study import study_brief_from_org
+
+    study_brief = study_brief_from_org(org)
     system = _build_system_prompt(
         agent,
         lead,
         followup_hint,
         sibling_names=sibling_names,
         handoff_pending=open_handoff,
+        may_write_messengers=may_write,
+        manager_style_examples=style_examples,
+        manager_study_brief=study_brief,
     )
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}, *history]
+    study_chunks = await search_knowledge(
+        db, conv.org_id, "диалоги менеджеров стиль ответы товары предложения эвотор офд", limit=4
+    )
+    if study_chunks:
+        messages.append(
+            {
+                "role": "system",
+                "content": "Из базы обучения по диалогам менеджеров:\n" + "\n---\n".join(study_chunks),
+            }
+        )
     if agent and agent.department == "sales" and agent.audience == "client":
         from app.desk.services.site_catalog import catalog_for
 
@@ -263,7 +281,11 @@ async def _process_conversation_turn(
             messages.append(
                 {
                     "role": "system",
-                    "content": "Сайт worldcashbox.ru, факты о цене и наличии. Это не текст ответа:\n" + catalog,
+                    "content": (
+                        "Каталог worldcashbox.ru — предлагай клиенту ТОЛЬКО позиции из этого списка, "
+                        "названия копируй буквально. Это не текст ответа:\n"
+                        + catalog
+                    ),
                 }
             )
 
@@ -356,6 +378,53 @@ async def _has_open_handoff(db: AsyncSession, conversation_id: str) -> bool:
     return row is not None
 
 
+async def _manager_style_examples(
+    db: AsyncSession,
+    org_id: str,
+    *,
+    exclude_conversation_id: str | None = None,
+    limit: int = 8,
+) -> str:
+    """Недавние ответы живых менеджеров в мессенджерах — для обучения стилю."""
+    q = (
+        select(Message)
+        .where(
+            Message.org_id == org_id,
+            Message.role == MessageRole.operator,
+        )
+        .order_by(Message.created_at.desc())
+        .limit(40)
+    )
+    if exclude_conversation_id:
+        q = q.where(Message.conversation_id != exclude_conversation_id)
+    rows = (await db.execute(q)).scalars().all()
+    snippets: list[str] = []
+    for row in rows:
+        text = (row.content or "").strip()
+        if len(text) < 12:
+            continue
+        prev = (
+            await db.execute(
+                select(Message)
+                .where(
+                    Message.conversation_id == row.conversation_id,
+                    Message.created_at < row.created_at,
+                    Message.role == MessageRole.user,
+                )
+                .order_by(Message.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        client = (prev.content or "").strip() if prev else ""
+        if client:
+            snippets.append(f"Клиент: {client[:280]}\nМенеджер: {text[:280]}")
+        else:
+            snippets.append(f"Менеджер: {text[:280]}")
+        if len(snippets) >= limit:
+            break
+    return "\n---\n".join(snippets)
+
+
 def _build_system_prompt(
     agent: Agent | None,
     lead: Lead | None,
@@ -363,6 +432,9 @@ def _build_system_prompt(
     *,
     sibling_names: list[str] | None = None,
     handoff_pending: bool = False,
+    may_write_messengers: bool = False,
+    manager_style_examples: str = "",
+    manager_study_brief: str = "",
 ) -> str:
     if not agent:
         return (
@@ -381,11 +453,30 @@ def _build_system_prompt(
         f"Handoff когда: {agent.handoff_when}",
         "Используй инструменты для смены стадии, полей, follow-up, handoff и transfer_to_agent.",
         "transfer_to_agent только переносит карточку в воронку коллеги. В этот чат коллега не входит, клиенту отвечаешь ты.",
-        "Не выдумывай цены, наличие и юридические нюансы. Цены и наличие — только из данных сайта в запросе, остальное ищи в knowledge.",
+        "Источники (оба обязательны, роли разные):",
+        "1) Каталог сайта worldcashbox.ru (и CRM-номенклатура, если есть в запросе) — единственный список товаров/услуг, которые можно предлагать. "
+        "Названия копируй буквально из каталога. Не подбирай «похожие» модели и не выдумывай позиции, которых нет в списке.",
+        "2) Обучение по диалогам менеджеров — стиль, тон, длина ответа, какие направления обычно предлагают в ситуации. "
+        "Из диалогов не бери чужие/устаревшие названия товаров, если их нет в каталоге.",
+        "Цены: для позиции из каталога бери цену из каталога/сайта. Цены из диалогов — доп. ориентир и формулировки, не замена номенклатуре. "
+        "Нет суммы в каталоге и в диалогах — не называй цену.",
         "Отвечай на русском по тому, что написал клиент. Готовых реплик нет.",
         "Если вызываешь инструменты — в ТОМ ЖЕ ответе обязательно напиши короткий текст клиенту "
         "(не оставляй пустое сообщение только с tools).",
+        "Для фактов из обучения вызывай search_knowledge по запросам вроде «диалоги менеджеров», «эвотор», «офд», «цена».",
     ]
+    if manager_study_brief:
+        parts.append("Сводка обучения по диалогам менеджеров:\n" + manager_study_brief)
+    if manager_style_examples:
+        parts.append(
+            "Свежие примеры ответов менеджеров из реальных диалогов:\n"
+            + manager_style_examples
+        )
+    if not may_write_messengers:
+        parts.append(
+            "Сейчас запрещено писать людям в мессенджеры. Текст ответа — черновик для менеджера: "
+            "разбери диалог, заполни поля, предложи формулировку. Клиенту это само не уйдёт."
+        )
     if handoff_pending:
         parts.append(
             "Заявка УЖЕ передана менеджеру (handoff создан). Не вызывай handoff_to_human снова. "
@@ -712,8 +803,14 @@ async def run_turn_detached(conversation_id: str, *, deliver: bool = False) -> N
                 if conv:
                     await deliver_to_channel(db, conv, reply.content)
     except Exception:
-        logger.exception("background turn failed conversation_id=%s", conversation_id)
-
+                if not conv:
+                    return
+                org = await db.get(Organization, conv.org_id)
+                settings = org.settings if org and isinstance(org.settings, dict) else {}
+                # Без явного разрешения агент не пишет людям в мессенджеры.
+                if not settings.get("agents_messenger_write"):
+                    return
+                await deliver_to_channel(db, conv, reply.content)
 
 def schedule_conversation_turn(conversation_id: str, *, deliver: bool = False) -> None:
     asyncio.create_task(run_turn_detached(conversation_id, deliver=deliver))
@@ -753,15 +850,18 @@ async def ingest_user_message(
         if wait_for_agent:
             assistant = await process_conversation_turn(db, conv_id)
             if deliver_outbound and assistant:
+        org = await db.get(Organization, conversation.org_id)
+        settings = org.settings if org and isinstance(org.settings, dict) else {}
+        allow_out = bool(deliver_outbound and settings.get("agents_messenger_write"))
+        if wait_for_agent:
+            assistant = await process_conversation_turn(db, conv_id)
+            if allow_out and assistant:
                 from app.desk.services.outbound import deliver_to_channel
 
                 await deliver_to_channel(db, conversation, assistant.content)
         else:
             # Page refresh / navigation must not cancel the LLM turn
-            schedule_conversation_turn(conv_id, deliver=deliver_outbound)
-    return user_msg, assistant
-
-
+            schedule_conversation_turn(conv_id, deliver=allow_out)
 def _note_card_work(lead_id: str) -> None:
     bucket = _card_wake.get()
     if bucket is None or lead_id in bucket:
