@@ -65,6 +65,7 @@ class MessageOut(BaseModel):
     entity_id: str | None = None
     reply_to: ReplyOut | None = None
     created_at: datetime
+    edited_at: datetime | None = None
 
 
 class LastMessageOut(BaseModel):
@@ -97,6 +98,10 @@ class UnreadOut(BaseModel):
 class SendIn(BaseModel):
     body: str = Field(min_length=1, max_length=MAX_BODY_CHARS)
     reply_to_id: str | None = None
+
+
+class EditIn(BaseModel):
+    body: str = Field(min_length=1, max_length=MAX_BODY_CHARS)
 
 
 class TaskEventIn(BaseModel):
@@ -363,9 +368,29 @@ async def _message_out(
                     else None
                 ),
                 created_at=m.created_at,
+                edited_at=m.edited_at,
             )
         )
     return out
+
+
+async def _editable_message(db: AsyncSession, user: User, message_id: str) -> Message:
+    msg = await db.get(Message, message_id)
+    if msg is None:
+        raise HTTPException(404, "Сообщение не найдено")
+    member = await db.scalar(
+        select(ConversationMember).where(
+            ConversationMember.conversation_id == msg.conversation_id,
+            ConversationMember.user_id == user.id,
+        )
+    )
+    if member is None:
+        raise HTTPException(404, "Сообщение не найдено")
+    if msg.author_id != user.id:
+        raise HTTPException(403, "Можно менять только свои сообщения")
+    if msg.kind != "text":
+        raise HTTPException(400, "Редактировать можно только текст")
+    return msg
 
 
 async def _post(
@@ -575,7 +600,16 @@ async def get_thread(
     q = select(Message).where(Message.conversation_id == conv.id)
     if after is not None:
         rows = (
-            await db.execute(q.where(Message.created_at > after).order_by(Message.created_at.asc()).limit(200))
+            await db.execute(
+                q.where(
+                    or_(
+                        Message.created_at > after,
+                        and_(Message.edited_at.is_not(None), Message.edited_at > after),
+                    )
+                )
+                .order_by(Message.created_at.asc())
+                .limit(200)
+            )
         ).scalars().all()
     else:
         newest = (
@@ -664,6 +698,24 @@ async def mark_thread_read(
                     await notify_outbox.queue_receipts(db, conv.org_id, user.id, "task", keys)
         await db.commit()
     return await unread_count(user=user, db=db, request=request)
+
+
+@router.patch("/{message_id}", response_model=MessageOut)
+async def edit_message(
+    message_id: str,
+    payload: EditIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageOut:
+    msg = await _editable_message(db, user, message_id)
+    body = payload.body.strip()
+    if not body:
+        raise HTTPException(400, "Пустое сообщение")
+    msg.body = body
+    msg.edited_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(msg)
+    return (await _message_out(db, [msg], user.id))[0]
 
 
 @router.post("/dm/{user_id}", response_model=MessageOut, status_code=201)

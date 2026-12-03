@@ -9170,11 +9170,28 @@ html[data-theme="dark"] .chat-msg--mine .chat-msg__quote-author {
 html[data-theme="dark"] .chat-msg--mine .chat-msg__quote-text {
   color: #121a12;
 }
-.chat-msg__reply-btn {
+.chat-msg__actions {
   position: absolute;
   top: 0.15rem;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
   opacity: 0;
+}
+.chat-msg:not(.chat-msg--mine) .chat-msg__actions {
+  left: calc(100% + 0.25rem);
+}
+.chat-msg--mine .chat-msg__actions {
+  right: calc(100% + 0.25rem);
+  align-items: flex-end;
+}
+.chat-msg:hover .chat-msg__actions,
+.chat-msg.is-selected .chat-msg__actions,
+.chat-msg__actions:focus-within {
+  opacity: 1;
+}
+.chat-msg__reply-btn {
   border: 0;
   border-radius: 0.4rem;
   background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -9185,19 +9202,12 @@ html[data-theme="dark"] .chat-msg--mine .chat-msg__quote-text {
   padding: 0.2rem 0.4rem;
   white-space: nowrap;
 }
-.chat-msg:not(.chat-msg--mine) .chat-msg__reply-btn {
-  left: calc(100% + 0.25rem);
-}
-.chat-msg--mine .chat-msg__reply-btn {
-  right: calc(100% + 0.25rem);
-}
-.chat-msg:hover .chat-msg__reply-btn,
-.chat-msg.is-selected .chat-msg__reply-btn,
-.chat-msg__reply-btn:focus-visible {
-  opacity: 1;
-}
 .chat-msg__reply-btn:hover {
   color: var(--ink);
+}
+.chat-msg__edited {
+  opacity: 0.75;
+  font-weight: 400;
 }
 .chat-msg--mine .chat-msg__bubble {
   background: color-mix(in srgb, var(--brand-200, #bfe3a0) 55%, var(--surface));

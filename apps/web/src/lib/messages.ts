@@ -26,6 +26,7 @@ export type ChatMessage = {
   entity_id: string | null;
   reply_to?: ChatReply | null;
   created_at: string;
+  edited_at?: string | null;
 };
 
 export type ChatContact = {

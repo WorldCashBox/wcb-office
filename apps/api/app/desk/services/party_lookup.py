@@ -105,6 +105,63 @@ async def lookup_party(raw_inn: str) -> dict[str, Any]:
     return card
 
 
+async def suggest_party(raw_query: str, *, limit: int = 8) -> list[dict[str, Any]]:
+    """Подсказки ИП/компаний по части ИНН или названию (DaData suggest)."""
+    query = re.sub(r"\s+", " ", str(raw_query or "")).strip()
+    digits = normalize_inn(query)
+    needle = digits if len(digits) >= 3 and (not re.search(r"[A-Za-zА-Яа-яЁё]", query) or len(digits) >= len(query) - 2) else query
+    if len(needle) < 3:
+        return []
+    settings = get_settings()
+    if not settings.dadata_api_key:
+        return []
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                "https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/party",
+                headers={"Authorization": f"Token {settings.dadata_api_key}", "Accept": "application/json"},
+                json={"query": needle, "count": max(1, min(limit, 20)), "branch_type": "MAIN"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except Exception:
+        return []
+
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in payload.get("suggestions") or []:
+        if not isinstance(row, dict):
+            continue
+        data = row.get("data") if isinstance(row.get("data"), dict) else {}
+        inn = normalize_inn(str(data.get("inn") or ""))
+        if not inn or inn in seen:
+            continue
+        seen.add(inn)
+        name_obj = data.get("name") if isinstance(data.get("name"), dict) else {}
+        name = str(
+            name_obj.get("short_with_opf")
+            or name_obj.get("full_with_opf")
+            or row.get("value")
+            or ""
+        ).strip()
+        kind = "ip" if data.get("type") == "INDIVIDUAL" else "company"
+        out.append(
+            {
+                "inn": inn,
+                "name": name,
+                "kind": kind,
+                "kind_label": "ИП" if kind == "ip" else "Компания",
+                "address": str((data.get("address") or {}).get("value") or "")
+                if isinstance(data.get("address"), dict)
+                else "",
+                "source": "dadata",
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
 async def _dadata(inn: str, token: str) -> dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=12) as client:

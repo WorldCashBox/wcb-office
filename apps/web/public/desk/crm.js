@@ -1078,27 +1078,111 @@ function cardHtml(l){
     <div class="score" title="Скоринг ${l.score||0}/100"><i style="width:${l.score||0}%"></i></div>
   </div>`;
 }
+function localInnTips(q){
+  const digits=String(q||'').replace(/\D/g,'');
+  if(digits.length<3 || !Array.isArray(LOCALDATA.clients)) return [];
+  const out=[]; const seen=new Set();
+  for(let i=0;i<LOCALDATA.clients.length && out.length<8;i++){
+    const c=LOCALDATA.clients[i];
+    const inn=String(c.inn||'').replace(/\D/g,'');
+    if(!inn.startsWith(digits) || seen.has(inn)) continue;
+    seen.add(inn);
+    out.push({inn, name:c.name||('ИНН '+inn), kind_label:inn.length===12?'ИП / физлицо':'Компания', address:c.address||'', source:'saby', idx:i});
+  }
+  return out;
+}
+function renderInnTips(box, items, onPick){
+  if(!box) return;
+  if(!items.length){ box.innerHTML=''; box.classList.remove('on'); return; }
+  box.classList.add('on');
+  box.innerHTML=items.map((it,i)=>`<button type="button" class="inn-tip" data-tip="${i}"><b>${esc(it.name||'')}</b><span class="small muted">ИНН ${esc(it.inn||'')}${it.kind_label?' · '+esc(it.kind_label):''}</span></button>`).join('');
+  box.querySelectorAll('[data-tip]').forEach(btn=>{
+    btn.onclick=(e)=>{ e.preventDefault(); const it=items[+btn.dataset.tip]; if(it) onPick(it); };
+  });
+}
+function bindInnSuggest(innInput, companyInput, tipsBox, opts){
+  if(!innInput) return;
+  let timer=null, seq=0;
+  const applyParty=async (inn)=>{
+    const auth=platformAuth();
+    if(!auth || (inn.length!==10 && inn.length!==12)) return;
+    try{
+      const r=await deskFetch('/api/v1/desk/party/by-inn',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,'X-Org-Id':auth.org_id},body:JSON.stringify({inn})});
+      if(!r.ok) return;
+      const p=await r.json();
+      if(!p || !p.found || !p.name) return;
+      if(companyInput && (!companyInput.value.trim() || opts&&opts.forceCompany)) companyInput.value=p.name;
+      if(opts&&typeof opts.onParty==='function') opts.onParty(p);
+    }catch(e){}
+  };
+  const runSuggest=()=>{
+    const raw=innInput.value;
+    const digits=raw.replace(/\D/g,'');
+    if(digits!==raw.replace(/\s/g,'')) innInput.value=digits;
+    const q=innInput.value.replace(/\D/g,'');
+    const local=localInnTips(q);
+    renderInnTips(tipsBox, local, (it)=>{
+      innInput.value=it.inn||'';
+      if(companyInput && it.name) companyInput.value=it.name;
+      renderInnTips(tipsBox, [], ()=>{});
+      if(it.inn && (it.inn.length===10||it.inn.length===12)) void applyParty(it.inn);
+      if(opts&&typeof opts.onPick==='function') opts.onPick(it);
+    });
+    if(q.length===10||q.length===12) void applyParty(q);
+    if(q.length<3) return;
+    const auth=platformAuth();
+    if(!auth) return;
+    const my=++seq;
+    clearTimeout(timer);
+    timer=setTimeout(async ()=>{
+      try{
+        const r=await deskFetch('/api/v1/desk/party/suggest?q='+encodeURIComponent(q)+'&limit=8',{headers:{Authorization:'Bearer '+auth.access_token,'X-Org-Id':auth.org_id}});
+        if(my!==seq || !r.ok) return;
+        const data=await r.json();
+        const remote=Array.isArray(data.items)?data.items:[];
+        const merged=[]; const seen=new Set(local.map(x=>x.inn));
+        local.forEach(x=>merged.push(x));
+        remote.forEach(x=>{ const inn=String(x.inn||'').replace(/\D/g,''); if(!inn||seen.has(inn)) return; seen.add(inn); merged.push({inn, name:x.name||'', kind_label:x.kind_label||'', address:x.address||'', source:x.source||'dadata'}); });
+        if(innInput.value.replace(/\D/g,'')!==q) return;
+        renderInnTips(tipsBox, merged.slice(0,8), (it)=>{
+          innInput.value=it.inn||'';
+          if(companyInput && it.name) companyInput.value=it.name;
+          renderInnTips(tipsBox, [], ()=>{});
+          if(it.inn && (it.inn.length===10||it.inn.length===12)) void applyParty(it.inn);
+        });
+      }catch(e){}
+    }, 220);
+  };
+  innInput.addEventListener('input', runSuggest);
+  innInput.addEventListener('blur', ()=> setTimeout(()=>renderInnTips(tipsBox, [], ()=>{}), 180));
+}
 function dealCreateModal(){
   openModal(`<h2>Новая сделка</h2>
   <div class="grid2">
     <div class="fld"><label>Имя</label><input id="dName" placeholder="Контакт"></div>
-    <div class="fld"><label>Компания / ИП</label><input id="dCompany" placeholder="Название"></div>
+    <div class="fld"><label>ИНН</label><div class="inn-wrap"><input id="dInn" inputmode="numeric" autocomplete="off" placeholder="10 или 12 цифр"><div id="dInnTips" class="inn-tips"></div></div></div>
+    <div class="fld"><label>Компания / ИП</label><input id="dCompany" placeholder="Подставится по ИНН"></div>
     <div class="fld"><label>Телефон</label><input id="dPhone" placeholder="+7…"></div>
     <div class="fld"><label>Канал</label><select id="dCh">${Object.keys(CH).map(k=>`<option value="${k}"${k==='site'?' selected':''}>${esc(CH[k].n)}</option>`).join('')}</select></div>
     <div class="fld"><label>Направление</label><select id="dDir"><option value="">— не выбрано —</option>${DIRS.map(d=>`<option>${esc(d)}</option>`).join('')}</select></div>
   </div>
   <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="mGo" type="button">Создать</button></div>`);
   $('#mNo').onclick=closeModal;
+  bindInnSuggest($('#dInn'), $('#dCompany'), $('#dInnTips'), {forceCompany:true});
   $('#mGo').onclick=()=>{
     const name=$('#dName').value.trim(), company=$('#dCompany').value.trim(), phone=$('#dPhone').value.trim();
-    if(!name && !company && !phone){ toast('Укажите имя, компанию или телефон'); return; }
+    const inn=$('#dInn').value.replace(/\D/g,'');
+    if(!name && !company && !phone && !inn){ toast('Укажите имя, компанию, телефон или ИНН'); return; }
     const ch=CH[$('#dCh').value] ? $('#dCh').value : 'site';
     const l=newLead(ch,{name:name||company||'Новая сделка', company, phone});
+    if(inn) l.inn=inn;
     l.unread=false; l.autopilot=!!S.settings.autopilot;
     const dir=$('#dDir').value; if(dir) l.direction=dir;
     if(dir && rule('r_route')) l.owner=pickMgr(l);
+    if(LOCAL && inn) attachClient(l);
     addLog(l,'Сделка создана вручную','Менеджер');
     closeModal(); saveLead(l); openLead(l.id);
+    if(inn) lookupParty(l);
   };
 }
 function bindKanban(){
@@ -1283,6 +1367,32 @@ function bindWorkspace(host,id){
   q('#dropDraft') && q('#dropDraft').addEventListener('click',()=>{const l=cur();l.draft='';l.pendingFile='';l.pendingName='';saveLead(l);});
   q('#takeBack') && q('#takeBack').addEventListener('click',()=>{const l=cur();l.handoff=false;l.autopilot=true;addLog(l,'Диалог возвращён ИИ','Менеджер');saveLead(l);});
   host.querySelectorAll('[data-f]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const k=inp.dataset.f;l[k]=k==='budget'?parseBudget(inp.value):inp.value;if(k==='direction'&&rule('r_route')){l.owner=pickMgr(l);} if(LOCAL&&(k==='phone'||k==='inn')) attachClient(l);addLog(l,`Поле «${FIELD_N[k]}» изменено`,'Менеджер');saveLead(l); if(k==='inn') lookupParty(l);}));
+  const innField=host.querySelector('[data-f="inn"]');
+  const companyField=host.querySelector('[data-f="company"]');
+  if(innField && companyField){
+    let tips=host.querySelector('#cardInnTips');
+    if(!tips){
+      tips=document.createElement('div');
+      tips.id='cardInnTips';
+      tips.className='inn-tips';
+      const wrap=document.createElement('div');
+      wrap.className='inn-wrap';
+      innField.parentNode.insertBefore(wrap, innField);
+      wrap.appendChild(innField);
+      wrap.appendChild(tips);
+    }
+    bindInnSuggest(innField, companyField, tips, {
+      forceCompany:true,
+      onParty:(p)=>{
+        const l=cur();
+        l.inn=String(p.inn||innField.value).replace(/\D/g,'');
+        if(p.name){ l.company=p.name; companyField.value=p.name; }
+        l.party=p;
+        if(LOCAL) attachClient(l);
+        saveLead(l);
+      },
+    });
+  }
   host.querySelectorAll('input[data-task]').forEach(cb=>cb.addEventListener('change',()=>{const l=cur();const t=l.tasks.find(t=>t.id===cb.dataset.task);t.done=cb.checked;addLog(l,(t.done?'Выполнена':'Возобновлена')+' задача: '+t.title,'Менеджер');saveLead(l);}));
   host.querySelectorAll('input[data-est]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const it=l.docs.items[+inp.dataset.est];const k=inp.dataset.k;it[k]=k==='name'?inp.value:(Number(String(inp.value).replace(/\s/g,''))||0);saveLead(l);}));
   q('#sendKP') && q('#sendKP').addEventListener('click',async()=>{const l=cur();await moveStage(l,'proposal','Менеджер');saveLead(l);});
@@ -2333,7 +2443,7 @@ async function lookupParty(l){
     if(!r.ok) return;
     const p=await r.json();
     l.party=p;
-    if(p.found && p.name && !l.company) l.company=p.name;
+    if(p.found && p.name) l.company=p.name;
     if(p.found && p.director && !l.decisionMaker) l.decisionMaker=p.director;
     if(p.found && p.address && !l.city) l.city=p.address;
     addLog(l, p.found ? `По ИНН ${inn}: ${p.kind_label} ${p.name}` : `ИНН ${inn}: ${p.kind_label||'не найден'}`, 'ai');

@@ -387,7 +387,12 @@ async def read_room(
         raise HTTPException(400, "Укажите один курсор")
     if after is not None:
         cursor = await _visible_message(db, room, member, after)
-        query = query.where(Message.created_at > cursor.created_at).order_by(Message.created_at.asc())
+        query = query.where(
+            or_(
+                Message.created_at > cursor.created_at,
+                and_(Message.edited_at.is_not(None), Message.edited_at > cursor.created_at),
+            )
+        ).order_by(Message.created_at.asc())
     else:
         if before is not None:
             cursor = await _visible_message(db, room, member, before)

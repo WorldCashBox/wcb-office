@@ -81,18 +81,20 @@ function toReplyDraft(m: ChatMessage): ChatReply {
   };
 }
 
-function MessageBubble({ m, showAuthor, peerReadAt, selected, onReply, onSelect }: {
+function MessageBubble({ m, showAuthor, peerReadAt, selected, onReply, onEdit, onSelect }: {
   m: ChatMessage;
   showAuthor: boolean;
   peerReadAt: number;
   selected: boolean;
   onReply: (m: ChatMessage) => void;
+  onEdit: (m: ChatMessage) => void;
   onSelect: (m: ChatMessage) => void;
 }) {
   const showReceipt = !showAuthor && m.mine && m.kind !== "task_event";
   const read = showReceipt && chatTimestamp(m.created_at) <= peerReadAt;
   const status = read ? "Прочитано" : "Отправлено";
   const canReply = m.kind !== "task_event";
+  const canEdit = m.mine && m.kind === "text" && !!m.body;
   const cls = `chat-msg${m.mine ? " chat-msg--mine" : ""}${m.kind === "task_event" ? " chat-msg--task" : ""}${selected ? " is-selected" : ""}`;
   return (
     <div
@@ -103,17 +105,33 @@ function MessageBubble({ m, showAuthor, peerReadAt, selected, onReply, onSelect 
       onClick={() => canReply && onSelect(m)}
     >
       <div className="chat-msg__cluster">
-        {canReply ? (
-          <button
-            type="button"
-            className="chat-msg__reply-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              onReply(m);
-            }}
-          >
-            Ответить
-          </button>
+        {canReply || canEdit ? (
+          <div className="chat-msg__actions">
+            {canEdit ? (
+              <button
+                type="button"
+                className="chat-msg__reply-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(m);
+                }}
+              >
+                Изменить
+              </button>
+            ) : null}
+            {canReply ? (
+              <button
+                type="button"
+                className="chat-msg__reply-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onReply(m);
+                }}
+              >
+                Ответить
+              </button>
+            ) : null}
+          </div>
         ) : null}
         <div className="chat-msg__bubble">
           {showAuthor && !m.mine && m.author_name && <div className="chat-msg__author">{m.author_name}</div>}
@@ -157,6 +175,7 @@ function MessageBubble({ m, showAuthor, peerReadAt, selected, onReply, onSelect 
           ) : null}
           <div className="chat-msg__time">
             {formatWhen(m.created_at)}
+            {m.edited_at ? <span className="chat-msg__edited"> · изменено</span> : null}
             {showReceipt && (
               <span className={`chat-msg__receipt${read ? " is-read" : ""}`} role="img" aria-label={status} title={status}>
                 {read ? "✓✓" : "✓"}
@@ -201,6 +220,7 @@ function MessagesInbox() {
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const [replyTo, setReplyTo] = useState<ChatReply | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [emojiTheme, setEmojiTheme] = useState<"light" | "dark">("light");
@@ -234,6 +254,7 @@ function MessagesInbox() {
     setText("");
     setScreenshot(null);
     setReplyTo(null);
+    setEditingId(null);
     setSelectedId(null);
     setEmojiOpen(false);
     setHasOlder(false);
@@ -452,13 +473,28 @@ function MessagesInbox() {
         });
         if (threadVersion.current !== version) return;
         const latest = t2.messages.at(-1);
-        if (latest) cursor.current = latest;
+        if (latest) {
+          const cur = cursor.current;
+          if (!cur || latest.created_at.localeCompare(cur.created_at) >= 0) cursor.current = latest;
+        }
         setMessages((prev) => {
-          const seen = new Set(prev.map((m) => m.id));
-          const fresh = t2.messages.filter((m) => !seen.has(m.id));
-          if (!fresh.length) return prev;
-          const combined = [...prev, ...fresh];
-          return id ? combined.sort((a, b) => a.created_at.localeCompare(b.created_at)) : combined;
+          const byId = new Map(prev.map((m) => [m.id, m]));
+          let changed = false;
+          for (const msg of t2.messages) {
+            const old = byId.get(msg.id);
+            if (!old) {
+              byId.set(msg.id, msg);
+              changed = true;
+              continue;
+            }
+            if (old.body !== msg.body || old.edited_at !== msg.edited_at) {
+              byId.set(msg.id, { ...old, ...msg });
+              changed = true;
+            }
+          }
+          if (!changed) return prev;
+          const combined = Array.from(byId.values());
+          return combined.sort((a, b) => a.created_at.localeCompare(b.created_at));
         });
         if (id) {
           if (latest && t2.messages.some((m) => !m.mine)) void markRead(activeId, latest.id);
@@ -555,16 +591,61 @@ function MessagesInbox() {
   }
 
   function startReply(m: ChatMessage) {
+    setEditingId(null);
     setReplyTo(toReplyDraft(m));
     setSelectedId(m.id);
     setEmojiOpen(false);
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
+  function startEdit(m: ChatMessage) {
+    if (!m.mine || m.kind !== "text" || !m.body) return;
+    setReplyTo(null);
+    setScreenshot(null);
+    setEditingId(m.id);
+    setSelectedId(m.id);
+    setText(m.body);
+    setEmojiOpen(false);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  async function saveEdit(body: string) {
+    if (!editingId || sendingRef.current) return;
+    const version = threadVersion.current;
+    sendingRef.current = true;
+    setSending(true);
+    setError("");
+    try {
+      const msg = await api<ChatMessage>(roomsPath + "/" + encodeURIComponent(editingId), {
+        method: "PATCH",
+        body: JSON.stringify({ body }),
+      });
+      if (threadVersion.current !== version) return;
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? { ...m, ...msg } : m)));
+      setText((value) => (value.trim() === body ? "" : value));
+      setEditingId(null);
+      setSelectedId(null);
+      setEmojiOpen(false);
+      notifyChanged();
+    } catch (err) {
+      if (threadVersion.current === version) {
+        setError(err instanceof Error ? err.message : "Не удалось изменить сообщение");
+      }
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
   function sendDraft(e?: FormEvent) {
     e?.preventDefault();
     const body = text.trim();
     if (!body && !screenshot) return;
+    if (editingId) {
+      if (!body || screenshot) return;
+      void saveEdit(body);
+      return;
+    }
     const replyId = replyTo?.id || null;
     const payload = screenshot
       ? filePayload(screenshot, "screenshot", body, replyId)
@@ -789,6 +870,7 @@ function MessagesInbox() {
                   peerReadAt={peerReadAt}
                   selected={selectedId === m.id}
                   onReply={startReply}
+                  onEdit={startEdit}
                   onSelect={(msg) => setSelectedId((cur) => (cur === msg.id ? null : msg.id))}
                 />
               ))}
@@ -813,6 +895,24 @@ function MessagesInbox() {
               </div>
             ) : (
               <form className="chat__compose-box" onSubmit={sendDraft}>
+                {editingId && (
+                  <div className="chat__reply-draft">
+                    <div>
+                      <strong>Редактирование</strong>
+                      <small>Измените текст и нажмите Enter</small>
+                    </div>
+                    <button
+                      type="button"
+                      className="chat__icon-btn"
+                      disabled={sending}
+                      aria-label="Отменить редактирование"
+                      title="Отменить редактирование"
+                      onClick={() => { setEditingId(null); setSelectedId(null); setText(""); }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
                 {replyTo && (
                   <div className="chat__reply-draft">
                     <div>
@@ -893,7 +993,7 @@ function MessagesInbox() {
                     ref={inputRef}
                     className="chat__input"
                     rows={1}
-                    placeholder={replyTo ? "Ваш ответ…" : "Сообщение…"}
+                    placeholder={editingId ? "Изменить сообщение…" : replyTo ? "Ваш ответ…" : "Сообщение…"}
                     value={text}
                     maxLength={4000}
                     onChange={(e) => setText(e.target.value)}
