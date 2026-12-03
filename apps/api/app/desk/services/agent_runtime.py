@@ -800,9 +800,6 @@ async def run_turn_detached(conversation_id: str, *, deliver: bool = False) -> N
             reply = await process_conversation_turn(db, conversation_id)
             if deliver and reply:
                 conv = await db.get(Conversation, conversation_id)
-                if conv:
-                    await deliver_to_channel(db, conv, reply.content)
-    except Exception:
                 if not conv:
                     return
                 org = await db.get(Organization, conv.org_id)
@@ -811,6 +808,9 @@ async def run_turn_detached(conversation_id: str, *, deliver: bool = False) -> N
                 if not settings.get("agents_messenger_write"):
                     return
                 await deliver_to_channel(db, conv, reply.content)
+    except Exception:
+        logger.exception("background turn failed conversation_id=%s", conversation_id)
+
 
 def schedule_conversation_turn(conversation_id: str, *, deliver: bool = False) -> None:
     asyncio.create_task(run_turn_detached(conversation_id, deliver=deliver))
@@ -847,9 +847,6 @@ async def ingest_user_message(
     await db.refresh(user_msg)
     assistant = None
     if run_agent and not paused and not takeover:
-        if wait_for_agent:
-            assistant = await process_conversation_turn(db, conv_id)
-            if deliver_outbound and assistant:
         org = await db.get(Organization, conversation.org_id)
         settings = org.settings if org and isinstance(org.settings, dict) else {}
         allow_out = bool(deliver_outbound and settings.get("agents_messenger_write"))
@@ -862,6 +859,9 @@ async def ingest_user_message(
         else:
             # Page refresh / navigation must not cancel the LLM turn
             schedule_conversation_turn(conv_id, deliver=allow_out)
+    return user_msg, assistant
+
+
 def _note_card_work(lead_id: str) -> None:
     bucket = _card_wake.get()
     if bucket is None or lead_id in bucket:
