@@ -2239,7 +2239,7 @@ const SABY_HIST_CACHE = {};
 const SABY_DOC_INDEX = {};
 const SABY_HIST_ORDER = ['task','correspondence_out','correspondence_in','invoice','invoice_in','realization','realization_in','contract','order','order_in','reconciliation','other'];
 const SABY_HIST_TABS = [
-  {id:'task', kinds:['task'], title:'Задачи'},
+  {id:'task', kinds:['task'], title:'Наряды'},
   {id:'mail', kinds:['correspondence_out','correspondence_in'], title:'Переписка'},
   {id:'invoice', kinds:['invoice','invoice_in'], title:'Счета'},
   {id:'ship', kinds:['realization','realization_in'], title:'Реализации'},

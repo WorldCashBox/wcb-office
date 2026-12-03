@@ -25,6 +25,8 @@ DOC_KINDS: tuple[tuple[str, str], ...] = (
     ("ДокОтгрВх", "realization_in"),
     ("КоррИсх", "correspondence_out"),
     ("КоррВх", "correspondence_in"),
+    # В ленте клиента «Настройка РМК» и т.п. — это документы типа «Наряд», не СлужЗап.
+    ("Наряд", "task"),
     ("СлужЗап", "task"),
     ("ДоговорДок", "contract"),
     ("ЗаказИсх", "order"),
@@ -44,7 +46,7 @@ KIND_LABELS: dict[str, str] = {
     "realization_in": "Поступления",
     "correspondence_out": "Переписка исходящая",
     "correspondence_in": "Переписка входящая",
-    "task": "Задачи",
+    "task": "Наряды / задачи",
     "contract": "Договоры",
     "order": "Заказы",
     "order_in": "Заказы входящие",
