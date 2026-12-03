@@ -83,7 +83,10 @@ async function stubServices(page: Page, options: { failFirstSave?: boolean; noMo
     const method = route.request().method();
     if (path === "boards/current") return route.fulfill({ json: board });
     if (path === "boards/departments") {
-      return route.fulfill({ json: { canSwitch: false, canSeeDigest: false, current: "engineering", departments: [], submitTo: [] } });
+      return route.fulfill({ json: {
+        canSwitch: false, canSeeDigest: false, current: options.allDepartments ? "all" : "development",
+        departments: [], submitTo: [],
+      } });
     }
     if (path === "users/sync") return route.fulfill({ json: { users: [person] } });
     if (path === "activity" && new URL(route.request().url()).searchParams.get("cardId") === "primary") {

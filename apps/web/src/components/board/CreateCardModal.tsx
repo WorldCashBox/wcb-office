@@ -25,6 +25,8 @@ import { useBoard } from "./BoardProvider";
 import { useTasksAccess } from "./useTasksAccess";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { ClientSelect, useClientOptions } from "./ClientLink";
+import { TaskCatalogField } from "./TaskCatalogField";
+import type { CatalogItem, CatalogSelection } from "@/lib/products";
 import { api } from "@/lib/api";
 import { INTERVALS, MAINTENANCE_DEPARTMENTS, maintenancePreparationDate, maintenanceToday } from "@/lib/maintenance";
 import type { Equipment } from "@/lib/clients";
@@ -51,6 +53,7 @@ export function CreateCardModal() {
   const [targetDept, setTargetDept] = useState("");
   const clientOptions = useClientOptions();
   const [clientId, setClientId] = useState<string | null>(null);
+  const [catalogSelection, setCatalogSelection] = useState<{ value: CatalogSelection; item: CatalogItem } | null>(null);
   const [repeat, setRepeat] = useState(false);
   const [interval, setInterval] = useState("1");
   const [prepareDays, setPrepareDays] = useState("0");
@@ -122,6 +125,7 @@ export function CreateCardModal() {
     setPrepareDays(String(schedule?.prepare_days ?? 0));
     setEquipmentId(schedule?.equipment_id ?? null);
     setClientId(schedule?.client_id ?? createIntent.clientId ?? null);
+    setCatalogSelection(null);
     if(schedule) {
       setTitle(schedule.title); setDesc(schedule.note); setDueDate(schedule.next_date);
       setTargetDept(schedule.department || "");
@@ -284,6 +288,7 @@ export function CreateCardModal() {
           dueDate: dueDate || null,
           estimateMin: estimate,
           clientId,
+          catalogItem: catalogSelection?.value,
           priority,
         });
         if (target.key === "engineering" && submittedId) {
@@ -299,6 +304,7 @@ export function CreateCardModal() {
         dueDate: dueDate || null,
         estimateMin: isMeeting ? null : estimate,
         clientId: isMeeting ? null : clientId,
+        catalogItem: isMeeting ? undefined : catalogSelection?.value,
         startTime: isMeeting ? startTime : null,
         endTime: isMeeting ? endTime : null,
         startsAt: isMeeting && dueDate ? localPartsToUtcIso(dueDate, startTime) : null,
@@ -603,10 +609,23 @@ export function CreateCardModal() {
           {!isMeeting && clientOptions ? (
             <label className="board-field">
               <span>Клиент из базы</span>
-              {createIntent.schedule ? <span>{createIntent.schedule.client_name || "Без клиента"}</span> : <ClientSelect options={clientOptions} value={clientId} onChange={id=>{setClientId(id);setEquipmentId(null);}} />}
+              {createIntent.schedule ? <span>{createIntent.schedule.client_name || "Без клиента"}</span> : <ClientSelect options={clientOptions} value={clientId} onChange={(id) => {
+                setClientId(id);
+                setEquipmentId(null);
+                setCatalogSelection((current) => current?.item.equipmentId ? null : current);
+              }} />}
             </label>
           ) : null}
 
+          {!isMeeting && !repeat ? (
+            <TaskCatalogField clientId={clientId} item={catalogSelection?.item ?? null} onChange={(value, label) => {
+              setCatalogSelection(value ? { value, item: {
+                productId: "productId" in value ? value.productId : null,
+                equipmentId: "equipmentId" in value ? value.equipmentId : null,
+                label,
+              } } : null);
+            }} />
+          ) : null}
           {!isMeeting ? <div className="recurrence-fields">
             <label className="clients-check"><input type="checkbox" checked={repeat} disabled={!!createIntent.schedule} onChange={e=>{setRepeat(e.target.checked);if(e.target.checked && !dueDate)setDueDate(maintenanceToday());}} />Повторять задачу</label>
             {repeat ? <div className="recurrence-grid">

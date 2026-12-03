@@ -2,7 +2,9 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Select } from "@/components/Select";
+import { ProductPicker } from "@/components/ProductPicker";
 import { api } from "@/lib/api";
+import { type Product, productLabel } from "@/lib/products";
 import {
   DEAL_KIND_LABEL,
   DEAL_STATUS_LABEL,
@@ -219,6 +221,8 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
   const { items, error, reload } = useList<Equipment>(`/api/v1/clients/${clientId}/equipment`);
   const [name, setName] = useState("");
   const [serial, setSerial] = useState("");
+  const [picked, setPicked] = useState<Product | null>(null);
+  const [picker, setPicker] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
 
@@ -230,10 +234,12 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
     try {
       await api(`/api/v1/clients/${clientId}/equipment`, {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), serial_number: serial.trim() }),
+        body: JSON.stringify({ name: name.trim(), serial_number: serial.trim(), product_id: picked?.id }),
       });
       setName("");
       setSerial("");
+      setPicked(null);
+      setPicker(null);
       await reload();
       onChanged();
     } catch (err) {
@@ -249,17 +255,44 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
     onChanged();
   }
 
+  async function linkProduct(id: string, productId: string | null) {
+    setBusy(true);
+    setFormError("");
+    try {
+      await api(`/api/v1/clients/${clientId}/equipment/${id}`, {
+        method: "PATCH", body: JSON.stringify({ product_id: productId }),
+      });
+      setPicker(null);
+      await reload();
+      onChanged();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Не удалось сохранить связь");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="clients-tab">
       {canEdit ? (
         <form className="clients-compose" onSubmit={submit}>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Оборудование, например касса" aria-label="Название оборудования" />
           <input className="input" value={serial} onChange={(e) => setSerial(e.target.value)} placeholder="Серийный номер" aria-label="Серийный номер" />
+          <button type="button" className="btn btn-ghost" aria-expanded={picker === "new"}
+            onClick={() => setPicker(picker === "new" ? null : "new")}>
+            {picked ? productLabel(picked) : "Выбрать товар"}
+          </button>
+          {picked ? <button type="button" className="btn btn-ghost" onClick={() => setPicked(null)}>Снять привязку</button> : null}
           <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>
             Добавить
           </button>
         </form>
       ) : null}
+      {canEdit && picker === "new" ? <ProductPicker onPick={(product) => {
+        setPicked(product);
+        if (!name.trim() || name === picked?.name.slice(0, 255)) setName(product.name.slice(0, 255));
+        setPicker(null);
+      }} /> : null}
       {formError ? (
         <p className="error" role="alert">
           {formError}
@@ -284,11 +317,25 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
                   <td data-label="Оборудование">
                     {e.name}
                     {e.model ? <span className="muted"> {e.model}</span> : null}
+                    {e.product_name && e.product_name !== e.name ? (
+                      <div className="muted">{e.product_name}</div>
+                    ) : null}
                   </td>
                   <td data-label="Серийный номер">{e.serial_number || "—"}</td>
                   <td data-label="Статус">{EQUIPMENT_STATUS_LABEL[e.status] ?? e.status}</td>
                   {canEdit ? (
                     <td data-label="">
+                      <button className="btn btn-ghost" type="button" disabled={busy}
+                        aria-expanded={picker === e.id} onClick={() => setPicker(picker === e.id ? null : e.id)}>
+                        {e.product_id ? "Сменить товар" : "Привязать товар"}
+                      </button>
+                      {picker === e.id && !busy ? (
+                        <ProductPicker onPick={(product) => void linkProduct(e.id, product.id)} />
+                      ) : null}
+                      {e.product_id && picker === e.id ? (
+                        <button className="btn btn-ghost" type="button" disabled={busy}
+                          onClick={() => void linkProduct(e.id, null)}>Снять привязку</button>
+                      ) : null}
                       <button className="btn btn-ghost" type="button" onClick={() => void remove(e.id)}>
                         Убрать
                       </button>

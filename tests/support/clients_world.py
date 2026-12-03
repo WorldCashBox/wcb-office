@@ -49,6 +49,7 @@ TABLES = [
     models.ClientContactChannel,
     models.ClientDeal,
     models.ClientInteraction,
+    models.Product,
     models.ClientEquipment,
     models.ClientFieldDef,
     models.ClientAccessGrant,
@@ -88,10 +89,12 @@ class World:
             )
         from app.routers import clients as clients_router
         from app.routers import client_maintenance
+        from app.routers import products
         from app.routers import task_schedules
 
         app = self.app = FastAPI()
         app.include_router(clients_router.router, prefix="/api/v1")
+        app.include_router(products.router, prefix="/api/v1")
         app.include_router(client_maintenance.router, prefix="/api/v1")
         app.include_router(task_schedules.router, prefix="/api/v1")
 

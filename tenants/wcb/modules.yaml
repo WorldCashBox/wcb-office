@@ -53,3 +53,9 @@ modules:
     base_url: https://office.worldcashbox.ru/clients
     menu_path: /clients
     description: CRM менеджеров — клиенты, контакты, сделки, лента
+  - id: products
+    name: Товары
+    sku: internal
+    base_url: https://office.worldcashbox.ru/products
+    menu_path: /products
+    description: Справочник товаров для клиентов и задач

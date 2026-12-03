@@ -29,6 +29,7 @@ from app.models import (
     ClientInteraction,
     ClientSavedView,
     OrgSetting,
+    Product,
     User,
 )
 from app.routers.workspaces import member_ids, tasks_workspace_token
@@ -36,6 +37,7 @@ from app.security import access_cookie_name
 from app.services import audit
 from app.services.clients import access as acl
 from app.services.clients.fields import FIELD_TYPES, FieldError, validate_custom_values
+from app.services.products import require_active_product
 
 router = APIRouter(tags=["clients"])
 main = APIRouter(prefix="/clients", dependencies=[Depends(require_modules("clients"))])
@@ -163,6 +165,7 @@ class InteractionIn(BaseModel):
 
 class EquipmentIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
+    product_id: str | None = Field(default=None, max_length=36)
     model: str = Field(default="", max_length=255)
     serial_number: str = Field(default="", max_length=100)
     status: Literal["in_use", "repair", "decommissioned"] = "in_use"
@@ -171,6 +174,7 @@ class EquipmentIn(BaseModel):
 
 class EquipmentPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
+    product_id: str | None = Field(default=None, max_length=36)
     model: str | None = Field(default=None, max_length=255)
     serial_number: str | None = Field(default=None, max_length=100)
     status: Literal["in_use", "repair", "decommissioned"] | None = None
@@ -836,22 +840,32 @@ async def create_interaction(client_id: str, payload: InteractionIn, user: User 
 
 
 def _equipment_out(e: ClientEquipment) -> dict:
-    return {"id": e.id, "name": e.name, "model": e.model, "serial_number": e.serial_number,
+    return {"id": e.id, "product_id": e.product_id, "name": e.name, "model": e.model, "serial_number": e.serial_number,
             "status": e.status, "note": e.note, "source": e.source, "created_at": e.created_at}
 
 
 @main.get("/{client_id}/equipment")
 async def list_equipment(client_id: str, access: acl.ClientAccess = Depends(_access), db: AsyncSession = Depends(get_db)):
     c = await acl.get_client(db, access, client_id)
-    rows = (await db.execute(select(ClientEquipment).where(
-        ClientEquipment.client_id == c.id, ClientEquipment.deleted_at.is_(None)).order_by(ClientEquipment.created_at))).scalars().all()
-    return [_equipment_out(e) for e in rows]
+    rows = (await db.execute(
+        select(ClientEquipment, Product.name, Product.variant)
+        .outerjoin(Product, (Product.org_id == ClientEquipment.org_id) & (Product.id == ClientEquipment.product_id))
+        .where(ClientEquipment.client_id == c.id, ClientEquipment.org_id == access.org_id,
+               ClientEquipment.deleted_at.is_(None))
+        .order_by(ClientEquipment.created_at)
+    )).all()
+    return [
+        {**_equipment_out(e), "product_name": " / ".join(part for part in (name, variant) if part) if name else None}
+        for e, name, variant in rows
+    ]
 
 
 @main.post("/{client_id}/equipment", status_code=201)
 async def create_equipment(client_id: str, payload: EquipmentIn, access: acl.ClientAccess = Depends(_access),
                            db: AsyncSession = Depends(get_db)):
     c = await acl.get_client(db, access, client_id, "write")
+    if payload.product_id is not None:
+        await require_active_product(db, access.org_id, payload.product_id)
     e = ClientEquipment(org_id=access.org_id, client_id=c.id, **payload.model_dump())
     db.add(e)
     await db.commit()
@@ -872,8 +886,12 @@ async def patch_equipment(client_id: str, equipment_id: str, payload: EquipmentP
                           access: acl.ClientAccess = Depends(_access), db: AsyncSession = Depends(get_db)):
     c = await acl.get_client(db, access, client_id, "write")
     e = await _equipment_or_404(db, c, equipment_id)
+    if "product_id" in payload.model_fields_set and payload.product_id != e.product_id:
+        if payload.product_id is not None:
+            await require_active_product(db, access.org_id, payload.product_id)
+        e.product_id = payload.product_id
     for k, v in payload.model_dump(exclude_unset=True).items():
-        if v is not None:
+        if k != "product_id" and v is not None:
             setattr(e, k, v)
     await db.commit()
     return _equipment_out(e)
@@ -1032,7 +1050,7 @@ async def engineer_view(
              "phones": [ch["value"] for ch in ct["channels"] if ch["kind"] == "phone"]}
             for ct in contacts
         ],
-        "equipment": [{"name": e.name, "model": e.model, "serial_number": e.serial_number, "status": e.status}
+        "equipment": [{"id": e.id, "name": e.name, "model": e.model, "serial_number": e.serial_number, "status": e.status}
                       for e in equipment],
         "custom": [
             {"key": d.key, "label": d.label, "type": d.type, "value": (c.custom or {})[d.key]}

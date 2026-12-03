@@ -187,7 +187,8 @@ async def state(user: User = Depends(get_current_user), db: AsyncSession = Depen
     return {
         "canManage": user.role in {"admin", "integrator", "owner"},
         "mySkills": sorted(await _skills_of(db, org_id, user.id)),
-        "fns": {"ok": bool(fns and fns.ok), "detail": fns.detail if fns else "Ещё не проверяли", "checkedAt": fns.checked_at.isoformat() if fns else None},
+        "fns": {"ok": bool(fns and fns.ok), "detail": fns.detail if fns else "Ещё не проверяли",
+                "checkedAt": fns.checked_at.isoformat() if fns and fns.checked_at is not None else None},
         "jobs": [_job_out(row, names) for row in jobs],
         "prompts": prompts,
         "stats": list(by_person.values()),

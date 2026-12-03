@@ -106,6 +106,8 @@ export type Interaction = {
 
 export type Equipment = {
   id: string;
+  product_id?: string | null;
+  product_name?: string | null;
   name: string;
   model: string;
   serial_number: string;

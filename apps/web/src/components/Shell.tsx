@@ -30,6 +30,7 @@ import {
   IconAudit,
   IconBoard,
   IconChat,
+  IconDeals,
   IconDesk,
   IconClients,
   IconContent,
@@ -175,6 +176,15 @@ const NAV: NavItem[] = [
     icon: IconClients,
     external: false,
     match: (p) => p.startsWith("/clients"),
+  },
+  {
+    id: "products",
+    moduleId: "products",
+    href: "/products",
+    label: "Товары",
+    icon: IconDeals,
+    external: false,
+    match: (p) => p.startsWith("/products"),
   },
   {
     id: "messages",

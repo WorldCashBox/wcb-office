@@ -14,6 +14,7 @@ import { TaskMessages } from "./TaskMessages";
 import { CardMetadataFields } from "./CardMetadataFields";
 import { VoiceTextarea } from "./VoiceTextarea";
 import { ClientSelect, EngineerClientCard, useClientOptions } from "./ClientLink";
+import { TaskCatalogField } from "./TaskCatalogField";
 import { Anchored } from "./InlineCells";
 import { tasksFetch } from "@/lib/tasks/api";
 import { ChecklistTemplates } from "./ChecklistTemplates";
@@ -658,6 +659,16 @@ export function CardModal() {
                     value={card.clientId ?? null}
                     onChange={(id) => void persist({ clientId: id })}
                   />
+                </div>
+              </div>
+            ) : null}
+
+            {!isMeeting ? (
+              <div className="cm-row">
+                <span className="cm-row__label">Товар</span>
+                <div className="cm-row__value">
+                  <TaskCatalogField clientId={card.clientId ?? null} taskId={card.id}
+                    item={card.catalogItem ?? null} onChange={(catalogItem) => void persist({ catalogItem })} />
                 </div>
               </div>
             ) : null}

@@ -56,7 +56,7 @@ jobs:
 
       - name: Clients and maintenance contracts
         run: |
-          python -m unittest tests.test_clients tests.test_client_maintenance tests.test_maintenance_automation tests.test_task_schedules.RecurrenceTests -v
+          python -m unittest tests.test_products tests.test_clients tests.test_client_maintenance tests.test_maintenance_automation tests.test_task_schedules.RecurrenceTests -v
 
       - name: Messages and attachment access
         run: |

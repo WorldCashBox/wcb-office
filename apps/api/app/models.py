@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -482,7 +483,7 @@ class Message(Base):
         ForeignKey("messages.id", ondelete="SET NULL"), nullable=True, index=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
 
 class MessageRead(Base):
@@ -1101,12 +1102,39 @@ class ClientInteraction(Base):
     payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
 
+class Product(Base):
+    __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_products_org_id"),
+        UniqueConstraint("org_id", "source_site", "source_id", name="uq_products_source"),
+        Index("ix_products_org_name", "org_id", "name", "id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    source_site: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    source_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    code: Mapped[str] = mapped_column(String(255), nullable=False)
+    name: Mapped[str] = mapped_column(String(300), nullable=False)
+    sbis_id: Mapped[str | None] = mapped_column(String(128))
+    variant: Mapped[str | None] = mapped_column(String(120))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ClientEquipment(Base):
     __tablename__ = "client_equipment"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "product_id"], ["products.org_id", "products.id"],
+            name="fk_client_equipment_product",
+        ),
+    )
 
     id: Mapped[str] = _uuid_pk()
     org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    product_id: Mapped[str | None] = mapped_column(String(36), index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     model: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     serial_number: Mapped[str] = mapped_column(String(100), nullable=False, default="", index=True)
@@ -1233,7 +1261,7 @@ class EngineeringSkill(Base):
     org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     skill: Mapped[str] = mapped_column(String(32), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class EngineeringChecklist(Base):
@@ -1245,7 +1273,7 @@ class EngineeringChecklist(Base):
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     client_in_office: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class EngineeringJob(Base):
@@ -1272,7 +1300,7 @@ class EngineeringJob(Base):
     kpi: Mapped[float] = mapped_column(Float, nullable=False, default=0)
     checklist: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     time_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class EngineeringFns(Base):
@@ -1283,4 +1311,4 @@ class EngineeringFns(Base):
     org_id: Mapped[str] = mapped_column(String(100), nullable=False)
     ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     detail: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())

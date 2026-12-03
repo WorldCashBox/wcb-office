@@ -13,6 +13,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import { ISSUE_LABELS } from "@/lib/tasks/types";
 import { tasksFetch } from "@/lib/tasks/api";
+import type { CatalogSelection } from "@/lib/products";
 import type {
   Assignee,
   Attachment,
@@ -113,6 +114,7 @@ type CardPatch = Partial<
     | "columnId"
   >
 > & {
+  catalogItem?: CatalogSelection | null;
   durationMin?: number;
   dueDateReason?: string;
   tagIds?: string[];
@@ -126,6 +128,7 @@ export type CreateCardInput = {
   dueDate?: string | null;
   estimateMin?: number | null;
   clientId?: string | null;
+  catalogItem?: CatalogSelection | null;
   startTime?: string | null;
   endTime?: string | null;
   startsAt?: string | null;
@@ -148,6 +151,7 @@ export type SubmitToDepartmentInput = {
   dueDate?: string | null;
   estimateMin?: number | null;
   clientId?: string | null;
+  catalogItem?: CatalogSelection | null;
   subtaskTitles?: string[];
   priority?: CardData["priority"];
 };
@@ -702,7 +706,7 @@ export function BoardProvider({
     title: string,
     projectIds?: string[] | null,
     dueDate?: string | null,
-    fields?: Pick<CreateCardInput, "description" | "estimateMin" | "clientId" | "priority" | "tagIds" | "customFieldValues" | "assigneeIds">,
+    fields?: Pick<CreateCardInput, "description" | "estimateMin" | "clientId" | "catalogItem" | "priority" | "tagIds" | "customFieldValues" | "assigneeIds">,
   ) => {
     const ids = projectIds?.length ? projectIds : [];
     const res = await tasksFetch("cards", {
@@ -857,8 +861,12 @@ export function BoardProvider({
           ...c,
           cards: c.cards.map((card) => {
             if (card.id !== id) return card;
-            const { tagIds, ...cardPatch } = patch;
+            const { tagIds, catalogItem, ...cardPatch } = patch;
             const next: CardData = { ...card, ...cardPatch };
+            if (catalogItem === null || patch.kind === "meeting" ||
+                (card.catalogItem?.equipmentId && patch.clientId !== undefined && patch.clientId !== card.clientId)) {
+              next.catalogItem = null;
+            }
             if (tagIds !== undefined) {
               next.tags = tagIds
                 .map((tagId) => b.tags.find((tag) => tag.id === tagId))
@@ -1181,11 +1189,12 @@ export function BoardProvider({
           dueDate: input.dueDate ?? null,
           estimateMin: input.estimateMin ?? null,
           clientId: input.clientId ?? null,
+          catalogItem: input.catalogItem,
           priority: input.priority,
           subtaskTitles: input.subtaskTitles ?? [],
         }),
       });
-      if (!res.ok) throw new Error("Не удалось отправить задачу в отдел");
+      if (!res.ok) throw new Error(await cardSaveError(res, "Не удалось отправить задачу в отдел"));
       apiSuccess(`Задача отправлена в отдел «${input.departmentTitle}»`);
       try {
         const created = (await res.json()) as { id?: string };
@@ -1232,6 +1241,7 @@ export function BoardProvider({
           description: input.description,
           estimateMin: input.estimateMin,
           clientId: input.clientId,
+          catalogItem: input.catalogItem,
           priority: input.priority,
           tagIds: input.tagIds,
           customFieldValues: input.customFieldValues,

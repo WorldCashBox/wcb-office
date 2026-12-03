@@ -86,6 +86,7 @@ export type CardData = {
   estimateMin: number | null;
   /** Клиент из модуля «Клиенты» (id в Office); null, если не привязан. */
   clientId?: string | null;
+  catalogItem?: import("@/lib/products").CatalogItem | null;
   kind: CardKind;
   startTime: string | null;
   endTime: string | null;

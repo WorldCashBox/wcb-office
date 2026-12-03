@@ -496,12 +496,14 @@ class MessageTenantTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(messages.storage, "write_bytes") as write:
             with self.assertRaises(HTTPException) as rejected:
                 await messages.send_file(
-                    self.peer.id, file=upload(b"not a PNG"), kind="screenshot", body="", user=self.me, db=self.db,
+                    self.peer.id, file=upload(b"not a PNG"), kind="screenshot", body="", reply_to_id="",
+                    user=self.me, db=self.db,
                 )
             self.assertEqual(rejected.exception.status_code, 400)
             write.assert_not_called()
             sent = await messages.send_file(
-                self.peer.id, file=upload(png), kind="screenshot", body="Подпись", user=self.me, db=self.db,
+                self.peer.id, file=upload(png), kind="screenshot", body="Подпись", reply_to_id="",
+                user=self.me, db=self.db,
             )
         self.assertEqual((sent.kind, sent.body, sent.file.mime_type), ("file", "Подпись", "image/png"))
         row = await self.db.get(StoredFile, sent.file.id)
