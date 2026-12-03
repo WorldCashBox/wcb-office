@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     tasks_api_url: str = "https://tasks.worldcashbox.ru"
     mcp_enabled: bool = False
     maintenance_worker_enabled: bool = False
+    # Trusted Sites origin for the WCB catalog projection. Empty disables polling.
+    catalog_directory_url: str = ""
     hub_events_secret: str = ""
     # Server monitoring (wcb-alert deliverer) -> POST /infra/events|report. Empty = intake off.
     infra_events_secret: str = ""

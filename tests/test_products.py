@@ -1,10 +1,12 @@
 """Verify product links through the normal Clients and Tasks-facing API routes."""
 
+import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
 from tests.test_clients import ClientsCase
 from app.models import Product
+from app.services.products_inventory import load_inventory, reconcile_inventory
 
 
 class ProductLinksTests(ClientsCase):
@@ -106,4 +108,40 @@ class ProductLinksTests(ClientsCase):
                 )
             ).status_code,
             404,
+        )
+
+    async def test_directory_refresh_keeps_ids_and_existing_links(self):
+        client = await self.make()
+        source_id = str(uuid4())
+        inventory = [
+            {
+                "id": source_id,
+                "site_key": "worldcashbox",
+                "content_type": "product",
+                "schema_version": 1,
+                "entry_key": "sku",
+                "current_revision": {"number": 1, "payload": {"name": "Initial"}},
+            }
+        ]
+
+        async def refresh():
+            entries = load_inventory(json.dumps(inventory).encode(), "worldcashbox")
+            async with self.w.sessions.begin() as db:
+                return await reconcile_inventory(
+                    db, "wcb", "worldcashbox", entries, apply=True, archive_missing=True
+                )
+
+        self.assertEqual((await refresh())["new"], 1)
+        path = f"/clients/{client['id']}/equipment"
+        product = (await self.w.call("eugene", "GET", "/products")).json()["items"][0]
+        created = await self.w.call(
+            "anna", "POST", path, json={"name": "Device", "product_id": product["id"]}
+        )
+        self.assertEqual(created.status_code, 201)
+        inventory[0]["current_revision"] = {"number": 2, "payload": {"name": "Renamed"}}
+        self.assertEqual((await refresh())["updated"], 1)
+        self.assertEqual((await refresh())["unchanged"], 1)
+        result = (await self.w.call("anna", "GET", path)).json()[0]
+        self.assertEqual(
+            (result["product_id"], result["product_name"]), (product["id"], "Renamed")
         )
