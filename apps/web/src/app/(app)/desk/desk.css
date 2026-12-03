@@ -176,7 +176,13 @@
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
-  padding: 8px 12px 8px !important;
+  padding: 4px 6px 4px !important;
+}
+#desk-crm-root .ws.card-off{
+  grid-template-columns: 1fr !important;
+}
+#desk-crm-root .ws.card-off .side-pane{
+  display: none !important;
 }
 #desk-crm-root.embed .inbox{
   flex: 1 1 0% !important;
@@ -212,6 +218,10 @@
 }
 /* Телефон CRM: список↔чат, без бокового меню офиса — навигация через #bnav. */
 @media (max-width: 760px) {
+  /* Офисный topbar съедает экран — в CRM на телефоне он не нужен. */
+  .shell:has(#desk-crm-root) .topbar{
+    display: none !important;
+  }
   .desk-app:has(#desk-crm-root) .desk-nav{
     display: none !important;
   }
@@ -255,10 +265,14 @@
     flex-wrap: wrap !important;
   }
   #desk-crm-root.embed .content:has(.inbox){
-    padding: 6px 8px calc(64px + env(safe-area-inset-bottom)) !important;
+    padding: 0 0 calc(58px + env(safe-area-inset-bottom)) !important;
   }
   #desk-crm-root.embed:has(.inbox.has-sel) .content{
     padding: 0 !important;
+  }
+  #desk-crm-root.embed .top{
+    min-height: 44px;
+    padding: 6px 8px !important;
   }
   #desk-crm-root.embed:has(.inbox.has-sel) .top{
     display: none !important;

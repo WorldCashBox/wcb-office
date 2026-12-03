@@ -61,7 +61,9 @@ const S = {
   leads:[], settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   db:null, sample:null, aiState:'pending',
   openId:null, inboxId:null, inboxFilter:'all', busy:{}, view:'pipeline',
-  role:'manager', mtab:'chat', loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[], agentsAutoreply:false, agentsMessengerWrite:false,
+  role:'manager', mtab:'chat',
+  cardPane:(()=>{ try{ return localStorage.getItem('crm_card_pane')==='1'; }catch(e){ return false; } })(),
+  loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[], agentsAutoreply:false, agentsMessengerWrite:false,
 };
 const NAV = [
   {id:'pipeline', n:'Воронка', i:''},
@@ -974,6 +976,7 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#menuBtn')||e.target.closest('#bnavMore')){ openSide(true); return; }
   if(e.target.id==='sideOverlay'||e.target.closest('.side .nav a')){ openSide(false); }
   const mt=e.target.closest('[data-mtab]'); if(mt){ S.mtab=mt.dataset.mtab; crmRoot().querySelectorAll('.ws').forEach(w=>{ w.classList.remove('mt-chat','mt-card'); w.classList.add('mt-'+S.mtab); }); crmRoot().querySelectorAll('[data-mtab]').forEach(b=>b.classList.toggle('on',b.dataset.mtab===S.mtab)); if(S.mtab==='chat'){ const m=crmRoot().querySelector('.ws .msgs'); if(m) m.scrollTop=m.scrollHeight; } return; }
+  const cardBtn=e.target.closest('#cardPaneBtn'); if(cardBtn){ S.cardPane=!S.cardPane; try{ localStorage.setItem('crm_card_pane', S.cardPane?'1':'0'); }catch(err){} crmRoot().querySelectorAll('.ws').forEach(w=>w.classList.toggle('card-off', !S.cardPane)); cardBtn.textContent=S.cardPane?'Скрыть карточку':'Карточка'; fitInbox(); return; }
   if(e.target.closest('[data-inbox-back]')){ S.inboxId=null; render(); return; }
   const ft=e.target.closest('[data-ftoggle]'); if(ft){ OPEN_F[ft.dataset.ftoggle]=!OPEN_F[ft.dataset.ftoggle]; render(); return; }
 });
@@ -1108,6 +1111,7 @@ function mountWorkspace(id, container){
       <select id="stageSel" class="btn sm">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
       <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
       <button class="btn sm" id="callBtn">Позвонить</button>
+      <button class="btn sm desk-hide-mob" id="cardPaneBtn" type="button" title="Показать или скрыть правую карточку">${S.cardPane?'Скрыть карточку':'Карточка'}</button>
       ${container?'':'<button class="btn sm ghost" id="closeBtn">Закрыть</button>'}
     </div>
   </div>`;
@@ -1160,7 +1164,7 @@ function mountWorkspace(id, container){
     <div class="box"><h3>История</h3><div class="log">${(l.log||[]).slice().reverse().map(x=>`<div>${fmtT(x.ts)} · <b>${x.who==='ai'?'Агент':x.who==='auto'?'Авто':esc(x.who)}</b> ${esc(x.text)}</div>`).join('')}</div></div>
     <div><button class="btn sm ghost" id="delLead" style="color:var(--bad)">Удалить лида</button></div>
   </div>`;
-  host.innerHTML = head + `<div class="ws mt-${S.mtab||'chat'}">${chat}${side}</div>`;
+  host.innerHTML = head + `<div class="ws mt-${S.mtab||'chat'}${S.cardPane?'':' card-off'}">${chat}${side}</div>`;
   if(container){ host.style.display='flex'; host.style.flexDirection='column'; }
   const mEl = host.querySelector('.msgs');
   const pinMsgs = () => {
