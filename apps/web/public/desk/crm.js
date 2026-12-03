@@ -837,14 +837,89 @@ function fitChatBox(chat, availBottom){
 function fitNarrow(){
   return window.matchMedia('(max-width: 760px)').matches;
 }
+function fitClearBox(el){
+  if(!el || !el.style) return;
+  ['height','max-height','min-height','top','bottom','display','flex-direction','overflow','overflow-y'].forEach(k=>el.style.removeProperty(k));
+}
+function fitChatFlex(chat){
+  if(!chat) return;
+  chat.style.setProperty('display', 'flex', 'important');
+  chat.style.setProperty('flex-direction', 'column', 'important');
+  chat.style.setProperty('min-height', '0', 'important');
+  chat.style.setProperty('overflow', 'hidden', 'important');
+  chat.style.removeProperty('height');
+  chat.style.removeProperty('max-height');
+  const msgs = chat.querySelector('.msgs');
+  const box = chat.querySelector('.composer');
+  if(msgs){
+    msgs.style.setProperty('flex', '1 1 0%', 'important');
+    msgs.style.setProperty('min-height', '0', 'important');
+    msgs.style.setProperty('overflow-y', 'auto', 'important');
+  }
+  if(box){
+    box.style.setProperty('flex', '0 0 auto', 'important');
+    box.style.setProperty('position', 'relative', 'important');
+    box.style.setProperty('z-index', '2', 'important');
+  }
+}
 function fitInbox(){
   const root = crmRoot();
   if(!root) return;
   const topbar = document.querySelector('.topbar');
-  const topH = topbar ? Math.max(48, Math.ceil(topbar.getBoundingClientRect().bottom)) : Math.round(3.5*16);
+  const topVisible = !!(topbar && window.getComputedStyle(topbar).display !== 'none' && topbar.getBoundingClientRect().height > 8);
+  const topH = topVisible ? Math.max(48, Math.ceil(topbar.getBoundingClientRect().bottom)) : 0;
   const availBottom = fitAvailBottom(root);
   const narrow = fitNarrow();
   const drawer = root.querySelector('.drawer.on');
+  const inbox = root.querySelector('.inbox');
+
+  // На телефоне в мессенджерах не режем высоту пикселями — CSS даёт полный экран.
+  if(narrow && inbox){
+    fitClearBox(inbox);
+    const hasSel = inbox.classList.contains('has-sel');
+    const list = inbox.querySelector('.ilist');
+    const ipane = inbox.querySelector('.ipane');
+    const ws = inbox.querySelector('.ipane .ws');
+    const chat = inbox.querySelector('.ipane .chat');
+    const pane = inbox.querySelector('.ipane .side-pane');
+    if(list){
+      if(hasSel) list.style.setProperty('display', 'none', 'important');
+      else {
+        list.style.setProperty('display', 'flex', 'important');
+        list.style.setProperty('flex-direction', 'column', 'important');
+        list.style.setProperty('height', '100%', 'important');
+        list.style.setProperty('overflow', 'auto', 'important');
+        list.style.removeProperty('max-height');
+      }
+    }
+    if(ipane){
+      if(hasSel){
+        ipane.style.setProperty('display', 'flex', 'important');
+        ipane.style.setProperty('flex-direction', 'column', 'important');
+        ipane.style.setProperty('height', '100%', 'important');
+        ipane.style.setProperty('min-height', '0', 'important');
+        ipane.style.setProperty('overflow', 'hidden', 'important');
+      }else{
+        ipane.style.setProperty('display', 'none', 'important');
+      }
+    }
+    if(ws){
+      fitClearBox(ws);
+      ws.style.setProperty('flex', '1 1 0%', 'important');
+      ws.style.setProperty('min-height', '0', 'important');
+      ws.style.setProperty('overflow', 'hidden', 'important');
+      ws.style.setProperty('height', '100%', 'important');
+    }
+    if(chat) fitChatFlex(chat);
+    if(pane){
+      pane.style.removeProperty('height');
+      pane.style.removeProperty('max-height');
+      pane.style.setProperty('overflow-y', 'auto', 'important');
+      pane.style.setProperty('min-height', '0', 'important');
+    }
+    return;
+  }
+
   if(drawer){
     drawer.style.setProperty('top', topH+'px', 'important');
     drawer.style.setProperty('bottom', '0', 'important');
@@ -860,40 +935,15 @@ function fitInbox(){
       ws.style.setProperty('min-height', '0', 'important');
     }
   }
-  const inbox = root.querySelector('.inbox');
   if(inbox){
     const top = Math.ceil(inbox.getBoundingClientRect().top);
     const h = Math.max(220, Math.floor(availBottom - top));
     inbox.style.setProperty('height', h + 'px', 'important');
     inbox.style.setProperty('max-height', h + 'px', 'important');
     inbox.style.setProperty('overflow', 'hidden', 'important');
-    const hasSel = inbox.classList.contains('has-sel');
     const list = inbox.querySelector('.ilist');
     const ipane = inbox.querySelector('.ipane');
-    if(narrow){
-      if(list){
-        if(hasSel){
-          list.style.setProperty('display', 'none', 'important');
-        }else{
-          list.style.setProperty('display', 'flex', 'important');
-          list.style.setProperty('flex-direction', 'column', 'important');
-          list.style.setProperty('height', '100%', 'important');
-          list.style.setProperty('max-height', 'none', 'important');
-          list.style.setProperty('overflow', 'auto', 'important');
-        }
-      }
-      if(ipane){
-        if(hasSel){
-          ipane.style.setProperty('display', 'flex', 'important');
-          ipane.style.setProperty('flex-direction', 'column', 'important');
-          ipane.style.setProperty('height', '100%', 'important');
-          ipane.style.setProperty('min-height', '0', 'important');
-          ipane.style.setProperty('overflow', 'hidden', 'important');
-        }else{
-          ipane.style.setProperty('display', 'none', 'important');
-        }
-      }
-    }else if(ipane){
+    if(ipane){
       ipane.style.setProperty('display', 'flex', 'important');
       ipane.style.setProperty('height', '100%', 'important');
       ipane.style.setProperty('min-height', '0', 'important');
@@ -905,7 +955,7 @@ function fitInbox(){
       }
     }
     const ws = inbox.querySelector('.ipane .ws');
-    if(ws && (!narrow || hasSel)){
+    if(ws){
       const head = inbox.querySelector('.ipane .dhead');
       const headH = head ? Math.ceil(head.getBoundingClientRect().height) : 0;
       const paneTop = Math.ceil(ws.getBoundingClientRect().top);
@@ -916,12 +966,8 @@ function fitInbox(){
       ws.style.setProperty('overflow', 'hidden', 'important');
     }
   }
-  root.querySelectorAll('.ipane .chat, .drawer.on .chat').forEach(chat => {
-    if(narrow && inbox && !inbox.classList.contains('has-sel')) return;
-    fitChatBox(chat, availBottom);
-  });
+  root.querySelectorAll('.ipane .chat, .drawer.on .chat').forEach(chat => fitChatBox(chat, availBottom));
   root.querySelectorAll('.ipane .side-pane, .drawer.on .side-pane').forEach(pane => {
-    if(narrow && inbox && !inbox.classList.contains('has-sel')) return;
     const top = pane.getBoundingClientRect().top;
     const h = Math.max(160, Math.floor(availBottom - top));
     pane.style.setProperty('max-height', h+'px', 'important');
@@ -964,7 +1010,7 @@ function renderSide(){
   renderBnav(unread, tasksDue);
   const ai = S.platform ? ['#22c55e','Ответы подключены'] : LOCAL ? ['#9ca3af','Ответы по правилам'] : S.aiState==='on'||S.sample ? ['#22c55e','Ответы подключены'] : S.aiState==='pending' ? ['#eab308','Подключение…'] : ['#ef4444','Ответы по правилам'];
   const db = S.platform ? ['#22c55e','База платформы'] : LOCAL ? (S.db?['#22c55e','Только этот компьютер']:['#ef4444','Хранилище недоступно']) : S.db ? (S.readOnly?['#eab308','Только чтение']:['#22c55e','Данные сохраняются']) : ['#eab308','Без сохранения'];
-  $('#sideFoot').innerHTML = `<div><span class="dot" style="background:${ai[0]}"></span>${ai[1]}</div><div><span class="dot" style="background:${db[0]}"></span>${db[1]}</div><div><span class="dot" style="background:${S.settings.autopilot?'#22c55e':'#9ca3af'}"></span>Автоответ ${S.settings.autopilot?'включён':'выключен'}</div>${S.platform?'<div><a href="/desk/staff" style="color:inherit">Агенты</a></div>':''}`;
+  $('#sideFoot').innerHTML = `<div><span class="dot" style="background:${ai[0]}"></span>${ai[1]}</div><div><span class="dot" style="background:${db[0]}"></span>${db[1]}</div><div><span class="dot" style="background:${S.settings.autopilot?'#22c55e':'#9ca3af'}"></span>Автоответ ${S.settings.autopilot?'включён':'выключен'}</div>${S.platform?'<div><a href="/desk/staff" style="color:inherit">Агенты</a></div>':''}<div style="margin-top:10px;display:flex;flex-direction:column;gap:6px"><a href="/" style="color:inherit">← В офис</a><button type="button" class="btn sm" id="crmLogoutBtn" style="width:100%">Выйти</button></div>`;
 }
 function renderBnav(unread, tasksDue){
   const el=byId('bnav'); if(!el) return;
@@ -973,7 +1019,12 @@ function renderBnav(unread, tasksDue){
 }
 function openSide(on){ crmRoot().querySelector('.side').classList.toggle('open',on); byId('sideOverlay').classList.toggle('on',on); }
 document.addEventListener('click',e=>{
-  if(e.target.closest('#menuBtn')||e.target.closest('#bnavMore')){ openSide(true); return; }
+  if(e.target.closest('#menuBtn')||e.target.closest('#bnavMore')||e.target.closest('#chatMenuBtn')){ openSide(true); return; }
+  if(e.target.closest('#crmLogoutBtn')){
+    openSide(false);
+    deskFetch('/api/v1/auth/logout',{method:'POST'}).catch(()=>{}).finally(()=>{ window.location.href='/login'; });
+    return;
+  }
   if(e.target.id==='sideOverlay'||e.target.closest('.side .nav a')){ openSide(false); }
   const mt=e.target.closest('[data-mtab]'); if(mt){ S.mtab=mt.dataset.mtab; crmRoot().querySelectorAll('.ws').forEach(w=>{ w.classList.remove('mt-chat','mt-card'); w.classList.add('mt-'+S.mtab); }); crmRoot().querySelectorAll('[data-mtab]').forEach(b=>b.classList.toggle('on',b.dataset.mtab===S.mtab)); if(S.mtab==='chat'){ const m=crmRoot().querySelector('.ws .msgs'); if(m) m.scrollTop=m.scrollHeight; } return; }
   const cardBtn=e.target.closest('#cardPaneBtn'); if(cardBtn){ S.cardPane=!S.cardPane; try{ localStorage.setItem('crm_card_pane', S.cardPane?'1':'0'); }catch(err){} crmRoot().querySelectorAll('.ws').forEach(w=>w.classList.toggle('card-off', !S.cardPane)); cardBtn.textContent=S.cardPane?'Скрыть карточку':'Карточка'; fitInbox(); return; }
@@ -1104,6 +1155,7 @@ function mountWorkspace(id, container){
       ${container?'<button class="btn sm mob-only" data-inbox-back aria-label="Назад">←</button>':''}${chBadge(l.channel)}<h2>${leadTitle(l)}</h2>
       ${busy?'<span class="tag busy">пишет…</span>':''}
       ${l.takenAt?`<span class="tag ok desk-hide-mob" title="${esc(l.takenBy||'Менеджер')}">В работе</span>`:`<button class="btn sm pri" id="takeBtn" type="button">Взять</button>`}
+      <button class="btn sm mob-only" id="chatMenuBtn" type="button" aria-label="Меню">☰</button>
       <div class="mtabs"><button class="btn sm ${S.mtab==='chat'?'on':''}" data-mtab="chat">Чат</button><button class="btn sm ${S.mtab==='card'?'on':''}" data-mtab="card">Карточка${(l.tasks||[]).some(t=>!t.done)?' · '+(l.tasks||[]).filter(t=>!t.done).length:''}</button></div>
     </div>
     <div class="dhead-tools">

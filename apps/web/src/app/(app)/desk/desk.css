@@ -216,21 +216,40 @@
   display: flex !important;
   flex-direction: column !important;
 }
-/* Телефон CRM: список↔чат, без бокового меню офиса — навигация через #bnav. */
+/* Телефон CRM: список↔чат на весь экран. Выход — в боковом меню CRM. */
 @media (max-width: 760px) {
-  /* Офисный topbar съедает экран — в CRM на телефоне он не нужен. */
   .shell:has(#desk-crm-root) .topbar{
     display: none !important;
+  }
+  .shell:has(#desk-crm-root),
+  .shell-body:has(#desk-crm-root),
+  .shell-body:has(#desk-crm-root) > .main,
+  .desk-app:has(#desk-crm-root),
+  .desk-app:has(#desk-crm-root) .desk-main{
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
   }
   .desk-app:has(#desk-crm-root) .desk-nav{
     display: none !important;
   }
-  .desk-app:has(#desk-crm-root) .desk-main{
-    padding: 0 !important;
+  #desk-crm-root.embed,
+  #desk-crm-root.embed .app,
+  #desk-crm-root.embed .main,
+  #desk-crm-root.embed .content:has(.inbox){
+    height: 100% !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    width: 100% !important;
   }
   #desk-crm-root .inbox{
     grid-template-columns: 1fr !important;
     grid-template-rows: minmax(0, 1fr) !important;
+    width: 100% !important;
   }
   #desk-crm-root .inbox:not(.has-sel) .ilist{
     display: flex !important;
@@ -252,6 +271,7 @@
     flex-direction: column !important;
     height: 100% !important;
     min-height: 0 !important;
+    width: 100% !important;
   }
   #desk-crm-root .dhead-tools,
   #desk-crm-root .desk-hide-mob,
@@ -283,11 +303,45 @@
   #desk-crm-root.embed:has(.inbox.has-sel) #bnav{
     display: none !important;
   }
+  /* Открытый чат — на весь экран, как нормальный мессенджер. */
+  #desk-crm-root.embed:has(.inbox.has-sel) .inbox{
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 45 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: var(--panel, #0f121c) !important;
+  }
+  #desk-crm-root.embed:has(.inbox.has-sel) .ipane,
+  #desk-crm-root.embed:has(.inbox.has-sel) .ws,
+  #desk-crm-root.embed:has(.inbox.has-sel) .chat{
+    width: 100% !important;
+    height: 100% !important;
+    max-height: none !important;
+    min-height: 0 !important;
+  }
+  #desk-crm-root.embed:has(.inbox.has-sel) .ws{
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  #desk-crm-root.embed:has(.inbox.has-sel) .ws.mt-chat .chat{
+    flex: 1 1 0% !important;
+  }
+  #desk-crm-root.embed:has(.inbox.has-sel) .ws.mt-card .side-pane{
+    flex: 1 1 0% !important;
+    height: auto !important;
+    max-height: none !important;
+  }
   #desk-crm-root.embed .side.open{
     display: flex !important;
+    z-index: 70 !important;
   }
   #desk-crm-root.embed #sideOverlay.on{
     display: block !important;
+    z-index: 65 !important;
   }
 }
 #desk-crm-root .ws{

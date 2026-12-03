@@ -300,8 +300,19 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
   #desk-crm-root .modal{z-index:70}
   #desk-crm-root .col:has(.cards:empty){width:150px;min-width:150px}
   #desk-crm-root .fbar .fq{order:0}#desk-crm-root .fbar .ftoggle{order:1}#desk-crm-root .fbar [data-flt-reset]{order:2}#desk-crm-root .fbar select, #desk-crm-root .fbar .fn{order:3}
-  #desk-crm-root .inbox{height:calc(100dvh - 110px - env(safe-area-inset-bottom));border-radius:0;border-left:0;border-right:0}
+  #desk-crm-root .inbox{height:auto;flex:1 1 0%;min-height:0;border-radius:0;border-left:0;border-right:0}
   #desk-crm-root.embed .top{border-bottom:1px solid var(--line)}
+  #desk-crm-root.embed:has(.inbox.has-sel) .inbox{
+    position:fixed;inset:0;z-index:45;width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;
+  }
+  #desk-crm-root.embed:has(.inbox.has-sel) .ipane,
+  #desk-crm-root.embed:has(.inbox.has-sel) .ws,
+  #desk-crm-root.embed:has(.inbox.has-sel) .chat{
+    width:100%;height:100%;max-height:none;min-height:0;
+  }
+  #desk-crm-root.embed:has(.inbox.has-sel) .ws{display:flex;flex-direction:column}
+  #desk-crm-root.embed:has(.inbox.has-sel) .ws.mt-chat .chat{flex:1 1 0%}
+  #desk-crm-root .dhead #chatMenuBtn{flex:none;margin-left:2px}
 }
 
 #desk-crm-root{min-height:calc(100dvh - 3.5rem);width:100%;background:transparent;}
@@ -317,4 +328,6 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 @media (max-width:760px){
   #desk-crm-root.embed .inbox{height:auto}
   #desk-crm-root.embed .content{padding-bottom:10px}
+  #desk-crm-root.embed .content:has(.inbox){padding:0 0 calc(58px + env(safe-area-inset-bottom))!important}
+  #desk-crm-root.embed:has(.inbox.has-sel) .content{padding:0!important}
 }
