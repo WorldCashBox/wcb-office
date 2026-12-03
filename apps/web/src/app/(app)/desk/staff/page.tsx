@@ -51,13 +51,6 @@ export default function StaffPage() {
   const [messengerWrite, setMessengerWrite] = useState(false);
   const [autoreplyBusy, setAutoreplyBusy] = useState(false);
   const [writeBusy, setWriteBusy] = useState(false);
-  const [studyInfo, setStudyInfo] = useState<{
-    studied: boolean;
-    pairs: number;
-    brief: string;
-    updatedAt?: string | null;
-    products?: { name: string; count: number }[];
-  } | null>(null);
 
   async function load() {
     const [a, p, c] = await Promise.all([
@@ -72,14 +65,6 @@ export default function StaffPage() {
     const flag = await api<{ enabled: boolean; messengerWrite?: boolean }>("/api/v1/desk/agents/autoreply");
     setAutoreply(!!flag.enabled);
     setMessengerWrite(!!flag.messengerWrite);
-    const study = await api<{
-      studied: boolean;
-      pairs: number;
-      brief: string;
-      updatedAt?: string | null;
-      products?: { name: string; count: number }[];
-    }>("/api/v1/desk/agents/manager-study");
-    setStudyInfo(study);
   }
 
   async function onAutoreply(next: boolean) {
@@ -191,17 +176,6 @@ export default function StaffPage() {
             aria-label="Писать клиентам в мессенджеры"
             onChange={(e) => onMessengerWrite(e.target.checked)}
           />
-        </div>
-        <div>
-          <h3 style={{ margin: 0, fontSize: "1rem" }}>Обучение по диалогам</h3>
-          <p style={{ margin: "0.35rem 0 0", color: "var(--muted)", fontSize: "0.9rem" }}>
-            Каждый день в фоне читает диалоги менеджеров (стиль и типичные предложения). Товары и цены при ответах берёт из каталога сайта и CRM-номенклатуры — не выдумывает модели. Пока ответы в мессенджеры выключены, база успеет наполниться.
-          </p>
-          <p style={{ margin: "0.35rem 0 0", color: "var(--muted)", fontSize: "0.85rem" }}>
-            {studyInfo?.studied
-              ? `${studyInfo.brief || "База обновлена."}${studyInfo.updatedAt ? ` Обновлено: ${new Date(studyInfo.updatedAt).toLocaleString("ru-RU")}.` : ""}`
-              : "Пока база пустая — фоновый цикл ещё не успел пройти."}
-          </p>
         </div>
       </div>
 
