@@ -124,7 +124,8 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #desk-crm-root .fld label{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
 #desk-crm-root .fld input, #desk-crm-root .fld textarea, #desk-crm-root .fld select{width:100%;border:1px solid var(--line);border-radius:7px;padding:6px 8px;background-color:var(--input-bg);color:var(--ink);font-size:13px}
-#desk-crm-root .inn-wrap{position:relative}
+#desk-crm-root .inn-wrap{position:relative;z-index:1}
+#desk-crm-root .inn-wrap:has(.inn-tips.on){z-index:90}
 #desk-crm-root .inn-tips{display:none;position:absolute;left:0;right:0;top:calc(100% + 2px);z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:220px;overflow:auto}
 #desk-crm-root .inn-tips.on{display:block}
 #desk-crm-root .inn-tip{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--soft);background:transparent;color:var(--ink);padding:8px 10px;cursor:pointer}

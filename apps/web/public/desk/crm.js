@@ -1091,16 +1091,41 @@ function localInnTips(q){
 }
 function renderInnTips(box, items, onPick){
   if(!box) return;
+  box._innItems=items||[];
+  box._innOnPick=typeof onPick==='function'?onPick:null;
   if(!items.length){ box.innerHTML=''; box.classList.remove('on'); return; }
   box.classList.add('on');
   box.innerHTML=items.map((it,i)=>`<button type="button" class="inn-tip" data-tip="${i}"><b>${esc(it.name||'')}</b><span class="small muted">ИНН ${esc(it.inn||'')}${it.kind_label?' · '+esc(it.kind_label):''}</span></button>`).join('');
-  box.querySelectorAll('[data-tip]').forEach(btn=>{
-    btn.onclick=(e)=>{ e.preventDefault(); const it=items[+btn.dataset.tip]; if(it) onPick(it); };
-  });
+}
+function pickInnTip(box, idx){
+  const items=box&&box._innItems||[];
+  const it=items[+idx];
+  if(!it || typeof box._innOnPick!=='function') return;
+  box._innOnPick(it);
 }
 function bindInnSuggest(innInput, companyInput, tipsBox, opts){
-  if(!innInput) return;
-  let timer=null, seq=0;
+  if(!innInput || !tipsBox) return;
+  let timer=null, seq=0, picking=false;
+  if(!tipsBox._innBound){
+    tipsBox._innBound=true;
+    tipsBox.addEventListener('pointerdown', (e)=>{
+      const btn=e.target.closest('[data-tip]');
+      if(!btn || !tipsBox.contains(btn)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      picking=true;
+      pickInnTip(tipsBox, btn.dataset.tip);
+      setTimeout(()=>{ picking=false; }, 0);
+    });
+  }
+  const applyPick=(it)=>{
+    if(!it) return;
+    innInput.value=String(it.inn||'').replace(/\D/g,'');
+    if(companyInput && it.name) companyInput.value=it.name;
+    renderInnTips(tipsBox, [], null);
+    if(it.inn && (it.inn.length===10||it.inn.length===12)) void applyParty(it.inn);
+    if(opts&&typeof opts.onPick==='function') opts.onPick(it);
+  };
   const applyParty=async (inn)=>{
     const auth=platformAuth();
     if(!auth || (inn.length!==10 && inn.length!==12)) return;
@@ -1119,13 +1144,7 @@ function bindInnSuggest(innInput, companyInput, tipsBox, opts){
     if(digits!==raw.replace(/\s/g,'')) innInput.value=digits;
     const q=innInput.value.replace(/\D/g,'');
     const local=localInnTips(q);
-    renderInnTips(tipsBox, local, (it)=>{
-      innInput.value=it.inn||'';
-      if(companyInput && it.name) companyInput.value=it.name;
-      renderInnTips(tipsBox, [], ()=>{});
-      if(it.inn && (it.inn.length===10||it.inn.length===12)) void applyParty(it.inn);
-      if(opts&&typeof opts.onPick==='function') opts.onPick(it);
-    });
+    renderInnTips(tipsBox, local, applyPick);
     if(q.length===10||q.length===12) void applyParty(q);
     if(q.length<3) return;
     const auth=platformAuth();
@@ -1142,17 +1161,16 @@ function bindInnSuggest(innInput, companyInput, tipsBox, opts){
         local.forEach(x=>merged.push(x));
         remote.forEach(x=>{ const inn=String(x.inn||'').replace(/\D/g,''); if(!inn||seen.has(inn)) return; seen.add(inn); merged.push({inn, name:x.name||'', kind_label:x.kind_label||'', address:x.address||'', source:x.source||'dadata'}); });
         if(innInput.value.replace(/\D/g,'')!==q) return;
-        renderInnTips(tipsBox, merged.slice(0,8), (it)=>{
-          innInput.value=it.inn||'';
-          if(companyInput && it.name) companyInput.value=it.name;
-          renderInnTips(tipsBox, [], ()=>{});
-          if(it.inn && (it.inn.length===10||it.inn.length===12)) void applyParty(it.inn);
-        });
+        renderInnTips(tipsBox, merged.slice(0,8), applyPick);
       }catch(e){}
     }, 220);
   };
   innInput.addEventListener('input', runSuggest);
-  innInput.addEventListener('blur', ()=> setTimeout(()=>renderInnTips(tipsBox, [], ()=>{}), 180));
+  innInput.addEventListener('blur', ()=> setTimeout(()=>{
+    if(picking) return;
+    if(tipsBox.contains(document.activeElement)) return;
+    renderInnTips(tipsBox, [], null);
+  }, 180));
 }
 function dealCreateModal(){
   openModal(`<h2>Новая сделка</h2>
