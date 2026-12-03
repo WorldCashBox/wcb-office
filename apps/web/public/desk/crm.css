@@ -22,6 +22,8 @@
 #desk-crm-root .nav .cnt{margin-left:auto;background:#3a3f55;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;line-height:18px}
 #desk-crm-root .nav .cnt.hot{background:var(--bad)}
 #desk-crm-root .side .foot{margin-top:auto;font-size:12px;padding:10px;border-top:1px solid #262b3a;line-height:1.5}
+#desk-crm-root .side .foot .crm-logout-wrap{margin-top:18px;padding-top:12px;border-top:1px solid #262b3a}
+#desk-crm-root .side .foot #crmLogoutBtn{width:100%;color:var(--bad,#ef4444);justify-content:center}
 #desk-crm-root .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
 /* main */
 #desk-crm-root .main{flex:1;display:flex;flex-direction:column;min-width:0}
