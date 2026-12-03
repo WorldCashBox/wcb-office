@@ -1,0 +1,279 @@
+"""История клиента из Saby API: sync по ИНН и фоновый sync-all."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
+
+from app.database import SessionLocal
+from app.desk.access import require_admin
+from app.desk.deps import AuthContext, get_current_auth
+from app.desk.db import get_db
+from app.desk.models import CrmRecord
+from app.desk.routers.crm import load_bulk_list
+from app.desk.services import saby_api
+
+log = logging.getLogger("office.desk.saby_history")
+
+router = APIRouter(prefix="/desk/saby", tags=["saby"])
+
+_BUCKET = "saby_hist"
+_PROGRESS_KEY = "_sync_all"
+_INN_RE = re.compile(r"^\d{10}(\d{2})?$")
+_sync_lock = asyncio.Lock()
+_sync_task: asyncio.Task | None = None
+
+
+class SyncIn(BaseModel):
+    inn: str = Field(min_length=10, max_length=20)
+    with_messages: bool = True
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _norm_inn(raw: str) -> str:
+    return saby_api.normalize_inn(raw)
+
+
+async def _get_record(db: AsyncSession, org_id: str, key: str) -> CrmRecord | None:
+    return (
+        await db.execute(
+            select(CrmRecord).where(
+                CrmRecord.org_id == org_id,
+                CrmRecord.bucket == _BUCKET,
+                CrmRecord.key == key,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _put_payload(db: AsyncSession, org_id: str, key: str, payload: Any) -> None:
+    row = await _get_record(db, org_id, key)
+    if row:
+        row.payload = payload
+        flag_modified(row, "payload")
+    else:
+        db.add(CrmRecord(org_id=org_id, bucket=_BUCKET, key=key, payload=payload))
+
+
+def _empty_history(inn: str) -> dict[str, Any]:
+    return {
+        "inn": inn,
+        "synced_at": None,
+        "items": [],
+        "counts": {},
+        "total": 0,
+        "kind_labels": saby_api.KIND_LABELS,
+        "configured": saby_api.is_configured(),
+        "auth_mode": saby_api.auth_mode(),
+    }
+
+
+@router.get("/history/status")
+async def history_status(auth: AuthContext = Depends(get_current_auth), db: AsyncSession = Depends(get_db)) -> dict:
+    progress = await _get_record(db, auth.org.id, _PROGRESS_KEY)
+    payload = progress.payload if progress and isinstance(progress.payload, dict) else {}
+    return {
+        "configured": saby_api.is_configured(),
+        "auth_mode": saby_api.auth_mode(),
+        "sync_all": payload,
+        "running": bool(_sync_task and not _sync_task.done()),
+    }
+
+
+@router.get("/history")
+async def get_history(
+    inn: str = Query(min_length=10, max_length=20),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    inn_n = _norm_inn(inn)
+    if not _INN_RE.match(inn_n):
+        raise HTTPException(400, "ИНН должен содержать 10 или 12 цифр")
+    row = await _get_record(db, auth.org.id, inn_n)
+    if not row or not isinstance(row.payload, dict):
+        return _empty_history(inn_n)
+    data = dict(row.payload)
+    data["configured"] = saby_api.is_configured()
+    data["auth_mode"] = saby_api.auth_mode()
+    data.setdefault("kind_labels", saby_api.KIND_LABELS)
+    return data
+
+
+@router.post("/history/sync")
+async def sync_history(
+    body: SyncIn,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    inn_n = _norm_inn(body.inn)
+    if not _INN_RE.match(inn_n):
+        raise HTTPException(400, "ИНН должен содержать 10 или 12 цифр")
+    if not saby_api.is_configured():
+        raise HTTPException(
+            503,
+            "Saby API не настроен на сервере. Задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
+            "или SBIS_LOGIN/PASSWORD (см. docs/saby-history-import.md).",
+        )
+    try:
+        fresh = await saby_api.fetch_client_history(inn_n, with_messages=body.with_messages)
+    except saby_api.SabyNotConfigured as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except saby_api.SabyApiError as exc:
+        raise HTTPException(502, f"Saby: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001
+        log.exception("saby sync failed for %s", inn_n)
+        raise HTTPException(502, f"Не удалось получить историю из Saby: {exc}") from exc
+
+    existing = await _get_record(db, auth.org.id, inn_n)
+    prev = existing.payload if existing and isinstance(existing.payload, dict) else None
+    merged = saby_api.merge_history(prev, list(fresh.get("items") or []), inn=inn_n)
+    merged["warnings"] = list(fresh.get("warnings") or [])
+    merged["auth_mode"] = fresh.get("auth_mode") or saby_api.auth_mode()
+    merged["configured"] = True
+    merged["synced_by"] = auth.user.email if auth.user else None
+    await _put_payload(db, auth.org.id, inn_n, merged)
+    await db.commit()
+    return merged
+
+
+def _client_inn(row: Any) -> str:
+    if not isinstance(row, dict):
+        return ""
+    return _norm_inn(str(row.get("inn") or row.get("ИНН") or ""))
+
+
+async def _write_progress(org_id: str, payload: dict[str, Any]) -> None:
+    async with SessionLocal() as db:
+        await _put_payload(db, org_id, _PROGRESS_KEY, payload)
+        await db.commit()
+
+
+async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | None) -> None:
+    started = _now()
+    progress: dict[str, Any] = {
+        "status": "running",
+        "started_at": started,
+        "updated_at": started,
+        "total": 0,
+        "done": 0,
+        "ok": 0,
+        "failed": 0,
+        "skipped": 0,
+        "current_inn": None,
+        "errors": [],
+    }
+    try:
+        async with SessionLocal() as db:
+            clients = await load_bulk_list(db, org_id, "clients")
+        inns: list[str] = []
+        seen: set[str] = set()
+        for row in clients:
+            inn = _client_inn(row)
+            if not _INN_RE.match(inn) or inn in seen:
+                continue
+            seen.add(inn)
+            inns.append(inn)
+        if limit is not None:
+            inns = inns[: max(0, limit)]
+        progress["total"] = len(inns)
+        await _write_progress(org_id, progress)
+
+        if not saby_api.is_configured():
+            progress["status"] = "error"
+            progress["error"] = "Saby API не настроен"
+            progress["updated_at"] = _now()
+            await _write_progress(org_id, progress)
+            return
+
+        for inn in inns:
+            progress["current_inn"] = inn
+            progress["updated_at"] = _now()
+            await _write_progress(org_id, progress)
+            try:
+                fresh = await saby_api.fetch_client_history(inn, with_messages=with_messages)
+                async with SessionLocal() as db:
+                    existing = await _get_record(db, org_id, inn)
+                    prev = existing.payload if existing and isinstance(existing.payload, dict) else None
+                    merged = saby_api.merge_history(prev, list(fresh.get("items") or []), inn=inn)
+                    merged["warnings"] = list(fresh.get("warnings") or [])
+                    merged["auth_mode"] = fresh.get("auth_mode") or saby_api.auth_mode()
+                    merged["configured"] = True
+                    merged["synced_by"] = "sync-all"
+                    await _put_payload(db, org_id, inn, merged)
+                    await db.commit()
+                progress["ok"] += 1
+            except Exception as exc:  # noqa: BLE001
+                progress["failed"] += 1
+                errs = list(progress.get("errors") or [])
+                if len(errs) < 40:
+                    errs.append({"inn": inn, "error": str(exc)[:300]})
+                progress["errors"] = errs
+                log.warning("sync-all %s failed: %s", inn, exc)
+            progress["done"] += 1
+            progress["updated_at"] = _now()
+            if progress["done"] % 5 == 0 or progress["done"] == progress["total"]:
+                await _write_progress(org_id, progress)
+            await asyncio.sleep(0.35)
+
+        progress["status"] = "done"
+        progress["current_inn"] = None
+        progress["finished_at"] = _now()
+        progress["updated_at"] = progress["finished_at"]
+        await _write_progress(org_id, progress)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("sync-all crashed")
+        progress["status"] = "error"
+        progress["error"] = str(exc)[:500]
+        progress["updated_at"] = _now()
+        try:
+            await _write_progress(org_id, progress)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+@router.get("/history/sync-all")
+async def sync_all_status(auth: AuthContext = Depends(get_current_auth), db: AsyncSession = Depends(get_db)) -> dict:
+    row = await _get_record(db, auth.org.id, _PROGRESS_KEY)
+    payload = row.payload if row and isinstance(row.payload, dict) else {}
+    return {
+        "configured": saby_api.is_configured(),
+        "running": bool(_sync_task and not _sync_task.done()),
+        "progress": payload,
+    }
+
+
+@router.post("/history/sync-all")
+async def sync_all_start(
+    with_messages: bool = Query(default=True),
+    limit: int | None = Query(default=None, ge=1, le=50000),
+    auth: AuthContext = Depends(get_current_auth),
+) -> dict:
+    require_admin(auth)
+    if not saby_api.is_configured():
+        raise HTTPException(
+            503,
+            "Saby API не настроен на сервере. Задайте SBIS_* секреты (docs/saby-history-import.md).",
+        )
+    global _sync_task
+    async with _sync_lock:
+        if _sync_task and not _sync_task.done():
+            return {"started": False, "running": True, "message": "Синхронизация уже выполняется"}
+        _sync_task = asyncio.create_task(
+            _sync_all_worker(auth.org.id, with_messages=with_messages, limit=limit),
+            name=f"saby-sync-all-{auth.org.id}",
+        )
+    return {"started": True, "running": True}

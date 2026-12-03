@@ -22,6 +22,7 @@ from app.desk.routers import (
     orgs as desk_orgs,
     party as desk_party,
     pipelines as desk_pipelines,
+    saby_history as desk_saby_history,
     session as desk_session,
     wazzup as desk_wazzup,
     webhooks as desk_webhooks,
@@ -178,6 +179,7 @@ app.include_router(desk_desktop_tasks.router, prefix="/api/v1")
 app.include_router(desk_crm.router, prefix="/api/v1")
 app.include_router(desk_bb.router, prefix="/api/v1")
 app.include_router(desk_party.router, prefix="/api/v1")
+app.include_router(desk_saby_history.router, prefix="/api/v1")
 
 
 @app.get("/api/v1/health")

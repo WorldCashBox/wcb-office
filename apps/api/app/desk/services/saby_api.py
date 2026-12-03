@@ -1,0 +1,423 @@
+"""Клиент JSON-RPC Saby: auth + документы/сообщения по ИНН контрагента."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+from app.desk.config import get_settings
+
+log = logging.getLogger("office.desk.saby_api")
+
+AUTH_URL = "https://online.sbis.ru/oauth/service/"
+AUTH_LOGIN_URL = "https://online.sbis.ru/auth/service/"
+RPC_URL = "https://online.sbis.ru/service/?srv=1"
+
+# Тип Saby → kind в нашей истории
+DOC_KINDS: tuple[tuple[str, str], ...] = (
+    ("СчетИсх", "invoice"),
+    ("СчетВх", "invoice_in"),
+    ("ДокОтгрИсх", "realization"),
+    ("ДокОтгрВх", "realization_in"),
+    ("КоррИсх", "correspondence_out"),
+    ("КоррВх", "correspondence_in"),
+    ("СлужЗап", "task"),
+    ("ДоговорДок", "contract"),
+    ("ЗаказИсх", "order"),
+    ("ЗаказВх", "order_in"),
+    ("АктСверкиДок", "reconciliation"),
+)
+
+KIND_LABELS: dict[str, str] = {
+    "invoice": "Счета",
+    "invoice_in": "Счета входящие",
+    "realization": "Реализации",
+    "realization_in": "Поступления",
+    "correspondence_out": "Переписка исходящая",
+    "correspondence_in": "Переписка входящая",
+    "task": "Задачи",
+    "contract": "Договоры",
+    "order": "Заказы",
+    "order_in": "Заказы входящие",
+    "reconciliation": "Акты сверки",
+    "other": "Прочее",
+    "message": "Сообщения",
+}
+
+_MESSAGE_KINDS = {"correspondence_out", "correspondence_in", "task", "contract"}
+_PAGE = 100
+_MAX_PAGES = 50
+_MAX_MESSAGES_PER_DOC = 40
+_MAX_MESSAGE_DOCS = 30
+
+_token: str | None = None
+_session_id: str | None = None
+_auth_lock = asyncio.Lock()
+
+
+class SabyNotConfigured(RuntimeError):
+    """Нет сервисных ключей и нет логина/пароля."""
+
+
+class SabyApiError(RuntimeError):
+    def __init__(self, message: str, *, details: Any = None):
+        super().__init__(message)
+        self.details = details
+
+
+def normalize_inn(raw: str) -> str:
+    return "".join(ch for ch in str(raw or "") if ch.isdigit())
+
+
+def is_configured() -> bool:
+    s = get_settings()
+    if s.sbis_app_client_id and s.sbis_app_secret and s.sbis_secret_key:
+        return True
+    if s.sbis_login and s.sbis_password:
+        return True
+    return False
+
+
+def auth_mode() -> str:
+    s = get_settings()
+    if s.sbis_app_client_id and s.sbis_app_secret and s.sbis_secret_key:
+        return "service"
+    if s.sbis_login and s.sbis_password:
+        return "login"
+    return "none"
+
+
+def _counterparty_filter(inn: str) -> dict[str, Any]:
+    if len(inn) == 12:
+        return {"СвФЛ": {"ИНН": inn}}
+    return {"СвЮЛ": {"ИНН": inn}}
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return ""
+    return str(value).strip()
+
+
+def _state_name(doc: dict[str, Any]) -> str:
+    state = doc.get("Состояние")
+    if isinstance(state, dict):
+        return _text(state.get("Название") or state.get("Код"))
+    return _text(state)
+
+
+def _doc_inn(doc: dict[str, Any]) -> str:
+    party = doc.get("Контрагент")
+    if not isinstance(party, dict):
+        return ""
+    for key in ("СвЮЛ", "СвФЛ"):
+        block = party.get(key)
+        if isinstance(block, dict):
+            inn = normalize_inn(_text(block.get("ИНН")))
+            if inn:
+                return inn
+    return ""
+
+
+def normalize_document(doc: dict[str, Any], *, kind: str, doc_type: str) -> dict[str, Any]:
+    saby_id = _text(doc.get("Идентификатор"))
+    return {
+        "saby_id": saby_id,
+        "kind": kind,
+        "kind_label": KIND_LABELS.get(kind, kind),
+        "type": _text(doc.get("Тип") or doc_type),
+        "number": _text(doc.get("Номер")),
+        "date": _text(doc.get("Дата") or doc.get("ДатаВремяСоздания")),
+        "created_at": _text(doc.get("ДатаВремяСоздания")),
+        "sum": _text(doc.get("Сумма")),
+        "title": _text(doc.get("Название")),
+        "note": _text(doc.get("Примечание")),
+        "state": _state_name(doc),
+        "direction": _text(doc.get("Направление")),
+        "link": _text(doc.get("СсылкаДляНашаОрганизация") or doc.get("СсылкаНаАрхив")),
+        "counterparty_inn": _doc_inn(doc),
+        "messages": [],
+    }
+
+
+def _flatten_jsonml(node: Any) -> str:
+    if node is None:
+        return ""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, (int, float)):
+        return str(node)
+    if isinstance(node, list):
+        if not node:
+            return ""
+        if isinstance(node[0], str):
+            parts = [_flatten_jsonml(x) for x in node[1:]]
+            return " ".join(p for p in parts if p).strip()
+        return " ".join(_flatten_jsonml(x) for x in node if x is not None).strip()
+    if isinstance(node, dict):
+        return _flatten_jsonml(node.get("text_model") or node.get("d") or "")
+    return ""
+
+
+def normalize_message(row: dict[str, Any]) -> dict[str, Any]:
+    model = row.get("model") if isinstance(row.get("model"), dict) else row
+    text = _flatten_jsonml(model.get("text_model") if isinstance(model, dict) else None)
+    if not text:
+        text = _text(row.get("text") or (model.get("text") if isinstance(model, dict) else ""))
+    files = []
+    raw_files = model.get("files") if isinstance(model, dict) else row.get("files")
+    if isinstance(raw_files, list):
+        for f in raw_files:
+            if not isinstance(f, dict):
+                continue
+            files.append(
+                {
+                    "name": _text(f.get("fileName") or f.get("name")),
+                    "size": f.get("size"),
+                    "id": _text(f.get("attachId") or f.get("uuid")),
+                }
+            )
+    return {
+        "id": _text(row.get("message") or (model.get("uuid") if isinstance(model, dict) else "")),
+        "datetime": _text(row.get("datetime") or (model.get("timestamp") if isinstance(model, dict) else "")),
+        "text": text[:4000],
+        "files": files,
+    }
+
+
+async def _fetch_service_token(client: httpx.AsyncClient) -> str:
+    s = get_settings()
+    response = await client.post(
+        AUTH_URL,
+        json={
+            "app_client_id": s.sbis_app_client_id,
+            "app_secret": s.sbis_app_secret,
+            "secret_key": s.sbis_secret_key,
+        },
+        headers={"Content-Type": "application/json; charset=utf-8"},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    token = payload.get("token") or payload.get("access_token")
+    if not token:
+        raise SabyApiError("Saby OAuth не вернул token", details=payload)
+    return str(token)
+
+
+async def _fetch_login_session(client: httpx.AsyncClient) -> str:
+    s = get_settings()
+    params: dict[str, Any] = {"Логин": s.sbis_login, "Пароль": s.sbis_password}
+    if s.sbis_account:
+        params["НомерАккаунта"] = s.sbis_account
+    response = await client.post(
+        AUTH_LOGIN_URL,
+        json={"jsonrpc": "2.0", "method": "СБИС.Аутентифицировать", "params": {"Параметр": params}, "id": 1},
+        headers={"Content-Type": "application/json; charset=utf-8"},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("error"):
+        raise SabyApiError("Ошибка входа в Saby", details=payload["error"])
+    sid = payload.get("result")
+    if not sid:
+        raise SabyApiError("Saby не вернул SessionID", details=payload)
+    return str(sid)
+
+
+async def _ensure_auth(client: httpx.AsyncClient, *, force: bool = False) -> dict[str, str]:
+    global _token, _session_id
+    async with _auth_lock:
+        if not force:
+            if _token:
+                return {"X-SBISAccessToken": _token}
+            if _session_id:
+                return {"X-SBISSessionID": _session_id}
+        if not is_configured():
+            raise SabyNotConfigured(
+                "Saby API не настроен: задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
+                "или SBIS_LOGIN/SBIS_PASSWORD на сервере"
+            )
+        mode = auth_mode()
+        if mode == "service":
+            _token = await _fetch_service_token(client)
+            _session_id = None
+            return {"X-SBISAccessToken": _token}
+        _session_id = await _fetch_login_session(client)
+        _token = None
+        return {"X-SBISSessionID": _session_id}
+
+
+async def rpc(method: str, params: dict[str, Any] | None = None, *, retry_auth: bool = True) -> Any:
+    body = {"jsonrpc": "2.0", "method": method, "params": params or {}, "id": 1}
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        headers = {
+            "Content-Type": "application/json-rpc; charset=utf-8",
+            "User-Agent": "WCB-Office-CRM/1.0",
+        }
+        headers.update(await _ensure_auth(client))
+        response = await client.post(RPC_URL, json=body, headers=headers)
+        if response.status_code == 401 and retry_auth:
+            headers.update(await _ensure_auth(client, force=True))
+            response = await client.post(RPC_URL, json=body, headers=headers)
+        if response.status_code >= 400:
+            raise SabyApiError(f"HTTP {response.status_code} от Saby", details=response.text[:500])
+        payload = response.json()
+        if payload.get("error"):
+            err = payload["error"]
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise SabyApiError(str(msg or "Ошибка Saby RPC"), details=err)
+        return payload.get("result")
+
+
+async def list_documents_by_inn(inn: str, doc_type: str) -> list[dict[str, Any]]:
+    inn = normalize_inn(inn)
+    if len(inn) not in (10, 12):
+        return []
+    out: list[dict[str, Any]] = []
+    for page in range(_MAX_PAGES):
+        result = await rpc(
+            "СБИС.СписокДокументов",
+            {
+                "Фильтр": {
+                    "Тип": doc_type,
+                    "Контрагент": _counterparty_filter(inn),
+                    "Навигация": {"РазмерСтраницы": str(_PAGE), "Страница": str(page)},
+                }
+            },
+        )
+        docs = []
+        if isinstance(result, dict):
+            docs = result.get("Документ") or []
+        elif isinstance(result, list):
+            docs = result
+        if not isinstance(docs, list) or not docs:
+            break
+        for row in docs:
+            if isinstance(row, dict):
+                out.append(row)
+        if len(docs) < _PAGE:
+            break
+        await asyncio.sleep(0.15)
+    return out
+
+
+async def list_document_messages(document_id: str) -> list[dict[str, Any]]:
+    if not document_id:
+        return []
+    try:
+        result = await rpc(
+            "DocumentMessage.List",
+            {
+                "Filter": {"document": document_id, "order": "asc"},
+                "Sorting": None,
+                "Pagination": {"РазмерСтраницы": _MAX_MESSAGES_PER_DOC, "Страница": 0},
+                "ExtraFields": None,
+            },
+        )
+    except SabyApiError as exc:
+        log.info("DocumentMessage.List skip %s: %s", document_id, exc)
+        return []
+    rows: list[Any] = []
+    if isinstance(result, list):
+        rows = result
+    elif isinstance(result, dict):
+        for key in ("d", "result", "messages", "Запись"):
+            if isinstance(result.get(key), list):
+                rows = result[key]
+                break
+        if not rows and isinstance(result.get("s"), list) and isinstance(result.get("d"), list):
+            # recordset protocol:6 — упрощённо пропускаем сырой формат
+            rows = []
+    out = []
+    for row in rows:
+        if isinstance(row, dict):
+            out.append(normalize_message(row))
+    return out
+
+
+def merge_history(existing: dict[str, Any] | None, fresh_items: list[dict[str, Any]], *, inn: str) -> dict[str, Any]:
+    by_id: dict[str, dict[str, Any]] = {}
+    if isinstance(existing, dict):
+        for item in existing.get("items") or []:
+            if isinstance(item, dict) and item.get("saby_id"):
+                by_id[str(item["saby_id"])] = item
+    for item in fresh_items:
+        sid = str(item.get("saby_id") or "")
+        if not sid:
+            continue
+        prev = by_id.get(sid)
+        if prev and item.get("messages") == [] and prev.get("messages"):
+            item = {**item, "messages": prev["messages"]}
+        by_id[sid] = item
+
+    def sort_key(row: dict[str, Any]) -> tuple:
+        return (str(row.get("date") or ""), str(row.get("number") or ""), str(row.get("saby_id") or ""))
+
+    items = sorted(by_id.values(), key=sort_key, reverse=True)
+    counts: dict[str, int] = {}
+    for item in items:
+        kind = str(item.get("kind") or "other")
+        counts[kind] = counts.get(kind, 0) + 1
+    return {
+        "inn": inn,
+        "synced_at": datetime.now(timezone.utc).isoformat(),
+        "items": items,
+        "counts": counts,
+        "total": len(items),
+        "kind_labels": KIND_LABELS,
+    }
+
+
+async def fetch_client_history(inn: str, *, with_messages: bool = True) -> dict[str, Any]:
+    inn = normalize_inn(inn)
+    if len(inn) not in (10, 12):
+        raise ValueError("ИНН должен содержать 10 или 12 цифр")
+    if not is_configured():
+        raise SabyNotConfigured(
+            "Saby API не настроен: задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
+            "или SBIS_LOGIN/SBIS_PASSWORD на сервере"
+        )
+
+    warnings: list[str] = []
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    for doc_type, kind in DOC_KINDS:
+        try:
+            docs = await list_documents_by_inn(inn, doc_type)
+        except SabyApiError as exc:
+            warnings.append(f"{doc_type}: {exc}")
+            log.warning("list %s for %s failed: %s", doc_type, inn, exc)
+            continue
+        for doc in docs:
+            sid = _text(doc.get("Идентификатор"))
+            if not sid or sid in seen:
+                continue
+            # если API вернул чужой ИНН — отсекаем
+            party_inn = _doc_inn(doc)
+            if party_inn and party_inn != inn:
+                continue
+            seen.add(sid)
+            items.append(normalize_document(doc, kind=kind, doc_type=doc_type))
+        await asyncio.sleep(0.12)
+
+    if with_messages:
+        message_docs = [it for it in items if it.get("kind") in _MESSAGE_KINDS][:_MAX_MESSAGE_DOCS]
+        for it in message_docs:
+            try:
+                msgs = await list_document_messages(str(it["saby_id"]))
+                it["messages"] = msgs
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"messages {it.get('saby_id')}: {exc}")
+            await asyncio.sleep(0.1)
+
+    payload = merge_history(None, items, inn=inn)
+    payload["warnings"] = warnings
+    payload["auth_mode"] = auth_mode()
+    return payload

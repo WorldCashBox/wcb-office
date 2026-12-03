@@ -132,6 +132,21 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .inn-tip:last-child{border-bottom:0}
 #desk-crm-root .inn-tip:hover{background:var(--nav-hover)}
 #desk-crm-root .mbox .inn-tips{z-index:80}
+#desk-crm-root .card .co{margin:2px 0 4px;font-size:12.5px;line-height:1.3}
+#desk-crm-root .co-link{color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+#desk-crm-root .co-link:hover{opacity:.85}
+#desk-crm-root .dhead .co-link{font-weight:400}
+#desk-crm-root .client-docs{margin-top:4px}
+#desk-crm-root .client-doc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+#desk-crm-root .client-doc-list{display:flex;flex-direction:column;gap:4px;max-height:340px;overflow:auto;border:1px solid var(--soft);border-radius:8px;padding:4px}
+#desk-crm-root .client-doc-row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;width:100%;text-align:left;border:0;border-bottom:1px solid var(--soft);background:transparent;color:var(--ink);padding:8px 8px;cursor:pointer;border-radius:6px}
+#desk-crm-root .client-doc-row:last-child{border-bottom:0}
+#desk-crm-root .client-doc-row:hover{background:var(--nav-hover)}
+#desk-crm-root .client-doc-main{font-size:13px;line-height:1.35}
+#desk-crm-root .client-doc-meta{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center;font-size:12px}
+#desk-crm-root .saby-msg-card{padding:8px 0;border-bottom:1px solid var(--soft);font-size:13px;line-height:1.4}
+#desk-crm-root .saby-msg-card:last-child{border-bottom:0}
+#desk-crm-root .mbox{width:min(720px,100%)}
 #desk-crm-root select{background-repeat:no-repeat;background-position:right .65rem center;background-size:.95rem;padding-right:2.2rem}
 #desk-crm-root .fld.full{grid-column:1/-1}
 #desk-crm-root .ai-sum{font-size:13px;line-height:1.5}

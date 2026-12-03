@@ -31,6 +31,13 @@ class DeskSettings(BaseSettings):
     baobab_api_key: str = ""
     bb_url: str = "http://127.0.0.1:38886"
     docs_dir: str = ""
+    # Saby JSON-RPC (история клиента). Секреты только из env / сервера, не из git.
+    sbis_app_client_id: str = ""
+    sbis_app_secret: str = ""
+    sbis_secret_key: str = ""
+    sbis_login: str = ""
+    sbis_password: str = ""
+    sbis_account: str = ""
 
     @property
     def effective_llm_api_key(self) -> str:
