@@ -302,17 +302,39 @@ async def sync_org(db, org: Organization) -> dict[str, Any]:
     return {"configured": True, "channels": public, "linked": len(linked), "imported": imported}
 
 
+_RELAY_STUBS = frozenset({"Файл", "Фото", "Голосовое", "Документ", "Вложение"})
+
+
+def _relayable_manager_text(item: dict[str, Any]) -> str:
+    """Текст, который реально набрали в CRM — не ярлык вложения и не эхо из Baobab."""
+    text = str(item.get("text") or "").strip()
+    if not text or text in _RELAY_STUBS or text.startswith("Вложение:"):
+        return ""
+    # Уже пришло из канала (вложение / baobab id) — обратно в MAX не шлём.
+    files = item.get("files")
+    if isinstance(files, list) and files:
+        return ""
+    meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+    if meta.get("baobabMessageId") or meta.get("chatId"):
+        return ""
+    return text
+
+
 async def relay_crm_reply(db, org: Organization, doc: dict[str, Any]) -> None:
     handle = str(doc.get("handle") or "")
     if not handle.startswith("bb:"):
         return
     messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
     last = None
+    text = ""
     for item in reversed(messages):
-        if isinstance(item, dict) and item.get("from") == "manager" and str(item.get("text") or "").strip():
+        if not isinstance(item, dict) or item.get("from") != "manager":
+            continue
+        text = _relayable_manager_text(item)
+        if text:
             last = item
             break
-    if not last:
+    if not last or not text:
         return
     message_id = str(last.get("id") or "")
     if not message_id or await _seen(db, org.id, "out:" + message_id):
@@ -321,7 +343,7 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any]) -> None:
     if not key:
         return
     try:
-        await baobab.send_message(url, key, handle[3:], str(last.get("text")).strip())
+        await baobab.send_message(url, key, handle[3:], text)
     except baobab.BaobabError:
         log.warning("baobab outbound failed")
         return

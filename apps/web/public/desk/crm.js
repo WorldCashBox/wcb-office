@@ -776,15 +776,38 @@ async function summarizeCall(leadId, callId){
 function render(){
   renderSide(); renderTop();
   const v=S.view, c=$('#content'), keep=c.scrollTop;
+  // Сохраняем скролл колонок воронки — иначе при любом save/snapshot прыгает вверх.
+  const colScroll={};
+  if(v==='pipeline' && c){
+    c.querySelectorAll('.kanban .col').forEach(col=>{
+      const id=col.dataset.stage||'';
+      if(id) colScroll[id]=col.scrollTop;
+    });
+  }
   const views={pipeline:viewPipeline,inbox:viewInbox,calls:viewCalls,tasks:viewTasks,renewals:viewRenewals,clients:viewClients,catalog:viewCatalog,team:viewTeam,automation:viewAutomation,dashboard:viewDashboard,integrations:viewIntegrations,settings:viewSettings};
   c.innerHTML = (views[v]||viewPipeline)();
   c.scrollTop = keep;
-  if(v==='pipeline') bindKanban();
+  if(v==='pipeline'){
+    bindKanban();
+    c.querySelectorAll('.kanban .col').forEach(col=>{
+      const id=col.dataset.stage||'';
+      if(id && colScroll[id]!=null) col.scrollTop=colScroll[id];
+    });
+  }
   if(v==='inbox' && S.inboxId) mountWorkspace(S.inboxId, $('#ipane'));
   if(S.openId) mountWorkspace(S.openId, null);
   if(v==='settings') void refreshSabySyncAllPanel();
   fitInbox();
-  requestAnimationFrame(()=>{ fitInbox(); requestAnimationFrame(fitInbox); });
+  requestAnimationFrame(()=>{
+    if(v==='pipeline' && c){
+      c.querySelectorAll('.kanban .col').forEach(col=>{
+        const id=col.dataset.stage||'';
+        if(id && colScroll[id]!=null) col.scrollTop=colScroll[id];
+      });
+    }
+    fitInbox();
+    requestAnimationFrame(fitInbox);
+  });
 }
 function fitAvailBottom(root){
   const pad = 8;
@@ -1096,20 +1119,16 @@ function viewPipeline(){
 }
 function clientIdxForLeadFast(l){
   // Только быстрые индексы — без fuzzy по всей базе (иначе воронка тормозит).
-  // Сохранённый clientIdx не доверяем, если телефон/имя сделки ему не соответствуют.
+  // Сохранённый clientIdx/ИНН не доверяем без телефона или фамилии/компании из имени чата.
   if(!l) return -1;
   if(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx] && clientLinkOk(l, l.clientIdx)) return l.clientIdx;
-  const inn=String(l.inn||'').replace(/\D/g,'');
-  if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
-  for(const raw of [l.phone, l.handle]){
-    const p=digits10(raw);
-    if(p.length===10 && CLIENT_BY_PHONE.has(p)){
+  for(const p of leadPhones(l)){
+    if(CLIENT_BY_PHONE.has(p)){
       const hits=CLIENT_BY_PHONE.get(p)||[];
       if(hits.length===1) return hits[0];
       if(hits.length>1) return pickRichest(hits);
     }
   }
-  // Только токены из имени сделки (не отравленное поле company)
   for(const t of fnormClient(l.name||'').split(' ')){
     if(isDistinctToken(t) && CLIENT_BY_NAME.has(t)) return CLIENT_BY_NAME.get(t);
   }
@@ -1890,13 +1909,25 @@ function pickRichest(idxs){
   }
   return best;
 }
+function leadPhones(l){
+  // handle вида bb:… не телефон
+  const out=[];
+  const p=digits10(l&&l.phone);
+  if(p.length===10) out.push(p);
+  const h=String((l&&l.handle)||'');
+  if(h && !h.includes(':')){
+    const hp=digits10(h);
+    if(hp.length===10 && !out.includes(hp)) out.push(hp);
+  }
+  return out;
+}
 function leadSearchParts(l){
-  // Поиск ТОЛЬКО по данным сделки: имя из мессенджера + телефон + ИНН.
-  // Поле company НЕ используем — после ошибочных привязок там может быть «АББАСОВА…».
+  // Поиск ТОЛЬКО по имени из мессенджера + телефону.
+  // company/ИНН с прошлой ошибочной привязки (Аббасова) сюда НЕ берём.
   const cleaned=String(l.name||'').replace(/[·|/,;]+/g,' ');
   const parts=fnormClient(cleaned).split(' ').filter(t=>t && !STOP_ORG.has(t));
   return {
-    inn:l.inn,
+    inn:'',
     phone:l.phone,
     handle:l.handle,
     name:l.name,
@@ -1916,31 +1947,38 @@ function clientPhonesSet(c){
 function clientLinkOk(l, idx){
   const c=LOCALDATA.clients[idx];
   if(!c||!l) return false;
-  const inn=String(l.inn||'').replace(/\D/g,'');
-  const cInn=String(c.inn||'').replace(/\D/g,'');
-  if(inn && (inn.length===10||inn.length===12) && inn===cInn) return true;
-  const phones=[l.phone,l.handle].map(digits10).filter(p=>p.length===10);
+  // ИНН один не доверяем: его могли записать от чужой карточки (Аббасова).
+  const phones=leadPhones(l);
   if(phones.length){
     const set=clientPhonesSet(c);
     if(phones.some(p=>set.has(p))) return true;
   }
-  // Без телефона/ИНН — только сильное совпадение по имени сделки (фамилия/компания)
   return textMatchScore(c, leadSearchParts(l))>=70;
 }
-let clientLinksRepairRan=false;
+let clientLinksRepairVer='';
 function repairPoisonedClientLinks(){
   if(!LOCALDATA.clients.length || !(S.leads&&S.leads.length)) return 0;
   let fixed=0;
   const dirty=[];
   for(const l of S.leads){
     let changed=false;
-    // Убрать чужое ФИО/название, записанное прошлым багом в company
+    const q=leadSearchParts(l);
+    // Убрать чужое ФИО/ИНН, записанные прошлым багом
     if(l.company && l.name){
       const nb=fnormClient(l.name), cb=fnormClient(l.company);
       if(nb && cb && nb!==cb){
         const nd=nb.split(' ').filter(isDistinctToken);
         const overlap=nd.some(t=>cb.includes(t)) || cb.split(' ').filter(isDistinctToken).some(t=>nb.includes(t));
         if(nd.length && !overlap){ l.company=''; changed=true; }
+      }
+    }
+    if(l.inn && (q.distinct||[]).length){
+      const inn=String(l.inn).replace(/\D/g,'');
+      const idxInn=(inn.length===10||inn.length===12) ? CLIENT_BY_INN.get(inn) : undefined;
+      if(idxInn!=null && textMatchScore(LOCALDATA.clients[idxInn], q)<70){
+        const phones=leadPhones(l);
+        const set=clientPhonesSet(LOCALDATA.clients[idxInn]);
+        if(!phones.some(p=>set.has(p))){ l.inn=''; changed=true; }
       }
     }
     if(l.clientIdx>=0 && !clientLinkOk(l, l.clientIdx)){
@@ -1951,7 +1989,7 @@ function repairPoisonedClientLinks(){
       const c=LOCALDATA.clients[i];
       if(l.clientIdx!==i){ l.clientIdx=i; l.clientKey=c.inn||c.name; changed=true; }
       if(!l.company){ l.company=c.name; changed=true; }
-      if(!l.inn && c.inn){ l.inn=String(c.inn); changed=true; }
+      if(c.inn && (!l.inn || clientLinkOk(l, i))){ if(String(l.inn)!==String(c.inn)){ l.inn=String(c.inn); changed=true; } }
     }else if(l.clientIdx>=0){
       l.clientIdx=-1; l.clientKey=''; changed=true;
     }
@@ -1961,9 +1999,10 @@ function repairPoisonedClientLinks(){
   return fixed;
 }
 function maybeRepairClientLinks(){
-  if(clientLinksRepairRan) return;
+  const ver='v3-clear-poison-inn';
+  if(clientLinksRepairVer===ver) return;
   if(!LOCALDATA.clients.length || !(S.leads&&S.leads.length)) return;
-  clientLinksRepairRan=true;
+  clientLinksRepairVer=ver;
   const n=repairPoisonedClientLinks();
   if(n){ toast('Убраны ошибочные привязки к базе: '+n); render(); }
 }
@@ -1992,9 +2031,8 @@ function findClientIndex(q, opts){
   const inn=String(q.inn||'').replace(/\D/g,'');
   if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
 
-  const phones=[q.phone,q.handle].map(digits10).filter(p=>p.length===10);
   const phoneHits=[];
-  for(const p of phones){
+  for(const p of leadPhones(q)){
     const arr=CLIENT_BY_PHONE.get(p);
     if(arr) arr.forEach(i=>{ if(!phoneHits.includes(i)) phoneHits.push(i); });
   }
