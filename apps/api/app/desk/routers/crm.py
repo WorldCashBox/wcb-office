@@ -744,18 +744,42 @@ async def save_lead(
         db.add(lead)
     if not keep_funnel:
         lead.pipeline_id = pipeline.id
-    # _outbound — только явная отправка из композера. Обычный save сделки
-    # в MAX ничего не шлёт (иначе эхо Baobab → новый id → дубль «Файл»/текста).
-    want_outbound = bool(body.pop("_outbound", None) or body.pop("outbound", None))
+    # Сохранение сделки НИКОГДА не пишет в MAX. Иначе при открытии чата /
+    # unread / repair снова уходит эхо («Файл», текст менеджера).
+    body.pop("_outbound", None)
+    body.pop("outbound", None)
     _apply_doc(lead, body, None if keep_funnel else stage)
     await db.commit()
-    if want_outbound:
-        try:
-            from app.desk.services.baobab_sync import relay_crm_reply
+    return {"ok": True}
 
-            await relay_crm_reply(db, auth.org, body)
-        except Exception:
-            log.exception("baobab reply failed")
+
+@router.post("/leads/{lead_id}/send-outbound")
+async def send_outbound(
+    lead_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    """Явная отправка последнего сообщения менеджера в MAX (только из композера)."""
+    if len(lead_id) > 36:
+        raise HTTPException(400, "Слишком длинный id сделки")
+    lead = await db.get(Lead, lead_id)
+    if not lead or lead.org_id != auth.org.id:
+        raise HTTPException(404, "Сделка не найдена")
+    pipeline = await _pipeline(db, auth.org.id)
+    slug = "new"
+    if lead.stage_id:
+        st = await db.get(Stage, lead.stage_id)
+        if st and st.name:
+            # stage slug живёт в fields; для relay нужен только handle+messages
+            pass
+    doc = _doc_from_lead(lead, str((lead.fields or {}).get("stage") or slug))
+    try:
+        from app.desk.services.baobab_sync import relay_crm_reply
+
+        await relay_crm_reply(db, auth.org, doc)
+    except Exception:
+        log.exception("baobab outbound send failed")
+        raise HTTPException(502, "Не удалось отправить в мессенджер")
     return {"ok": True}
 
 

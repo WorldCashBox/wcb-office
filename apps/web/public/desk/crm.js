@@ -204,27 +204,35 @@ function lastClientTs(l){const m=(l.messages||[]).filter(x=>x.from==='client');r
 
 /* ============================ STORAGE ============================ */
 const writeChain = {}, pending = {};
-const outboundOnce = {};
-function saveLeadData(lead, opts){
+function saveLeadData(lead){
   lead.updatedAt = now();
   if(lead.log && lead.log.length>120) lead.log = lead.log.slice(-120);
   const i = S.leads.findIndex(x=>x.id===lead.id);
   if(i<0) S.leads.push(lead); else S.leads[i]=lead;
   if(!S.db || S.readOnly) return;
-  if(opts&&opts.outbound) outboundOnce[lead.id]=true;
   pending[lead.id] = clone(lead);
   writeChain[lead.id] = (writeChain[lead.id]||Promise.resolve()).then(async()=>{
     const body = pending[lead.id]; if(!body) return; delete pending[lead.id];
     const data = {...body}; delete data.id;
-    // Явная отправка в MAX только из композера — обычный save сделки не трогает мессенджер.
-    if(outboundOnce[lead.id]){ data._outbound=true; delete outboundOnce[lead.id]; }
+    // Save сделки никогда не шлёт в MAX (см. POST .../send-outbound).
+    delete data._outbound; delete data.outbound;
     try{ await S.db.collection('leads').doc(lead.id).set(data); }
     catch(e){ handleWriteErr(e); }
   });
 }
-function saveLead(lead, opts){
-  saveLeadData(lead, opts);
+function saveLead(lead){
+  saveLeadData(lead);
   render();
+}
+async function sendLeadOutbound(leadId){
+  const auth = platformAuth();
+  if(!auth || !auth.org_id || !leadId) return;
+  try{
+    const r = await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/send-outbound', {
+      method:'POST', headers:platformHeaders(auth),
+    });
+    if(!r.ok) toast('Не удалось отправить в мессенджер');
+  }catch(e){ toast('Не удалось отправить в мессенджер'); }
 }
 let settingsChain = Promise.resolve(), settingsPending=null;
 function saveSettings(){
@@ -1465,7 +1473,14 @@ function bindWorkspace(host,id){
   });
   const send=()=>{const ta=q('#cmpText');const txt=ta.value.trim();if(!txt)return;ta.value='';draftsTyped[id]='';
     const l=cur(); if(S.role==='client'){ addMsg(l,'client',txt); saveLead(l); runAgent(l.id,'Новое сообщение клиента'); }
-    else { addMsg(l,'manager',txt,{who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'}); l.unread=false; saveLead(l,{outbound:true}); }};
+    else {
+      addMsg(l,'manager',txt,{who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'});
+      l.unread=false;
+      const lid=l.id;
+      saveLead(l);
+      // Ждём запись сделки, потом отдельный POST в MAX (save сам никогда не шлёт).
+      (writeChain[lid]||Promise.resolve()).then(()=>sendLeadOutbound(lid));
+    }};
   q('#sendBtn').addEventListener('click',send);
   q('#cmpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send();}});
   q('#aiDraftBtn').addEventListener('click',()=>runAgent(id,'Менеджер просит подготовить ответ клиенту',{draftOnly:true}));
