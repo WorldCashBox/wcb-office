@@ -1035,30 +1035,15 @@ document.addEventListener('click',e=>{
 const OPEN_F={};
 function chBadge(ch){ return `<span class="ch ${ch}" title="${CH[ch].n}">${CH[ch].s}</span>`; }
 function dirTag(l){ return l.direction?`<span class="tag dir-${(DIR_SHORT[l.direction]||'').toLowerCase()}">${esc(DIR_SHORT[l.direction]||l.direction)}</span>`:''; }
-function clientOpenAttr(l, label){
-  const cIdx=clientIdxForLead(l);
-  const inn=String(l.inn||'').replace(/\D/g,'');
-  const name=label||l.company||l.name||'';
-  if(cIdx>=0) return `data-client-card="${cIdx}"`;
-  if(inn.length===10||inn.length===12) return `data-client-inn="${esc(inn)}" data-client-name="${esc(name)}"`;
-  if(name) return `data-client-name="${esc(name)}"`;
-  return '';
-}
 function leadTitle(l){
-  const cIdx=clientIdxForLead(l);
+  const cIdx=clientIdxForLeadFast(l);
   const primary=l.name||l.handle||l.phone||'Без имени';
   const company=l.company||(cIdx>=0&&LOCALDATA.clients[cIdx]?LOCALDATA.clients[cIdx].name:'');
-  const attr=clientOpenAttr(l, company||primary);
-  const nameHtml=attr
-    ?`<span class="co-link" ${attr} title="Открыть карточку клиента">${esc(primary)}</span>`
-    :esc(primary);
-  let co='';
-  if(company && company!==primary){
-    const coAttr=clientOpenAttr(l, company);
-    co=coAttr
-      ?` <span class="muted" style="font-weight:400">· <span class="co-link" ${coAttr} title="Открыть карточку клиента">${esc(company)}</span></span>`
-      :` <span class="muted" style="font-weight:400">· ${esc(company)}</span>`;
-  }
+  // Открытие всегда через сделку → та же карточка, что в «Клиенты».
+  const nameHtml=`<span class="co-link" data-open-client="${esc(l.id)}" title="Открыть карточку клиента">${esc(primary)}</span>`;
+  const co=(company && company!==primary)
+    ?` <span class="muted" style="font-weight:400">· <span class="co-link" data-open-client="${esc(l.id)}" title="Открыть карточку клиента">${esc(company)}</span></span>`
+    :'';
   return nameHtml+co;
 }
 function dealIdle(l){
@@ -1091,15 +1076,25 @@ function viewPipeline(){
       <div class="cards">${ls.map(cardHtml).join('')}</div></div>`;
   }).join('')}</div>`;
 }
-function clientIdxForLead(l){
+function clientIdxForLeadFast(l){
+  // Только быстрые индексы — без fuzzy по всей базе (иначе воронка тормозит).
   if(!l) return -1;
   if(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx]) return l.clientIdx;
-  return matchClient(l);
+  const inn=String(l.inn||'').replace(/\D/g,'');
+  if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
+  for(const raw of [l.phone, l.handle]){
+    const p=digits10(raw);
+    if(p.length===10 && CLIENT_BY_PHONE.has(p)) return CLIENT_BY_PHONE.get(p);
+  }
+  const key=fnormClient(l.company||'');
+  if(key && CLIENT_BY_NAME.has(key)) return CLIENT_BY_NAME.get(key);
+  return -1;
 }
+function clientIdxForLead(l){ return clientIdxForLeadFast(l); }
 function cardHtml(l){
   const lm = lastMsg(l);
   const openT = (l.tasks||[]).filter(t=>!t.done).sort((a,b)=>a.due-b.due)[0];
-  const cIdx=clientIdxForLead(l);
+  const cIdx=clientIdxForLeadFast(l);
   const company=l.company||(cIdx>=0?LOCALDATA.clients[cIdx].name:'')||'';
   return `<div class="card" draggable="true" data-id="${l.id}">
     <div class="r1">${chBadge(l.channel)}<span class="nm">${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread"></span>':''}</div>
@@ -1276,9 +1271,9 @@ const draftsTyped = {};
 function mountWorkspace(id, container){
   const l=S.leads.find(x=>x.id===id); const host = container || $('#drawer');
   if(!l){ host.innerHTML='<div class="empty">Лид не найден</div>'; return; }
-  let linkedNow=false;
-  if(LOCAL && LOCALDATA.clients.length){
-    linkedNow=attachClient(l,{force:!(l.clientIdx>=0&&LOCALDATA.clients[l.clientIdx])});
+  // Тихая привязка к базе без saveLead/render — иначе воронка и сделки начинают тормозить.
+  if(LOCAL && LOCALDATA.clients.length && !(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx])){
+    attachClient(l,{force:false, quiet:true});
   }
   ensureParty(l);
   const prevMsgs = host.querySelector('.msgs');
@@ -1330,16 +1325,16 @@ function mountWorkspace(id, container){
   const cIdx = clientIdxForLead(l);
   const cc = cIdx>=0 ? LOCALDATA.clients[cIdx] : null;
   const clientBox = cc
-    ? `<div class="box"><h3>Клиент в базе <span class="act"><button class="btn sm" type="button" data-client-card="${cIdx}">Открыть карточку</button></span></h3>
+    ? `<div class="box"><h3>Клиент в базе <span class="act"><button class="btn sm" type="button" data-open-client="${esc(l.id)}">Открыть карточку</button></span></h3>
       <div class="small" style="line-height:1.7">
-        <b class="co-link" data-client-card="${cIdx}" title="Открыть карточку клиента">${esc(cc.name)}</b>${cc.inn?' · ИНН '+esc(cc.inn):''}${cc.kpp?' · КПП '+esc(cc.kpp):''}<br>
+        <b class="co-link" data-open-client="${esc(l.id)}" title="Открыть карточку клиента">${esc(cc.name)}</b>${cc.inn?' · ИНН '+esc(cc.inn):''}${cc.kpp?' · КПП '+esc(cc.kpp):''}<br>
         ${cc.director?`Руководитель: ${esc(cc.director)}${cc.directorPos?' ('+esc(cc.directorPos)+')':''}<br>`:''}
         ${cc.phone?`Тел.: ${esc(cc.phone)}<br>`:''}${cc.email?`Email: ${esc(cc.email)}<br>`:''}
         ${cc.address?`Адрес: ${esc(cc.address)}<br>`:''}${cc.responsible?`Ответственный: ${esc(cc.responsible)}<br>`:''}
         ${(cc.contacts||[]).length?`Контактные лица: ${(cc.contacts||[]).length}<br>`:''}
         <span class="muted">Та же карточка, что в разделе «Клиенты»: наряды, счета, контакты.</span>
       </div></div>`
-    : `<div class="box"><h3>Клиент в базе</h3><div class="small muted" style="line-height:1.6">В базе клиентов не найден по телефону, ИНН или названию.${l.company||l.name||l.inn?`<br>Сделка: ${esc([l.company,l.name,l.inn?'ИНН '+l.inn:''].filter(Boolean).join(' · '))}`:''}<br>Укажите ИНН/телефон в полях сделки или заведите клиента в разделе «Клиенты».</div></div>`;
+    : `<div class="box"><h3>Клиент в базе <span class="act"><button class="btn sm" type="button" data-open-client="${esc(l.id)}">Найти в базе</button></span></h3><div class="small muted" style="line-height:1.6">Пока не привязан по телефону/ИНН/названию.${l.company||l.name||l.inn?`<br>Сделка: ${esc([l.company,l.name,l.inn?'ИНН '+l.inn:''].filter(Boolean).join(' · '))}`:''}<br>Нажмите «Найти в базе» или укажите ИНН в полях сделки.</div></div>`;
   const side = `<div class="side-pane">
     <div class="box mob-only-block"><h3>Действия</h3>
       <div class="fld"><label>Этап</label><select id="stageSelMob" class="btn sm" style="width:100%">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
@@ -1381,7 +1376,6 @@ function mountWorkspace(id, container){
   bindWorkspace(host, id);
   fitInbox();
   requestAnimationFrame(() => { fitInbox(); pinMsgs(); requestAnimationFrame(() => { fitInbox(); pinMsgs(); }); });
-  if(linkedNow) setTimeout(()=>{ const cur=S.leads.find(x=>x.id===id); if(cur) saveLead(cur); },0);
 }
 function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
@@ -1816,70 +1810,92 @@ async function initLocal(){
 }
 
 /* ---- client index & matching ---- */
-let CLIENT_BY_PHONE=new Map(), CLIENT_BY_INN=new Map();
+let CLIENT_BY_PHONE=new Map(), CLIENT_BY_INN=new Map(), CLIENT_BY_NAME=new Map();
 const digits10 = s=>String(s||'').replace(/\D/g,'').slice(-10);
 const fnormClient = s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
 function buildClientIndex(){
-  CLIENT_BY_PHONE=new Map(); CLIENT_BY_INN=new Map();
+  CLIENT_BY_PHONE=new Map(); CLIENT_BY_INN=new Map(); CLIENT_BY_NAME=new Map();
   LOCALDATA.clients.forEach((c,i)=>{
     String(c.phone||'').split(/[,;\n]/).map(digits10).filter(p=>p.length===10).forEach(p=>CLIENT_BY_PHONE.set(p,i));
     (c.contacts||[]).forEach(p=>String(p.phone||'').split(/[,;\n]/).map(digits10).filter(x=>x.length===10).forEach(x=>{ if(!CLIENT_BY_PHONE.has(x)) CLIENT_BY_PHONE.set(x,i); }));
     const inn=String(c.inn||'').replace(/\D/g,'');
     if(inn.length===10||inn.length===12) CLIENT_BY_INN.set(inn,i);
+    const nm=fnormClient(c.name);
+    if(nm && !CLIENT_BY_NAME.has(nm)) CLIENT_BY_NAME.set(nm,i);
   });
 }
-function findClientIndex(q){
+function findClientIndex(q, opts){
   if(!LOCALDATA.clients.length || !q) return -1;
+  const fuzzy=!(opts&&opts.fast);
   const inn=String(q.inn||'').replace(/\D/g,'');
   if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
   const phones=[q.phone,q.handle].map(digits10).filter(p=>p.length===10);
   for(const p of phones) if(CLIENT_BY_PHONE.has(p)) return CLIENT_BY_PHONE.get(p);
   const names=[q.company,q.name].map(fnormClient).filter(Boolean);
-  if(!names.length) return -1;
-  // 1) точное совпадение названия
   for(const key of names){
-    const hits=[];
-    LOCALDATA.clients.forEach((c,i)=>{ if(fnormClient(c.name)===key) hits.push(i); });
-    if(hits.length===1) return hits[0];
-    if(hits.length>1) return hits[0];
+    if(CLIENT_BY_NAME.has(key)) return CLIENT_BY_NAME.get(key);
   }
-  // 2) вхождение / пересечение токенов (ФИО, ИП …)
+  if(!fuzzy || !names.length) return -1;
+  // Fuzzy только по клику / явной привязке — не на каждом рендере воронки.
   let best=-1, bestScore=0;
-  LOCALDATA.clients.forEach((c,i)=>{
+  for(let i=0;i<LOCALDATA.clients.length;i++){
+    const c=LOCALDATA.clients[i];
     const cName=fnormClient(c.name);
     const cDir=fnormClient(c.director);
-    const contactNames=(c.contacts||[]).map(p=>fnormClient(p.fio)).filter(Boolean);
     for(const key of names){
       if(!key || key.length<3) continue;
-      if(cName===key || cDir===key || contactNames.includes(key)){ if(bestScore<100){ best=i; bestScore=100; } continue; }
+      if(cName===key || cDir===key){ return i; }
       if(cName.includes(key) || key.includes(cName)){ if(bestScore<80){ best=i; bestScore=80; } continue; }
       const kt=key.split(' ').filter(t=>t.length>2 && !['ип','ооо','ао','зао','пао'].includes(t));
-      const ct=new Set((cName+' '+cDir+' '+contactNames.join(' ')).split(' ').filter(t=>t.length>2));
+      if(kt.length<2) continue;
+      const ct=new Set((cName+' '+cDir).split(' ').filter(t=>t.length>2));
       const hit=kt.filter(t=>ct.has(t)).length;
-      const score=hit>=2?60+hit*5:(hit===1 && kt[0] && ct.has(kt[0]) && kt[0].length>=4?45:0);
+      const score=hit>=2?60+hit*5:0;
       if(score>bestScore){ best=i; bestScore=score; }
     }
-  });
-  return bestScore>=45?best:-1;
+  }
+  return bestScore>=60?best:-1;
 }
-function matchClient(l){
-  return findClientIndex({inn:l.inn, phone:l.phone, handle:l.handle, name:l.name, company:l.company});
+function matchClient(l, opts){
+  return findClientIndex({inn:l.inn, phone:l.phone, handle:l.handle, name:l.name, company:l.company}, opts);
 }
 function teamMemberByName(n){ if(!n) return null; const s=String(n).toLowerCase().replace(/\s+/g,' ').trim(); const sur=s.split(' ')[0]; return team().find(m=>m.active!==false && (m.name.toLowerCase()===s || (sur.length>3 && m.name.toLowerCase().startsWith(sur)))); }
 function attachClient(l, opts){
   if(!LOCALDATA.clients.length || !l) return false;
   const force=!!(opts&&opts.force);
+  const quiet=!!(opts&&opts.quiet);
   if(!force && l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx]) return false;
-  const i=matchClient(l); if(i<0) return false;
+  const i=matchClient(l, {fast:quiet}); if(i<0) return false;
   if(!force && l.clientIdx===i) return false;
   const c=LOCALDATA.clients[i]; l.clientIdx=i; l.clientKey=c.inn||c.name;
   if(!l.company && c.name) l.company=c.name; if(!l.phone && c.phone) l.phone=String(c.phone).split(/[,;]/)[0].trim(); if(!l.inn && c.inn) l.inn=String(c.inn);
   if(!l.city && c.address) l.city=c.address; if(!l.decisionMaker && (c.contacts||[]).find(p=>p.pos)){ const p=c.contacts.find(p=>p.pos); l.decisionMaker=p.fio+' ('+p.pos+')'; }
   if(!l.decisionMaker && c.director) l.decisionMaker=c.director+(c.directorPos?' ('+c.directorPos.toLowerCase()+')':'');
-  const m=teamMemberByName(c.responsible);
-  if(m && !l.owner){ l.owner=m.name; addLog(l,`Клиент найден в базе (${c.name}) → закреплён за ${m.name}`); }
-  else addLog(l,`Клиент найден в базе: ${c.name}${c.inn?' (ИНН '+c.inn+')':''}`);
+  if(!quiet){
+    const m=teamMemberByName(c.responsible);
+    if(m && !l.owner){ l.owner=m.name; addLog(l,`Клиент найден в базе (${c.name}) → закреплён за ${m.name}`); }
+    else addLog(l,`Клиент найден в базе: ${c.name}${c.inn?' (ИНН '+c.inn+')':''}`);
+  }
   return true;
+}
+function openClientCardForLead(leadId){
+  const l=S.leads.find(x=>x.id===leadId);
+  if(!l){ toast('Сделка не найдена'); return; }
+  // Полный поиск один раз по клику — затем та же модалка, что из раздела «Клиенты».
+  let idx=clientIdxForLeadFast(l);
+  if(idx<0) idx=matchClient(l, {fast:false});
+  if(idx<0){
+    toast('Клиент не найден в разделе «Клиенты». Укажите ИНН/телефон или заведите карточку в базе.');
+    return;
+  }
+  l.clientIdx=idx;
+  const c=LOCALDATA.clients[idx];
+  if(c){
+    if(!l.company && c.name) l.company=c.name;
+    if(!l.inn && c.inn) l.inn=c.inn;
+    if(!l.phone && c.phone) l.phone=String(c.phone).split(/[,;]/)[0].trim();
+  }
+  openClientCard(idx);
 }
 
 /* ---- catalog matching for estimates ---- */
@@ -2679,6 +2695,7 @@ document.addEventListener('click',e=>{
     }).catch(err=>toast(err.message||String(err))).finally(()=>{ e.target.disabled=false; });
     return;
   }
+  const openCli=e.target.closest('[data-open-client]'); if(openCli){ e.preventDefault(); e.stopPropagation(); openClientCardForLead(openCli.dataset.openClient); return; }
   const cl=e.target.closest('[data-client-lead]'); if(cl){ e.stopPropagation(); createLeadFromClient(+cl.dataset.clientLead); return; }
   const cardOpen=e.target.closest('[data-client-card]'); if(cardOpen){ e.preventDefault(); e.stopPropagation(); openClientCard(+cardOpen.dataset.clientCard); return; }
   const innOpen=e.target.closest('[data-client-inn]'); if(innOpen){ e.preventDefault(); e.stopPropagation(); openClientCard({inn:innOpen.dataset.clientInn, name:innOpen.dataset.clientName||''}); return; }
