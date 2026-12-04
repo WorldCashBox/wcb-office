@@ -1084,10 +1084,17 @@ function clientIdxForLeadFast(l){
   if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
   for(const raw of [l.phone, l.handle]){
     const p=digits10(raw);
-    if(p.length===10 && CLIENT_BY_PHONE.has(p)) return CLIENT_BY_PHONE.get(p);
+    if(p.length===10 && CLIENT_BY_PHONE.has(p)){
+      const hits=CLIENT_BY_PHONE.get(p)||[];
+      if(hits.length===1) return hits[0];
+      if(hits.length>1) return pickRichest(hits);
+    }
   }
   const key=fnormClient(l.company||'');
   if(key && CLIENT_BY_NAME.has(key)) return CLIENT_BY_NAME.get(key);
+  for(const t of fnormClient(l.company||l.name||'').split(' ')){
+    if(isDistinctToken(t) && CLIENT_BY_NAME.has(t)) return CLIENT_BY_NAME.get(t);
+  }
   return -1;
 }
 function clientIdxForLead(l){ return clientIdxForLeadFast(l); }
@@ -1813,17 +1820,31 @@ async function initLocal(){
 let CLIENT_BY_PHONE=new Map(), CLIENT_BY_INN=new Map(), CLIENT_BY_NAME=new Map();
 const digits10 = s=>String(s||'').replace(/\D/g,'').slice(-10);
 const fnormClient = s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
+// Имена сами по себе не идентифицируют клиента («Ольга» ≠ Аббасова).
+const COMMON_FIRST_NAMES=new Set(['александр','александра','алексей','анастасия','андрей','анна','антон','артём','артем','борис','вадим','валентина','валерий','василий','вера','виктор','виктория','владимир','владислав','галина','георгий','данил','даниил','дарья','денис','дмитрий','евгений','евгения','екатерина','елена','игорь','ирина','кирилл','константин','ксения','лариса','леонид','людмила','максим','марина','мария','михаил','надежда','наталья','никита','николай','олег','ольга','павел','полина','романа','роман','светлана','сергей','софия','софья','тамара','татьяна','тимур','юлия','юрий','яна']);
+const STOP_ORG=new Set(['ип','ооо','ао','зао','пао','физлицо','фл','компания','организация']);
+function isDistinctToken(t){
+  return !!(t && t.length>=4 && !COMMON_FIRST_NAMES.has(t) && !STOP_ORG.has(t));
+}
 function buildClientIndex(){
   CLIENT_BY_PHONE=new Map(); CLIENT_BY_INN=new Map(); CLIENT_BY_NAME=new Map();
   LOCALDATA.clients.forEach((c,i)=>{
-    String(c.phone||'').split(/[,;\n]/).map(digits10).filter(p=>p.length===10).forEach(p=>CLIENT_BY_PHONE.set(p,i));
-    (c.contacts||[]).forEach(p=>String(p.phone||'').split(/[,;\n]/).map(digits10).filter(x=>x.length===10).forEach(x=>{ if(!CLIENT_BY_PHONE.has(x)) CLIENT_BY_PHONE.set(x,i); }));
+    // Несколько клиентов на один телефон — храним массив, выбираем позже по richness/тексту
+    const addPhone=(p)=>{
+      if(!CLIENT_BY_PHONE.has(p)) CLIENT_BY_PHONE.set(p,[]);
+      const arr=CLIENT_BY_PHONE.get(p);
+      if(!arr.includes(i)) arr.push(i);
+    };
+    String(c.phone||'').split(/[,;\n]/).map(digits10).filter(p=>p.length===10).forEach(addPhone);
+    (c.contacts||[]).forEach(p=>String(p.phone||'').split(/[,;\n]/).map(digits10).filter(x=>x.length===10).forEach(addPhone));
     const inn=String(c.inn||'').replace(/\D/g,'');
     if(inn.length===10||inn.length===12) CLIENT_BY_INN.set(inn,i);
     const nm=fnormClient(c.name);
     if(nm && !CLIENT_BY_NAME.has(nm)) CLIENT_BY_NAME.set(nm,i);
-    // Токены вроде «даляньавто» — чтобы находить компанию по куску названия из сделки
-    nm.split(' ').filter(t=>t.length>=5).forEach(t=>{ if(!CLIENT_BY_NAME.has(t)) CLIENT_BY_NAME.set(t,i); });
+    // Только отличительные токены (фамилия/компания), не «ольга»
+    nm.split(' ').filter(isDistinctToken).forEach(t=>{ if(!CLIENT_BY_NAME.has(t)) CLIENT_BY_NAME.set(t,i); });
+    const dir=fnormClient(c.director);
+    dir.split(' ').filter(isDistinctToken).forEach(t=>{ if(!CLIENT_BY_NAME.has(t)) CLIENT_BY_NAME.set(t,i); });
   });
 }
 function clientRichness(c){
@@ -1841,11 +1862,20 @@ function clientRichness(c){
   if(c.phone) s+=3;
   return s;
 }
+function pickRichest(idxs){
+  let best=-1, bestScore=-1;
+  for(const i of idxs){
+    const c=LOCALDATA.clients[i]; if(!c) continue;
+    const sc=clientRichness(c);
+    if(sc>bestScore){ best=i; bestScore=sc; }
+  }
+  return best;
+}
 function leadSearchParts(l){
   // «Ольга Жолобова даляньавто · Ольга» → имя, фамилия, компания
   const raw=[l.company,l.name,l.clientKey].filter(Boolean).join(' ');
   const cleaned=String(raw).replace(/[·|/,;]+/g,' ');
-  const parts=fnormClient(cleaned).split(' ').filter(t=>t && !['ип','ооо','ао','зао','пао','физлицо','фл'].includes(t));
+  const parts=fnormClient(cleaned).split(' ').filter(t=>t && !STOP_ORG.has(t));
   return {
     inn:l.inn,
     phone:l.phone,
@@ -1853,8 +1883,28 @@ function leadSearchParts(l){
     name:l.name,
     company:l.company,
     tokens:parts,
+    distinct:parts.filter(isDistinctToken),
     blob:fnormClient(cleaned)
   };
+}
+function textMatchScore(c, q){
+  if(!c||!q) return 0;
+  const cName=fnormClient(c.name);
+  const cDir=fnormClient(c.director);
+  const hay=cName+' '+cDir+' '+fnormClient(c.comment||'')+' '+fnormClient(c.folder||'')+' '+fnormClient(c.tags||'');
+  const ct=new Set(hay.split(' ').filter(t=>t.length>2));
+  const distinct=q.distinct||[];
+  let score=0;
+  // полное совпадение названия / директора
+  const keys=[q.company,q.name,q.blob].map(fnormClient).filter(k=>k && k.length>=3);
+  for(const key of keys){
+    if(cName===key || cDir===key) score=Math.max(score,100);
+    else if(isDistinctToken(key) && (cName.includes(key) || key.includes(cName) || hay.includes(key))) score=Math.max(score,85);
+  }
+  const hit=distinct.filter(t=>ct.has(t) || hay.includes(t));
+  if(hit.length>=2) score=Math.max(score, 80+hit.length*10);
+  else if(hit.length===1) score=Math.max(score, hit[0].length>=6 ? 75 : 70);
+  return score;
 }
 function findClientIndex(q, opts){
   if(!LOCALDATA.clients.length || !q) return -1;
@@ -1862,67 +1912,55 @@ function findClientIndex(q, opts){
   const inn=String(q.inn||'').replace(/\D/g,'');
   if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
 
-  const scores=new Map(); // idx -> score
-  const bump=(i,add)=>{ if(i<0) return; scores.set(i,(scores.get(i)||0)+add); };
-
   const phones=[q.phone,q.handle].map(digits10).filter(p=>p.length===10);
-  for(const p of phones) if(CLIENT_BY_PHONE.has(p)) bump(CLIENT_BY_PHONE.get(p), 50);
+  const phoneHits=[];
+  for(const p of phones){
+    const arr=CLIENT_BY_PHONE.get(p);
+    if(arr) arr.forEach(i=>{ if(!phoneHits.includes(i)) phoneHits.push(i); });
+  }
 
+  // Кандидаты по фамилии/компании («жолобова», «даляньавто»). Имя «Ольга» сюда не входит.
+  const textScores=new Map();
+  const bumpText=(i,add)=>{ if(i<0||add<=0) return; textScores.set(i,Math.max(textScores.get(i)||0, add)); };
   const names=[q.company,q.name,q.blob].map(fnormClient).filter(Boolean);
-  const tokens=[...(q.tokens||[])];
-  names.forEach(n=>n.split(' ').forEach(t=>{ if(t.length>2 && !tokens.includes(t)) tokens.push(t); }));
-
   for(const key of names){
-    if(CLIENT_BY_NAME.has(key)) bump(CLIENT_BY_NAME.get(key), 90);
+    if(isDistinctToken(key) && CLIENT_BY_NAME.has(key)) bumpText(CLIENT_BY_NAME.get(key), 90);
+    else if(key.length>=8 && CLIENT_BY_NAME.has(key)) bumpText(CLIENT_BY_NAME.get(key), 90); // полное «ооо даляньавто …»
   }
-
-  if(fuzzy){
+  for(const t of (q.distinct||[])){
+    if(CLIENT_BY_NAME.has(t)) bumpText(CLIENT_BY_NAME.get(t), 80);
+  }
+  if(fuzzy && (q.distinct||[]).length){
     for(let i=0;i<LOCALDATA.clients.length;i++){
-      const c=LOCALDATA.clients[i];
-      const cName=fnormClient(c.name);
-      const cDir=fnormClient(c.director);
-      const hay=cName+' '+cDir+' '+fnormClient(c.comment||'')+' '+fnormClient(c.folder||'')+' '+fnormClient(c.tags||'');
-      let local=0;
-      for(const key of names){
-        if(!key || key.length<3) continue;
-        if(cName===key || cDir===key) local=Math.max(local,100);
-        else if(cName.includes(key) || key.includes(cName) || hay.includes(key)) local=Math.max(local,75);
-      }
-      // отдельные сильные токены: «даляньавто», «жолобова»
-      const ct=new Set(hay.split(' ').filter(t=>t.length>2));
-      const strong=tokens.filter(t=>t.length>=4);
-      const hit=strong.filter(t=>ct.has(t) || hay.includes(t));
-      if(hit.length>=2) local=Math.max(local,70+hit.length*8);
-      else if(hit.length===1 && hit[0].length>=5) local=Math.max(local,65); // одно длинное слово компании
-      if(local) bump(i, local);
+      const sc=textMatchScore(LOCALDATA.clients[i], q);
+      if(sc>=70) bumpText(i, sc);
     }
-  }else{
-    // fast path: точное имя/компания из индекса уже учтены; телефон тоже
   }
 
-  if(!scores.size) return -1;
-  let best=-1, bestScore=-1;
-  scores.forEach((base,i)=>{
-    const c=LOCALDATA.clients[i];
-    const total=base+clientRichness(c);
-    // телефонная «тонкая» карточка без ИНН проигрывает компании с ИНН
-    if(total>bestScore){ best=i; bestScore=total; }
-  });
-  // если лучший без ИНН, а есть кандидат с ИНН и нормальным текстовым матчем — взять его
-  const withInn=[];
-  scores.forEach((base,i)=>{
-    const c=LOCALDATA.clients[i];
-    const innC=String(c.inn||'').replace(/\D/g,'');
-    if((innC.length===10||innC.length===12) && base>=65) withInn.push({i, total:base+clientRichness(c)});
-  });
-  if(withInn.length){
-    withInn.sort((a,b)=>b.total-a.total);
-    const rich=withInn[0];
-    const cur=LOCALDATA.clients[best];
-    const curInn=String(cur&&cur.inn||'').replace(/\D/g,'');
-    if(!(curInn.length===10||curInn.length===12) && rich.total>=bestScore-20) return rich.i;
+  const textHits=[...textScores.keys()];
+  if(textHits.length){
+    // Сначала пересечение «фамилия/компания + этот телефон» — самый надёжный выбор
+    const both=textHits.filter(i=>phoneHits.includes(i));
+    if(both.length){
+      let best=both[0], bestSc=-1;
+      for(const i of both){
+        const sc=(textScores.get(i)||0)+clientRichness(LOCALDATA.clients[i]);
+        if(sc>bestSc){ best=i; bestSc=sc; }
+      }
+      return best;
+    }
+    // Текст без телефона на карточке — только если матч отличительный (не чужая «Ольга»)
+    let best=textHits[0], bestSc=-1;
+    for(const i of textHits){
+      const sc=(textScores.get(i)||0)+clientRichness(LOCALDATA.clients[i]);
+      if(sc>bestSc){ best=i; bestSc=sc; }
+    }
+    if((textScores.get(best)||0)>=70) return best;
   }
-  return bestScore>=50?best:-1;
+
+  // Нет фамилии/компании в базе → строго по телефону. Не подменяем на другую Ольгу с ИНН.
+  if(phoneHits.length) return pickRichest(phoneHits);
+  return -1;
 }
 function matchClient(l, opts){
   return findClientIndex(leadSearchParts(l), opts);
