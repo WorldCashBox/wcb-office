@@ -1,7 +1,9 @@
-"""Read-only operations exposed by the Office MCP catalog."""
+"""Search and the authenticated Office-to-Tasks boundary for MCP."""
 
+import hashlib
+import json
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeVar
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -96,22 +98,61 @@ async def search_clients(db: AsyncSession, user: User, args: SearchClientsArgs) 
 
 
 def _tasks_ticket(user: User, client_id: str, workspace_role: str | None) -> str:
+    return _sign_tasks_ticket(user, "mcp_client_tasks", workspace_role, {"client_id": client_id})
+
+
+def _sign_tasks_ticket(user: User, token_type: str, workspace_role: str | None, claims: dict) -> str:
     now = datetime.now(UTC)
     return jwt.encode(
         {
-            "type": "mcp_client_tasks",
+            "type": token_type,
             "iss": "office-mcp",
             "aud": "tasks-mcp",
             "sub": user.id,
             "org_id": user.org_id,
-            "client_id": client_id,
             "workspace_role": workspace_role,
+            **claims,
             "iat": now,
             "exp": now + timedelta(seconds=30),
         },
         settings.office_jwt_secret,
         algorithm=ALGORITHM,
     )
+
+
+Result = TypeVar("Result", bound=BaseModel)
+
+
+def task_url(task: TaskItem) -> str:
+    return f"{settings.issuer}/tasks?{urlencode({'card': task.id, 'department': task.department})}"
+
+
+async def call_tasks(
+    db: AsyncSession, user: User, operation: str, payload: dict, result_type: type[Result],
+) -> Result:
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    role = await tasks_workspace_role(db, user)
+    ticket = _sign_tasks_ticket(user, "mcp_task_operation", role, {
+        "operation": operation,
+        "body_sha256": hashlib.sha256(body).hexdigest(),
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+    })
+    try:
+        async with httpx.AsyncClient(timeout=10.0, trust_env=False) as http:
+            response = await http.post(
+                settings.tasks_api_url.rstrip("/") + "/api/internal/mcp/tasks",
+                content=body,
+                headers={"Authorization": f"Bearer {ticket}", "Content-Type": "application/json"},
+            )
+        if response.status_code in {400, 403, 404, 409, 422}:
+            detail = response.json().get("error")
+            raise HTTPException(response.status_code, detail if isinstance(detail, str) else "Проверьте параметры задачи")
+        response.raise_for_status()
+        return result_type.model_validate_json(response.content)
+    except (httpx.HTTPError, ValueError, AttributeError):
+        raise HTTPException(503, "Сервис «Задачи» временно недоступен") from None
 
 
 async def list_client_tasks(db: AsyncSession, user: User, args: ClientTasksArgs) -> ClientTasksResult:
@@ -136,7 +177,7 @@ async def list_client_tasks(db: AsyncSession, user: User, args: ClientTasksArgs)
         items=[
             LinkedTask(
                 **item.model_dump(),
-                url=f"{settings.issuer}/tasks?{urlencode({'card': item.id, 'department': item.department})}",
+                url=task_url(item),
             )
             for item in page.items
         ],

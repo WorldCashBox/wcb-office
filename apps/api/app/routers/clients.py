@@ -530,6 +530,18 @@ async def list_clients(
 @main.post("", status_code=201)
 async def create_client(payload: ClientIn, user: User = Depends(get_current_user),
                         access: acl.ClientAccess = Depends(_access), db: AsyncSession = Depends(get_db)):
+    return await create_client_record(payload, user, access, db)
+
+
+async def create_client_record(
+    payload: ClientIn,
+    user: User,
+    access: acl.ClientAccess,
+    db: AsyncSession,
+    *,
+    client_id: str | None = None,
+    request_fingerprint: str | None = None,
+):
     if access.level == "read":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Недостаточно прав")
     defs = await _active_defs(db, access.org_id)
@@ -547,6 +559,8 @@ async def create_client(payload: ClientIn, user: User = Depends(get_current_user
         owner_id=owner_id, parent_client_id=payload.parent_client_id, source=payload.source,
         external_id=payload.external_id, custom=custom, created_by=user.id,
     )
+    if client_id is not None:
+        c.id = client_id
     db.add(c)
     try:
         await db.flush()
@@ -558,7 +572,8 @@ async def create_client(payload: ClientIn, user: User = Depends(get_current_user
                              level="write", granted_by=user.id))
     await _log(db, c, user, "Клиент создан", {"source": c.source})
     await audit.record(db, action="clients.create", actor=user, org_id=access.org_id,
-                       entity_type="client", entity_id=c.id)
+                       entity_type="client", entity_id=c.id,
+                       meta={"mcp_request_fingerprint": request_fingerprint} if request_fingerprint else None)
     await _commit(db, "Клиент с таким внешним id уже есть")
     names = await _names(db, {c.owner_id})
     return _client_out(c, defs, names)
@@ -603,6 +618,12 @@ async def link_check(client_id: str, access: acl.ClientAccess = Depends(_access)
 @main.patch("/{client_id}")
 async def patch_client(client_id: str, payload: ClientPatch, user: User = Depends(get_current_user),
                        access: acl.ClientAccess = Depends(_access), db: AsyncSession = Depends(get_db)):
+    return await update_client_record(client_id, payload, user, access, db)
+
+
+async def update_client_record(
+    client_id: str, payload: ClientPatch, user: User, access: acl.ClientAccess, db: AsyncSession,
+):
     c = await acl.get_client(db, access, client_id, "write")
     data = payload.model_dump(exclude_unset=True)
     defs = await _active_defs(db, access.org_id)
@@ -655,6 +676,11 @@ async def patch_client(client_id: str, payload: ClientPatch, user: User = Depend
 @main.delete("/{client_id}", status_code=204)
 async def delete_client(client_id: str, user: User = Depends(get_current_user),
                         access: acl.ClientAccess = Depends(_access), db: AsyncSession = Depends(get_db)):
+    await delete_client_record(client_id, user, access, db)
+    return Response(status_code=204)
+
+
+async def delete_client_record(client_id: str, user: User, access: acl.ClientAccess, db: AsyncSession):
     c = await acl.get_client(db, access, client_id, "write")
     if not (access.can_manage or c.owner_id == access.user_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Недостаточно прав")
@@ -662,7 +688,6 @@ async def delete_client(client_id: str, user: User = Depends(get_current_user),
     await audit.record(db, action="clients.delete", actor=user, org_id=access.org_id,
                        entity_type="client", entity_id=c.id)
     await db.commit()
-    return Response(status_code=204)
 
 
 # ------------------------------------------------------------------ contacts

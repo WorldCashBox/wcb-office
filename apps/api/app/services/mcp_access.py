@@ -12,11 +12,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import McpCredential, Organization, OrganizationMembership, User
+from app.roles import is_admin_user_role
+from app.routers.workspaces import current_workspace
 from app.services.clients import access as clients_access
 from app.session_context import apply_membership_context
 from app.tenant_gates import modules_for_org
 
-McpScope = Literal["clients:read", "board:read"]
+McpScope = Literal[
+    "clients:read", "clients:write", "clients:delete",
+    "board:read", "board:write", "board:delete",
+]
 TOKEN_PATTERN = re.compile(r"wcb_mcp_[A-Za-z0-9_-]{43}")
 
 
@@ -31,14 +36,21 @@ async def available_scopes(db: AsyncSession, user: User) -> set[McpScope]:
     scopes: set[McpScope] = set()
     if "board" in modules:
         scopes.add("board:read")
+        policy = await current_workspace(db, user)
+        if policy.allows("board", "write") or (
+            not policy.roles and (is_admin_user_role(user.role) or user.role == "manager")
+        ):
+            scopes.update(("board:write", "board:delete"))
     if "clients" in modules:
         try:
-            await clients_access.load_access(db, user)
+            access = await clients_access.load_access(db, user)
         except HTTPException as exc:
             if exc.status_code != 403:
                 raise
         else:
             scopes.add("clients:read")
+            if access.level != "read":
+                scopes.update(("clients:write", "clients:delete"))
     return scopes
 
 

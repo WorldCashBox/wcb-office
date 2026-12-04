@@ -24,7 +24,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.config import settings
 from app.database import SessionLocal
-from app.services import audit, mcp_access, mcp_tools
+from app.services import audit, mcp_access, mcp_crud, mcp_tools
 from app.services.mcp_access import McpIdentity, McpScope
 
 MCP_PATH = "/api/v1/mcp"
@@ -38,13 +38,17 @@ class ToolDefinition:
     handler: Callable[..., Awaitable[BaseModel]]
 
 
-def _read_tool(
+def _tool(
     name: str,
     description: str,
     scopes: frozenset[McpScope],
     arguments: type[BaseModel],
     result: type[BaseModel],
     handler: Callable[..., Awaitable[BaseModel]],
+    *,
+    mutation: bool = False,
+    destructive: bool = False,
+    idempotent: bool = False,
 ) -> ToolDefinition:
     return ToolDefinition(
         tool=Tool(
@@ -52,7 +56,12 @@ def _read_tool(
             description=description,
             input_schema=arguments.model_json_schema(),
             output_schema=result.model_json_schema(),
-            annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
+            annotations=ToolAnnotations(
+                read_only_hint=not mutation,
+                destructive_hint=destructive,
+                idempotent_hint=idempotent,
+                open_world_hint=False,
+            ),
         ),
         scopes=scopes,
         arguments=arguments,
@@ -63,7 +72,7 @@ def _read_tool(
 TOOLS = {
     definition.tool.name: definition
     for definition in (
-        _read_tool(
+        _tool(
             "clients_search",
             "Найти доступных клиентов Office по названию или ИНН. Возвращает id, название, ИНН и ссылку. "
             "Для следующей страницы передайте next_offset как offset.",
@@ -72,7 +81,7 @@ TOOLS = {
             mcp_tools.ClientSearchResult,
             mcp_tools.search_clients,
         ),
-        _read_tool(
+        _tool(
             "tasks_list_for_client",
             "Найти открытые задачи клиента в доступных отделах. Передайте id из clients_search. "
             "Возвращает стадию, срок и ссылку на задачу. Для следующей страницы передайте next_offset как offset.",
@@ -81,6 +90,34 @@ TOOLS = {
             mcp_tools.ClientTasksResult,
             mcp_tools.list_client_tasks,
         ),
+        _tool("clients_get", "Открыть карточку клиента по ID.",
+              frozenset({"clients:read"}), mcp_crud.ClientId, mcp_crud.ClientRecord, mcp_crud.get_client),
+        _tool("clients_create", "Создать карточку клиента. При повторе запроса используйте тот же request_id и те же поля.",
+              frozenset({"clients:write"}), mcp_crud.ClientCreate, mcp_crud.ClientRecord,
+              mcp_crud.create_client, mutation=True, idempotent=True),
+        _tool("clients_update", "Изменить перечисленные поля клиента по ID.",
+              frozenset({"clients:write"}), mcp_crud.ClientUpdate, mcp_crud.ClientRecord,
+              mcp_crud.update_client, mutation=True),
+        _tool("clients_delete", "Удалить карточку клиента по ID. Карточка перестанет отображаться в CRM.",
+              frozenset({"clients:delete"}), mcp_crud.ClientId, mcp_crud.DeletedRecord,
+              mcp_crud.delete_client, mutation=True, destructive=True),
+        _tool("tasks_list_boards", "Показать доступные доски и ID их колонок для создания и перемещения задач.",
+              frozenset({"board:read"}), mcp_crud.Args, mcp_crud.TaskBoards, mcp_crud.task_boards),
+        _tool("tasks_search", "Найти доступные задачи по названию, включая завершённые.",
+              frozenset({"board:read"}), mcp_crud.TaskSearch, mcp_crud.TaskSearchResult, mcp_crud.search_tasks),
+        _tool("tasks_get", "Открыть задачу по ID, включая описание, срок и текущую колонку.",
+              frozenset({"board:read"}), mcp_crud.TaskId, mcp_crud.LinkedTaskRecord, mcp_crud.get_task),
+        _tool("tasks_create", "Создать задачу. Если колонка не указана, используется входящая колонка отдела. "
+              "При повторе передайте тот же request_id и те же поля. Для привязки клиента нужны права clients:read.",
+              frozenset({"board:write"}), mcp_crud.TaskCreate, mcp_crud.LinkedTaskRecord,
+              mcp_crud.create_task, mutation=True, idempotent=True),
+        _tool("tasks_update", "Изменить поля задачи или переместить её в другую колонку той же доски. "
+              "Для привязки клиента нужны права clients:read.",
+              frozenset({"board:write"}), mcp_crud.TaskUpdate, mcp_crud.LinkedTaskRecord,
+              mcp_crud.update_task, mutation=True),
+        _tool("tasks_delete", "Удалить задачу по ID вместе с её чек-листом, комментариями и связями вложений.",
+              frozenset({"board:delete"}), mcp_crud.TaskId, mcp_crud.DeletedRecord,
+              mcp_crud.delete_task, mutation=True, destructive=True, idempotent=True),
     )
 }
 
@@ -112,9 +149,12 @@ def _tool_error(message: str) -> CallToolResult:
 async def _call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
     request: McpRequest = ctx.request.state.office_mcp
     db, identity = request.db, request.identity
+    actor_id, org_id, credential_id = identity.user.id, identity.user.org_id, identity.credential.id
     tool = TOOLS.get(params.name)
     outcome = "ok"
-    if tool is None or not tool.scopes <= await _allowed(db, identity):
+    record_id = None
+    allowed = await _allowed(db, identity)
+    if tool is None or not tool.scopes <= allowed:
         outcome = "denied"
         result = _tool_error("Инструмент недоступен")
     else:
@@ -125,18 +165,28 @@ async def _call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) -
             result = _tool_error("Проверьте аргументы по схеме инструмента")
         else:
             try:
+                task_fields = arguments.changes if isinstance(arguments, mcp_crud.TaskUpdate) else arguments
+                if isinstance(task_fields, (mcp_crud.TaskCreate, mcp_crud.TaskChanges)) and (
+                    task_fields.client_id and "clients:read" not in allowed
+                ):
+                    raise HTTPException(403, "Требуется разрешение clients:read")
                 data = await tool.handler(db, identity.user, arguments)
             except HTTPException as exc:
+                await db.rollback()
                 outcome = f"http_{exc.status_code}"
                 result = _tool_error(exc.detail)
             else:
+                if isinstance(data, mcp_crud.LinkedTaskRecord) and "clients:read" not in allowed:
+                    data.client_id = None
+                record_id = getattr(data, "id", None)
                 result = CallToolResult(
                     content=[TextContent(type="text", text=data.model_dump_json())],
                     structured_content=data.model_dump(mode="json"),
                 )
     await audit.record(
-        db, actor=identity.user, action="mcp.tool_called", entity_type="mcp_credential",
-        entity_id=identity.credential.id, meta={"tool": tool.tool.name if tool else None, "outcome": outcome},
+        db, actor_id=actor_id, org_id=org_id, action="mcp.tool_called", entity_type="mcp_credential",
+        entity_id=credential_id,
+        meta={"tool": tool.tool.name if tool else None, "outcome": outcome, "record_id": record_id},
         request=ctx.request,
     )
     await db.commit()
