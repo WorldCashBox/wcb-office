@@ -204,12 +204,11 @@ function lastClientTs(l){const m=(l.messages||[]).filter(x=>x.from==='client');r
 
 /* ============================ STORAGE ============================ */
 const writeChain = {}, pending = {};
-function saveLead(lead){
+function saveLeadData(lead){
   lead.updatedAt = now();
   if(lead.log && lead.log.length>120) lead.log = lead.log.slice(-120);
   const i = S.leads.findIndex(x=>x.id===lead.id);
   if(i<0) S.leads.push(lead); else S.leads[i]=lead;
-  render();
   if(!S.db || S.readOnly) return;
   pending[lead.id] = clone(lead);
   writeChain[lead.id] = (writeChain[lead.id]||Promise.resolve()).then(async()=>{
@@ -218,6 +217,10 @@ function saveLead(lead){
     try{ await S.db.collection('leads').doc(lead.id).set(data); }
     catch(e){ handleWriteErr(e); }
   });
+}
+function saveLead(lead){
+  saveLeadData(lead);
+  render();
 }
 let settingsChain = Promise.resolve(), settingsPending=null;
 function saveSettings(){
@@ -1035,10 +1038,25 @@ document.addEventListener('click',e=>{
 const OPEN_F={};
 function chBadge(ch){ return `<span class="ch ${ch}" title="${CH[ch].n}">${CH[ch].s}</span>`; }
 function dirTag(l){ return l.direction?`<span class="tag dir-${(DIR_SHORT[l.direction]||'').toLowerCase()}">${esc(DIR_SHORT[l.direction]||l.direction)}</span>`:''; }
-function leadTitle(l){
+function leadDisplayCompany(l){
+  // Только проверенная привязка или company, пересекающееся с именем сделки (не «Аббасова» под Жолобовой).
   const cIdx=clientIdxForLeadFast(l);
+  if(cIdx>=0){
+    const n=LOCALDATA.clients[cIdx]&&LOCALDATA.clients[cIdx].name;
+    if(n && fnormClient(n)!==fnormClient(l.name||'')) return n;
+  }
+  if(l.company && l.name){
+    const nb=fnormClient(l.name), cb=fnormClient(l.company);
+    if(nb===cb) return '';
+    const nd=nb.split(' ').filter(isDistinctToken);
+    if(!nd.length || nd.some(t=>cb.includes(t)) || cb.split(' ').filter(isDistinctToken).some(t=>nb.includes(t))) return l.company;
+    return '';
+  }
+  return l.company||'';
+}
+function leadTitle(l){
   const primary=l.name||l.handle||l.phone||'Без имени';
-  const company=l.company||(cIdx>=0&&LOCALDATA.clients[cIdx]?LOCALDATA.clients[cIdx].name:'');
+  const company=leadDisplayCompany(l);
   // Открытие всегда через сделку → та же карточка, что в «Клиенты».
   const nameHtml=`<span class="co-link" data-open-client="${esc(l.id)}" title="Открыть карточку клиента">${esc(primary)}</span>`;
   const co=(company && company!==primary)
@@ -1078,8 +1096,9 @@ function viewPipeline(){
 }
 function clientIdxForLeadFast(l){
   // Только быстрые индексы — без fuzzy по всей базе (иначе воронка тормозит).
+  // Сохранённый clientIdx не доверяем, если телефон/имя сделки ему не соответствуют.
   if(!l) return -1;
-  if(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx]) return l.clientIdx;
+  if(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx] && clientLinkOk(l, l.clientIdx)) return l.clientIdx;
   const inn=String(l.inn||'').replace(/\D/g,'');
   if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
   for(const raw of [l.phone, l.handle]){
@@ -1090,9 +1109,8 @@ function clientIdxForLeadFast(l){
       if(hits.length>1) return pickRichest(hits);
     }
   }
-  const key=fnormClient(l.company||'');
-  if(key && CLIENT_BY_NAME.has(key)) return CLIENT_BY_NAME.get(key);
-  for(const t of fnormClient(l.company||l.name||'').split(' ')){
+  // Только токены из имени сделки (не отравленное поле company)
+  for(const t of fnormClient(l.name||'').split(' ')){
     if(isDistinctToken(t) && CLIENT_BY_NAME.has(t)) return CLIENT_BY_NAME.get(t);
   }
   return -1;
@@ -1102,7 +1120,7 @@ function cardHtml(l){
   const lm = lastMsg(l);
   const openT = (l.tasks||[]).filter(t=>!t.done).sort((a,b)=>a.due-b.due)[0];
   const cIdx=clientIdxForLeadFast(l);
-  const company=l.company||(cIdx>=0?LOCALDATA.clients[cIdx].name:'')||'';
+  const company=leadDisplayCompany(l)||'';
   return `<div class="card" draggable="true" data-id="${l.id}">
     <div class="r1">${chBadge(l.channel)}<span class="nm">${esc(l.name||l.handle||l.phone||'Без имени')}</span>${l.unread?'<span class="unread"></span>':''}</div>
     ${company?`<div class="co muted">${esc(company)}</div>`:''}
@@ -1278,9 +1296,10 @@ const draftsTyped = {};
 function mountWorkspace(id, container){
   const l=S.leads.find(x=>x.id===id); const host = container || $('#drawer');
   if(!l){ host.innerHTML='<div class="empty">Лид не найден</div>'; return; }
-  // Тихая привязка к базе без saveLead/render — иначе воронка и сделки начинают тормозить.
-  if(LOCAL && LOCALDATA.clients.length && !(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx])){
-    attachClient(l,{force:false, quiet:true});
+  // Тихая привязка / перепривязка, если старый clientIdx чужой (Аббасова под Жолобовой и т.п.).
+  if(LOCAL && LOCALDATA.clients.length){
+    if(l.clientIdx>=0 && !clientLinkOk(l, l.clientIdx)) attachClient(l,{force:true, quiet:true});
+    else if(!(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx])) attachClient(l,{force:false, quiet:true});
   }
   ensureParty(l);
   const prevMsgs = host.querySelector('.msgs');
@@ -1872,20 +1891,81 @@ function pickRichest(idxs){
   return best;
 }
 function leadSearchParts(l){
-  // «Ольга Жолобова даляньавто · Ольга» → имя, фамилия, компания
-  const raw=[l.company,l.name,l.clientKey].filter(Boolean).join(' ');
-  const cleaned=String(raw).replace(/[·|/,;]+/g,' ');
+  // Поиск ТОЛЬКО по данным сделки: имя из мессенджера + телефон + ИНН.
+  // Поле company НЕ используем — после ошибочных привязок там может быть «АББАСОВА…».
+  const cleaned=String(l.name||'').replace(/[·|/,;]+/g,' ');
   const parts=fnormClient(cleaned).split(' ').filter(t=>t && !STOP_ORG.has(t));
   return {
     inn:l.inn,
     phone:l.phone,
     handle:l.handle,
     name:l.name,
-    company:l.company,
+    company:'',
     tokens:parts,
     distinct:parts.filter(isDistinctToken),
     blob:fnormClient(cleaned)
   };
+}
+function clientPhonesSet(c){
+  const out=new Set();
+  if(!c) return out;
+  String(c.phone||'').split(/[,;\n]/).map(digits10).filter(p=>p.length===10).forEach(p=>out.add(p));
+  (c.contacts||[]).forEach(x=>String(x.phone||'').split(/[,;\n]/).map(digits10).filter(p=>p.length===10).forEach(p=>out.add(p)));
+  return out;
+}
+function clientLinkOk(l, idx){
+  const c=LOCALDATA.clients[idx];
+  if(!c||!l) return false;
+  const inn=String(l.inn||'').replace(/\D/g,'');
+  const cInn=String(c.inn||'').replace(/\D/g,'');
+  if(inn && (inn.length===10||inn.length===12) && inn===cInn) return true;
+  const phones=[l.phone,l.handle].map(digits10).filter(p=>p.length===10);
+  if(phones.length){
+    const set=clientPhonesSet(c);
+    if(phones.some(p=>set.has(p))) return true;
+  }
+  // Без телефона/ИНН — только сильное совпадение по имени сделки (фамилия/компания)
+  return textMatchScore(c, leadSearchParts(l))>=70;
+}
+let clientLinksRepairRan=false;
+function repairPoisonedClientLinks(){
+  if(!LOCALDATA.clients.length || !(S.leads&&S.leads.length)) return 0;
+  let fixed=0;
+  const dirty=[];
+  for(const l of S.leads){
+    let changed=false;
+    // Убрать чужое ФИО/название, записанное прошлым багом в company
+    if(l.company && l.name){
+      const nb=fnormClient(l.name), cb=fnormClient(l.company);
+      if(nb && cb && nb!==cb){
+        const nd=nb.split(' ').filter(isDistinctToken);
+        const overlap=nd.some(t=>cb.includes(t)) || cb.split(' ').filter(isDistinctToken).some(t=>nb.includes(t));
+        if(nd.length && !overlap){ l.company=''; changed=true; }
+      }
+    }
+    if(l.clientIdx>=0 && !clientLinkOk(l, l.clientIdx)){
+      l.clientIdx=-1; l.clientKey=''; changed=true;
+    }
+    const i=matchClient(l,{fast:false});
+    if(i>=0){
+      const c=LOCALDATA.clients[i];
+      if(l.clientIdx!==i){ l.clientIdx=i; l.clientKey=c.inn||c.name; changed=true; }
+      if(!l.company){ l.company=c.name; changed=true; }
+      if(!l.inn && c.inn){ l.inn=String(c.inn); changed=true; }
+    }else if(l.clientIdx>=0){
+      l.clientIdx=-1; l.clientKey=''; changed=true;
+    }
+    if(changed){ fixed++; dirty.push(l); }
+  }
+  dirty.forEach(l=>saveLeadData(l));
+  return fixed;
+}
+function maybeRepairClientLinks(){
+  if(clientLinksRepairRan) return;
+  if(!LOCALDATA.clients.length || !(S.leads&&S.leads.length)) return;
+  clientLinksRepairRan=true;
+  const n=repairPoisonedClientLinks();
+  if(n){ toast('Убраны ошибочные привязки к базе: '+n); render(); }
 }
 function textMatchScore(c, q){
   if(!c||!q) return 0;
@@ -1970,15 +2050,16 @@ function attachClient(l, opts){
   if(!LOCALDATA.clients.length || !l) return false;
   const force=!!(opts&&opts.force);
   const quiet=!!(opts&&opts.quiet);
-  if(!force && l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx]) return false;
-  const i=matchClient(l, {fast:quiet}); if(i<0) return false;
+  if(!force && l.clientIdx>=0 && clientLinkOk(l, l.clientIdx)) return false;
+  if(l.clientIdx>=0 && !clientLinkOk(l, l.clientIdx)){ l.clientIdx=-1; l.clientKey=''; }
+  const i=matchClient(l, {fast:quiet && !force}); if(i<0) return false;
   if(!force && l.clientIdx===i) return false;
   const c=LOCALDATA.clients[i]; l.clientIdx=i; l.clientKey=c.inn||c.name;
   if(!l.company && c.name) l.company=c.name; if(!l.phone && c.phone) l.phone=String(c.phone).split(/[,;]/)[0].trim(); if(!l.inn && c.inn) l.inn=String(c.inn);
   if(!l.city && c.address) l.city=c.address; if(!l.decisionMaker && (c.contacts||[]).find(p=>p.pos)){ const p=c.contacts.find(p=>p.pos); l.decisionMaker=p.fio+' ('+p.pos+')'; }
   if(!l.decisionMaker && c.director) l.decisionMaker=c.director+(c.directorPos?' ('+c.directorPos.toLowerCase()+')':'');
   if(!quiet){
-    const m=teamMemberByName(c.responsible);
+  const m=teamMemberByName(c.responsible);
     if(m && !l.owner){ l.owner=m.name; addLog(l,`Клиент найден в базе (${c.name}) → закреплён за ${m.name}`); }
     else addLog(l,`Клиент найден в базе: ${c.name}${c.inn?' (ИНН '+c.inn+')':''}`);
   }
@@ -1987,7 +2068,8 @@ function attachClient(l, opts){
 function openClientCardForLead(leadId){
   const l=S.leads.find(x=>x.id===leadId);
   if(!l){ toast('Сделка не найдена'); return; }
-  // Всегда полный поиск по клику: телефонная «короткая» карточка не должна перекрывать компанию с ИНН.
+  // Полный поиск по имени/телефону сделки — не по отравленному company.
+  if(l.clientIdx>=0 && !clientLinkOk(l, l.clientIdx)){ l.clientIdx=-1; l.clientKey=''; }
   let idx=matchClient(l, {fast:false});
   if(idx<0) idx=clientIdxForLeadFast(l);
   if(idx<0){
@@ -1997,7 +2079,7 @@ function openClientCardForLead(leadId){
   l.clientIdx=idx;
   const c=LOCALDATA.clients[idx];
   if(c){
-    if(c.name && (!l.company || fnormClient(l.company)===fnormClient(l.name))) l.company=c.name;
+    if(!l.company || fnormClient(l.company)===fnormClient(l.name||'')) l.company=c.name;
     if(c.inn) l.inn=String(c.inn);
     if(!l.phone && c.phone) l.phone=String(c.phone).split(/[,;]/)[0].trim();
   }
@@ -3033,7 +3115,7 @@ async function paintCachedBulk(){
     if(Array.isArray(stored[key]) && stored[key].length){ LOCALDATA[key] = stored[key]; hit = true; }
   }
   if(stored.meta && typeof stored.meta==='object') LOCALDATA.meta = {...LOCALDATA.meta, ...stored.meta};
-  if(hit){ buildClientIndex(); if(crmRoot() && crmRoot().querySelector('#content')) render(); }
+  if(hit){ buildClientIndex(); maybeRepairClientLinks(); if(crmRoot() && crmRoot().querySelector('#content')) render(); }
 }
 async function hydrateBulk(auth){
   if(!ownBase()){ LOCALDATA.clients=[]; LOCALDATA.catalog=[]; S.clientsSync='saved'; return; }
@@ -3062,6 +3144,7 @@ async function hydrateBulk(auth){
   }
   S.clientsSync = 'saved';
   buildClientIndex();
+  maybeRepairClientLinks();
   if(crmRoot() && crmRoot().querySelector('#content')) render();
 }
 function syncBanner(){
@@ -3129,6 +3212,7 @@ async function init(){
     S.leads = remote.map(r=> pend.includes(r.id) ? S.leads.find(x=>x.id===r.id)||r : r);
     for(const id of pend){ if(!S.leads.some(x=>x.id===id) && pending[id]) S.leads.push(clone(pending[id])); }
     if(S.openId && !S.leads.some(l=>l.id===S.openId)) closeDrawer();
+    maybeRepairClientLinks();
     render();
     if(!init._timersRun && !snap.metadata.fromCache){ init._timersRun=true; setTimeout(()=>runTimers(false),500); }
   }, err=>{ clearTimeout(S.loadTimer); toast('Хранилище недоступно: '+(err&&err.code||'')); });
