@@ -1094,19 +1094,7 @@ function viewPipeline(){
 function clientIdxForLead(l){
   if(!l) return -1;
   if(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx]) return l.clientIdx;
-  const inn=String(l.inn||'').replace(/\D/g,'');
-  if(inn.length===10||inn.length===12){
-    const i=LOCALDATA.clients.findIndex(c=>String(c.inn||'').replace(/\D/g,'')===inn);
-    if(i>=0) return i;
-  }
-  const norm=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
-  const key=norm(l.company||l.clientKey||'');
-  if(key){
-    const hits=[];
-    LOCALDATA.clients.forEach((c,i)=>{ if(norm(c.name)===key) hits.push(i); });
-    if(hits.length===1) return hits[0];
-  }
-  return -1;
+  return matchClient(l);
 }
 function cardHtml(l){
   const lm = lastMsg(l);
@@ -1288,6 +1276,10 @@ const draftsTyped = {};
 function mountWorkspace(id, container){
   const l=S.leads.find(x=>x.id===id); const host = container || $('#drawer');
   if(!l){ host.innerHTML='<div class="empty">Лид не найден</div>'; return; }
+  let linkedNow=false;
+  if(LOCAL && LOCALDATA.clients.length){
+    linkedNow=attachClient(l,{force:!(l.clientIdx>=0&&LOCALDATA.clients[l.clientIdx])});
+  }
   ensureParty(l);
   const prevMsgs = host.querySelector('.msgs');
   const prevScroll = prevMsgs ? prevMsgs.scrollTop : 0;
@@ -1337,7 +1329,17 @@ function mountWorkspace(id, container){
   const svc = (l.ofdUntil||l.fnUntil||l.licUntil) ? `<div class="box"><h3>Сервис и продления</h3><div class="small" style="line-height:1.7">${l.licUntil?`Лицензии СБИС до <b>${fmtDY(l.licUntil)}</b> (через ${Math.round((l.licUntil-now())/DAY)} дн.)<br>`:''}${l.ofdUntil?`Ключ ОФД до <b>${fmtDY(l.ofdUntil)}</b> (через ${Math.round((l.ofdUntil-now())/DAY)} дн.)<br>`:''}${l.fnUntil?`ФН до <b>${fmtDY(l.fnUntil)}</b> (через ${Math.round((l.fnUntil-now())/DAY)} дн.)`:''}<div class="muted">Напоминание клиенту за 30 дней и задача на счёт.</div></div></div>` : '';
   const cIdx = clientIdxForLead(l);
   const cc = cIdx>=0 ? LOCALDATA.clients[cIdx] : null;
-  const clientBox = cc ? `<div class="box"><h3>Клиент</h3><div class="small" style="line-height:1.6"><b class="co-link" data-client-card="${cIdx}" title="Открыть карточку клиента">${esc(cc.name)}</b>${cc.inn?' · ИНН '+esc(cc.inn):''}<br>${cc.director?'Руководитель: '+esc(cc.director)+'<br>':''}${cc.phone?'Тел.: '+esc(cc.phone)+'<br>':''}${cc.email?'Email: '+esc(cc.email)+'<br>':''}${cc.responsible?'Ответственный: '+esc(cc.responsible)+'<br>':''}</div></div>` : (l.company||l.inn)?`<div class="box"><h3>Клиент</h3><div class="small"><b class="co-link" ${String(l.inn||'').replace(/\D/g,'').length>=10?`data-client-inn="${esc(String(l.inn).replace(/\D/g,''))}" data-client-name="${esc(l.company||l.name||'')}"`:(cIdx>=0?`data-client-card="${cIdx}"`:'')} title="Открыть карточку клиента">${esc(l.company||l.name||'Клиент')}</b>${l.inn?' · ИНН '+esc(l.inn):''}</div></div>`:'';
+  const clientBox = cc
+    ? `<div class="box"><h3>Клиент в базе <span class="act"><button class="btn sm" type="button" data-client-card="${cIdx}">Открыть карточку</button></span></h3>
+      <div class="small" style="line-height:1.7">
+        <b class="co-link" data-client-card="${cIdx}" title="Открыть карточку клиента">${esc(cc.name)}</b>${cc.inn?' · ИНН '+esc(cc.inn):''}${cc.kpp?' · КПП '+esc(cc.kpp):''}<br>
+        ${cc.director?`Руководитель: ${esc(cc.director)}${cc.directorPos?' ('+esc(cc.directorPos)+')':''}<br>`:''}
+        ${cc.phone?`Тел.: ${esc(cc.phone)}<br>`:''}${cc.email?`Email: ${esc(cc.email)}<br>`:''}
+        ${cc.address?`Адрес: ${esc(cc.address)}<br>`:''}${cc.responsible?`Ответственный: ${esc(cc.responsible)}<br>`:''}
+        ${(cc.contacts||[]).length?`Контактные лица: ${(cc.contacts||[]).length}<br>`:''}
+        <span class="muted">Та же карточка, что в разделе «Клиенты»: наряды, счета, контакты.</span>
+      </div></div>`
+    : `<div class="box"><h3>Клиент в базе</h3><div class="small muted" style="line-height:1.6">В базе клиентов не найден по телефону, ИНН или названию.${l.company||l.name||l.inn?`<br>Сделка: ${esc([l.company,l.name,l.inn?'ИНН '+l.inn:''].filter(Boolean).join(' · '))}`:''}<br>Укажите ИНН/телефон в полях сделки или заведите клиента в разделе «Клиенты».</div></div>`;
   const side = `<div class="side-pane">
     <div class="box mob-only-block"><h3>Действия</h3>
       <div class="fld"><label>Этап</label><select id="stageSelMob" class="btn sm" style="width:100%">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
@@ -1351,11 +1353,12 @@ function mountWorkspace(id, container){
       ${l.nextAction?`<div class="small" style="margin-top:6px"><b>Следующий шаг:</b> ${esc(l.nextAction)}</div>`:''}
       ${l.handoff?`<div class="small" style="margin-top:6px;color:var(--bad)"><b>Передан руководителю.</b> <button class="btn sm" id="takeBack">Вернуть ИИ</button></div>`:''}
     </div>
-    <div class="box"><h3>Карточка клиента</h3><div class="grid2">
+    ${clientBox}
+    <div class="box"><h3>Поля сделки</h3><div class="grid2">
       ${fld('name')}${fld('company')}${fld('phone')}${fld('inn')}${dirSel}${fld('businessType')}${fld('points')}${fld('currentSystem')}${fld('task',true)}${fld('requirements',true)}${fld('city')}${fld('deadline')}${fld('budget',false,'₽')}${fld('decisionMaker')}
       <div class="fld full"><label>Источник</label><input value="${esc(CH[l.channel].n+(l.handle?' · '+l.handle:''))}" disabled></div>
     </div></div>
-    ${clientBox}${partyBox(l)}${svc}${docs}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
+    ${partyBox(l)}${svc}${docs}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
     <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
       ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
     </div>
@@ -1378,6 +1381,7 @@ function mountWorkspace(id, container){
   bindWorkspace(host, id);
   fitInbox();
   requestAnimationFrame(() => { fitInbox(); pinMsgs(); requestAnimationFrame(() => { fitInbox(); pinMsgs(); }); });
+  if(linkedNow) setTimeout(()=>{ const cur=S.leads.find(x=>x.id===id); if(cur) saveLead(cur); },0);
 }
 function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
@@ -1814,27 +1818,67 @@ async function initLocal(){
 /* ---- client index & matching ---- */
 let CLIENT_BY_PHONE=new Map(), CLIENT_BY_INN=new Map();
 const digits10 = s=>String(s||'').replace(/\D/g,'').slice(-10);
+const fnormClient = s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
 function buildClientIndex(){
   CLIENT_BY_PHONE=new Map(); CLIENT_BY_INN=new Map();
-  LOCALDATA.clients.forEach((c,i)=>{ String(c.phone||'').split(/[,;\n]/).map(digits10).filter(p=>p.length===10).forEach(p=>CLIENT_BY_PHONE.set(p,i)); if(c.inn) CLIENT_BY_INN.set(String(c.inn).trim(),i); });
+  LOCALDATA.clients.forEach((c,i)=>{
+    String(c.phone||'').split(/[,;\n]/).map(digits10).filter(p=>p.length===10).forEach(p=>CLIENT_BY_PHONE.set(p,i));
+    (c.contacts||[]).forEach(p=>String(p.phone||'').split(/[,;\n]/).map(digits10).filter(x=>x.length===10).forEach(x=>{ if(!CLIENT_BY_PHONE.has(x)) CLIENT_BY_PHONE.set(x,i); }));
+    const inn=String(c.inn||'').replace(/\D/g,'');
+    if(inn.length===10||inn.length===12) CLIENT_BY_INN.set(inn,i);
+  });
+}
+function findClientIndex(q){
+  if(!LOCALDATA.clients.length || !q) return -1;
+  const inn=String(q.inn||'').replace(/\D/g,'');
+  if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
+  const phones=[q.phone,q.handle].map(digits10).filter(p=>p.length===10);
+  for(const p of phones) if(CLIENT_BY_PHONE.has(p)) return CLIENT_BY_PHONE.get(p);
+  const names=[q.company,q.name].map(fnormClient).filter(Boolean);
+  if(!names.length) return -1;
+  // 1) точное совпадение названия
+  for(const key of names){
+    const hits=[];
+    LOCALDATA.clients.forEach((c,i)=>{ if(fnormClient(c.name)===key) hits.push(i); });
+    if(hits.length===1) return hits[0];
+    if(hits.length>1) return hits[0];
+  }
+  // 2) вхождение / пересечение токенов (ФИО, ИП …)
+  let best=-1, bestScore=0;
+  LOCALDATA.clients.forEach((c,i)=>{
+    const cName=fnormClient(c.name);
+    const cDir=fnormClient(c.director);
+    const contactNames=(c.contacts||[]).map(p=>fnormClient(p.fio)).filter(Boolean);
+    for(const key of names){
+      if(!key || key.length<3) continue;
+      if(cName===key || cDir===key || contactNames.includes(key)){ if(bestScore<100){ best=i; bestScore=100; } continue; }
+      if(cName.includes(key) || key.includes(cName)){ if(bestScore<80){ best=i; bestScore=80; } continue; }
+      const kt=key.split(' ').filter(t=>t.length>2 && !['ип','ооо','ао','зао','пао'].includes(t));
+      const ct=new Set((cName+' '+cDir+' '+contactNames.join(' ')).split(' ').filter(t=>t.length>2));
+      const hit=kt.filter(t=>ct.has(t)).length;
+      const score=hit>=2?60+hit*5:(hit===1 && kt[0] && ct.has(kt[0]) && kt[0].length>=4?45:0);
+      if(score>bestScore){ best=i; bestScore=score; }
+    }
+  });
+  return bestScore>=45?best:-1;
 }
 function matchClient(l){
-  const tryPh = [l.phone, l.handle].map(digits10).filter(p=>p.length===10);
-  for(const p of tryPh) if(CLIENT_BY_PHONE.has(p)) return CLIENT_BY_PHONE.get(p);
-  if(l.inn && CLIENT_BY_INN.has(String(l.inn).trim())) return CLIENT_BY_INN.get(String(l.inn).trim());
-  return -1;
+  return findClientIndex({inn:l.inn, phone:l.phone, handle:l.handle, name:l.name, company:l.company});
 }
 function teamMemberByName(n){ if(!n) return null; const s=String(n).toLowerCase().replace(/\s+/g,' ').trim(); const sur=s.split(' ')[0]; return team().find(m=>m.active!==false && (m.name.toLowerCase()===s || (sur.length>3 && m.name.toLowerCase().startsWith(sur)))); }
-function attachClient(l){
-  if(!LOCALDATA.clients.length || l.clientIdx>=0) return false;
+function attachClient(l, opts){
+  if(!LOCALDATA.clients.length || !l) return false;
+  const force=!!(opts&&opts.force);
+  if(!force && l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx]) return false;
   const i=matchClient(l); if(i<0) return false;
+  if(!force && l.clientIdx===i) return false;
   const c=LOCALDATA.clients[i]; l.clientIdx=i; l.clientKey=c.inn||c.name;
   if(!l.company && c.name) l.company=c.name; if(!l.phone && c.phone) l.phone=String(c.phone).split(/[,;]/)[0].trim(); if(!l.inn && c.inn) l.inn=String(c.inn);
   if(!l.city && c.address) l.city=c.address; if(!l.decisionMaker && (c.contacts||[]).find(p=>p.pos)){ const p=c.contacts.find(p=>p.pos); l.decisionMaker=p.fio+' ('+p.pos+')'; }
   if(!l.decisionMaker && c.director) l.decisionMaker=c.director+(c.directorPos?' ('+c.directorPos.toLowerCase()+')':'');
   const m=teamMemberByName(c.responsible);
-  if(m && !l.owner){ l.owner=m.name; addLog(l,`Клиент найден в базе Saby (${c.name}) → закреплён за ${m.name}`); }
-  else addLog(l,`Клиент найден в базе Saby: ${c.name}${c.inn?' (ИНН '+c.inn+')':''}`);
+  if(m && !l.owner){ l.owner=m.name; addLog(l,`Клиент найден в базе (${c.name}) → закреплён за ${m.name}`); }
+  else addLog(l,`Клиент найден в базе: ${c.name}${c.inn?' (ИНН '+c.inn+')':''}`);
   return true;
 }
 
@@ -2436,27 +2480,29 @@ async function refreshSabySyncAllPanel(){
 }
 function openClientCard(opts){
   let c=null, idx=-1;
-  const normName=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
   if(typeof opts==='number'){ idx=opts; c=LOCALDATA.clients[idx]; CLIENT_CARD_OPTS=idx; }
   else if(opts&&opts.idx>=0){ idx=opts.idx; c=LOCALDATA.clients[idx]; CLIENT_CARD_OPTS={idx}; }
-  else if(opts&&opts.inn){
-    const inn=String(opts.inn).replace(/\D/g,'');
-    idx=LOCALDATA.clients.findIndex(x=>String(x.inn||'').replace(/\D/g,'')===inn);
-    c=idx>=0?LOCALDATA.clients[idx]:{name:opts.name||('ИНН '+inn), inn};
-    CLIENT_CARD_OPTS=idx>=0?idx:{inn, name:c.name};
-  } else if(opts&&opts.name){
-    const key=normName(opts.name);
-    const hits=[];
-    LOCALDATA.clients.forEach((x,i)=>{ if(normName(x.name)===key || normName(x.name).includes(key) || key.includes(normName(x.name))) hits.push(i); });
-    idx=hits.length===1?hits[0]:LOCALDATA.clients.findIndex(x=>normName(x.name)===key);
-    c=idx>=0?LOCALDATA.clients[idx]:{name:opts.name};
-    CLIENT_CARD_OPTS=idx>=0?idx:{name:c.name, inn:c.inn||''};
+  else if(opts&&(opts.inn||opts.name||opts.phone||opts.company)){
+    idx=findClientIndex({inn:opts.inn, name:opts.name, company:opts.company||opts.name, phone:opts.phone});
+    if(idx<0 && opts.inn){
+      const inn=String(opts.inn).replace(/\D/g,'');
+      idx=LOCALDATA.clients.findIndex(x=>String(x.inn||'').replace(/\D/g,'')===inn);
+    }
+    if(idx>=0) c=LOCALDATA.clients[idx];
+    else {
+      const inn=String(opts.inn||'').replace(/\D/g,'');
+      c={name:opts.name||opts.company||(inn?('ИНН '+inn):'Клиент'), inn:inn||undefined, phone:opts.phone||''};
+    }
+    CLIENT_CARD_OPTS=idx>=0?idx:{inn:c.inn||'', name:c.name};
   } else { CLIENT_CARD_OPTS=opts; }
-  if(!c) return;
+  if(!c){ toast('Клиент не найден в базе'); return; }
+  const fromDb=idx>=0;
   const inn=String(c.inn||'').replace(/\D/g,'');
-  const leads=idx>=0?S.leads.filter(l=>l.clientIdx===idx||String(l.inn||'').replace(/\D/g,'')===inn):S.leads.filter(l=>String(l.inn||'').replace(/\D/g,'')===inn);
+  const leads=idx>=0?S.leads.filter(l=>l.clientIdx===idx||(inn&&String(l.inn||'').replace(/\D/g,'')===inn)):S.leads.filter(l=>inn&&String(l.inn||'').replace(/\D/g,'')===inn);
+  const fields=['inn','kpp','director','directorPos','phone','fax','email','messengers','site','social','webAt','webSource','edoOp','edoId','address','shopAddress','responsible','folder','tags','okved','kassa','software','devices','ofd','acquiring','supportContract','egais','last','comment'];
   openModal(`<h2>${esc(c.name||'Клиент')}</h2>
-  <div class="grid2">${['inn','kpp','director','directorPos','phone','fax','email','messengers','site','social','webAt','webSource','edoOp','edoId','address','shopAddress','responsible','folder','tags','okved','kassa','software','devices','ofd','acquiring','supportContract','egais','last','comment'].filter(k=>c[k]).map(k=>`<div class="fld ${['comment','address','edoId','shopAddress','okved','messengers','social','webSource','site'].includes(k)?'full':''}"><label>${MAP_LABELS[k]||k}</label><div class="small">${k==='webAt'?fmtT(c[k]):esc(c[k])}</div></div>`).join('')}</div>
+  ${fromDb?'':'<div class="banner info" style="margin-bottom:10px">Клиент не найден в разделе «Клиенты» — показаны только данные сделки. Добавьте ИНН/телефон или заведите карточку в базе.</div>'}
+  <div class="grid2">${fields.filter(k=>c[k]).map(k=>`<div class="fld ${['comment','address','edoId','shopAddress','okved','messengers','social','webSource','site'].includes(k)?'full':''}"><label>${MAP_LABELS[k]||k}</label><div class="small">${k==='webAt'?fmtT(c[k]):esc(c[k])}</div></div>`).join('')||'<div class="fld full"><div class="small muted">Нет сохранённых полей карточки.</div></div>'}</div>
   ${(c.contacts||[]).length?`<h3 style="font-size:13px;margin:14px 0 6px">Контактные лица (${c.contacts.length})</h3><table>${c.contacts.map(p=>`<tr><td class="small"><b>${esc(p.fio||'')}</b><div class="muted">${esc(p.pos||'')}</div></td><td class="small">${esc(p.phone||'')}</td><td class="small">${esc(p.email||'')}</td><td class="small">${esc(p.msg||'')}</td></tr>`).join('')}</table>`:''}
   ${c.extra?`<details style="margin-top:10px"><summary class="small" style="cursor:pointer"><b>Доп. поля</b> (${Object.keys(c.extra).length})</summary><div class="grid2" style="margin-top:6px">${Object.entries(c.extra).map(([k,v])=>`<div class="fld"><label>${esc(k)}</label><div class="small">${esc(v)}</div></div>`).join('')}</div></details>`:''}
   <h3 style="font-size:13px;margin:14px 0 6px">Задачи, переписка и документы</h3>
