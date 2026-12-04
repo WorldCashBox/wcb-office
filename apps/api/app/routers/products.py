@@ -1,18 +1,100 @@
+import re
+
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+import httpx
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from jose import jwt
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
-from app.dependencies import require_modules, require_org_slug
+from app.dependencies import assert_wcb_org, require_modules, require_org_slug
+from app.security import ALGORITHM
 from app.models import Client, ClientEquipment, Product, User
 from app.routers.clients import TASK_ID, CardLookup, TasksUnavailable, card_lookup
 from app.services.clients import access as client_access
 from app.services.products import require_active_product
 
 router = APIRouter(prefix="/products", tags=["products"])
+
+
+PRODUCT_KEY = r"[A-Za-z0-9._:-]+"
+CATALOG_EDITOR_READ = re.compile(
+    rf"(?:products(?:/{PRODUCT_KEY})?|catalog/taxonomy|media)"
+)
+CATALOG_EDITOR_WRITE = re.compile(
+    rf"(?:products(?:/{PRODUCT_KEY}/(?:revisions|archive)|/sbis-import)?"
+    r"|catalog/taxonomy/revisions|media/catalog-upload)"
+)
+CATALOG_EDIT_ROLES = frozenset({"manager", "admin", "integrator"})
+
+
+@router.api_route("/editor/{path:path}", methods=["GET", "POST"])
+async def catalog_editor(
+    path: str,
+    request: Request,
+    user: User = Depends(require_modules("products")),
+):
+    assert_wcb_org(user)
+    write = request.method == "POST"
+    can_edit = user.role in CATALOG_EDIT_ROLES
+    if not (CATALOG_EDITOR_WRITE if write else CATALOG_EDITOR_READ).fullmatch(path):
+        raise HTTPException(404, "Раздел каталога не найден")
+    if any(segment in (".", "..") for segment in path.split("/")):
+        raise HTTPException(404, "Раздел каталога не найден")
+    if (write or path == "products/sbis-import") and not can_edit:
+        raise HTTPException(403, "Недостаточно прав для изменения каталога")
+    base = settings.catalog_directory_url.rstrip("/")
+    if not base:
+        raise HTTPException(503, "Редактор каталога недоступен")
+    upload = path == "media/catalog-upload"
+    content_type = request.headers.get("content-type", "").split(";")[0]
+    allowed_types = {"image/jpeg", "image/png", "image/webp", "image/gif"} if upload else {"application/json"}
+    if write and content_type not in allowed_types:
+        raise HTTPException(415, "Выберите файл JPG, PNG, WebP или GIF" if upload else "Ожидается JSON")
+    if upload and not 1 <= len(request.query_params.get("filename", "")) <= 255:
+        raise HTTPException(422, "Проверьте имя файла")
+
+    now = datetime.now(UTC)
+    token = jwt.encode(
+        {
+            "iss": settings.issuer,
+            "aud": "sites",
+            "sub": user.id,
+            "org_id": "wcb",
+            "modules": ["products"],
+            "type": "catalog-editor",
+            "role": "manager" if can_edit else "viewer",
+            "iat": now,
+            "exp": now + timedelta(minutes=1),
+        },
+        settings.office_jwt_secret,
+        algorithm=ALGORITHM,
+    )
+    try:
+        async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:
+            upstream = await client.request(
+                request.method,
+                f"{base}/api/v1/sites/worldcashbox/{path}",
+                headers={"Authorization": f"Bearer {token}", "Content-Type": content_type},
+                params={"filename": request.query_params["filename"]} if upload else None,
+                content=request.stream() if write else None,
+            )
+    except httpx.RequestError:
+        raise HTTPException(502, "Не удалось связаться с каталогом") from None
+    if 300 <= upstream.status_code < 400 or upstream.status_code == 401:
+        raise HTTPException(502, "Редактор каталога недоступен")
+    return Response(
+        content=upstream.content,
+        status_code=upstream.status_code,
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 class TaskItemIn(BaseModel):

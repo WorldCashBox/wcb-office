@@ -243,6 +243,13 @@ type ApiInit = RequestInit & {
   _retried?: boolean;
 };
 
+export class HttpError extends Error {
+  constructor(message: string, public readonly status: number, public readonly body: unknown) {
+    super(message);
+    this.name = "HttpError";
+  }
+}
+
 export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   clearLegacyToken();
   const { skipAuthRedirect, skipRefresh, _retried, ...fetchInit } = init;
@@ -355,8 +362,10 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
         typeof first === "object" && first && "msg" in first
           ? String((first as { msg: string }).msg)
           : String(first);
+    } else if (detail && typeof detail.message === "string") {
+      message = detail.message;
     }
-    throw new Error(message);
+    throw new HttpError(message, res.status, data);
   }
   if (path.includes("/api/v1/auth/logout")) {
     setConfirmedSessionContext(null);

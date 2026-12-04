@@ -1,0 +1,63 @@
+/* The catalog follows Office shell tokens and keeps the CMS card layout. */
+.main:has(.catalog-workspace) {
+  width: min(1200px, 100%);
+  min-width: 0;
+}
+
+.catalog-workspace {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.catalog-tabs {
+  display: flex;
+  gap: .25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.catalog-tabs a {
+  padding: .65rem .85rem;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-secondary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.catalog-tabs a:hover,
+.catalog-tabs a[aria-current="page"] {
+  color: var(--ink);
+  background: var(--surface-muted);
+}
+
+.catalog-tabs a[aria-current="page"] {
+  border-bottom-color: var(--brand-600);
+}
+
+.catalog-panel {
+  min-width: 0;
+}
+
+.catalog-workspace .field {
+  display: grid;
+  gap: .35rem;
+}
+
+.catalog-workspace .field > .ui-select {
+  width: 100%;
+}
+
+.catalog-workspace .notice {
+  padding: .65rem .85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.catalog-workspace .notice--error {
+  color: var(--danger);
+}
+
+.catalog-workspace .notice--warning {
+  border-color: var(--warning, var(--border));
+}

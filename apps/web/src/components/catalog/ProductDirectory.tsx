@@ -1,0 +1,35 @@
+"use client";
+
+import { useState } from "react";
+import { productLabel, useProducts } from "@/lib/products";
+
+const PAGE_SIZE = 50;
+
+export function ProductDirectory() {
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const result = useProducts(query, offset, PAGE_SIZE);
+  return (
+      <section className="clients-tab" aria-label="Справочник товаров">
+        <div className="clients-toolbar">
+          <input className="input clients-toolbar__search" aria-label="Поиск товаров"
+            placeholder="Название, код или ID в СБИС" value={query} maxLength={200}
+            onChange={(event) => { setQuery(event.target.value); setOffset(0); }} />
+        </div>
+        {result?.page?.items.length ? (
+          <div className="fin-table-wrap">
+            <table className="fin-table">
+              <thead><tr><th>Товар</th><th>Код</th></tr></thead>
+              <tbody>{result.page.items.map((row) => (
+                <tr key={row.id}><td>{productLabel(row)}</td><td>{row.code}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : <p role="status">{result?.error ?? (result ? "Товары не найдены" : "Загрузка товаров…")}</p>}
+        <div className="clients-toolbar">
+          {offset > 0 ? <button className="btn btn-ghost" type="button" onClick={() => setOffset(offset - PAGE_SIZE)}>Назад</button> : null}
+          {result?.page?.has_more ? <button className="btn btn-ghost" type="button" onClick={() => setOffset(offset + PAGE_SIZE)}>Далее</button> : null}
+        </div>
+      </section>
+  );
+}
