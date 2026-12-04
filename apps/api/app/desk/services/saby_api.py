@@ -281,6 +281,14 @@ def _normalize_files(raw_files: Any) -> tuple[list[dict[str, Any]], str]:
     return files, author
 
 
+def _person_fio(sender: Any) -> str:
+    data = _unwrap_record(sender) if isinstance(sender, dict) else {}
+    if not isinstance(data, dict):
+        return ""
+    parts = [_text(data.get(key)) for key in ("Фамилия", "Имя", "Отчество")]
+    return " ".join(part for part in parts if part).strip()
+
+
 def normalize_message(row: dict[str, Any]) -> dict[str, Any]:
     raw_model = row.get("model") if isinstance(row.get("model"), dict) else row
     model = _unwrap_record(raw_model) if isinstance(raw_model, dict) else {}
@@ -291,7 +299,8 @@ def normalize_message(row: dict[str, Any]) -> dict[str, Any]:
         text = _text(row.get("text") or model.get("text") or model.get("forwardText"))
     if not text and _text(model.get("typeMsg")) == "dialog_invite":
         text = "Приглашение к диалогу"
-    files, author = _normalize_files(model.get("files") if model else row.get("files"))
+    files, file_author = _normalize_files(model.get("files") if model else row.get("files"))
+    author = _person_fio(row.get("sender")) or file_author
     return {
         "id": _text(row.get("message") or model.get("uuid")),
         "datetime": _text(row.get("datetime") or model.get("dateSend") or model.get("timestamp")),
@@ -584,7 +593,7 @@ async def list_document_messages(document_id: str) -> list[dict[str, Any]]:
                 "Pagination": _sbis_record(
                     {"РазмерСтраницы": _MAX_MESSAGES_PER_DOC, "Страница": 0}
                 ),
-                "ExtraFields": ["model"],
+                "ExtraFields": ["model", "sender"],
             },
         )
     except SabyApiError as exc:
@@ -593,7 +602,7 @@ async def list_document_messages(document_id: str) -> list[dict[str, Any]]:
     out = []
     for row in _recordset_rows(result):
         msg = normalize_message(row)
-        if msg.get("id") or msg.get("text") or msg.get("files"):
+        if msg.get("id") or msg.get("text") or msg.get("files") or msg.get("from"):
             out.append(msg)
     return out
 

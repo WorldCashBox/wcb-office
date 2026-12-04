@@ -1035,17 +1035,31 @@ document.addEventListener('click',e=>{
 const OPEN_F={};
 function chBadge(ch){ return `<span class="ch ${ch}" title="${CH[ch].n}">${CH[ch].s}</span>`; }
 function dirTag(l){ return l.direction?`<span class="tag dir-${(DIR_SHORT[l.direction]||'').toLowerCase()}">${esc(DIR_SHORT[l.direction]||l.direction)}</span>`:''; }
+function clientOpenAttr(l, label){
+  const cIdx=clientIdxForLead(l);
+  const inn=String(l.inn||'').replace(/\D/g,'');
+  const name=label||l.company||l.name||'';
+  if(cIdx>=0) return `data-client-card="${cIdx}"`;
+  if(inn.length===10||inn.length===12) return `data-client-inn="${esc(inn)}" data-client-name="${esc(name)}"`;
+  if(name) return `data-client-name="${esc(name)}"`;
+  return '';
+}
 function leadTitle(l){
   const cIdx=clientIdxForLead(l);
+  const primary=l.name||l.handle||l.phone||'Без имени';
   const company=l.company||(cIdx>=0&&LOCALDATA.clients[cIdx]?LOCALDATA.clients[cIdx].name:'');
+  const attr=clientOpenAttr(l, company||primary);
+  const nameHtml=attr
+    ?`<span class="co-link" ${attr} title="Открыть карточку клиента">${esc(primary)}</span>`
+    :esc(primary);
   let co='';
-  if(company){
-    const attr=cIdx>=0?`data-client-card="${cIdx}"`:(String(l.inn||'').replace(/\D/g,'').length>=10?`data-client-inn="${esc(String(l.inn).replace(/\D/g,''))}" data-client-name="${esc(company)}"`:'');
-    co=attr
-      ?` <span class="muted" style="font-weight:400">· <span class="co-link" ${attr} title="Открыть карточку клиента">${esc(company)}</span></span>`
+  if(company && company!==primary){
+    const coAttr=clientOpenAttr(l, company);
+    co=coAttr
+      ?` <span class="muted" style="font-weight:400">· <span class="co-link" ${coAttr} title="Открыть карточку клиента">${esc(company)}</span></span>`
       :` <span class="muted" style="font-weight:400">· ${esc(company)}</span>`;
   }
-  return esc(l.name||l.handle||l.phone||'Без имени')+co;
+  return nameHtml+co;
 }
 function dealIdle(l){
   if(!l || l.stage!=='new' || l.takenAt) return false;
@@ -1285,7 +1299,7 @@ function mountWorkspace(id, container){
   const head = `<div class="dhead">
     <div class="dhead-main">
       ${container?'<button class="btn sm mob-only" data-inbox-back aria-label="Назад">←</button>':''}${chBadge(l.channel)}<h2>${leadTitle(l)}</h2>
-      ${busy?'<span class="tag busy">пишет…</span>':''}
+    ${busy?'<span class="tag busy">пишет…</span>':''}
       ${l.takenAt?`<span class="tag ok desk-hide-mob" title="${esc(l.takenBy||'Менеджер')}">В работе</span>`:`<button class="btn sm pri" id="takeBtn" type="button">Взять</button>`}
       <button class="btn sm mob-only" id="chatMenuBtn" type="button" aria-label="Меню">☰</button>
       <div class="mtabs"><button class="btn sm ${S.mtab==='chat'?'on':''}" data-mtab="chat">Чат</button><button class="btn sm ${S.mtab==='card'?'on':''}" data-mtab="card">Карточка${(l.tasks||[]).some(t=>!t.done)?' · '+(l.tasks||[]).filter(t=>!t.done).length:''}</button></div>
@@ -1293,10 +1307,10 @@ function mountWorkspace(id, container){
     <div class="dhead-tools">
       ${dirTag(l)}
       <select id="stageSel" class="btn sm">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
-      <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
-      <button class="btn sm" id="callBtn">Позвонить</button>
+    <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
+    <button class="btn sm" id="callBtn">Позвонить</button>
       <button class="btn sm desk-hide-mob" id="cardPaneBtn" type="button" title="Показать или скрыть правую карточку">${S.cardPane?'Скрыть карточку':'Карточка'}</button>
-      ${container?'':'<button class="btn sm ghost" id="closeBtn">Закрыть</button>'}
+    ${container?'':'<button class="btn sm ghost" id="closeBtn">Закрыть</button>'}
     </div>
   </div>`;
   const msgs = (l.messages||[]).map(m=>msgHtml(l,m)).join('') || '<div class="empty">Сообщений пока нет</div>';
@@ -1368,7 +1382,8 @@ function mountWorkspace(id, container){
 function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
   if(m.kind==='call') return `<div class="m callm"><b>${m.missed?'Пропущенный звонок':esc(m.summary||'Звонок')}</b>${m.missed?'':`<details><summary>Расшифровка разговора</summary><div style="margin-top:6px;font-size:12.5px">${esc(m.text)}</div></details>`}<div class="meta">${fmtT(m.ts)}</div></div>`;
-  const who = m.from==='client'? esc(l.name||'Клиент') : m.from==='ai' ? esc(m.who||'Сотрудник')+(m.src==='rules'?' · правила':m.src==='auto'?' · авто':'') : 'Менеджер';
+  const mgrName=m.who||m.by||l.takenBy||(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||'Менеджер';
+  const who = m.from==='client'? esc(l.name||'Клиент') : m.from==='ai' ? esc(m.who||'Сотрудник')+(m.src==='rules'?' · правила':m.src==='auto'?' · авто':'') : esc(mgrName);
   const file = m.file ? `<a class="doc" href="#" data-doc="${esc(m.file)}" data-docname="${esc(m.fileName||'document.pdf')}">${esc(m.fileName||'PDF')}</a>` : '';
   const stub = (m.files||[]).length && (/^Вложение:/.test(m.text||'') || m.text==='Фото' || m.text==='Файл' || m.text==='Голосовое');
   const body = stub ? '' : esc(m.text);
@@ -1403,7 +1418,7 @@ function bindWorkspace(host,id){
   });
   const send=()=>{const ta=q('#cmpText');const txt=ta.value.trim();if(!txt)return;ta.value='';draftsTyped[id]='';
     const l=cur(); if(S.role==='client'){ addMsg(l,'client',txt); saveLead(l); runAgent(l.id,'Новое сообщение клиента'); }
-    else { addMsg(l,'manager',txt); l.unread=false; saveLead(l); }};
+    else { addMsg(l,'manager',txt,{who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'}); l.unread=false; saveLead(l); }};
   q('#sendBtn').addEventListener('click',send);
   q('#cmpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send();}});
   q('#aiDraftBtn').addEventListener('click',()=>runAgent(id,'Менеджер просит подготовить ответ клиенту',{draftOnly:true}));
@@ -2421,6 +2436,7 @@ async function refreshSabySyncAllPanel(){
 }
 function openClientCard(opts){
   let c=null, idx=-1;
+  const normName=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();
   if(typeof opts==='number'){ idx=opts; c=LOCALDATA.clients[idx]; CLIENT_CARD_OPTS=idx; }
   else if(opts&&opts.idx>=0){ idx=opts.idx; c=LOCALDATA.clients[idx]; CLIENT_CARD_OPTS={idx}; }
   else if(opts&&opts.inn){
@@ -2428,6 +2444,13 @@ function openClientCard(opts){
     idx=LOCALDATA.clients.findIndex(x=>String(x.inn||'').replace(/\D/g,'')===inn);
     c=idx>=0?LOCALDATA.clients[idx]:{name:opts.name||('ИНН '+inn), inn};
     CLIENT_CARD_OPTS=idx>=0?idx:{inn, name:c.name};
+  } else if(opts&&opts.name){
+    const key=normName(opts.name);
+    const hits=[];
+    LOCALDATA.clients.forEach((x,i)=>{ if(normName(x.name)===key || normName(x.name).includes(key) || key.includes(normName(x.name))) hits.push(i); });
+    idx=hits.length===1?hits[0]:LOCALDATA.clients.findIndex(x=>normName(x.name)===key);
+    c=idx>=0?LOCALDATA.clients[idx]:{name:opts.name};
+    CLIENT_CARD_OPTS=idx>=0?idx:{name:c.name, inn:c.inn||''};
   } else { CLIENT_CARD_OPTS=opts; }
   if(!c) return;
   const inn=String(c.inn||'').replace(/\D/g,'');
@@ -2613,6 +2636,7 @@ document.addEventListener('click',e=>{
   const cl=e.target.closest('[data-client-lead]'); if(cl){ e.stopPropagation(); createLeadFromClient(+cl.dataset.clientLead); return; }
   const cardOpen=e.target.closest('[data-client-card]'); if(cardOpen){ e.preventDefault(); e.stopPropagation(); openClientCard(+cardOpen.dataset.clientCard); return; }
   const innOpen=e.target.closest('[data-client-inn]'); if(innOpen){ e.preventDefault(); e.stopPropagation(); openClientCard({inn:innOpen.dataset.clientInn, name:innOpen.dataset.clientName||''}); return; }
+  const nameOpen=e.target.closest('[data-client-name]:not([data-client-inn]):not([data-client-card])'); if(nameOpen){ e.preventDefault(); e.stopPropagation(); openClientCard({name:nameOpen.dataset.clientName||''}); return; }
   const cr=e.target.closest('[data-client]'); if(cr){ openClientCard(+cr.dataset.client); return; }
   const cp=e.target.closest('[data-clpage]'); if(cp){ CL_PAGE+=+cp.dataset.clpage; render(); return; }
   const kp=e.target.closest('[data-catpage]'); if(kp){ CAT_PAGE+=+kp.dataset.catpage; render(); return; }
