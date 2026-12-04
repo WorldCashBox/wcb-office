@@ -1161,6 +1161,7 @@ class Product(Base):
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     sbis_id: Mapped[str | None] = mapped_column(String(128))
     variant: Mapped[str | None] = mapped_column(String(120))
+    image_url: Mapped[str | None] = mapped_column(String(2048))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

@@ -138,9 +138,32 @@ class ProductLinksTests(ClientsCase):
             "anna", "POST", path, json={"name": "Device", "product_id": product["id"]}
         )
         self.assertEqual(created.status_code, 201)
+        product_path = f"/products/{product['id']}"
+        self.assertIsNone(product["image_url"])
+        self.assertEqual((await self.w.call("zoe", "GET", product_path)).status_code, 404)
+        image_url = "https://media.worldcashbox.ru/variants/example.webp"
+        inventory[0]["image_url"] = image_url
+        self.assertEqual((await refresh())["updated"], 1)
+        lookup = await self.w.call("eugene", "GET", product_path)
+        self.assertEqual(lookup.status_code, 200, lookup.text)
+        self.assertEqual(lookup.json()["image_url"], image_url)
+        listing = (await self.w.call("anna", "GET", "/products")).json()["items"][0]
+        self.assertEqual((listing["id"], listing["image_url"]), (product["id"], image_url))
+
+        del inventory[0]["image_url"]  # An older export supplies no photo data.
         inventory[0]["current_revision"] = {"number": 2, "payload": {"name": "Renamed"}}
         self.assertEqual((await refresh())["updated"], 1)
         self.assertEqual((await refresh())["unchanged"], 1)
+        self.assertEqual((await self.w.call("anna", "GET", product_path)).json()["image_url"], image_url)
+
+        inventory[0]["image_url"] = None
+        inventory[0]["current_revision"]["number"] = 1
+        with self.assertRaisesRegex(ValueError, "stale export"):
+            await refresh()
+        self.assertEqual((await self.w.call("anna", "GET", product_path)).json()["image_url"], image_url)
+        inventory[0]["current_revision"]["number"] = 2
+        self.assertEqual((await refresh())["updated"], 1)
+        self.assertIsNone((await self.w.call("eugene", "GET", product_path)).json()["image_url"])
         result = (await self.w.call("anna", "GET", path)).json()[0]
         self.assertEqual(
             (result["product_id"], result["product_name"]), (product["id"], "Renamed")

@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
-export type Product = { id: string; name: string; code: string; variant: string | null };
+export type Product = {
+  id: string;
+  name: string;
+  code: string;
+  variant: string | null;
+  image_url: string | null;
+};
 export type CatalogSelection = { productId: string } | { equipmentId: string };
 export type CatalogItem = { productId: string | null; equipmentId: string | null; label: string };
 type ProductPage = { items: Product[]; has_more: boolean };

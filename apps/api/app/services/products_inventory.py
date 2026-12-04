@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import AnyHttpUrl, BaseModel, Field, TypeAdapter
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +35,7 @@ class Entry(BaseModel):
     schema_version: int
     entry_key: str = Field(min_length=1, max_length=255)
     current_revision: Revision
+    image_url: AnyHttpUrl | None = None
 
 
 def load_inventory(raw: bytes, site: str) -> dict[str, dict]:
@@ -63,6 +64,12 @@ def load_inventory(raw: bytes, site: str) -> dict[str, dict]:
             "sbis_id": sbis_id,
             "variant": product.variantLabel,
         }
+        # A legacy exporter omits the field. An explicit null clears the photo.
+        if "image_url" in entry.model_fields_set:
+            image_url = str(entry.image_url) if entry.image_url else None
+            if image_url is not None and len(image_url) > 2048:
+                raise ValueError("Product image URL is too long")
+            inventory[source_id]["image_url"] = image_url
     return inventory
 
 

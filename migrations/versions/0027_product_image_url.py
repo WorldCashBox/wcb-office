@@ -1,0 +1,17 @@
+"""Store the primary product image URL in the Office directory."""
+
+import sqlalchemy as sa
+from alembic import op
+
+revision = "0027_product_image_url"
+down_revision = "0026_mcp_credentials"
+branch_labels = None
+depends_on = None
+
+
+def upgrade():
+    op.add_column("products", sa.Column("image_url", sa.String(2048), nullable=True))
+
+
+def downgrade():
+    op.drop_column("products", "image_url")

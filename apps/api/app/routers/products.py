@@ -7,7 +7,7 @@ import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from jose import jwt
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -104,7 +104,22 @@ class TaskItemIn(BaseModel):
     taskId: str | None = Field(default=None, pattern=TASK_ID)
 
 
-@router.get("")
+class ProductLookup(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    code: str
+    variant: str | None
+    image_url: str | None
+
+
+class ProductLookupPage(BaseModel):
+    items: list[ProductLookup]
+    has_more: bool
+
+
+@router.get("", response_model=ProductLookupPage)
 async def list_products(
     q: str = Query(default="", max_length=200),
     limit: int = Query(default=50, ge=1, le=100),
@@ -130,12 +145,18 @@ async def list_products(
         )
     ).all()
     return {
-        "items": [
-            {"id": row.id, "name": row.name, "code": row.code, "variant": row.variant}
-            for row in rows[:limit]
-        ],
+        "items": rows[:limit],
         "has_more": len(rows) > limit,
     }
+
+
+@router.get("/{product_id}", response_model=ProductLookup)
+async def get_product(
+    product_id: UUID,
+    user: User = Depends(require_modules("products", "clients", "board")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await require_active_product(db, require_org_slug(user), str(product_id))
 
 
 async def _may_read_client(request, db, user, org_id, client_id, task_id, lookup):
