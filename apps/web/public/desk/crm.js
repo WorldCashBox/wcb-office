@@ -1822,42 +1822,110 @@ function buildClientIndex(){
     if(inn.length===10||inn.length===12) CLIENT_BY_INN.set(inn,i);
     const nm=fnormClient(c.name);
     if(nm && !CLIENT_BY_NAME.has(nm)) CLIENT_BY_NAME.set(nm,i);
+    // Токены вроде «даляньавто» — чтобы находить компанию по куску названия из сделки
+    nm.split(' ').filter(t=>t.length>=5).forEach(t=>{ if(!CLIENT_BY_NAME.has(t)) CLIENT_BY_NAME.set(t,i); });
   });
+}
+function clientRichness(c){
+  if(!c) return 0;
+  let s=0;
+  const inn=String(c.inn||'').replace(/\D/g,'');
+  if(inn.length===10||inn.length===12) s+=120;
+  if(c.kassa) s+=25;
+  if(c.software) s+=15;
+  if(c.edoId||c.edoOp) s+=15;
+  if(c.address||c.shopAddress) s+=10;
+  if(c.comment) s+=8;
+  if((c.contacts||[]).length) s+=8;
+  if(c.director && fnormClient(c.director)!==fnormClient(c.name)) s+=5;
+  if(c.phone) s+=3;
+  return s;
+}
+function leadSearchParts(l){
+  // «Ольга Жолобова даляньавто · Ольга» → имя, фамилия, компания
+  const raw=[l.company,l.name,l.clientKey].filter(Boolean).join(' ');
+  const cleaned=String(raw).replace(/[·|/,;]+/g,' ');
+  const parts=fnormClient(cleaned).split(' ').filter(t=>t && !['ип','ооо','ао','зао','пао','физлицо','фл'].includes(t));
+  return {
+    inn:l.inn,
+    phone:l.phone,
+    handle:l.handle,
+    name:l.name,
+    company:l.company,
+    tokens:parts,
+    blob:fnormClient(cleaned)
+  };
 }
 function findClientIndex(q, opts){
   if(!LOCALDATA.clients.length || !q) return -1;
   const fuzzy=!(opts&&opts.fast);
   const inn=String(q.inn||'').replace(/\D/g,'');
   if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
+
+  const scores=new Map(); // idx -> score
+  const bump=(i,add)=>{ if(i<0) return; scores.set(i,(scores.get(i)||0)+add); };
+
   const phones=[q.phone,q.handle].map(digits10).filter(p=>p.length===10);
-  for(const p of phones) if(CLIENT_BY_PHONE.has(p)) return CLIENT_BY_PHONE.get(p);
-  const names=[q.company,q.name].map(fnormClient).filter(Boolean);
+  for(const p of phones) if(CLIENT_BY_PHONE.has(p)) bump(CLIENT_BY_PHONE.get(p), 50);
+
+  const names=[q.company,q.name,q.blob].map(fnormClient).filter(Boolean);
+  const tokens=[...(q.tokens||[])];
+  names.forEach(n=>n.split(' ').forEach(t=>{ if(t.length>2 && !tokens.includes(t)) tokens.push(t); }));
+
   for(const key of names){
-    if(CLIENT_BY_NAME.has(key)) return CLIENT_BY_NAME.get(key);
+    if(CLIENT_BY_NAME.has(key)) bump(CLIENT_BY_NAME.get(key), 90);
   }
-  if(!fuzzy || !names.length) return -1;
-  // Fuzzy только по клику / явной привязке — не на каждом рендере воронки.
-  let best=-1, bestScore=0;
-  for(let i=0;i<LOCALDATA.clients.length;i++){
-    const c=LOCALDATA.clients[i];
-    const cName=fnormClient(c.name);
-    const cDir=fnormClient(c.director);
-    for(const key of names){
-      if(!key || key.length<3) continue;
-      if(cName===key || cDir===key){ return i; }
-      if(cName.includes(key) || key.includes(cName)){ if(bestScore<80){ best=i; bestScore=80; } continue; }
-      const kt=key.split(' ').filter(t=>t.length>2 && !['ип','ооо','ао','зао','пао'].includes(t));
-      if(kt.length<2) continue;
-      const ct=new Set((cName+' '+cDir).split(' ').filter(t=>t.length>2));
-      const hit=kt.filter(t=>ct.has(t)).length;
-      const score=hit>=2?60+hit*5:0;
-      if(score>bestScore){ best=i; bestScore=score; }
+
+  if(fuzzy){
+    for(let i=0;i<LOCALDATA.clients.length;i++){
+      const c=LOCALDATA.clients[i];
+      const cName=fnormClient(c.name);
+      const cDir=fnormClient(c.director);
+      const hay=cName+' '+cDir+' '+fnormClient(c.comment||'')+' '+fnormClient(c.folder||'')+' '+fnormClient(c.tags||'');
+      let local=0;
+      for(const key of names){
+        if(!key || key.length<3) continue;
+        if(cName===key || cDir===key) local=Math.max(local,100);
+        else if(cName.includes(key) || key.includes(cName) || hay.includes(key)) local=Math.max(local,75);
+      }
+      // отдельные сильные токены: «даляньавто», «жолобова»
+      const ct=new Set(hay.split(' ').filter(t=>t.length>2));
+      const strong=tokens.filter(t=>t.length>=4);
+      const hit=strong.filter(t=>ct.has(t) || hay.includes(t));
+      if(hit.length>=2) local=Math.max(local,70+hit.length*8);
+      else if(hit.length===1 && hit[0].length>=5) local=Math.max(local,65); // одно длинное слово компании
+      if(local) bump(i, local);
     }
+  }else{
+    // fast path: точное имя/компания из индекса уже учтены; телефон тоже
   }
-  return bestScore>=60?best:-1;
+
+  if(!scores.size) return -1;
+  let best=-1, bestScore=-1;
+  scores.forEach((base,i)=>{
+    const c=LOCALDATA.clients[i];
+    const total=base+clientRichness(c);
+    // телефонная «тонкая» карточка без ИНН проигрывает компании с ИНН
+    if(total>bestScore){ best=i; bestScore=total; }
+  });
+  // если лучший без ИНН, а есть кандидат с ИНН и нормальным текстовым матчем — взять его
+  const withInn=[];
+  scores.forEach((base,i)=>{
+    const c=LOCALDATA.clients[i];
+    const innC=String(c.inn||'').replace(/\D/g,'');
+    if((innC.length===10||innC.length===12) && base>=65) withInn.push({i, total:base+clientRichness(c)});
+  });
+  if(withInn.length){
+    withInn.sort((a,b)=>b.total-a.total);
+    const rich=withInn[0];
+    const cur=LOCALDATA.clients[best];
+    const curInn=String(cur&&cur.inn||'').replace(/\D/g,'');
+    if(!(curInn.length===10||curInn.length===12) && rich.total>=bestScore-20) return rich.i;
+  }
+  return bestScore>=50?best:-1;
 }
 function matchClient(l, opts){
-  return findClientIndex({inn:l.inn, phone:l.phone, handle:l.handle, name:l.name, company:l.company}, opts);
+  return findClientIndex(leadSearchParts(l), opts);
 }
 function teamMemberByName(n){ if(!n) return null; const s=String(n).toLowerCase().replace(/\s+/g,' ').trim(); const sur=s.split(' ')[0]; return team().find(m=>m.active!==false && (m.name.toLowerCase()===s || (sur.length>3 && m.name.toLowerCase().startsWith(sur)))); }
 function attachClient(l, opts){
@@ -1881,9 +1949,9 @@ function attachClient(l, opts){
 function openClientCardForLead(leadId){
   const l=S.leads.find(x=>x.id===leadId);
   if(!l){ toast('Сделка не найдена'); return; }
-  // Полный поиск один раз по клику — затем та же модалка, что из раздела «Клиенты».
-  let idx=clientIdxForLeadFast(l);
-  if(idx<0) idx=matchClient(l, {fast:false});
+  // Всегда полный поиск по клику: телефонная «короткая» карточка не должна перекрывать компанию с ИНН.
+  let idx=matchClient(l, {fast:false});
+  if(idx<0) idx=clientIdxForLeadFast(l);
   if(idx<0){
     toast('Клиент не найден в разделе «Клиенты». Укажите ИНН/телефон или заведите карточку в базе.');
     return;
@@ -1891,8 +1959,8 @@ function openClientCardForLead(leadId){
   l.clientIdx=idx;
   const c=LOCALDATA.clients[idx];
   if(c){
-    if(!l.company && c.name) l.company=c.name;
-    if(!l.inn && c.inn) l.inn=c.inn;
+    if(c.name && (!l.company || fnormClient(l.company)===fnormClient(l.name))) l.company=c.name;
+    if(c.inn) l.inn=String(c.inn);
     if(!l.phone && c.phone) l.phone=String(c.phone).split(/[,;]/)[0].trim();
   }
   openClientCard(idx);
