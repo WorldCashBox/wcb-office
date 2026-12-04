@@ -14,7 +14,11 @@ Office обслуживает подключение по Streamable HTTP на `
 
 ## Выпуск и отзыв подключения
 
-Подготовьте миграцию Office `0026_mcp_credentials` и версию Tasks с `GET /api/internal/mcp/client-tasks` и `POST /api/internal/mcp/tasks`. Включите `MCP_ENABLED=true` в API Office. Управление доступно через обычный вход Office в нужной организации.
+В Office откройте «Профиль → Подключения MCP» и скопируйте адрес сервера. Добавьте его в настройках MCP приложения. При входе откроется Office. Выберите организацию, отметьте нужные разрешения и нажмите «Подключить». Доступ действует 30 дней. По истечении срока запустите вход из приложения ещё раз. Отключить приложение можно на том же экране.
+
+Для OAuth Office публикует метаданные ресурса и сервера авторизации. Поддерживаются публичные клиенты с динамической регистрацией и Authorization Code с PKCE S256.
+
+Подготовьте миграцию Office `0027_mcp_oauth` и версию Tasks с `GET /api/internal/mcp/client-tasks` и `POST /api/internal/mcp/tasks`. Включите `MCP_ENABLED=true` в API Office. Для интеграций с готовым bearer-токеном по-прежнему доступны следующие вызовы.
 
 - `POST /api/v1/mcp-credentials` принимает `name`, `scopes` и необязательный `expires_in_days` (30 по умолчанию, от 1 до 90). Ответ содержит `token` один раз. Перенесите его в хранилище секретов клиента.
 - `GET /api/v1/mcp-credentials` возвращает список подключений сотрудника для текущей организации.
@@ -24,7 +28,9 @@ Office обслуживает подключение по Streamable HTTP на `
 
 ## Codex
 
-Добавьте конфигурацию подключения и передайте полученный токен в переменной окружения `WCB_OFFICE_MCP_TOKEN` процесса Codex.
+В Codex откройте «Settings → MCP servers» и добавьте адрес `https://office.worldcashbox.ru/api/v1/mcp` как Streamable HTTP. Затем пройдите вход через Office в браузере.
+
+Для конфигураций с готовым токеном укажите переменную окружения `WCB_OFFICE_MCP_TOKEN` процесса Codex.
 
 ```toml
 [mcp_servers.wcb_office]

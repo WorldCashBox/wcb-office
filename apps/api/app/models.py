@@ -908,6 +908,33 @@ class McpCredential(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class McpOAuthClient(Base):
+    __tablename__ = "mcp_oauth_clients"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(100))
+    redirect_uris: Mapped[list[str]] = mapped_column(JSONB)
+
+
+class McpOAuthRequest(Base):
+    __tablename__ = "mcp_oauth_requests"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    client_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("mcp_oauth_clients.id", ondelete="CASCADE")
+    )
+    redirect_uri: Mapped[str] = mapped_column(String(2048))
+    state: Mapped[str | None] = mapped_column(String(1024))
+    challenge: Mapped[str] = mapped_column(String(43))
+    requested_scopes: Mapped[list[str]] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    membership_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("organization_memberships.id", ondelete="CASCADE")
+    )
+    granted_scopes: Mapped[list[str] | None] = mapped_column(JSONB)
+
+
 class SignupRequest(Base):
     __tablename__ = "signup_requests"
 

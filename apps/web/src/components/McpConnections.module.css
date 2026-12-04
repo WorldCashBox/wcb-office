@@ -1,0 +1,155 @@
+.management {
+  max-width: 46rem;
+  display: grid;
+  gap: 1.15rem;
+}
+
+.heading h1,
+.heading p {
+  margin-bottom: 0;
+}
+
+.heading h1 {
+  margin-top: 0.4rem;
+}
+
+.panel,
+.entry {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.entry {
+  overflow-wrap: anywhere;
+}
+
+.entry > *,
+.panel > * {
+  margin: 0;
+}
+
+.select {
+  width: 100%;
+  min-height: 2.75rem;
+}
+
+.address {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.address input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  width: 100%;
+}
+
+.entries {
+  display: grid;
+  list-style: none;
+  padding: 0;
+}
+
+.entry {
+  border-top: 1px solid var(--border);
+  padding-block: 0.9rem;
+}
+
+.entry:last-child {
+  padding-bottom: 0;
+}
+
+.entryTitle {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.entryHeader,
+.actions {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.actions {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status,
+.facts dt,
+.scopeList,
+.help {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.active {
+  color: var(--ok);
+}
+
+.scopeList {
+  padding-left: 1.1rem;
+}
+
+.facts {
+  margin: 0 0 1rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.facts div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.permissions {
+  min-width: 0;
+  padding: 0.6rem 0 0.75rem;
+  border: 0;
+  margin: 0;
+}
+
+.permissions + .permissions {
+  border-top: 1px solid var(--border);
+}
+
+.permissions legend {
+  padding: 0;
+  font-weight: 650;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+}
+
+.choice input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.consentActions {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.consentActions button {
+  min-height: 2.75rem;
+}

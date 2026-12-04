@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.mcp_urls import resource_url
 from app.fio import apply_fio
 from app.models import User
 from app.rate_limit_http import enforce_rate_limit
@@ -547,6 +548,7 @@ async def public_config() -> PublicConfig:
         demo_mode=settings.demo_mode,
         signup_enabled=enabled,
         signup_available=available,
+        mcp_url=resource_url() if settings.mcp_enabled else None,
     )
 
 

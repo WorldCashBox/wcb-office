@@ -1,10 +1,12 @@
 """Office MCP over HTTP with real credentials, ACLs and SQL."""
 
 import asyncio
+import base64
 import hashlib
 import unittest
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import tests.support.clients_world  # noqa: F401  (registers SQLite equivalents and adds apps/api to sys.path)
@@ -20,7 +22,8 @@ from app import models
 from app.config import settings
 from app.database import get_db
 from app.mcp_server import MCP_PATH, McpTransport
-from app.routers import mcp_credentials
+from app.mcp_urls import OAUTH_PATH, RESOURCE_METADATA_PATH, SERVER_METADATA_PATH, oauth_issuer, resource_url
+from app.routers import mcp_credentials, mcp_oauth
 from app.security import create_access_token
 from app.services import mcp_tools
 
@@ -31,6 +34,7 @@ TABLES = (
     models.OrgSetting, models.Capability, models.OrganizationEntitlement, models.OrganizationSubscription,
     models.McpCredential, models.Client, models.ClientAccessGrant, models.ClientInteraction,
     models.ClientFieldDef, models.StoredFile, models.FileLink, models.AuditEvent,
+    models.McpOAuthClient, models.McpOAuthRequest, models.RateLimitBucket,
 )
 
 
@@ -66,6 +70,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(ready.wait(), timeout=5)
         app.router.routes.append(Route(MCP_PATH, endpoint=transport))
         app.include_router(mcp_credentials.router, prefix="/api/v1")
+        app.include_router(mcp_oauth.router)
 
         async def db():
             async with self.sessions() as session:
@@ -94,12 +99,14 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             self.membership = models.OrganizationMembership(
                 organization_id=org.id, user_id=self.person.id, role="manager", status="active",
             )
+            self.other_membership = models.OrganizationMembership(
+                organization_id=other_org.id, user_id=self.person.id, role="manager", status="active",
+            )
             db.add_all([
                 self.membership,
                 models.OrganizationMembership(organization_id=org.id, user_id=other_person.id,
                                               role="manager", status="active"),
-                models.OrganizationMembership(organization_id=other_org.id, user_id=self.person.id,
-                                              role="manager", status="active"),
+                self.other_membership,
                 models.OrgSetting(org_id="org-a", key="clients.settings", value={"visibility_mode": "own_and_granted"}),
             ])
             for scope_org in (org, other_org):
@@ -148,6 +155,106 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         result = await self.rpc(token, "tools/call", {"name": tool_name, "arguments": arguments})
         self.assertIn("result", result, result)
         return result["result"]
+
+    async def begin_oauth(self):
+        registration = await self.http.post(f"{OAUTH_PATH}/register", json={
+            "client_name": "Codex", "redirect_uris": ["http://127.0.0.1/callback"],
+            "token_endpoint_auth_method": "none",
+        })
+        self.assertEqual(registration.status_code, 201, registration.text)
+        verifier = "x" * 43
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        params = {
+            "client_id": registration.json()["client_id"], "response_type": "code",
+            "redirect_uri": "http://127.0.0.1:39133/callback", "state": "test-state",
+            "code_challenge": challenge, "code_challenge_method": "S256",
+            "scope": "clients:read board:read", "resource": resource_url(),
+        }
+        response = await self.http.get(f"{OAUTH_PATH}/authorize", params=params)
+        self.assertEqual(response.status_code, 303, response.text)
+        request_id = parse_qs(urlsplit(response.headers["location"]).query)["request"][0]
+        return f"{OAUTH_PATH}/consent/{request_id}", params, verifier
+
+    async def test_oauth_discover_consent_exchange_and_revoke_for_selected_org(self):
+        challenge = await self.http.post(MCP_PATH)
+        self.assertIn(RESOURCE_METADATA_PATH, challenge.headers["www-authenticate"])
+        self.assertEqual((await self.http.get(RESOURCE_METADATA_PATH)).json()["authorization_servers"], [oauth_issuer()])
+        metadata = (await self.http.get(SERVER_METADATA_PATH)).json()
+        self.assertEqual(metadata["code_challenge_methods_supported"], ["S256"])
+
+        async with self.sessions() as db:
+            db.add(models.MembershipModuleGrant(membership_id=self.other_membership.id, module_key="clients"))
+            await db.commit()
+        endpoint, params, verifier = await self.begin_oauth()
+        employee = self.bearer(self.employee_token)
+        origin = {"Origin": settings.issuer, **employee}
+        self.assertEqual((await self.http.get(endpoint)).status_code, 401)
+        consent = await self.http.get(endpoint, headers=employee)
+        self.assertEqual(consent.status_code, 200, consent.text)
+        org_id = self.other_membership.organization_id
+        self.assertEqual(
+            next(org for org in consent.json()["organizations"] if org["id"] == org_id)["scopes"], ["clients:read"],
+        )
+        decision = {
+            "account_id": self.person.id, "action": "allow", "organization_id": org_id, "scopes": ["clients:read"],
+        }
+        self.assertEqual((await self.http.post(endpoint, headers=employee, json=decision)).status_code, 403)
+        escalated = await self.http.post(endpoint, headers=origin, json={**decision, "scopes": ["clients:delete"]})
+        self.assertEqual(escalated.status_code, 403)
+        approved = await self.http.post(endpoint, headers=origin, json=decision)
+        self.assertEqual(approved.status_code, 200, approved.text)
+        callback = urlsplit(approved.json()["redirect_to"])
+        result = parse_qs(callback.query)
+        self.assertEqual((callback.port, result["state"], result["iss"]), (39133, ["test-state"], [oauth_issuer()]))
+        self.assertEqual((await self.http.post(endpoint, headers=origin, json=decision)).status_code, 410)
+
+        data = {
+            "grant_type": "authorization_code", "code": result["code"][0], "code_verifier": verifier,
+            **{key: params[key] for key in ("client_id", "redirect_uri", "resource")},
+        }
+        for field, invalid in {"code_verifier": "z" * 43, "resource": resource_url() + "/other",
+                               "redirect_uri": "http://127.0.0.1:39134/callback", "client_id": str(uuid4())}.items():
+            invalid_exchange = await self.http.post(f"{OAUTH_PATH}/token", data={**data, field: invalid})
+            self.assertEqual(invalid_exchange.status_code, 400)
+        exchange = await self.http.post(f"{OAUTH_PATH}/token", data=data)
+        self.assertEqual(exchange.status_code, 200, exchange.text)
+        self.assertEqual(exchange.headers["cache-control"], "no-store")
+        self.assertEqual(exchange.json()["scope"], "clients:read")
+        self.assertEqual((await self.http.post(f"{OAUTH_PATH}/token", data=data)).json()["error"], "invalid_grant")
+        access_token = exchange.json()["access_token"]
+        found = await self.call(access_token, "clients_search", query="7700123456")
+        self.assertEqual([item["id"] for item in found["structuredContent"]["items"]], [self.foreign.id])
+
+        self.assertEqual((await self.http.get(CREDENTIALS, headers=employee)).json(), [])
+        selected_org = {"organization_id": org_id}
+        rows = (await self.http.get(CREDENTIALS, params=selected_org, headers=employee)).json()
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn("token", rows[0])
+        path = f"{CREDENTIALS}/{rows[0]['id']}"
+        refused = await self.http.delete(path, params=selected_org, headers=self.bearer(self.teammate_token))
+        self.assertEqual(refused.status_code, 403)
+        self.assertEqual((await self.http.delete(path, params=selected_org, headers=origin)).status_code, 204)
+        await self.rpc(access_token, status_code=401)
+
+    async def test_oauth_denial_and_redirect_validation(self):
+        bad = await self.http.post(f"{OAUTH_PATH}/register", json={
+            "redirect_uris": ["http://example.test/callback"],
+        })
+        self.assertEqual(bad.json()["error"], "invalid_redirect_uri")
+        endpoint, params, _ = await self.begin_oauth()
+        invalid = await self.http.get(f"{OAUTH_PATH}/authorize", params={
+            **params, "redirect_uri": "http://127.0.0.1:39133/unregistered",
+        })
+        self.assertEqual(invalid.status_code, 400)
+        self.assertNotIn("location", invalid.headers)
+
+        payload = {"account_id": self.person.id, "action": "deny"}
+        headers = {"Origin": settings.issuer, **self.bearer(self.employee_token)}
+        denied = await self.http.post(endpoint, json=payload, headers=headers)
+        self.assertEqual(denied.status_code, 200, denied.text)
+        result = parse_qs(urlsplit(denied.json()["redirect_to"]).query)
+        self.assertEqual(result, {"error": ["access_denied"], "iss": [oauth_issuer()], "state": ["test-state"]})
+        self.assertEqual((await self.http.post(endpoint, json=payload, headers=headers)).status_code, 410)
 
     async def test_real_http_search_and_tasks_delegation(self):
         await self.rpc(None, status_code=401)

@@ -63,7 +63,7 @@ from app.routers import (
 
 if settings.mcp_enabled:
     from app.mcp_server import MCP_PATH, McpTransport
-    from app.routers import mcp_credentials
+    from app.routers import mcp_credentials, mcp_oauth
 
     mcp_transport = McpTransport()
 else:
@@ -146,6 +146,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1")
 if mcp_transport is not None:
     app.include_router(mcp_credentials.router, prefix="/api/v1")
+    app.include_router(mcp_oauth.router)
     app.router.routes.append(Route(MCP_PATH, endpoint=mcp_transport))
 app.include_router(signup.router, prefix="/api/v1")
 app.include_router(organizations.router, prefix="/api/v1")

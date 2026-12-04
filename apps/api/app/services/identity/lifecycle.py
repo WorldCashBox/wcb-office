@@ -9,6 +9,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
+    McpOAuthRequest,
     OrganizationInvitation,
     PasswordResetToken,
     Session,
@@ -56,6 +57,7 @@ async def run_lifecycle(db: AsyncSession) -> dict[str, Any]:
         .values(status="expired", revoke_reason="expired")
     )
     buckets = await prune_old_buckets(db, older_than_hours=48)
+    await db.execute(delete(McpOAuthRequest).where(McpOAuthRequest.expires_at <= now))
     await db.flush()
 
     return {

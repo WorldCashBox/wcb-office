@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { NotificationChannels } from "@/components/NotificationChannels";
 import { NotificationSettings } from "@/components/NotificationSettings";
@@ -228,6 +229,14 @@ export default function ProfilePage() {
         </p>
 
         <OfficeInterfaceSettings account={me} />
+
+        <section className="profile__section" aria-labelledby="profile-mcp-title">
+          <div className="profile__panel">
+            <h2 id="profile-mcp-title" className="profile__panel-title">Подключения MCP</h2>
+            <p className="profile__panel-lead">Доступ AI-приложений к клиентам и задачам.</p>
+            <Link href="/profile/mcp">Управлять подключениями</Link>
+          </div>
+        </section>
 
         <section className="profile__section" aria-labelledby="profile-contacts-title">
           <form className="profile__panel" onSubmit={onSaveContacts}>

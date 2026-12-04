@@ -74,6 +74,7 @@ class PublicConfig(BaseModel):
     demo_mode: bool = False
     signup_enabled: bool = False
     signup_available: bool = False
+    mcp_url: str | None = None
 
 
 class CounterpartyIn(BaseModel):

@@ -24,10 +24,10 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.config import settings
 from app.database import SessionLocal
+from app.mcp_urls import MCP_PATH, RESOURCE_METADATA_PATH
 from app.services import audit, mcp_access, mcp_crud, mcp_tools
 from app.services.mcp_access import McpIdentity, McpScope
 
-MCP_PATH = "/api/v1/mcp"
 
 
 @dataclass(frozen=True)
@@ -231,6 +231,10 @@ class McpTransport:
                 identity = await mcp_access.authenticate(db, request.headers.get("authorization", ""))
             except HTTPException as exc:
                 response = JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+                if exc.status_code == 401:
+                    response.headers["WWW-Authenticate"] = (
+                        f'Bearer resource_metadata="{settings.issuer}{RESOURCE_METADATA_PATH}"'
+                    )
                 await response(scope, receive, send_private)
                 return
             request.state.office_mcp = McpRequest(db, identity)

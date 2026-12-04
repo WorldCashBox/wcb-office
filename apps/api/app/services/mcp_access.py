@@ -54,12 +54,16 @@ async def available_scopes(db: AsyncSession, user: User) -> set[McpScope]:
     return scopes
 
 
-async def current_membership(db: AsyncSession, user: User) -> OrganizationMembership:
+async def current_membership(
+    db: AsyncSession, user: User, organization_id: str | None = None,
+) -> OrganizationMembership:
+    organization = Organization.id == organization_id if organization_id else Organization.slug == user.org_id
     membership = await db.scalar(
         select(OrganizationMembership)
         .join(Organization, Organization.id == OrganizationMembership.organization_id)
         .where(
-            Organization.slug == user.org_id,
+            organization,
+            Organization.slug.is_not(None),
             Organization.status == "active",
             OrganizationMembership.user_id == user.id,
             OrganizationMembership.status == "active",

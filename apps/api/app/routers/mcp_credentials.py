@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import McpCredential, User
+from app.models import McpCredential, Organization, User
 from app.services import audit, mcp_access
 from app.services.mcp_access import McpScope
 from app.session_context import apply_membership_context
@@ -46,10 +46,11 @@ class CredentialCreated(CredentialOut):
 @router.get("", response_model=list[CredentialOut])
 async def list_credentials(
     response: Response,
+    organization_id: UUID | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    membership = await mcp_access.current_membership(db, user)
+    membership = await mcp_access.current_membership(db, user, str(organization_id) if organization_id else None)
     response.headers["Cache-Control"] = "no-store"
     return (
         await db.scalars(
@@ -93,11 +94,12 @@ async def create_credential(
 async def revoke_credential(
     credential_id: UUID,
     request: Request,
+    organization_id: UUID | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     assert_cookie_csrf(request)
-    membership = await mcp_access.current_membership(db, user)
+    membership = await mcp_access.current_membership(db, user, str(organization_id) if organization_id else None)
     target = select(McpCredential.id).where(
         McpCredential.id == str(credential_id), McpCredential.membership_id == membership.id
     )
@@ -108,8 +110,9 @@ async def revoke_credential(
         .returning(McpCredential.id)
     )
     if changed:
+        org_slug = await db.scalar(select(Organization.slug).where(Organization.id == membership.organization_id))
         await audit.record(
-            db, actor=user, action="mcp.credential_revoked", entity_type="mcp_credential",
+            db, actor=user, org_id=org_slug, action="mcp.credential_revoked", entity_type="mcp_credential",
             entity_id=changed, request=request,
         )
         await db.commit()
