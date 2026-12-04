@@ -1305,7 +1305,10 @@ function bindKanban(){
 
 /* ---------- workspace (lead card) ---------- */
 function openLead(id){
-  S.openId=id; S.mtab='chat'; const l=S.leads.find(x=>x.id===id); if(l&&l.unread){const x=clone(l);x.unread=false;saveLead(x);}
+  S.openId=id; S.mtab='chat';
+  const l=S.leads.find(x=>x.id===id);
+  // Не saveLead при открытии: на старом API любой save ретранслировал ответ в MAX.
+  if(l&&l.unread){ l.unread=false; render(); }
   $('#overlay').classList.add('on'); $('#drawer').classList.add('on'); mountWorkspace(id,null);
 }
 function closeDrawer(){ S.openId=null; $('#overlay').classList.remove('on'); $('#drawer').classList.remove('on'); $('#drawer').innerHTML=''; }
@@ -1780,7 +1783,7 @@ document.addEventListener('click',e=>{
   const shot=e.target.closest&&e.target.closest('[data-photo]'); if(shot){ e.preventDefault(); openPhoto(shot.dataset.photo); return; }
   const df=e.target.closest('[data-df]'); if(df){S.dirFilter=df.dataset.df;render();return;}
   const t=e.target.closest('[data-if]'); if(t){S.inboxFilter=t.dataset.if;render();return;}
-  const ii=e.target.closest('[data-ii]'); if(ii){S.inboxId=ii.dataset.ii;const l=S.leads.find(x=>x.id===S.inboxId);if(l&&l.unread){const x=clone(l);x.unread=false;saveLead(x);}else render();return;}
+  const ii=e.target.closest('[data-ii]'); if(ii){S.inboxId=ii.dataset.ii;const l=S.leads.find(x=>x.id===S.inboxId);if(l&&l.unread){l.unread=false;} render();return;}
   const op=e.target.closest('[data-open]'); if(op && !e.target.matches('input')){ closeModal(); openLead(op.dataset.open); return; }
   const sim=e.target.closest('[data-sim]'); if(sim){simCall(sim.dataset.sim);return;}
   if(e.target.id==='runTimersBtn'){runTimers(true);return;}
@@ -2014,11 +2017,11 @@ function repairPoisonedClientLinks(){
     }
     if(changed){ fixed++; dirty.push(l); }
   }
-  dirty.forEach(l=>saveLeadData(l));
+  // Только в памяти — массовый saveLeadData снова гонял ответы в MAX на старом API.
   return fixed;
 }
 function maybeRepairClientLinks(){
-  const ver='v3-clear-poison-inn';
+  const ver='v4-no-save-repair';
   if(clientLinksRepairVer===ver) return;
   if(!LOCALDATA.clients.length || !(S.leads&&S.leads.length)) return;
   clientLinksRepairVer=ver;
