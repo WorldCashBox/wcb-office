@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -252,6 +253,8 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
                         created_at=created or datetime.now(timezone.utc),
                     )
                 )
+                # Чтобы CRM не переотправляла эхо обратно в MAX при save сделки.
+                await _mark(db, org.id, _out_fingerprint(chat_id, text), chat_id)
                 await db.commit()
             else:
                 await ingest_user_message(
@@ -305,6 +308,11 @@ async def sync_org(db, org: Organization) -> dict[str, Any]:
 _RELAY_STUBS = frozenset({"Файл", "Фото", "Голосовое", "Документ", "Вложение"})
 
 
+def _out_fingerprint(chat_id: str, text: str) -> str:
+    raw = f"{chat_id}\n{text.strip()}".encode("utf-8")
+    return "outtext:" + hashlib.sha1(raw).hexdigest()[:40]
+
+
 def _relayable_manager_text(item: dict[str, Any]) -> str:
     """Текст, который реально набрали в CRM — не ярлык вложения и не эхо из Baobab."""
     text = str(item.get("text") or "").strip()
@@ -321,9 +329,11 @@ def _relayable_manager_text(item: dict[str, Any]) -> str:
 
 
 async def relay_crm_reply(db, org: Organization, doc: dict[str, Any]) -> None:
+    """Отправка в MAX только по явному флагу _outbound с save (композер), не при каждом save."""
     handle = str(doc.get("handle") or "")
     if not handle.startswith("bb:"):
         return
+    chat_id = handle[3:]
     messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
     last = None
     text = ""
@@ -337,17 +347,21 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any]) -> None:
     if not last or not text:
         return
     message_id = str(last.get("id") or "")
-    if not message_id or await _seen(db, org.id, "out:" + message_id):
+    fp = _out_fingerprint(chat_id, text)
+    if not message_id:
+        return
+    if await _seen(db, org.id, "out:" + message_id) or await _seen(db, org.id, fp):
         return
     url, key = baobab.credentials(org)
     if not key:
         return
     try:
-        await baobab.send_message(url, key, handle[3:], text)
+        await baobab.send_message(url, key, chat_id, text)
     except baobab.BaobabError:
         log.warning("baobab outbound failed")
         return
-    await _mark(db, org.id, "out:" + message_id, handle[3:])
+    await _mark(db, org.id, "out:" + message_id, chat_id)
+    await _mark(db, org.id, fp, chat_id)
     await db.commit()
 
 

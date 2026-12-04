@@ -42,8 +42,8 @@ export function DeskCrm({ view }: { view: string }) {
       start();
       return;
     }
-    const cssHref = "/desk/crm.css?v=20261204h";
-    const jsSrc = "/desk/crm.js?v=20261204h";
+    const cssHref = "/desk/crm.css?v=20261204i";
+    const jsSrc = "/desk/crm.js?v=20261204i";
     let link = document.getElementById("desk-crm-css") as HTMLLinkElement | null;
     if (!link) {
       link = document.createElement("link");

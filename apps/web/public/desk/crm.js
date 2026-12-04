@@ -204,22 +204,26 @@ function lastClientTs(l){const m=(l.messages||[]).filter(x=>x.from==='client');r
 
 /* ============================ STORAGE ============================ */
 const writeChain = {}, pending = {};
-function saveLeadData(lead){
+const outboundOnce = {};
+function saveLeadData(lead, opts){
   lead.updatedAt = now();
   if(lead.log && lead.log.length>120) lead.log = lead.log.slice(-120);
   const i = S.leads.findIndex(x=>x.id===lead.id);
   if(i<0) S.leads.push(lead); else S.leads[i]=lead;
   if(!S.db || S.readOnly) return;
+  if(opts&&opts.outbound) outboundOnce[lead.id]=true;
   pending[lead.id] = clone(lead);
   writeChain[lead.id] = (writeChain[lead.id]||Promise.resolve()).then(async()=>{
     const body = pending[lead.id]; if(!body) return; delete pending[lead.id];
     const data = {...body}; delete data.id;
+    // Явная отправка в MAX только из композера — обычный save сделки не трогает мессенджер.
+    if(outboundOnce[lead.id]){ data._outbound=true; delete outboundOnce[lead.id]; }
     try{ await S.db.collection('leads').doc(lead.id).set(data); }
     catch(e){ handleWriteErr(e); }
   });
 }
-function saveLead(lead){
-  saveLeadData(lead);
+function saveLead(lead, opts){
+  saveLeadData(lead, opts);
   render();
 }
 let settingsChain = Promise.resolve(), settingsPending=null;
@@ -1461,7 +1465,7 @@ function bindWorkspace(host,id){
   });
   const send=()=>{const ta=q('#cmpText');const txt=ta.value.trim();if(!txt)return;ta.value='';draftsTyped[id]='';
     const l=cur(); if(S.role==='client'){ addMsg(l,'client',txt); saveLead(l); runAgent(l.id,'Новое сообщение клиента'); }
-    else { addMsg(l,'manager',txt,{who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'}); l.unread=false; saveLead(l); }};
+    else { addMsg(l,'manager',txt,{who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'}); l.unread=false; saveLead(l,{outbound:true}); }};
   q('#sendBtn').addEventListener('click',send);
   q('#cmpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send();}});
   q('#aiDraftBtn').addEventListener('click',()=>runAgent(id,'Менеджер просит подготовить ответ клиенту',{draftOnly:true}));

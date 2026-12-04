@@ -744,14 +744,18 @@ async def save_lead(
         db.add(lead)
     if not keep_funnel:
         lead.pipeline_id = pipeline.id
+    # _outbound — только явная отправка из композера. Обычный save сделки
+    # в MAX ничего не шлёт (иначе эхо Baobab → новый id → дубль «Файл»/текста).
+    want_outbound = bool(body.pop("_outbound", None) or body.pop("outbound", None))
     _apply_doc(lead, body, None if keep_funnel else stage)
     await db.commit()
-    try:
-        from app.desk.services.baobab_sync import relay_crm_reply
+    if want_outbound:
+        try:
+            from app.desk.services.baobab_sync import relay_crm_reply
 
-        await relay_crm_reply(db, auth.org, body)
-    except Exception:
-        log.exception("baobab reply failed")
+            await relay_crm_reply(db, auth.org, body)
+        except Exception:
+            log.exception("baobab reply failed")
     return {"ok": True}
 
 
