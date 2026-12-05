@@ -3,8 +3,9 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0027_product_image_url"
-down_revision = "0026_mcp_credentials"
+# Keep the original filename so the additive Office installer overwrites the failed release.
+revision = "0028_product_image_url"
+down_revision = "0027_mcp_oauth"
 branch_labels = None
 depends_on = None
 
