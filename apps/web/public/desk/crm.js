@@ -1439,12 +1439,21 @@ function mountWorkspace(id, container){
   const roleSel = `<select id="roleSel" class="btn sm desk-hide-mob" title="Тест: можно писать от имени клиента, чтобы проверить сотрудника"><option value="manager" ${S.role==='manager'?'selected':''}>Я — менеджер</option><option value="client" ${S.role==='client'?'selected':''}>Я — клиент (тест)</option></select>`;
   const bbOpts = (S.bbProviders||[]).filter(p=>p.available!==false);
   const bbSel = bbOpts.length ? `<select id="bbProv" class="btn sm desk-hide-mob" title="Агент bb на этом компьютере">${bbOpts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button class="btn sm desk-hide-mob" id="bbBtn" ${busy?'disabled':''}>Поручить bb</button>` : '';
-  const outCh = l.channel==='call'||l.channel==='site' ? 'MAX' : ((CH[l.channel]||{}).n||'канал');
+  const WRITE_CHS = ['max','tg','wa','call'];
+  const writeCh = WRITE_CHS.includes(l.channel) ? l.channel : (l.channel==='site' ? 'max' : '');
+  const outCh = writeCh ? (CH[writeCh]||{}).n : ((CH[l.channel]||{}).n||'канал');
+  const needOutPick = l.channel==='base' || l.channel==='site' || !WRITE_CHS.includes(l.channel);
+  const chPick = `<div class="box" style="margin:0 0 8px;padding:10px 12px">
+      <div class="small" style="margin-bottom:8px"><b>Куда писать клиенту</b>${needOutPick?' <span class="muted">— выберите канал</span>':''}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${WRITE_CHS.map(k=>`<button type="button" class="btn sm ${l.channel===k?'pri':''}" data-out-ch="${k}">${esc(CH[k].n)}</button>`).join('')}</div>
+      ${l.phone?`<div class="small muted" style="margin-top:6px">Телефон в сделке: ${esc(l.phone)}</div>`:''}
+    </div>`;
   const chat = `<div class="chat"><div class="msgs">${msgs}</div>
     <div class="composer">
+      ${chPick}
       ${l.draft?`<div class="draft"><b>Черновик ИИ:</b>\n${esc(l.draft)}${l.pendingName?`\n${esc(l.pendingName)}`:''}<div class="row"><button class="btn sm pri" id="sendDraft">Отправить</button><button class="btn sm" id="editDraft">В редактор</button><button class="btn sm ghost" id="dropDraft">Удалить</button></div></div>`:''}
-      <div class="composer-line"><textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':'Сообщение в '+outCh+'…'}"></textarea><button class="btn sm pri" id="sendBtn">➤</button></div>
-      <div class="row composer-tools">${roleSel}<button class="btn sm desk-hide-mob" id="aiDraftBtn" ${busy?'disabled':''}>Черновик</button>${bbSel}<span class="small muted desk-hide-mob">${l.channel==='call'?'Клиент из телефонии: ответ уйдёт в MAX/SMS после подключения шлюза':l.channel==='site'?'Заявка с сайта: ответ — на почту или в MAX по телефону':l.channel==='base'?'Канал «База Saby» — выберите MAX/TG/WA/телефон справа, чтобы писать клиенту':(CH[l.channel]||{}).n||''}</span></div>
+      <div class="composer-line"><textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':(writeCh?'Сообщение в '+outCh+'…':'Сначала выберите канал выше…')}" ${(!writeCh && S.role!=='client')?'disabled':''}></textarea><button class="btn sm pri" id="sendBtn" ${(!writeCh && S.role!=='client')?'disabled':''}>➤</button></div>
+      <div class="row composer-tools">${roleSel}<button class="btn sm desk-hide-mob" id="aiDraftBtn" ${busy||(!writeCh && S.role!=='client')?'disabled':''}>Черновик</button>${bbSel}<span class="small muted desk-hide-mob">${writeCh?esc((CH[writeCh]||{}).n||''):(l.channel==='base'?'Источник — база Saby':'Выберите канал выше')}</span></div>
     </div></div>`;
   const fld = (k,full,ph)=>`<div class="fld ${full?'full':''}"><label>${FIELD_N[k]}</label><input data-f="${k}" value="${esc(k==='budget'?(l.budget||''):l[k])}" placeholder="${ph||''}"></div>`;
   const dirSel = `<div class="fld"><label>${FIELD_N.direction}</label><select data-f="direction"><option value="">— не выбрано —</option>${DIRS.map(d=>`<option ${l.direction===d?'selected':''}>${esc(d)}</option>`).join('')}</select></div>`;
@@ -1575,6 +1584,15 @@ function bindWorkspace(host,id){
   q('#chSel') && q('#chSel').addEventListener('change',e=>{
     const l=cur(); l.channel=e.target.value; addLog(l,'Канал связи: '+(CH[l.channel]?CH[l.channel].n:l.channel),'Менеджер'); saveLead(l);
   });
+  host.querySelectorAll('[data-out-ch]').forEach(btn=>btn.addEventListener('click',()=>{
+    const l=cur();
+    const next=btn.getAttribute('data-out-ch');
+    if(!next || l.channel===next) return;
+    if(l.channel==='base' || l.channel==='site') l.sourceChannel=l.channel;
+    l.channel=next;
+    addLog(l,'Канал для ответа: '+(CH[next]?CH[next].n:next),'Менеджер');
+    saveLead(l);
+  }));
   q('#handleInp') && q('#handleInp').addEventListener('change',e=>{ const l=cur(); l.handle=e.target.value.trim(); saveLead(l); });
   q('#branchSel') && q('#branchSel').addEventListener('change',e=>{ const l=cur(); l.branchId=e.target.value; saveLead(l); });
   q('#skipInv') && q('#skipInv').addEventListener('change',e=>{ const l=cur(); l.skipInvoice=e.target.checked; l.onContract=e.target.checked; saveLead(l); });

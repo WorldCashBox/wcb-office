@@ -33,14 +33,51 @@ def parse_sum(raw: Any) -> float:
         return 0.0
 
 
-def realization_title(item: dict[str, Any]) -> str:
-    parts = [
-        str(item.get("reglament") or "").strip(),
-        str(item.get("number") or "").strip(),
-        str(item.get("title") or "").strip(),
-    ]
-    title = " · ".join(part for part in parts if part)
-    return (title or "Реализация СБИС")[:300]
+def _is_realization_label(value: str) -> bool:
+    low = value.lower().replace("ё", "е").strip()
+    if not low:
+        return True
+    if low in {"реализация", "реализация сбис"}:
+        return True
+    return low.startswith("реализация") and len(low) <= 24
+
+
+def scrub_saby_job_title(title: str, *, client_name: str = "") -> str:
+    """Убрать служебное «Реализация» из темы задачи — в UI это просто заявка."""
+    parts = [part.strip() for part in str(title or "").split("·")]
+    kept: list[str] = []
+    for part in parts:
+        if not part or _is_realization_label(part):
+            continue
+        if part not in kept:
+            kept.append(part)
+    name = (client_name or "").strip()
+    if name and name not in kept:
+        kept.insert(0, name)
+    if not kept:
+        return (name or "Задача инженерии")[:300]
+    return " · ".join(kept)[:300]
+
+
+def realization_title(item: dict[str, Any], *, client_name: str = "") -> str:
+    number = str(item.get("number") or "").strip()
+    note = str(item.get("note") or "").strip()
+    raw_title = str(item.get("title") or "").strip()
+    reglament = str(item.get("reglament") or "").strip()
+    meaning = ""
+    for candidate in (note, raw_title, reglament):
+        if candidate and not _is_realization_label(candidate):
+            meaning = candidate
+            break
+    parts: list[str] = []
+    name = (client_name or "").strip()
+    if name:
+        parts.append(name)
+    if meaning and meaning not in parts:
+        parts.append(meaning)
+    if number:
+        parts.append(f"№{number}")
+    return scrub_saby_job_title(" · ".join(parts), client_name=name)
 
 
 def synthetic_card_id(saby_id: str) -> str:
@@ -77,11 +114,11 @@ async def desk_org_id_for_slug(db: AsyncSession, org_slug: str) -> str | None:
     return row.id if row else None
 
 
-async def find_client_id(db: AsyncSession, org_slug: str, inn: str) -> str | None:
+async def find_client(db: AsyncSession, org_slug: str, inn: str) -> Client | None:
     inn_n = re.sub(r"\D", "", inn or "")
     if not inn_n:
         return None
-    row = (
+    return (
         await db.execute(
             select(Client).where(
                 Client.org_id == org_slug,
@@ -90,6 +127,10 @@ async def find_client_id(db: AsyncSession, org_slug: str, inn: str) -> str | Non
             )
         )
     ).scalars().first()
+
+
+async def find_client_id(db: AsyncSession, org_slug: str, inn: str) -> str | None:
+    row = await find_client(db, org_slug, inn)
     return row.id if row else None
 
 
@@ -133,14 +174,23 @@ async def ensure_job_from_realization(
             select(EngineeringJob).where(EngineeringJob.org_id == org_slug, EngineeringJob.saby_id == saby_id)
         )
     ).scalar_one_or_none()
+    inn_n = re.sub(r"\D", "", str(item.get("counterparty_inn") or inn or ""))
+    client = await find_client(db, org_slug, inn_n) if inn_n else None
+    client_id = client.id if client else None
+    client_name = (client.name if client else "")[:300]
+    title = realization_title(item, client_name=client_name)
     if existing:
+        if existing.title != title:
+            existing.title = title
+        if client_name and not (existing.client_name or "").strip():
+            existing.client_name = client_name
+        if client_id and not existing.client_id:
+            existing.client_id = client_id
+        existing.saby_title = title
         return existing
 
     kind = "repair"
-    title = realization_title(item)
     amount = parse_sum(item.get("sum"))
-    inn_n = re.sub(r"\D", "", str(item.get("counterparty_inn") or inn or ""))
-    client_id = await find_client_id(db, org_slug, inn_n) if inn_n else None
     card_id = synthetic_card_id(saby_id)
 
     # card_id collision with a manual job: keep uniqueness, still store saby_id on a fresh synthetic id.
@@ -172,6 +222,7 @@ async def ensure_job_from_realization(
         saby_inn=inn_n[:12],
         saby_title=title,
         client_id=client_id,
+        client_name=client_name,
         delivery_note="",
     )
     db.add(row)

@@ -1,6 +1,12 @@
 """Unit tests for Saby → engineering job helpers."""
 
-from app.services.engineering_saby import new_realization_ids, parse_sum, realization_title, synthetic_card_id
+from app.services.engineering_saby import (
+    new_realization_ids,
+    parse_sum,
+    realization_title,
+    scrub_saby_job_title,
+    synthetic_card_id,
+)
 
 
 def test_parse_sum_variants():
@@ -42,4 +48,20 @@ def test_new_realization_ids_idempotent():
 def test_realization_title_prefers_reglament_number():
     title = realization_title({"reglament": "Ремонт ККТ", "number": "42", "title": "длинный"})
     assert "Ремонт ККТ" in title
-    assert "42" in title
+    assert "№42" in title
+    assert "реализац" not in title.lower()
+
+
+def test_realization_title_hides_realization_label():
+    title = realization_title(
+        {"reglament": "Реализация", "number": "3594", "title": "Реализация"},
+        client_name="ООО Ромашка",
+    )
+    assert "Реализация" not in title
+    assert "ООО Ромашка" in title
+    assert "№3594" in title
+
+
+def test_scrub_saby_job_title():
+    assert scrub_saby_job_title("Реализация · 3594 · Реализация") == "3594"
+    assert "Реализация" not in scrub_saby_job_title("Реализация · 3594 · Реализация", client_name="Клиент")

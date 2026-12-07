@@ -35,7 +35,7 @@ from app.services.engineering_desk import (
     probe_fns,
 )
 from app.services.engineering_outbound import list_client_channels, notify_checklist, notify_done
-from app.services.engineering_saby import lookup_saby_sum
+from app.services.engineering_saby import lookup_saby_sum, scrub_saby_job_title
 
 router = APIRouter(prefix="/engineering", tags=["engineering"])
 
@@ -155,10 +155,13 @@ def _manage(user: User) -> None:
 
 def _job_out(row: EngineeringJob, names: dict[str, str], *, extras: dict[str, Any] | None = None) -> dict:
     checklist = normalize_checklist(row.checklist)
+    title = row.title or ""
+    if row.saby_id:
+        title = scrub_saby_job_title(title, client_name=row.client_name or "")
     payload = {
         "id": row.id,
         "cardId": row.card_id,
-        "title": row.title,
+        "title": title,
         "kind": row.kind,
         "kindLabel": KIND_LABEL.get(row.kind, row.kind),
         "clientInOffice": row.client_in_office,
@@ -179,7 +182,7 @@ def _job_out(row: EngineeringJob, names: dict[str, str], *, extras: dict[str, An
         "timeReason": row.time_reason,
         "sabyId": row.saby_id,
         "sabyInn": row.saby_inn or "",
-        "sabyTitle": row.saby_title or "",
+        "sabyTitle": scrub_saby_job_title(row.saby_title or title, client_name=row.client_name or "") if row.saby_id else (row.saby_title or ""),
         "clientId": row.client_id,
         "deliveryNote": row.delivery_note or "",
         "parentJobId": row.parent_job_id,
