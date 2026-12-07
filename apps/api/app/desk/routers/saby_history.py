@@ -153,6 +153,18 @@ async def sync_history(
     merged["configured"] = True
     merged["synced_by"] = auth.user.email if auth.user else None
     await _put_payload(db, auth.org.id, inn_n, merged)
+    try:
+        from app.services.engineering_saby import spawn_jobs_from_history_diff
+
+        await spawn_jobs_from_history_diff(
+            db,
+            desk_org_id=auth.org.id,
+            inn=inn_n,
+            prev=prev if isinstance(prev, dict) else None,
+            merged=merged,
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("engineering saby spawn failed for %s: %s", inn_n, exc)
     await db.commit()
 
     if body.with_messages:
@@ -265,6 +277,18 @@ async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | Non
                     merged["configured"] = True
                     merged["synced_by"] = "sync-all"
                     await _put_payload(db, org_id, inn, merged)
+                    try:
+                        from app.services.engineering_saby import spawn_jobs_from_history_diff
+
+                        await spawn_jobs_from_history_diff(
+                            db,
+                            desk_org_id=org_id,
+                            inn=inn,
+                            prev=prev if isinstance(prev, dict) else None,
+                            merged=merged,
+                        )
+                    except Exception as spawn_exc:  # noqa: BLE001
+                        log.warning("engineering saby spawn failed for %s: %s", inn, spawn_exc)
                     await db.commit()
                 progress["ok"] += 1
             except Exception as exc:  # noqa: BLE001
@@ -294,6 +318,31 @@ async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | Non
             await _write_progress(org_id, progress)
         except Exception:  # noqa: BLE001
             pass
+
+
+async def await_sync_all(
+    org_id: str,
+    *,
+    with_messages: bool = False,
+    limit: int | None = None,
+) -> None:
+    """Дождаться полного sync-all по org (для фонового воркера и ручного запуска)."""
+    global _sync_task
+    while True:
+        async with _sync_lock:
+            if _sync_task and not _sync_task.done():
+                pending = _sync_task
+                ours = pending.get_name() == f"saby-sync-all-{org_id}"
+            else:
+                pending = asyncio.create_task(
+                    _sync_all_worker(org_id, with_messages=with_messages, limit=limit),
+                    name=f"saby-sync-all-{org_id}",
+                )
+                _sync_task = pending
+                ours = True
+        await pending
+        if ours:
+            return
 
 
 @router.get("/history/sync-all")

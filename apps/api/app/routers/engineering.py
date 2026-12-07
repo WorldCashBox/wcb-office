@@ -3,18 +3,39 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.dependencies import get_current_user, require_org_slug
-from app.models import EngineeringChecklist, EngineeringFns, EngineeringJob, EngineeringSkill, User
+from app.models import (
+    EngineeringChecklist,
+    EngineeringComment,
+    EngineeringFns,
+    EngineeringJob,
+    EngineeringSkill,
+    EngineeringSpecLine,
+    User,
+)
 from app.services import notifications as notif_svc
-from app.services.engineering_desk import KINDS, duration_minutes, place_start, probe_fns
+from app.services.engineering_desk import (
+    KINDS,
+    PRIORITIES,
+    checklist_from_texts,
+    duration_minutes,
+    match_checklist,
+    normalize_checklist,
+    pick_least_busy,
+    place_start,
+    probe_fns,
+)
+from app.services.engineering_outbound import list_client_channels, notify_checklist, notify_done
+from app.services.engineering_saby import lookup_saby_sum
 
 router = APIRouter(prefix="/engineering", tags=["engineering"])
 
@@ -30,6 +51,7 @@ KIND_LABEL = {
 class SkillIn(BaseModel):
     user_id: str
     skills: list[str] = Field(default_factory=list)
+    accreditation: dict[str, bool] = Field(default_factory=dict)
 
 
 class ChecklistIn(BaseModel):
@@ -40,12 +62,40 @@ class ChecklistIn(BaseModel):
 
 
 class JobIn(BaseModel):
-    card_id: str
+    card_id: str | None = None
     title: str = ""
     kind: str
     client_in_office: bool = False
     amount: float = 0
     starts_at: datetime | None = None
+    priority: str = "normal"
+    object_name: str = ""
+    address: str = ""
+    client_name: str = ""
+    parent_job_id: str | None = None
+
+
+class JobPatchIn(BaseModel):
+    title: str | None = None
+    priority: str | None = None
+    object_name: str | None = None
+    address: str | None = None
+    client_name: str | None = None
+    amount: float | None = None
+    kind: str | None = None
+    client_in_office: bool | None = None
+
+
+class ChecklistPatchIn(BaseModel):
+    action: str
+    item_id: str | None = None
+    text: str | None = None
+    done: bool | None = None
+    from_template: bool = False
+
+
+class AmountIn(BaseModel):
+    amount: float = 0
 
 
 class ScheduleIn(BaseModel):
@@ -54,6 +104,17 @@ class ScheduleIn(BaseModel):
 
 class CommentIn(BaseModel):
     comment: str = ""
+
+
+class BodyIn(BaseModel):
+    body: str = ""
+
+
+class SpecIn(BaseModel):
+    name: str
+    unit: str = "шт"
+    qty: float = 1
+    note: str = ""
 
 
 class MoreTimeIn(BaseModel):
@@ -71,9 +132,19 @@ class DoneIn(BaseModel):
     use_ai: bool = False
 
 
+class NotifyIn(BaseModel):
+    conversation_id: str | None = None
+
+
 def _kind(value: str) -> str:
     if value not in KINDS:
         raise HTTPException(400, "Неизвестный вид работ")
+    return value
+
+
+def _priority(value: str) -> str:
+    if value not in PRIORITIES:
+        raise HTTPException(400, "Неизвестный приоритет")
     return value
 
 
@@ -82,8 +153,9 @@ def _manage(user: User) -> None:
         raise HTTPException(403, "Недостаточно прав")
 
 
-def _job_out(row: EngineeringJob, names: dict[str, str]) -> dict:
-    return {
+def _job_out(row: EngineeringJob, names: dict[str, str], *, extras: dict[str, Any] | None = None) -> dict:
+    checklist = normalize_checklist(row.checklist)
+    payload = {
         "id": row.id,
         "cardId": row.card_id,
         "title": row.title,
@@ -101,8 +173,48 @@ def _job_out(row: EngineeringJob, names: dict[str, str]) -> dict:
         "recommendations": row.recommendations,
         "amount": row.amount,
         "kpi": row.kpi,
-        "checklist": row.checklist or [],
+        "checklist": checklist,
+        "checklistDone": sum(1 for item in checklist if item.get("done")),
+        "checklistTotal": len(checklist),
         "timeReason": row.time_reason,
+        "sabyId": row.saby_id,
+        "sabyInn": row.saby_inn or "",
+        "sabyTitle": row.saby_title or "",
+        "clientId": row.client_id,
+        "deliveryNote": row.delivery_note or "",
+        "parentJobId": row.parent_job_id,
+        "priority": row.priority or "normal",
+        "objectName": row.object_name or "",
+        "address": row.address or "",
+        "clientName": row.client_name or "",
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "shortId": (row.id or "")[:8],
+    }
+    if extras:
+        payload.update(extras)
+    return payload
+
+
+def _comment_out(row: EngineeringComment, names: dict[str, str]) -> dict:
+    return {
+        "id": row.id,
+        "jobId": row.job_id,
+        "userId": row.user_id,
+        "userName": names.get(row.user_id, ""),
+        "body": row.body,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _spec_out(row: EngineeringSpecLine) -> dict:
+    return {
+        "id": row.id,
+        "jobId": row.job_id,
+        "name": row.name,
+        "unit": row.unit,
+        "qty": row.qty,
+        "note": row.note,
+        "createdAt": row.created_at.isoformat() if row.created_at else None,
     }
 
 
@@ -113,30 +225,26 @@ async def _names(db: AsyncSession, ids: set[str]) -> dict[str, str]:
     return {row.id: row.name for row in rows}
 
 
-async def _skills_of(db: AsyncSession, org_id: str, user_id: str) -> set[str]:
-    rows = (
-        await db.execute(
-            select(EngineeringSkill.skill).where(
-                EngineeringSkill.org_id == org_id,
-                EngineeringSkill.user_id == user_id,
-            )
-        )
-    ).scalars().all()
-    return set(rows)
+async def _skills_of(db: AsyncSession, org_id: str, user_id: str, *, accredited_only: bool = False) -> set[str]:
+    stmt = select(EngineeringSkill).where(
+        EngineeringSkill.org_id == org_id,
+        EngineeringSkill.user_id == user_id,
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    if accredited_only:
+        return {row.skill for row in rows if row.accredited}
+    return {row.skill for row in rows}
 
 
-async def _match_checklist(db: AsyncSession, org_id: str, kind: str, client_in_office: bool) -> list[str]:
-    rows = (
-        await db.execute(select(EngineeringChecklist).where(EngineeringChecklist.org_id == org_id, EngineeringChecklist.kind == kind))
-    ).scalars().all()
-    exact = [row for row in rows if row.client_in_office is client_in_office]
-    picked = exact[0] if exact else next((row for row in rows if row.client_in_office is None), None)
-    if picked is None:
-        return []
-    return [str(item).strip() for item in (picked.items or []) if str(item).strip()]
-
-
-async def _notify_leaders(db: AsyncSession, org_id: str, title: str, body: str, card_id: str) -> None:
+async def _notify_leaders(
+    db: AsyncSession,
+    org_id: str,
+    title: str,
+    body: str,
+    card_id: str,
+    *,
+    kind: str = "block",
+) -> None:
     users = (await db.execute(select(User).where(User.org_id == org_id, User.deleted_at.is_(None)))).scalars().all()
     targets = []
     for user in users:
@@ -155,8 +263,26 @@ async def _notify_leaders(db: AsyncSession, org_id: str, title: str, body: str, 
             entity_type="engineering_job",
             entity_id=card_id,
             entity_url="/tasks?department=engineering",
-            idempotency_key=f"eng-block:{card_id}:{user.id}:{datetime.now(UTC).strftime('%Y%m%d%H')}",
+            idempotency_key=f"eng-{kind}:{card_id}:{user.id}:{datetime.now(UTC).strftime('%Y%m%d%H')}",
         )
+
+
+async def _notify_manager_done(db: AsyncSession, org_id: str, row: EngineeringJob) -> None:
+    if not row.assignee_id:
+        return
+    await notif_svc.create(
+        db,
+        user_id=row.assignee_id,
+        org_id=org_id,
+        title="Инженерная задача закрыта",
+        body=f"{row.title or KIND_LABEL.get(row.kind, row.kind)} · KPI {row.kpi} ₽",
+        priority="normal",
+        source="engineering",
+        entity_type="engineering_job",
+        entity_id=row.card_id,
+        entity_url="/tasks?department=engineering",
+        idempotency_key=f"eng-done:{row.id}:{row.assignee_id}",
+    )
 
 
 @router.get("/state")
@@ -186,13 +312,16 @@ async def state(user: User = Depends(get_current_user), db: AsyncSession = Depen
             bucket["active"] += 1
     return {
         "canManage": user.role in {"admin", "integrator", "owner"},
-        "mySkills": sorted(await _skills_of(db, org_id, user.id)),
+        "mySkills": sorted(await _skills_of(db, org_id, user.id, accredited_only=True)),
         "fns": {"ok": bool(fns and fns.ok), "detail": fns.detail if fns else "Ещё не проверяли",
                 "checkedAt": fns.checked_at.isoformat() if fns and fns.checked_at is not None else None},
         "jobs": [_job_out(row, names) for row in jobs],
         "prompts": prompts,
         "stats": list(by_person.values()),
-        "skills": [{"userId": row.user_id, "skill": row.skill} for row in skills],
+        "skills": [
+            {"userId": row.user_id, "skill": row.skill, "accredited": bool(row.accredited)}
+            for row in skills
+        ],
         "checklists": [
             {"id": row.id, "title": row.title, "kind": row.kind, "clientInOffice": row.client_in_office, "items": row.items or []}
             for row in lists
@@ -214,9 +343,13 @@ async def save_skills(body: SkillIn, user: User = Depends(get_current_user), db:
     for row in current:
         if row.skill not in wanted:
             await db.delete(row)
+        else:
+            if row.skill in body.accreditation:
+                row.accredited = bool(body.accreditation[row.skill])
     have = {row.skill for row in current}
     for skill in wanted - have:
-        db.add(EngineeringSkill(id=str(uuid4()), org_id=org_id, user_id=target.id, skill=skill))
+        accredited = bool(body.accreditation.get(skill, True))
+        db.add(EngineeringSkill(id=str(uuid4()), org_id=org_id, user_id=target.id, skill=skill, accredited=accredited))
     await db.commit()
     return {"ok": True}
 
@@ -254,18 +387,25 @@ async def remove_checklist(checklist_id: str, user: User = Depends(get_current_u
 async def open_job(body: JobIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
     org_id = require_org_slug(user)
     kind = _kind(body.kind)
+    priority = _priority(body.priority or "normal")
+    card_id = (body.card_id or f"eng-{uuid4()}").strip()[:64]
     existing = (
-        await db.execute(select(EngineeringJob).where(EngineeringJob.org_id == org_id, EngineeringJob.card_id == body.card_id[:64]))
+        await db.execute(select(EngineeringJob).where(EngineeringJob.org_id == org_id, EngineeringJob.card_id == card_id))
     ).scalar_one_or_none()
     if existing:
-        return {"id": existing.id}
+        names = await _names(db, {existing.assignee_id} if existing.assignee_id else set())
+        return _job_out(existing, names)
+    parent_id = None
+    if body.parent_job_id:
+        parent = await _own_job(db, org_id, body.parent_job_id)
+        parent_id = parent.id
     fns = (await db.execute(select(EngineeringFns).where(EngineeringFns.org_id == org_id))).scalar_one_or_none()
     fns_down = bool(fns and not fns.ok and kind in {"registration", "reregistration"})
-    checklist = await _match_checklist(db, org_id, kind, body.client_in_office)
+    checklist = checklist_from_texts(await match_checklist(db, org_id, kind, body.client_in_office))
     row = EngineeringJob(
         id=str(uuid4()),
         org_id=org_id,
-        card_id=body.card_id[:64],
+        card_id=card_id,
         title=body.title.strip()[:300],
         kind=kind,
         client_in_office=body.client_in_office,
@@ -274,12 +414,295 @@ async def open_job(body: JobIn, user: User = Depends(get_current_user), db: Asyn
         checklist=checklist,
         waiting_comment="ФНС не отвечает" if fns_down else "",
         waiting_since=datetime.now(UTC) if fns_down else None,
+        priority=priority,
+        object_name=(body.object_name or "").strip()[:300],
+        address=(body.address or "").strip()[:500],
+        client_name=(body.client_name or "").strip()[:300],
+        parent_job_id=parent_id,
     )
     if body.starts_at and not fns_down:
         await _schedule(db, org_id, row, body.starts_at, None)
     db.add(row)
     await db.commit()
-    return {"id": row.id, "cardId": row.card_id, "checklist": checklist, "startsAt": row.starts_at.isoformat() if row.starts_at else None, "endsAt": row.ends_at.isoformat() if row.ends_at else None}
+    await db.refresh(row)
+    return _job_out(row, {})
+
+
+@router.get("/jobs/{job_id}")
+async def get_job(job_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    names = await _names(db, {row.assignee_id} if row.assignee_id else set())
+    comments_count = await db.scalar(
+        select(func.count()).select_from(EngineeringComment).where(EngineeringComment.job_id == row.id)
+    )
+    children_count = await db.scalar(
+        select(func.count()).select_from(EngineeringJob).where(EngineeringJob.parent_job_id == row.id)
+    )
+    spec_count = await db.scalar(
+        select(func.count()).select_from(EngineeringSpecLine).where(EngineeringSpecLine.job_id == row.id)
+    )
+    channels = await list_client_channels(db, row)
+    return _job_out(
+        row,
+        names,
+        extras={
+            "commentsCount": int(comments_count or 0),
+            "childrenCount": int(children_count or 0),
+            "specCount": int(spec_count or 0),
+            "channels": channels,
+        },
+    )
+
+
+@router.patch("/jobs/{job_id}")
+async def patch_job(job_id: str, body: JobPatchIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    if row.status == "done":
+        raise HTTPException(400, "Закрытую заявку менять нельзя")
+    if body.title is not None:
+        row.title = body.title.strip()[:300]
+    if body.priority is not None:
+        row.priority = _priority(body.priority)
+    if body.object_name is not None:
+        row.object_name = body.object_name.strip()[:300]
+    if body.address is not None:
+        row.address = body.address.strip()[:500]
+    if body.client_name is not None:
+        row.client_name = body.client_name.strip()[:300]
+    if body.amount is not None:
+        row.amount = max(0.0, float(body.amount or 0))
+    if body.kind is not None:
+        row.kind = _kind(body.kind)
+    if body.client_in_office is not None:
+        row.client_in_office = bool(body.client_in_office)
+    await db.commit()
+    names = await _names(db, {row.assignee_id} if row.assignee_id else set())
+    return _job_out(row, names)
+
+
+@router.patch("/jobs/{job_id}/checklist")
+async def patch_checklist(
+    job_id: str,
+    body: ChecklistPatchIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    if row.status == "done":
+        raise HTTPException(400, "Чек-лист закрытой заявки менять нельзя")
+    items = normalize_checklist(row.checklist)
+    action = (body.action or "").strip().lower()
+    if action == "add":
+        text = (body.text or "").strip()
+        if not text:
+            raise HTTPException(400, "Текст пункта обязателен")
+        items.append({"id": str(uuid4()), "text": text[:500], "done": False})
+    elif action == "from_template":
+        texts = await match_checklist(db, org_id, row.kind, row.client_in_office)
+        existing = {str(item.get("text") or "").lower() for item in items}
+        for text in texts:
+            key = text.lower()
+            if key in existing:
+                continue
+            items.append({"id": str(uuid4()), "text": text[:500], "done": False})
+            existing.add(key)
+    elif action == "remove":
+        if not body.item_id:
+            raise HTTPException(400, "Укажите пункт")
+        items = [item for item in items if item.get("id") != body.item_id]
+    elif action == "toggle":
+        if not body.item_id:
+            raise HTTPException(400, "Укажите пункт")
+        found = False
+        for item in items:
+            if item.get("id") != body.item_id:
+                continue
+            found = True
+            done = bool(body.done) if body.done is not None else not bool(item.get("done"))
+            item["done"] = done
+            if done:
+                item["doneAt"] = datetime.now(UTC).isoformat()
+                item["doneBy"] = user.id
+            else:
+                item.pop("doneAt", None)
+                item.pop("doneBy", None)
+            break
+        if not found:
+            raise HTTPException(404, "Пункт не найден")
+    else:
+        raise HTTPException(400, "Неизвестное действие чек-листа")
+    row.checklist = items
+    await db.commit()
+    names = await _names(db, {row.assignee_id} if row.assignee_id else set())
+    return _job_out(row, names)
+
+
+@router.get("/jobs/{job_id}/comments")
+async def list_comments(job_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    rows = (
+        await db.execute(
+            select(EngineeringComment)
+            .where(EngineeringComment.job_id == row.id)
+            .order_by(EngineeringComment.created_at.asc())
+        )
+    ).scalars().all()
+    names = await _names(db, {item.user_id for item in rows})
+    return {"comments": [_comment_out(item, names) for item in rows]}
+
+
+@router.post("/jobs/{job_id}/comments")
+async def add_comment(job_id: str, body: BodyIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    text = body.body.strip()
+    if not text:
+        raise HTTPException(400, "Пустой комментарий")
+    comment = EngineeringComment(
+        id=str(uuid4()),
+        org_id=org_id,
+        job_id=row.id,
+        user_id=user.id,
+        body=text[:4000],
+    )
+    db.add(comment)
+    await db.commit()
+    await db.refresh(comment)
+    return _comment_out(comment, {user.id: user.name})
+
+
+@router.get("/jobs/{job_id}/children")
+async def list_children(job_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    kids = (
+        await db.execute(
+            select(EngineeringJob)
+            .where(EngineeringJob.org_id == org_id, EngineeringJob.parent_job_id == row.id)
+            .order_by(EngineeringJob.created_at.desc())
+        )
+    ).scalars().all()
+    names = await _names(db, {item.assignee_id for item in kids if item.assignee_id})
+    return {"children": [_job_out(item, names) for item in kids]}
+
+
+@router.post("/jobs/{job_id}/children")
+async def create_child(job_id: str, body: JobIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    parent = await _own_job(db, org_id, job_id)
+    payload = body.model_copy(
+        update={
+            "parent_job_id": parent.id,
+            "card_id": body.card_id or f"eng-{uuid4()}",
+            "client_name": body.client_name or parent.client_name,
+            "object_name": body.object_name or parent.object_name,
+            "address": body.address or parent.address,
+        }
+    )
+    return await open_job(payload, user, db)
+
+
+@router.get("/jobs/{job_id}/spec")
+async def list_spec(job_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    rows = (
+        await db.execute(
+            select(EngineeringSpecLine)
+            .where(EngineeringSpecLine.job_id == row.id)
+            .order_by(EngineeringSpecLine.created_at.asc())
+        )
+    ).scalars().all()
+    return {"lines": [_spec_out(item) for item in rows]}
+
+
+@router.post("/jobs/{job_id}/spec")
+async def add_spec(job_id: str, body: SpecIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(400, "Укажите наименование")
+    line = EngineeringSpecLine(
+        id=str(uuid4()),
+        org_id=org_id,
+        job_id=row.id,
+        name=name[:300],
+        unit=(body.unit or "шт").strip()[:40] or "шт",
+        qty=max(0.0, float(body.qty or 0)),
+        note=(body.note or "").strip()[:500],
+    )
+    db.add(line)
+    await db.commit()
+    await db.refresh(line)
+    return _spec_out(line)
+
+
+@router.delete("/jobs/{job_id}/spec/{line_id}")
+async def remove_spec(job_id: str, line_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    line = await db.get(EngineeringSpecLine, line_id)
+    if line is None or line.org_id != org_id or line.job_id != row.id:
+        raise HTTPException(404, "Строка не найдена")
+    await db.delete(line)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.get("/jobs/{job_id}/channels")
+async def job_channels(job_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    channels = await list_client_channels(db, row)
+    return {"channels": channels, "deliveryNote": row.delivery_note or ""}
+
+
+@router.post("/jobs/{job_id}/notify-checklist")
+async def send_checklist(
+    job_id: str,
+    body: NotifyIn | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    payload = body or NotifyIn()
+    result = await notify_checklist(db, row, conversation_id=payload.conversation_id)
+    await db.commit()
+    return {"ok": bool(result.get("ok")), "deliveryNote": row.delivery_note or "", "result": result}
+
+
+@router.post("/jobs/{job_id}/notify-done")
+async def send_done_message(
+    job_id: str,
+    body: NotifyIn | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    if row.status != "done":
+        raise HTTPException(400, "Сначала закройте задачу")
+    payload = body or NotifyIn()
+    result = await notify_done(db, row, conversation_id=payload.conversation_id)
+    await db.commit()
+    return {"ok": bool(result.get("ok")), "deliveryNote": row.delivery_note or "", "result": result}
+
+
+@router.patch("/jobs/{job_id}/amount")
+async def set_amount(job_id: str, body: AmountIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    org_id = require_org_slug(user)
+    row = await _own_job(db, org_id, job_id)
+    if row.status == "done":
+        raise HTTPException(400, "Сумму закрытой задачи менять нельзя")
+    row.amount = max(0.0, float(body.amount or 0))
+    await db.commit()
+    return {"amount": row.amount}
 
 
 async def _schedule(db: AsyncSession, org_id: str, row: EngineeringJob, requested: datetime | None, assignee_id: str | None) -> None:
@@ -311,7 +734,7 @@ async def _schedule(db: AsyncSession, org_id: str, row: EngineeringJob, requeste
 async def take_job(job_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
     org_id = require_org_slug(user)
     row = await _own_job(db, org_id, job_id)
-    skills = await _skills_of(db, org_id, user.id)
+    skills = await _skills_of(db, org_id, user.id, accredited_only=True)
     if row.kind not in skills:
         raise HTTPException(403, "Нет подтверждённого навыка по этому виду работ")
     row.assignee_id = user.id
@@ -327,12 +750,10 @@ async def schedule_job(job_id: str, body: ScheduleIn, user: User = Depends(get_c
     org_id = require_org_slug(user)
     row = await _own_job(db, org_id, job_id)
     if row.assignee_id is None:
-        skilled = (
-            await db.execute(select(EngineeringSkill.user_id).where(EngineeringSkill.org_id == org_id, EngineeringSkill.skill == row.kind))
-        ).scalars().all()
-        if not skilled:
-            raise HTTPException(400, "Нет инженера с навыком по этому виду работ")
-        row.assignee_id = skilled[0]
+        uid, _ = await pick_least_busy(db, org_id, row.kind, body.starts_at)
+        if not uid:
+            raise HTTPException(400, "Нет аккредитованного инженера с навыком по этому виду работ")
+        row.assignee_id = uid
     row.status = "active"
     await _schedule(db, org_id, row, body.starts_at, row.assignee_id)
     await db.commit()
@@ -392,8 +813,21 @@ async def more_time(job_id: str, body: MoreTimeIn, user: User = Depends(get_curr
     base = row.ends_at or datetime.now(UTC)
     row.ends_at = base + timedelta(minutes=extra)
     row.time_reason = reason[:2000]
+    await _notify_leaders(
+        db,
+        org_id,
+        "Инженеру нужно больше времени",
+        f"{row.title or KIND_LABEL.get(row.kind, row.kind)}: {reason[:400]}",
+        row.card_id,
+        kind="more-time",
+    )
     await db.commit()
-    return {"ok": True}
+    return {
+        "ok": True,
+        "cardId": row.card_id,
+        "startsAt": row.starts_at.isoformat() if row.starts_at else None,
+        "endsAt": row.ends_at.isoformat() if row.ends_at else None,
+    }
 
 
 @router.post("/jobs/{job_id}/done")
@@ -410,10 +844,23 @@ async def finish_job(job_id: str, body: DoneIn, user: User = Depends(get_current
     if not recommendations:
         raise HTTPException(400, "Заполните рекомендации или попросите черновик агента")
     row.recommendations = recommendations[:4000]
+    if (not row.amount or row.amount <= 0) and row.saby_id and row.saby_inn:
+        refreshed = await lookup_saby_sum(db, org_id, row.saby_inn, row.saby_id)
+        if refreshed:
+            row.amount = refreshed
     row.status = "done"
     row.kpi = round((row.amount or 0) * 0.1, 2)
+    await _notify_manager_done(db, org_id, row)
+    await _notify_leaders(
+        db,
+        org_id,
+        "Инженерная задача закрыта",
+        f"{row.title or KIND_LABEL.get(row.kind, row.kind)} · KPI {row.kpi} ₽",
+        row.card_id,
+        kind="done",
+    )
     await db.commit()
-    return {"kpi": row.kpi, "recommendations": row.recommendations}
+    return {"kpi": row.kpi, "recommendations": row.recommendations, "deliveryNote": row.delivery_note or ""}
 
 
 @router.post("/fns/refresh")
@@ -448,7 +895,9 @@ async def _draft_recommendations(row: EngineeringJob) -> str:
     provider = LLMProvider()
     if not provider.enabled:
         return ""
-    points = "; ".join(str(item) for item in (row.checklist or [])[:12])
+    from app.services.engineering_desk import checklist_texts
+
+    points = "; ".join(checklist_texts(row.checklist)[:12])
     try:
         reply = await provider.chat(
             [

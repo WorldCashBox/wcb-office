@@ -1,0 +1,203 @@
+"""СБИС реализация → инженерная задача в пуле (идемпотентно по saby_id)."""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.desk.models import CrmRecord, Organization as DeskOrg
+from app.models import Client, EngineeringFns, EngineeringJob
+from app.services.engineering_desk import checklist_from_texts, match_checklist
+
+log = logging.getLogger("office.engineering.saby")
+
+_SABY_BUCKET = "saby_hist"
+_CARD_PREFIX = "saby-"
+
+
+def parse_sum(raw: Any) -> float:
+    if raw is None:
+        return 0.0
+    text = str(raw).strip().replace("\xa0", " ").replace(" ", "").replace(",", ".")
+    text = re.sub(r"[^\d.\-]", "", text)
+    if not text or text in {".", "-", "-."}:
+        return 0.0
+    try:
+        return max(0.0, float(text))
+    except ValueError:
+        return 0.0
+
+
+def realization_title(item: dict[str, Any]) -> str:
+    parts = [
+        str(item.get("reglament") or "").strip(),
+        str(item.get("number") or "").strip(),
+        str(item.get("title") or "").strip(),
+    ]
+    title = " · ".join(part for part in parts if part)
+    return (title or "Реализация СБИС")[:300]
+
+
+def synthetic_card_id(saby_id: str) -> str:
+    raw = f"{_CARD_PREFIX}{saby_id}"
+    return raw[:64]
+
+
+def new_realization_ids(prev: dict[str, Any] | None, merged: dict[str, Any]) -> list[dict[str, Any]]:
+    known: set[str] = set()
+    if isinstance(prev, dict):
+        for item in prev.get("items") or []:
+            if isinstance(item, dict) and item.get("saby_id") and str(item.get("kind") or "") == "realization":
+                known.add(str(item["saby_id"]))
+    out: list[dict[str, Any]] = []
+    for item in merged.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("kind") or "") != "realization":
+            continue
+        sid = str(item.get("saby_id") or "").strip()
+        if not sid or sid in known:
+            continue
+        out.append(item)
+    return out
+
+
+async def office_slug_for_desk_org(db: AsyncSession, desk_org_id: str) -> str:
+    org = await db.get(DeskOrg, desk_org_id)
+    return (org.slug if org and org.slug else desk_org_id)[:100]
+
+
+async def desk_org_id_for_slug(db: AsyncSession, org_slug: str) -> str | None:
+    row = (await db.execute(select(DeskOrg).where(DeskOrg.slug == org_slug))).scalar_one_or_none()
+    return row.id if row else None
+
+
+async def find_client_id(db: AsyncSession, org_slug: str, inn: str) -> str | None:
+    inn_n = re.sub(r"\D", "", inn or "")
+    if not inn_n:
+        return None
+    row = (
+        await db.execute(
+            select(Client).where(
+                Client.org_id == org_slug,
+                Client.inn == inn_n,
+                Client.deleted_at.is_(None),
+            )
+        )
+    ).scalars().first()
+    return row.id if row else None
+
+
+async def lookup_saby_sum(db: AsyncSession, org_slug: str, inn: str, saby_id: str) -> float | None:
+    desk_org_id = await desk_org_id_for_slug(db, org_slug)
+    if not desk_org_id:
+        return None
+    inn_n = re.sub(r"\D", "", inn or "")
+    if not inn_n or not saby_id:
+        return None
+    row = (
+        await db.execute(
+            select(CrmRecord).where(
+                CrmRecord.org_id == desk_org_id,
+                CrmRecord.bucket == _SABY_BUCKET,
+                CrmRecord.key == inn_n,
+            )
+        )
+    ).scalar_one_or_none()
+    if not row or not isinstance(row.payload, dict):
+        return None
+    for item in row.payload.get("items") or []:
+        if isinstance(item, dict) and str(item.get("saby_id") or "") == saby_id:
+            amount = parse_sum(item.get("sum"))
+            return amount if amount > 0 else None
+    return None
+
+
+async def ensure_job_from_realization(
+    db: AsyncSession,
+    *,
+    org_slug: str,
+    inn: str,
+    item: dict[str, Any],
+) -> EngineeringJob | None:
+    saby_id = str(item.get("saby_id") or "").strip()
+    if not saby_id:
+        return None
+    existing = (
+        await db.execute(
+            select(EngineeringJob).where(EngineeringJob.org_id == org_slug, EngineeringJob.saby_id == saby_id)
+        )
+    ).scalar_one_or_none()
+    if existing:
+        return existing
+
+    kind = "repair"
+    title = realization_title(item)
+    amount = parse_sum(item.get("sum"))
+    inn_n = re.sub(r"\D", "", str(item.get("counterparty_inn") or inn or ""))
+    client_id = await find_client_id(db, org_slug, inn_n) if inn_n else None
+    card_id = synthetic_card_id(saby_id)
+
+    # card_id collision with a manual job: keep uniqueness, still store saby_id on a fresh synthetic id.
+    card_hit = (
+        await db.execute(select(EngineeringJob).where(EngineeringJob.org_id == org_slug, EngineeringJob.card_id == card_id))
+    ).scalar_one_or_none()
+    if card_hit and card_hit.saby_id != saby_id:
+        card_id = f"{_CARD_PREFIX}{uuid4().hex[:16]}"[:64]
+
+    fns = (await db.execute(select(EngineeringFns).where(EngineeringFns.org_id == org_slug))).scalar_one_or_none()
+    fns_down = bool(fns and not fns.ok and kind in {"registration", "reregistration"})
+    checklist = checklist_from_texts(await match_checklist(db, org_slug, kind, False))
+
+    from datetime import UTC, datetime
+
+    row = EngineeringJob(
+        id=str(uuid4()),
+        org_id=org_slug,
+        card_id=card_id,
+        title=title,
+        kind=kind,
+        client_in_office=False,
+        status="waiting" if fns_down else "pool",
+        amount=amount,
+        checklist=checklist,
+        waiting_comment="ФНС не отвечает" if fns_down else "",
+        waiting_since=datetime.now(UTC) if fns_down else None,
+        saby_id=saby_id,
+        saby_inn=inn_n[:12],
+        saby_title=title,
+        client_id=client_id,
+        delivery_note="",
+    )
+    db.add(row)
+    await db.flush()
+    return row
+
+
+async def spawn_jobs_from_history_diff(
+    db: AsyncSession,
+    *,
+    desk_org_id: str,
+    inn: str,
+    prev: dict[str, Any] | None,
+    merged: dict[str, Any],
+) -> int:
+    """Создать пул-задачи по новым реализациям. Ошибки одной строки не валят sync."""
+    items = new_realization_ids(prev, merged)
+    if not items:
+        return 0
+    org_slug = await office_slug_for_desk_org(db, desk_org_id)
+    created = 0
+    for item in items:
+        try:
+            row = await ensure_job_from_realization(db, org_slug=org_slug, inn=inn, item=item)
+            if row is not None:
+                created += 1
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ensure job from realization failed %s: %s", item.get("saby_id"), exc)
+    return created

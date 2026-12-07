@@ -21,7 +21,7 @@ from app.dependencies import (
     require_org_slug,
     require_roles,
 )
-from app.models import Counterparty, FileLink, Project, Resource, StoredFile, User
+from app.models import Counterparty, EngineeringJob, FileLink, Project, Resource, StoredFile, User
 from app.schemas import FileLinkCreate, FileOut
 from app.services import audit as audit_svc
 from app.services import files_storage as storage
@@ -32,7 +32,8 @@ TASK_ENTITY_TYPE = "task_card"
 # Dual-accept during kanban→tasks cutover; drop after DB UPDATE.
 LEGACY_TASK_ENTITY_TYPE = "kanban_card"
 TASK_ENTITY_TYPES = frozenset({TASK_ENTITY_TYPE, LEGACY_TASK_ENTITY_TYPE})
-ALLOWED_ENTITY_TYPES = KB_ENTITY_TYPES | TASK_ENTITY_TYPES
+ENG_ENTITY_TYPE = "engineering_job"
+ALLOWED_ENTITY_TYPES = KB_ENTITY_TYPES | TASK_ENTITY_TYPES | {ENG_ENTITY_TYPE}
 WRITE_ROLES = ("admin", "manager")
 IMAGE_MIME_PREFIX = "image/"
 UUID_RE = re.compile(
@@ -79,6 +80,10 @@ def _is_task_entity(entity_type: str) -> bool:
     return entity_type in TASK_ENTITY_TYPES
 
 
+def _is_eng_entity(entity_type: str) -> bool:
+    return entity_type == ENG_ENTITY_TYPE
+
+
 def _normalize_write_entity_type(entity_type: str) -> str:
     """Accept legacy kanban_card; persist as task_card."""
     if entity_type in TASK_ENTITY_TYPES:
@@ -87,10 +92,10 @@ def _normalize_write_entity_type(entity_type: str) -> str:
 
 
 def _require_org_for_entity(user: User, entity_type: str) -> str:
-    """Return the caller's org slug. Only Tasks cards are open to non-wcb orgs;
+    """Return the caller's org slug. Only Tasks/engineering cards are open to non-wcb orgs;
     KB entities (project/resource/counterparty) are global wcb data."""
     slug = require_org_slug(user)
-    if not _is_task_entity(entity_type):
+    if not _is_task_entity(entity_type) and not _is_eng_entity(entity_type):
         assert_wcb_org(user)
     return slug
 
@@ -102,8 +107,8 @@ def _require_file_in_org(row: StoredFile, org_slug: str) -> None:
 
 
 def _require_write_for_entity(user: User, entity_type: str) -> None:
-    """KB attaches stay admin|manager; task_card allows any board user."""
-    if _is_task_entity(entity_type):
+    """KB attaches stay admin|manager; task_card / engineering_job allow any board user."""
+    if _is_task_entity(entity_type) or _is_eng_entity(entity_type):
         modules = modules_for_org(
             user.modules if isinstance(user.modules, list) else [],
             org_id=user.org_id,
@@ -115,12 +120,19 @@ def _require_write_for_entity(user: User, entity_type: str) -> None:
         raise HTTPException(status_code=403, detail="Forbidden")
 
 
-async def _require_entity(db: AsyncSession, entity_type: str, entity_id: str) -> None:
+async def _require_entity(db: AsyncSession, entity_type: str, entity_id: str, *, org_slug: str | None = None) -> None:
     if entity_type not in ALLOWED_ENTITY_TYPES:
         raise HTTPException(status_code=400, detail="Invalid entity_type")
     if _is_task_entity(entity_type):
         if not UUID_RE.match(entity_id or ""):
             raise HTTPException(status_code=400, detail="Invalid task_card id")
+        return
+    if _is_eng_entity(entity_type):
+        if not UUID_RE.match(entity_id or ""):
+            raise HTTPException(status_code=400, detail="Invalid engineering_job id")
+        row = await db.get(EngineeringJob, entity_id)
+        if row is None or (org_slug and row.org_id != org_slug):
+            raise HTTPException(status_code=404, detail="Entity not found")
         return
     model = {"project": Project, "resource": Resource, "counterparty": Counterparty}[entity_type]
     row = await db.get(model, entity_id)
@@ -204,7 +216,7 @@ async def upload_file(
     entity_type = _normalize_write_entity_type(entity_type)
     org_slug = _require_org_for_entity(user, entity_type)
     _require_write_for_entity(user, entity_type)
-    await _require_entity(db, entity_type, entity_id)
+    await _require_entity(db, entity_type, entity_id, org_slug=org_slug)
     await _ensure_link_capacity(db, entity_type=entity_type, entity_id=entity_id)
 
     raw = await file.read()
@@ -262,7 +274,7 @@ async def list_files(
     db: AsyncSession = Depends(get_db),
 ) -> list[FileOut]:
     org_slug = _require_org_for_entity(user, entity_type)
-    await _require_entity(db, entity_type, entity_id)
+    await _require_entity(db, entity_type, entity_id, org_slug=org_slug)
     types = list(TASK_ENTITY_TYPES) if _is_task_entity(entity_type) else [entity_type]
     result = await db.execute(
         select(FileLink)
@@ -301,7 +313,7 @@ async def link_file(
         raise HTTPException(status_code=404, detail="File not found")
     _require_file_in_org(row, org_slug)
 
-    await _require_entity(db, entity_type, body.entity_id)
+    await _require_entity(db, entity_type, body.entity_id, org_slug=org_slug)
 
     existing = await db.scalar(
         select(FileLink).where(

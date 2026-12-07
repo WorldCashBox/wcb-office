@@ -1304,6 +1304,7 @@ class EngineeringSkill(Base):
     org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     skill: Mapped[str] = mapped_column(String(32), nullable=False)
+    accredited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -1323,7 +1324,16 @@ class EngineeringJob(Base):
     """Надстройка инженерной задачи. card_id — карточка доски инженерного отдела, не разработки."""
 
     __tablename__ = "engineering_jobs"
-    __table_args__ = (UniqueConstraint("org_id", "card_id", name="uq_engineering_job_card"),)
+    __table_args__ = (
+        UniqueConstraint("org_id", "card_id", name="uq_engineering_job_card"),
+        Index(
+            "uq_engineering_job_saby",
+            "org_id",
+            "saby_id",
+            unique=True,
+            postgresql_where=text("saby_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[str] = _uuid_pk()
     org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
@@ -1343,6 +1353,40 @@ class EngineeringJob(Base):
     kpi: Mapped[float] = mapped_column(Float, nullable=False, default=0)
     checklist: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     time_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    saby_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    saby_inn: Mapped[str] = mapped_column(String(12), nullable=False, default="")
+    saby_title: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    delivery_note: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    parent_job_id: Mapped[str | None] = mapped_column(ForeignKey("engineering_jobs.id", ondelete="SET NULL"), nullable=True, index=True)
+    priority: Mapped[str] = mapped_column(String(16), nullable=False, default="normal")
+    object_name: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    address: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    client_name: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EngineeringComment(Base):
+    __tablename__ = "engineering_comments"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("engineering_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EngineeringSpecLine(Base):
+    __tablename__ = "engineering_spec_lines"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("engineering_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    unit: Mapped[str] = mapped_column(String(40), nullable=False, default="шт")
+    qty: Mapped[float] = mapped_column(Float, nullable=False, default=1)
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

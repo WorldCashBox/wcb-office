@@ -108,6 +108,11 @@ async def lifespan(app: FastAPI):
         from app.desk.services.manager_study import run_forever as manager_study_forever
 
         manager_study = asyncio.create_task(manager_study_forever())
+        from app.desk.services.saby_history_worker import run_forever as saby_history_forever
+
+        saby_history = (
+            asyncio.create_task(saby_history_forever()) if settings.saby_history_worker_enabled else None
+        )
         maintenance = asyncio.create_task(maintenance_worker.run_forever()) if settings.maintenance_worker_enabled else None
         products_directory = (
             asyncio.create_task(products_directory_worker.run_forever()) if settings.catalog_directory_url else None
@@ -115,7 +120,11 @@ async def lifespan(app: FastAPI):
         try:
             yield
         finally:
-            tasks = [task for task in (outbox, untaken, baobab, manager_study, maintenance, products_directory) if task]
+            tasks = [
+                task
+                for task in (outbox, untaken, baobab, manager_study, saby_history, maintenance, products_directory)
+                if task
+            ]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     tasks_api_url: str = "https://tasks.worldcashbox.ru"
     mcp_enabled: bool = False
     maintenance_worker_enabled: bool = False
+    # Фоновый sync истории Saby → автозадачи инженерии из реализаций (без участия менеджера).
+    saby_history_worker_enabled: bool = True
+    saby_history_worker_interval_sec: int = 900
     # Trusted Sites origin for the WCB catalog projection. Empty disables polling.
     catalog_directory_url: str = ""
     hub_events_secret: str = ""
