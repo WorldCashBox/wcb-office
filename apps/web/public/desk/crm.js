@@ -1386,15 +1386,36 @@ function openLead(id){
   if(l&&l.unread){ l.unread=false; render(); }
   $('#overlay').classList.add('on'); $('#drawer').classList.add('on'); mountWorkspace(id,null);
 }
-function closeDrawer(){ S.openId=null; $('#overlay').classList.remove('on'); $('#drawer').classList.remove('on'); $('#drawer').innerHTML=''; }
+function closeDrawer(){ S.openId=null; const o=$('#overlay'), d=$('#drawer'); if(o) o.classList.remove('on'); if(d){ d.classList.remove('on'); d.innerHTML=''; } }
 function bindStaticChrome(){
-  if(bindStaticChrome.done) return;
-  const overlay=$('#overlay'), modal=$('#modal');
-  if(!overlay || !modal) return;
-  bindStaticChrome.done=true;
-  overlay.addEventListener('click',closeDrawer);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){ const photo=document.getElementById('photoView'); if(photo&&photo.classList.contains('on')){ closePhoto(); return; } if($('#modal').classList.contains('on')) closeModal(); else closeDrawer(); }});
-  modal.addEventListener('click',e=>{if(e.target.id==='modal')closeModal();});
+  if(!bindStaticChrome.global){
+    bindStaticChrome.global=true;
+    // Capture: работает даже после remount CRM и если клик «пробил» overlay на воронку.
+    document.addEventListener('pointerdown', function(e){
+      const root=crmRoot();
+      if(!root) return;
+      const t=e.target;
+      if(!(t instanceof Element)) return;
+      if(t.closest('#toast') || t.closest('#photoView')) return;
+      const modal=root.querySelector('#modal.on');
+      if(modal){
+        if(!t.closest('#mbox')) closeModal();
+        return;
+      }
+      const drawer=root.querySelector('#drawer.on');
+      if(!drawer) return;
+      if(drawer.contains(t)) return;
+      closeDrawer();
+    }, true);
+    document.addEventListener('keydown',e=>{
+      if(e.key!=='Escape') return;
+      const photo=document.getElementById('photoView');
+      if(photo&&photo.classList.contains('on')){ closePhoto(); return; }
+      const root=crmRoot();
+      if(root && root.querySelector('#modal.on')) closeModal();
+      else closeDrawer();
+    });
+  }
   const simLead=$('#simLeadBtn'), simCall=$('#simCallBtn'), ff=$('#ffBtn');
   if(simLead) simLead.onclick=leadModal;
   if(simCall) simCall.onclick=callSimModal;
@@ -3027,15 +3048,15 @@ function createLeadFromClient(i){
       else if(ch==='call' && phone) handle='tel:'+phone.replace(/\D/g,'');
     }
     const l=newLead(ch,{name, company:c.name, phone, handle});
-    l.inn=c.inn||''; l.city=c.address||''; l.clientIdx=i; l.clientKey=c.inn||c.name; l.unread=false;
+  l.inn=c.inn||''; l.city=c.address||''; l.clientIdx=i; l.clientKey=c.inn||c.name; l.unread=false;
     applyTopicToLead(l, topicId, c.name);
     l.onContract=clientOnContract(c); l.skipInvoice=l.onContract;
     l.branchId='';
-    const m=teamMemberByName(c.responsible); l.owner = m ? m.name : leastLoaded('sales');
+  const m=teamMemberByName(c.responsible); l.owner = m ? m.name : leastLoaded('sales');
     addMsg(l,'system',`Сделка из базы клиентов: ${c.name} · тема «${t.n}»${l.onContract?' · на договоре (без счёта)':''}`);
     addLog(l,`Сделка из базы · ${t.n} · канал ${CH[ch].n} → ${l.owner}`,'Менеджер');
     (t.ask||[]).slice(0,4).forEach((q,qi)=>addTask(l, 'Запросить: '+q, (qi+1)*60, l.owner||pickMgr(l), true));
-    closeModal(); saveLead(l); openLead(l.id);
+  closeModal(); saveLead(l); openLead(l.id);
   };
 }
 async function createEngJobFromLead(leadId){
