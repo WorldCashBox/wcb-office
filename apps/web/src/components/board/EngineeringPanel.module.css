@@ -625,6 +625,29 @@
 .dialogCard h3 { margin: 0; font-size: 16px; }
 .dialogCard p { margin: 0; line-height: 1.45; }
 
+.closeWarn {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #ef4444 35%, var(--border));
+  background: color-mix(in srgb, #ef4444 8%, var(--surface));
+  color: var(--ink);
+}
+
+.closeWarn b {
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.closeWarn ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 @media (max-width: 980px) {
   .detail { grid-template-columns: 1fr; }
 }

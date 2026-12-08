@@ -337,6 +337,9 @@ export function EngineeringPanel() {
   const [comment, setComment] = useState("");
   const [doneComment, setDoneComment] = useState("");
   const [recommendations, setRecommendations] = useState("");
+  const [closing, setClosing] = useState(false);
+  const [closeBusy, setCloseBusy] = useState(false);
+  const [closeError, setCloseError] = useState("");
   const [waitComment, setWaitComment] = useState("");
   const [childTitle, setChildTitle] = useState("");
   const [childKind, setChildKind] = useState("repair");
@@ -772,6 +775,51 @@ export function EngineeringPanel() {
 
   const checklist = job ? normalizeChecklist(job.checklist) : [];
   const doneCount = checklist.filter((item) => item.done).length;
+  const openChecklist = checklist.filter((item) => !item.done && item.text.trim());
+  const closeBlockers = (() => {
+    const reasons: string[] = [];
+    if (!job || job.status === "done") return reasons;
+    if (job.status === "pool") reasons.push("Сначала возьмите задачу в работу.");
+    if (openChecklist.length) {
+      const preview = openChecklist.slice(0, 5).map((item) => item.text).join("; ");
+      const more = openChecklist.length > 5 ? ` и ещё ${openChecklist.length - 5}` : "";
+      reasons.push(`Не отмечены пункты чек-листа: ${preview}${more}.`);
+    }
+    if (!doneComment.trim()) reasons.push("Нужно написать, что было сделано.");
+    return reasons;
+  })();
+
+  async function confirmClose(useAi: boolean) {
+    if (!job) return;
+    setCloseError("");
+    if (job.status === "pool") {
+      setCloseError("Сначала возьмите задачу в работу");
+      return;
+    }
+    if (openChecklist.length) {
+      setCloseError(closeBlockers.find((r) => r.includes("чек-листа")) || "Сначала отметьте чек-лист");
+      return;
+    }
+    if (!doneComment.trim()) {
+      setCloseError("Напишите, что было сделано");
+      return;
+    }
+    setCloseBusy(true);
+    try {
+      await run(`/api/v1/engineering/jobs/${job.id}/done`, {
+        comment: doneComment,
+        recommendations,
+        use_ai: useAi,
+      });
+      setClosing(false);
+      setDoneComment("");
+      setRecommendations("");
+    } catch (err) {
+      setCloseError(fail(err));
+    } finally {
+      setCloseBusy(false);
+    }
+  }
 
   const slotGrid = (
     <SlotGrid
@@ -1190,17 +1238,17 @@ export function EngineeringPanel() {
                     <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/waiting`, { comment: waitComment })}>В ожидание</button>
                     <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/more-time`, { reason: waitComment || "Нужно ещё время", minutes: 30 })}>Ещё 30 мин</button>
                   </div>
-                  <label className={styles.field}>
-                    <span>Что сделано</span>
-                    <textarea value={doneComment} onChange={(e) => setDoneComment(e.target.value)} />
-                  </label>
-                  <label className={styles.field}>
-                    <span>Рекомендации</span>
-                    <textarea value={recommendations} onChange={(e) => setRecommendations(e.target.value)} />
-                  </label>
                   <div className={styles.actions}>
-                    <button className="btn btn-primary" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/done`, { comment: doneComment, recommendations, use_ai: false })}>Закрыть</button>
-                    <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/done`, { comment: doneComment, recommendations, use_ai: true })}>Закрыть с ИИ</button>
+                    <button
+                      className="btn btn-primary"
+                      type="button"
+                      onClick={() => {
+                        setCloseError("");
+                        setClosing(true);
+                      }}
+                    >
+                      Закрыть
+                    </button>
                   </div>
                 </>
               ) : (
@@ -1431,6 +1479,85 @@ export function EngineeringPanel() {
               <button className="btn" type="button" onClick={() => setCreating(false)}>Отмена</button>
             </div>
           </form>
+        </div>
+      ) : null}
+
+      {closing && job ? (
+        <div
+          className={styles.dialog}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="eng-close-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !closeBusy) setClosing(false);
+          }}
+        >
+          <div className={styles.dialogCard} onMouseDown={(e) => e.stopPropagation()}>
+            <h3 id="eng-close-title">Закрытие заявки</h3>
+            <p className={styles.hint}>
+              {job.title || job.kindLabel}
+              {job.clientName ? ` · ${job.clientName}` : ""}
+            </p>
+
+            {closeBlockers.length ? (
+              <div className={styles.closeWarn}>
+                <b>Пока закрыть нельзя</b>
+                <ul>
+                  {closeBlockers.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className={styles.hint}>Чек-лист выполнен. Укажите, что сделано, и подтвердите закрытие.</p>
+            )}
+
+            <label className={styles.field}>
+              <span>Что было сделано</span>
+              <textarea
+                value={doneComment}
+                onChange={(e) => {
+                  setDoneComment(e.target.value);
+                  if (closeError) setCloseError("");
+                }}
+                rows={4}
+                placeholder="Кратко опишите выполненную работу…"
+                disabled={closeBusy}
+              />
+            </label>
+            <label className={styles.field}>
+              <span>Рекомендации клиенту (необязательно)</span>
+              <textarea
+                value={recommendations}
+                onChange={(e) => setRecommendations(e.target.value)}
+                rows={3}
+                placeholder="Что посоветовать дальше…"
+                disabled={closeBusy}
+              />
+            </label>
+            {closeError ? <p className="error">{closeError}</p> : null}
+            <div className={styles.actions}>
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={closeBusy || openChecklist.length > 0 || job.status === "pool"}
+                onClick={() => void confirmClose(false)}
+              >
+                {closeBusy ? "Закрываем…" : "Закрыть задачу"}
+              </button>
+              <button
+                className="btn"
+                type="button"
+                disabled={closeBusy || openChecklist.length > 0 || job.status === "pool"}
+                onClick={() => void confirmClose(true)}
+              >
+                Закрыть с ИИ
+              </button>
+              <button className="btn" type="button" disabled={closeBusy} onClick={() => setClosing(false)}>
+                Отмена
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
 

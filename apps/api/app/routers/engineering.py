@@ -977,6 +977,13 @@ async def more_time(job_id: str, body: MoreTimeIn, user: User = Depends(get_curr
 async def finish_job(job_id: str, body: DoneIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
     org_id = require_org_slug(user)
     row = await _own_job(db, org_id, job_id)
+    checklist = normalize_checklist(row.checklist)
+    open_items = [str(item.get("text") or "").strip() for item in checklist if not item.get("done")]
+    open_items = [text for text in open_items if text]
+    if open_items:
+        preview = "; ".join(open_items[:5])
+        more = f" и ещё {len(open_items) - 5}" if len(open_items) > 5 else ""
+        raise HTTPException(400, f"Нельзя закрыть: не отмечены пункты чек-листа — {preview}{more}")
     comment = body.comment.strip()
     if not comment:
         raise HTTPException(400, "Напишите, что было сделано")
@@ -984,9 +991,7 @@ async def finish_job(job_id: str, body: DoneIn, user: User = Depends(get_current
     row.completion_comment = comment[:4000]
     if body.use_ai and not recommendations:
         recommendations = await _draft_recommendations(row)
-    if not recommendations:
-        raise HTTPException(400, "Заполните рекомендации или попросите черновик агента")
-    row.recommendations = recommendations[:4000]
+    row.recommendations = (recommendations or "")[:4000]
     if (not row.amount or row.amount <= 0) and row.saby_id and row.saby_inn:
         refreshed = await lookup_saby_sum(db, org_id, row.saby_inn, row.saby_id)
         if refreshed:
