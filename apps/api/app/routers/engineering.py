@@ -95,6 +95,7 @@ class JobPatchIn(BaseModel):
 class ChecklistPatchIn(BaseModel):
     action: str
     item_id: str | None = None
+    checklist_id: str | None = None
     text: str | None = None
     done: bool | None = None
     from_template: bool = False
@@ -642,8 +643,18 @@ async def patch_checklist(
         if not text:
             raise HTTPException(400, "Текст пункта обязателен")
         items.append({"id": str(uuid4()), "text": text[:500], "done": False})
-    elif action == "from_template":
-        texts = await match_checklist(db, org_id, row.kind, row.client_in_office)
+    elif action in {"from_template", "apply_template"}:
+        texts: list[str] = []
+        checklist_id = (body.checklist_id or body.item_id or "").strip()
+        if checklist_id:
+            tpl = await db.get(EngineeringChecklist, checklist_id)
+            if tpl is None or tpl.org_id != org_id:
+                raise HTTPException(404, "Шаблон чек-листа не найден")
+            texts = [str(item).strip() for item in (tpl.items or []) if str(item).strip()]
+        else:
+            texts = await match_checklist(db, org_id, row.kind, row.client_in_office)
+        if not texts:
+            raise HTTPException(400, "Для этого вида работ шаблон пуст или не создан")
         existing = {str(item.get("text") or "").lower() for item in items}
         for text in texts:
             key = text.lower()

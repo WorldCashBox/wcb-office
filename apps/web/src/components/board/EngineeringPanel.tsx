@@ -340,6 +340,7 @@ export function EngineeringPanel() {
   const [closing, setClosing] = useState(false);
   const [closeBusy, setCloseBusy] = useState(false);
   const [closeError, setCloseError] = useState("");
+  const [pickingTemplate, setPickingTemplate] = useState(false);
   const [waitComment, setWaitComment] = useState("");
   const [childTitle, setChildTitle] = useState("");
   const [childKind, setChildKind] = useState("repair");
@@ -486,6 +487,14 @@ export function EngineeringPanel() {
     const preferred = board.users.filter((person) => skilled.has(person.id));
     return preferred.length ? preferred : board.users;
   }, [board.users, data?.skills, kind]);
+
+  const templateChoices = useMemo(() => {
+    const rows = data?.checklists || [];
+    if (!job) return rows;
+    const forKind = rows.filter((row) => row.kind === job.kind);
+    const rest = rows.filter((row) => row.kind !== job.kind);
+    return [...forKind, ...rest];
+  }, [data?.checklists, job]);
 
   async function run(path: string, body?: unknown) {
     setError("");
@@ -1036,7 +1045,10 @@ export function EngineeringPanel() {
                   <button
                     className="btn"
                     type="button"
-                    onClick={() => void patchChecklist("from_template").catch((err) => setError(fail(err)))}
+                    onClick={() => {
+                      setError("");
+                      setPickingTemplate(true);
+                    }}
                   >
                     Из шаблона вида работ
                   </button>
@@ -1479,6 +1491,78 @@ export function EngineeringPanel() {
               <button className="btn" type="button" onClick={() => setCreating(false)}>Отмена</button>
             </div>
           </form>
+        </div>
+      ) : null}
+
+      {pickingTemplate && job ? (
+        <div
+          className={styles.dialog}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="eng-tpl-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPickingTemplate(false);
+          }}
+        >
+          <div className={styles.dialogCard} onMouseDown={(e) => e.stopPropagation()}>
+            <h3 id="eng-tpl-title">Шаблон чек-листа</h3>
+            <p className={styles.hint}>
+              Вид работ: {job.kindLabel || KINDS.find(([id]) => id === job.kind)?.[1] || job.kind}. Выберите шаблон — пункты добавятся к текущему чек-листу.
+            </p>
+            {templateChoices.length === 0 ? (
+              <div className={styles.closeWarn}>
+                <b>Шаблонов пока нет</b>
+                <ul>
+                  <li>Откройте «Настройки» инженерного отдела и создайте шаблон чек-листа для вида работ.</li>
+                </ul>
+              </div>
+            ) : (
+              <ul className={styles.list}>
+                {templateChoices.map((tpl) => {
+                  const kindLabel = KINDS.find(([id]) => id === tpl.kind)?.[1] || tpl.kind;
+                  const office =
+                    tpl.clientInOffice === true ? " · клиент в офисе" : tpl.clientInOffice === false ? " · выезд" : "";
+                  return (
+                    <li className={styles.row} key={tpl.id}>
+                      <div>
+                        <b>{tpl.title}</b>
+                        <small>
+                          {kindLabel}
+                          {office} · {tpl.items.length} п.
+                        </small>
+                      </div>
+                      <button
+                        className="btn btn-primary"
+                        type="button"
+                        onClick={() => {
+                          void patchChecklist("apply_template", { checklist_id: tpl.id })
+                            .then(() => setPickingTemplate(false))
+                            .catch((err) => setError(fail(err)));
+                        }}
+                      >
+                        Подставить
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <div className={styles.actions}>
+              <button className="btn" type="button" onClick={() => setPickingTemplate(false)}>Закрыть</button>
+              {data?.canManage ? (
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    setPickingTemplate(false);
+                    setView("settings");
+                  }}
+                >
+                  К настройкам шаблонов
+                </button>
+              ) : null}
+            </div>
+          </div>
         </div>
       ) : null}
 
