@@ -219,6 +219,24 @@ function statusClass(status: string) {
   return styles.badgePool;
 }
 
+/** Цветная полоска слева у строки списка (как в Okdesk). */
+function rowAccentClass(row: { status: string; priority?: string; endsAt?: string | null }) {
+  if (row.priority === "high") return styles.rowToneHot;
+  if (row.status === "waiting") return styles.rowToneWait;
+  if (row.status === "active") {
+    if (row.endsAt && new Date(row.endsAt).getTime() < Date.now()) return styles.rowToneHot;
+    return styles.rowToneActive;
+  }
+  if (row.status === "done") return styles.rowToneDone;
+  return styles.rowTonePool;
+}
+
+function clientDotClass(row: { clientName?: string; skipInvoice?: boolean; sabyInn?: string }) {
+  if (!row.clientName && !row.sabyInn) return styles.clientDotMuted;
+  if (row.skipInvoice) return styles.clientDotOk;
+  return styles.clientDotBase;
+}
+
 async function syncCardSchedule(cardId: string, startsAt: string, endsAt: string) {
   if (!cardId || cardId.startsWith("eng-")) return;
   const dueDate = startsAt.slice(0, 10);
@@ -850,9 +868,18 @@ export function EngineeringPanel() {
                     <td colSpan={7} className={styles.emptyCell}>Заявок пока нет</td>
                   </tr>
                 ) : filtered.map((row) => (
-                  <tr key={row.id} className={styles.clickRow} onClick={() => openJob(row.id)}>
+                  <tr
+                    key={row.id}
+                    className={`${styles.clickRow} ${rowAccentClass(row)}`}
+                    onClick={() => openJob(row.id)}
+                  >
                     <td className={styles.mono}>{dayWhen(jobDate(row))}</td>
-                    <td className={styles.mono}>{row.shortId || row.id.slice(0, 8)}</td>
+                    <td className={styles.mono}>
+                      {row.priority === "high" || (row.status === "active" && row.endsAt && new Date(row.endsAt).getTime() < Date.now()) ? (
+                        <span className={styles.urgentMark} title="Срочно / просрочен слот">!</span>
+                      ) : null}
+                      {row.shortId || row.id.slice(0, 8)}
+                    </td>
                     <td>
                       <b>{row.title || row.kindLabel}</b>
                       <small>
@@ -863,10 +890,15 @@ export function EngineeringPanel() {
                       </small>
                     </td>
                     <td>
-                      {row.clientName || (row.sabyInn ? `ИНН ${row.sabyInn}` : "—")}
-                      {row.clientName && row.sabyInn ? (
-                        <small style={{ display: "block" }}>ИНН {row.sabyInn}</small>
-                      ) : null}
+                      <span className={styles.clientCell}>
+                        <i className={`${styles.clientDot} ${clientDotClass(row)}`} aria-hidden />
+                        <span>
+                          {row.clientName || (row.sabyInn ? `ИНН ${row.sabyInn}` : "—")}
+                          {row.clientName && row.sabyInn ? (
+                            <small style={{ display: "block" }}>ИНН {row.sabyInn}</small>
+                          ) : null}
+                        </span>
+                      </span>
                     </td>
                     <td>{row.assigneeName || "—"}</td>
                     <td>{row.objectName || "—"}</td>
