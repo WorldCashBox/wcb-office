@@ -256,6 +256,13 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
                 # Чтобы CRM не переотправляла эхо обратно в MAX при save сделки.
                 await _mark(db, org.id, _out_fingerprint(chat_id, text), chat_id)
                 await db.commit()
+                if not backfill and len(text.strip()) >= 8:
+                    try:
+                        from app.desk.services.manager_study import mark_manager_study_dirty
+
+                        await mark_manager_study_dirty(db, org)
+                    except Exception:
+                        log.exception("manager study dirty after baobab out")
             else:
                 await ingest_user_message(
                     db,
@@ -274,11 +281,13 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
     stored["cursor"] = newest.isoformat()
     stored["mediaAt"] = datetime.now(timezone.utc).isoformat()
     stored["mediaFix"] = "4"
-    settings["baobab"] = {**stored, "url": url}
+    # Берём актуальные settings (могли обновиться dirty-флагом обучения).
+    final_settings = dict(org.settings or {})
+    final_settings["baobab"] = {**stored, "url": url}
     if "api_key" not in stored and key:
         # Ключ из окружения не копируем в базу.
         pass
-    org.settings = settings
+    org.settings = final_settings
     flag_modified(org, "settings")
     await db.commit()
     return imported

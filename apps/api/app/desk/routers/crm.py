@@ -748,8 +748,27 @@ async def save_lead(
     # unread / repair снова уходит эхо («Файл», текст менеджера).
     body.pop("_outbound", None)
     body.pop("outbound", None)
+    prev_messages = (lead.fields or {}).get("messages") if isinstance(lead.fields, dict) else None
+    prev_count = len(prev_messages) if isinstance(prev_messages, list) else 0
     _apply_doc(lead, body, None if keep_funnel else stage)
     await db.commit()
+    new_messages = (lead.fields or {}).get("messages") if isinstance(lead.fields, dict) else None
+    if isinstance(new_messages, list) and len(new_messages) > prev_count:
+        added = new_messages[prev_count:]
+        if any(
+            isinstance(m, dict)
+            and m.get("from") == "manager"
+            and len(str(m.get("text") or "").strip()) >= 8
+            for m in added
+        ):
+            try:
+                from app.desk.services.manager_study import mark_manager_study_dirty
+
+                org = await db.get(Organization, auth.org.id)
+                if org is not None:
+                    await mark_manager_study_dirty(db, org)
+            except Exception:
+                log.exception("manager study dirty mark failed")
     return {"ok": True}
 
 
@@ -780,6 +799,20 @@ async def send_outbound(
     except Exception:
         log.exception("baobab outbound send failed")
         raise HTTPException(502, "Не удалось отправить в мессенджер")
+    messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
+    has_manager = any(
+        isinstance(m, dict) and m.get("from") == "manager" and len(str(m.get("text") or "").strip()) >= 8
+        for m in messages[-3:]
+    )
+    if has_manager:
+        try:
+            from app.desk.services.manager_study import mark_manager_study_dirty
+
+            org = await db.get(Organization, auth.org.id)
+            if org is not None:
+                await mark_manager_study_dirty(db, org)
+        except Exception:
+            log.exception("manager study dirty mark after outbound failed")
     return {"ok": True}
 
 
@@ -1145,7 +1178,12 @@ async def crm_ai(
 
     study = study_brief_from_org(org)
     if study:
-        user += "\n\nОбучение по диалогам менеджеров (стиль и ситуации, не замена каталогу):\n" + study[:4000]
+        user += (
+            "\n\nОбучение по диалогам — связки «вопрос клиента → ответ менеджера»: "
+            "сопоставь текущий вопрос с похожими, возьми логику хода (не копируй текст). "
+            "Не замена каталогу:\n"
+            + study[:4000]
+        )
     llm = LLMProvider(dict((org.settings or {}).get("llm") or {}) if org else {})
     await db.commit()
     messages = [
@@ -1155,8 +1193,12 @@ async def crm_ai(
                 who
                 + "Следуй инструкции этого сотрудника. Не подменяй её общим сценарием. "
                 + "Товары — только из блоков каталога сайта/CRM в запросе, названия буквально. "
-                + "Диалоги менеджеров — стиль и типичные предложения, не выдуманная номенклатура. "
+                + "Диалоги менеджеров — учись на связи вопроса клиента и хода ответа; "
+                + "ориентир стиля (~часть решения), запрещено копировать реплики дословно; "
+                + "лавируй под то, что клиент написал сейчас. "
+                + "При конфликте диалог vs каталог побеждает каталог. "
                 + "Цену для позиции из каталога бери из каталога; нет строки — не называй сумму и не обещай наличие. "
+                + "Новая или юридически сложная ситуация — рассуждай в рамках цели или передай менеджеру. "
                 + "Не называй себя ИИ, ботом, нейросетью или ассистентом. "
                 + "Если сам решил оформить документ, начни reply со слова «Счёт» или «Коммерческое предложение» и заполни items: система соберёт PDF. "
                 + "Поле stage — один из id: new, qual, solution, proposal, invoice, deploy, won, ticket, lost, по смыслу переписки. "

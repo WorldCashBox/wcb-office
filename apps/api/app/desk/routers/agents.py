@@ -96,18 +96,10 @@ async def set_messenger_write(
 
 @router.get("/manager-study")
 async def get_manager_study(auth: AuthContext = Depends(_admin_auth)) -> dict:
+    from app.desk.services.manager_study import study_status_payload
+
     stored = _org_settings(auth.org).get("agents_manager_study")
-    if not isinstance(stored, dict):
-        return {"studied": False, "pairs": 0, "products": [], "prices": [], "brief": "", "updatedAt": None}
-    return {
-        "studied": True,
-        "pairs": int(stored.get("pairs") or 0),
-        "products": stored.get("products") or [],
-        "prices": stored.get("prices") or [],
-        "brief": str(stored.get("brief") or ""),
-        "updatedAt": stored.get("updatedAt"),
-        "sourceId": stored.get("sourceId"),
-    }
+    return study_status_payload(stored if isinstance(stored, dict) else None)
 
 
 @router.post("/manager-study")

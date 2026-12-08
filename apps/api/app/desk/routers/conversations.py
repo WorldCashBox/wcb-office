@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.desk.access import can_see_department, visible_departments
 from app.desk.db import get_db
 from app.desk.deps import AuthContext, get_current_auth
-from app.desk.models import Agent, Conversation, Lead, Message, MessageRole, utcnow
+from app.desk.models import Agent, Conversation, Lead, Message, MessageRole, Organization, utcnow
 from app.desk.schemas import (
     ConversationDetailOut,
     ConversationLeadOut,
@@ -19,6 +21,7 @@ from app.desk.services.agent_runtime import ingest_user_message
 from app.desk.services.outbound import deliver_to_channel
 
 router = APIRouter(prefix="/desk/conversations", tags=["conversations"])
+log = logging.getLogger(__name__)
 
 
 def _conv_out(c: Conversation, last: str | None = None, agent_name: str | None = None) -> ConversationOut:
@@ -137,6 +140,14 @@ async def operator_message(
     await db.commit()
     await db.refresh(msg)
     await deliver_to_channel(db, c, body.content)
+    try:
+        from app.desk.services.manager_study import mark_manager_study_dirty
+
+        org = await db.get(Organization, c.org_id)
+        if org is not None:
+            await mark_manager_study_dirty(db, org)
+    except Exception:
+        log.exception("manager study dirty after operator message")
     return msg
 
 

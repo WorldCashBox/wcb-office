@@ -4,6 +4,7 @@ import asyncio
 import contextvars
 import json
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -247,7 +248,17 @@ async def _process_conversation_turn(
 
     sibling_names = await _sibling_agent_names(db, conv.org_id, exclude_id=agent.id if agent else None)
     open_handoff = await _has_open_handoff(db, conv.id)
-    style_examples = await _manager_style_examples(db, conv.org_id, exclude_conversation_id=conv.id)
+    latest_client = ""
+    for row in reversed(message_rows):
+        if row.role == MessageRole.user and (row.content or "").strip():
+            latest_client = (row.content or "").strip()
+            break
+    style_examples = await _manager_style_examples(
+        db,
+        conv.org_id,
+        exclude_conversation_id=conv.id,
+        query=latest_client,
+    )
     from app.desk.services.manager_study import study_brief_from_org
 
     study_brief = study_brief_from_org(org)
@@ -262,9 +273,10 @@ async def _process_conversation_turn(
         manager_study_brief=study_brief,
     )
     messages: list[dict[str, Any]] = [{"role": "system", "content": system}, *history]
-    study_chunks = await search_knowledge(
-        db, conv.org_id, "диалоги менеджеров стиль ответы товары предложения эвотор офд", limit=4
-    )
+    study_query = "диалоги менеджеров стиль ответы товары предложения эвотор офд"
+    if latest_client:
+        study_query = f"диалоги менеджеров {latest_client[:180]}"
+    study_chunks = await search_knowledge(db, conv.org_id, study_query, limit=4)
     if study_chunks:
         messages.append(
             {
@@ -378,14 +390,40 @@ async def _has_open_handoff(db: AsyncSession, conversation_id: str) -> bool:
     return row is not None
 
 
+def _style_tokens(text: str) -> set[str]:
+    return {
+        t
+        for t in re.findall(r"[а-яёa-z0-9]{3,}", (text or "").casefold())
+        if t not in {"это", "для", "или", "как", "что", "чтобы", "есть", "можно", "нужно", "пожалуйста"}
+    }
+
+
+def _style_overlap(query_tokens: set[str], client: str, manager: str) -> float:
+    """Сходство в первую очередь с вопросом клиента — чтобы ловить «на такой вопрос отвечали так»."""
+    if not query_tokens:
+        return 0.0
+    client_tokens = _style_tokens(client)
+    manager_tokens = _style_tokens(manager)
+    client_hit = len(query_tokens & client_tokens)
+    manager_hit = len(query_tokens & manager_tokens)
+    if not client_hit and not manager_hit:
+        return 0.0
+    # Вес вопроса клиента выше, чем текста ответа менеджера.
+    score = (client_hit * 2.2 + manager_hit * 0.6) / max(len(query_tokens), 1)
+    if client.strip():
+        score += 0.15
+    return score + min(client_hit, 6) * 0.04
+
+
 async def _manager_style_examples(
     db: AsyncSession,
     org_id: str,
     *,
     exclude_conversation_id: str | None = None,
-    limit: int = 8,
+    query: str = "",
+    limit: int = 6,
 ) -> str:
-    """Недавние ответы живых менеджеров в мессенджерах — для обучения стилю."""
+    """Релевантные пары клиент→менеджер — ориентир стиля под текущий turn."""
     q = (
         select(Message)
         .where(
@@ -393,12 +431,13 @@ async def _manager_style_examples(
             Message.role == MessageRole.operator,
         )
         .order_by(Message.created_at.desc())
-        .limit(40)
+        .limit(80)
     )
     if exclude_conversation_id:
         q = q.where(Message.conversation_id != exclude_conversation_id)
     rows = (await db.execute(q)).scalars().all()
-    snippets: list[str] = []
+    query_tokens = _style_tokens(query)
+    scored: list[tuple[float, str]] = []
     for row in rows:
         text = (row.content or "").strip()
         if len(text) < 12:
@@ -416,12 +455,30 @@ async def _manager_style_examples(
             )
         ).scalar_one_or_none()
         client = (prev.content or "").strip() if prev else ""
-        if client:
-            snippets.append(f"Клиент: {client[:280]}\nМенеджер: {text[:280]}")
-        else:
-            snippets.append(f"Менеджер: {text[:280]}")
-        if len(snippets) >= limit:
-            break
+        if not client and query_tokens:
+            # Без вопроса клиента связку не выучишь — понижаем приоритет.
+            continue
+        block = (
+            f"Клиент спросил: {client[:280]}\nМенеджер ответил: {text[:280]}"
+            if client
+            else f"Менеджер: {text[:280]}"
+        )
+        score = _style_overlap(query_tokens, client, text)
+        # Свежесть как слабый tie-break, если overlap слабый.
+        age_boost = 0.01 * max(0, 40 - len(scored))
+        scored.append((score + age_boost, block))
+    if not scored:
+        # Фоллбек: свежие хвосты, даже без клиентского контекста.
+        for row in rows:
+            text = (row.content or "").strip()
+            if len(text) < 12:
+                continue
+            scored.append((0.0, f"Менеджер: {text[:280]}"))
+            if len(scored) >= limit:
+                break
+    if query_tokens:
+        scored.sort(key=lambda item: item[0], reverse=True)
+    snippets = [block for _, block in scored[:limit]]
     return "\n---\n".join(snippets)
 
 
@@ -456,20 +513,25 @@ def _build_system_prompt(
         "Источники (оба обязательны, роли разные):",
         "1) Каталог сайта worldcashbox.ru (и CRM-номенклатура, если есть в запросе) — единственный список товаров/услуг, которые можно предлагать. "
         "Названия копируй буквально из каталога. Не подбирай «похожие» модели и не выдумывай позиции, которых нет в списке.",
-        "2) Обучение по диалогам менеджеров — стиль, тон, длина ответа, какие направления обычно предлагают в ситуации. "
-        "Из диалогов не бери чужие/устаревшие названия товаров, если их нет в каталоге.",
+        "2) Обучение по диалогам менеджеров — связки «что спросил клиент → почему/как ответил менеджер». "
+        "Сначала сопоставь текущий вопрос клиента с похожими вопросами в примерах, потом бери ход ответа "
+        "(уточнение, оффер, цена, следующий шаг) как ориентир стиля (~не больше части решения). "
+        "Запрещено дословно копировать чужие реплики. Лавируй под текущий вопрос, тон и уже собранные поля.",
+        "При конфликте диалог vs каталог побеждает каталог.",
         "Цены: для позиции из каталога бери цену из каталога/сайта. Цены из диалогов — доп. ориентир и формулировки, не замена номенклатуре. "
         "Нет суммы в каталоге и в диалогах — не называй цену.",
-        "Отвечай на русском по тому, что написал клиент. Готовых реплик нет.",
+        "Если ситуация новая — рассуждай самостоятельно в рамках цели агента; при юридике/сложном — handoff.",
+        "Отвечай на русском именно на то, что написал клиент сейчас. Готовых реплик нет.",
         "Если вызываешь инструменты — в ТОМ ЖЕ ответе обязательно напиши короткий текст клиенту "
         "(не оставляй пустое сообщение только с tools).",
         "Для фактов из обучения вызывай search_knowledge по запросам вроде «диалоги менеджеров», «эвотор», «офд», «цена».",
     ]
     if manager_study_brief:
-        parts.append("Сводка обучения по диалогам менеджеров:\n" + manager_study_brief)
+        parts.append("Сводка обучения по диалогам менеджеров (ориентир, не скрипт):\n" + manager_study_brief)
     if manager_style_examples:
         parts.append(
-            "Свежие примеры ответов менеджеров из реальных диалогов:\n"
+            "Похожие связки «вопрос клиента → ответ менеджера» "
+            "(сравни с текущим вопросом клиента, возьми логику хода, не копируй текст):\n"
             + manager_style_examples
         )
     if not may_write_messengers:

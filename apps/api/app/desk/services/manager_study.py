@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -26,6 +26,11 @@ logger = logging.getLogger(__name__)
 STUDY_REF = "manager-dialogs-v1"
 STUDY_TITLE = "Обучение: диалоги менеджеров"
 STUDY_KIND = "manager_study"
+# После ответа менеджера: dirty → короткий воркер; полный study не чаще этого интервала.
+STUDY_DEBOUNCE_SEC = 12 * 60
+STUDY_MIN_INTERVAL_SEC = 15 * 60
+STUDY_PENDING_FORCE = 4
+STUDY_DIRTY_POLL_SEC = 45 * 60
 _PRODUCT_HINTS = (
     "эвотор", "атол", "sigma", "сбис", "saby", "офд", "фн", "ккт", "касса", "сканер",
     "тсд", "весы", "эквайр", "iiko", "1с", "битрикс", "amocrm", "маркиров", "егаис",
@@ -191,14 +196,28 @@ def _extract_prices(manager_texts: list[str]) -> list[dict[str, Any]]:
     return found
 
 
+def _pairs_with_client(pairs: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Сначала пары, где видно, на что именно отвечал менеджер."""
+    with_client = [p for p in pairs if (p.get("client") or "").strip()]
+    without = [p for p in pairs if not (p.get("client") or "").strip()]
+    return with_client + without
+
+
 def _heuristic_playbook(
     pairs: list[dict[str, str]],
     products: list[tuple[str, int]],
     prices: list[dict[str, Any]],
 ) -> str:
-    examples = pairs[:10]
+    examples = [p for p in _pairs_with_client(pairs) if (p.get("client") or "").strip()][:12]
+    if len(examples) < 6:
+        examples = _pairs_with_client(pairs)[:12]
     lines = [
         "# Обучение по диалогам менеджеров WorldCashbox",
+        "",
+        "## Связь «вопрос клиента → ответ менеджера»",
+        "- Всегда читай, что написал клиент: тема, боль, тон, уже названные факты.",
+        "- Ответ менеджера смотри как реакцию на этот вопрос: зачем так ответили (уточнение, оффер, цена, следующий шаг).",
+        "- На похожий вопрос клиента отвечай в том же логическом ходе, своими словами — не копируй чужую реплику.",
         "",
         "## Стиль",
         "- Пиши по-русски, коротко и по делу, как живой менеджер в мессенджере.",
@@ -219,21 +238,26 @@ def _heuristic_playbook(
             lines.append(f"- {row['label']}: {money}")
     else:
         lines.append("- В выборке явных цен почти нет — сверяй с сайтом.")
-    lines.extend(["", "## Примеры живых ответов"])
+    lines.extend(["", "## Примеры связок клиент → менеджер"])
     for row in examples:
-        if row["client"]:
-            lines.append(f"Клиент: {row['client']}")
-        lines.append(f"Менеджер: {row['manager']}")
+        client = (row.get("client") or "").strip()
+        if client:
+            lines.append(f"Клиент спросил: {client}")
+        else:
+            lines.append("Клиент: (контекст не сохранён)")
+        lines.append(f"Менеджер ответил так: {row['manager']}")
         lines.append("---")
     lines.extend(
         [
             "",
-            "## Правило по фактам",
-            "- Стиль и типичные направления — из этого обучения.",
+            "## Правило по фактам и адаптации",
+            "- Диалоги менеджеров — ориентир стиля и типовых ходов под тип вопроса клиента, не готовые ответы.",
+            "- Запрещено дословно копировать чужие реплики; лавируй под текущий вопрос и тон клиента.",
             "- Конкретные товары и услуги предлагай только из каталога сайта worldcashbox.ru / CRM-номенклатуры; названия копируй буквально.",
             "- Если в диалоге назвали модель, которой нет в каталоге — не предлагай её; подбери ближайшую позицию из каталога или уточни у клиента.",
             "- Цену для позиции из каталога бери с сайта/каталога; цены из диалогов — доп. формулировки.",
             "- Не выдумывай суммы и модели, которых нет в каталоге и в диалогах.",
+            "- Новая или юридически сложная ситуация — рассуждай в рамках цели агента или handoff.",
         ]
     )
     return "\n".join(lines)
@@ -247,9 +271,14 @@ async def _llm_playbook(
     llm = LLMProvider()
     if not llm.enabled or not pairs:
         return _heuristic_playbook(pairs, products, prices)
+    ordered = _pairs_with_client(pairs)
     sample = "\n\n".join(
-        (f"Клиент: {p['client']}\nМенеджер: {p['manager']}" if p["client"] else f"Менеджер: {p['manager']}")
-        for p in pairs[:40]
+        (
+            f"Клиент спросил: {p['client']}\nМенеджер ответил: {p['manager']}"
+            if (p.get("client") or "").strip()
+            else f"Менеджер: {p['manager']}"
+        )
+        for p in ordered[:40]
     )
     product_lines = "\n".join(f"- {name} ({n})" for name, n in products) or "- (мало прямых совпадений)"
     price_lines = "\n".join(
@@ -261,28 +290,32 @@ async def _llm_playbook(
                 {
                     "role": "system",
                     "content": (
-                        "Ты методист отдела продаж WorldCashbox. По диалогам живых менеджеров с клиентами "
-                        "составь playbook для ИИ-агента. Пиши по-русски. Стиль и ситуации — из диалогов; "
-                        "конкретные модели агент возьмёт из каталога сайта, поэтому не закрепляй выдуманную номенклатуру. "
-                        "Не выдумывай новых сумм."
+                        "Ты методист отдела продаж WorldCashbox. По парам «что спросил клиент → как ответил менеджер» "
+                        "составь playbook для ИИ-агента. Пиши по-русски. Главное — связь вопроса и хода ответа: "
+                        "почему менеджер ответил именно так на такой вопрос. "
+                        "Стиль и ситуации — ориентир, не скрипт для копирования; агент лавирует под текущего клиента. "
+                        "Конкретные модели — из каталога сайта. Не выдумывай новых сумм."
                     ),
                 },
                 {
                     "role": "user",
                     "content": (
                         "Собери markdown со разделами:\n"
-                        "1) Стиль и манера менеджеров\n"
-                        "2) Какие направления/типы товаров чаще предлагают и в каких ситуациях "
+                        "1) Как читать вопрос клиента (тема, боль, тон) перед ответом\n"
+                        "2) Типовые связки «вопрос клиента → ход менеджера» "
+                        "(уточнение / оффер / цена / следующий шаг) — кратко, без длинных цитат\n"
+                        "3) Стиль и манера менеджеров (ориентир, не дословные шаблоны)\n"
+                        "4) Какие направления/типы товаров чаще предлагают и при каких вопросах клиента "
                         "(ориентир для выбора из каталога, не прайс-лист моделей)\n"
-                        "3) Цены и формулировки стоимости из диалогов\n"
-                        "4) Типичные формулировки (короткие цитаты)\n"
-                        "5) Чего избегать (в т.ч. выдумывать модели вне каталога)\n"
+                        "5) Цены и формулировки стоимости из диалогов\n"
+                        "6) Чего избегать (игнорировать вопрос клиента, копировать реплики, "
+                        "выдумывать модели вне каталога)\n"
                         "Товары:\n"
                         f"{product_lines}\n\nЦены из переписки:\n{price_lines}\n\nДиалоги:\n{sample}"
                     ),
                 },
             ],
-            max_tokens=1600,
+            max_tokens=1800,
             temperature=0.2,
         )
         text = str(reply.get("content") or "").strip()
@@ -316,34 +349,117 @@ async def _replace_study_source(db: AsyncSession, org_id: str, content: str) -> 
     )
 
 
-def _studied_today(org: Organization) -> bool:
-    settings = org.settings if isinstance(org.settings, dict) else {}
-    stored = settings.get("agents_manager_study")
-    if not isinstance(stored, dict):
-        return False
-    raw = str(stored.get("updatedAt") or "")
-    if not raw:
-        return False
+def _parse_iso(raw: Any) -> datetime | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
     try:
-        when = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
     except ValueError:
+        return None
+
+
+def _study_stored(org: Organization | None) -> dict[str, Any]:
+    settings = org.settings if org and isinstance(org.settings, dict) else {}
+    stored = settings.get("agents_manager_study")
+    return dict(stored) if isinstance(stored, dict) else {}
+
+
+def _studied_today(org: Organization) -> bool:
+    when = _parse_iso(_study_stored(org).get("updatedAt"))
+    if not when:
         return False
+    return when.date() == _utcnow().date()
+
+
+def _next_refresh_iso(from_when: datetime | None = None) -> str:
+    base = from_when or _utcnow()
+    return (base + timedelta(seconds=STUDY_DIRTY_POLL_SEC)).isoformat()
+
+
+def study_status_payload(stored: dict[str, Any] | None) -> dict[str, Any]:
+    """Публичный статус обучения для API/админки."""
+    data = stored if isinstance(stored, dict) else {}
+    dirty = bool(data.get("dirty"))
+    updated = data.get("updatedAt")
+    return {
+        "studied": bool(updated),
+        "dirty": dirty,
+        "status": "dirty" if dirty else ("ok" if updated else "empty"),
+        "pairs": int(data.get("pairs") or 0),
+        "pendingPairs": int(data.get("pendingPairs") or 0),
+        "products": data.get("products") or [],
+        "prices": data.get("prices") or [],
+        "brief": str(data.get("brief") or ""),
+        "updatedAt": updated,
+        "dirtyAt": data.get("dirtyAt"),
+        "nextRefresh": data.get("nextRefresh") or (_next_refresh_iso() if dirty else None),
+        "sourceId": data.get("sourceId"),
+    }
+
+
+async def mark_manager_study_dirty(db: AsyncSession, org: Organization | str) -> dict[str, Any]:
+    """После ответа живого менеджера: dirty + счётчик; study сделает воркер."""
+    if isinstance(org, str):
+        row = await db.get(Organization, org)
+        if row is None:
+            return {"ok": False, "reason": "org_missing"}
+        org = row
+    settings = dict(org.settings or {})
+    stored = dict(settings.get("agents_manager_study") or {}) if isinstance(settings.get("agents_manager_study"), dict) else {}
     now = _utcnow()
-    return when.astimezone(timezone.utc).date() == now.date()
+    pending = int(stored.get("pendingPairs") or 0) + 1
+    stored.update(
+        {
+            "dirty": True,
+            "dirtyAt": now.isoformat(),
+            "pendingPairs": pending,
+            "nextRefresh": _next_refresh_iso(now),
+        }
+    )
+    settings["agents_manager_study"] = stored
+    org.settings = settings
+    flag_modified(org, "settings")
+    await db.commit()
+    return study_status_payload(stored)
+
+
+def _should_refresh_dirty(stored: dict[str, Any]) -> bool:
+    if not stored.get("dirty"):
+        return False
+    pending = int(stored.get("pendingPairs") or 0)
+    if pending < 1:
+        return False
+    dirty_at = _parse_iso(stored.get("dirtyAt"))
+    updated_at = _parse_iso(stored.get("updatedAt"))
+    now = _utcnow()
+    if updated_at and (now - updated_at).total_seconds() < STUDY_MIN_INTERVAL_SEC:
+        return False
+    if dirty_at:
+        age = (now - dirty_at).total_seconds()
+        # Много новых пар — ускоряем, но не чаще минуты от первой пометки.
+        if pending >= STUDY_PENDING_FORCE * 2 and age >= 60:
+            return True
+        if age < STUDY_DEBOUNCE_SEC:
+            return False
+    return True
+
+
+async def maybe_refresh_manager_study(db: AsyncSession, org: Organization) -> dict[str, Any] | None:
+    """Инкрементальный refresh dirty-оргов (debounce + min interval)."""
+    stored = _study_stored(org)
+    if not _should_refresh_dirty(stored):
+        return None
+    return await study_manager_dialogs(db, org, force=True)
 
 
 async def study_manager_dialogs(db: AsyncSession, org: Organization, *, force: bool = False) -> dict[str, Any]:
-    if not force and _studied_today(org):
-        stored = (org.settings or {}).get("agents_manager_study") if isinstance(org.settings, dict) else {}
-        stored = stored if isinstance(stored, dict) else {}
+    if not force and _studied_today(org) and not _study_stored(org).get("dirty"):
+        stored = _study_stored(org)
         return {
             "ok": True,
             "skipped": True,
-            "pairs": int(stored.get("pairs") or 0),
-            "products": stored.get("products") or [],
-            "sourceId": stored.get("sourceId"),
-            "brief": str(stored.get("brief") or ""),
-            "updatedAt": stored.get("updatedAt"),
+            **study_status_payload(stored),
         }
 
     pairs = await collect_dialog_pairs(db, org.id)
@@ -363,12 +479,20 @@ async def study_manager_dialogs(db: AsyncSession, org: Organization, *, force: b
         brief_lines.append(f"Чаще предлагали: {top}.")
     if prices:
         brief_lines.append(f"Цен из переписки: {len(prices)}.")
-    brief_lines.append("Стиль — из диалогов; конкретные товары и цены позиций — из каталога сайта/CRM.")
+    brief_lines.append(
+        "Учимся на связке «вопрос клиента → ответ менеджера»: стиль и ход — ориентир "
+        "(не копировать дословно); конкретные товары и цены позиций — из каталога сайта/CRM."
+    )
     brief = " ".join(brief_lines)
 
+    now = _utcnow()
     settings = dict(org.settings or {})
     settings["agents_manager_study"] = {
-        "updatedAt": _utcnow().isoformat(),
+        "updatedAt": now.isoformat(),
+        "dirty": False,
+        "dirtyAt": None,
+        "pendingPairs": 0,
+        "nextRefresh": _next_refresh_iso(now),
         "pairs": len(pairs),
         "products": [{"name": n, "count": c} for n, c in products[:16]],
         "prices": prices[:24],
@@ -379,15 +503,13 @@ async def study_manager_dialogs(db: AsyncSession, org: Organization, *, force: b
     org.settings = settings
     flag_modified(org, "settings")
     await db.commit()
+    payload = study_status_payload(settings["agents_manager_study"])
     return {
         "ok": True,
         "skipped": False,
-        "pairs": len(pairs),
-        "products": [{"name": n, "count": c} for n, c in products[:16]],
-        "prices": prices[:24],
-        "sourceId": source.id,
-        "brief": brief,
-        "updatedAt": settings["agents_manager_study"]["updatedAt"],
+        "products": payload["products"],
+        "prices": payload["prices"],
+        **payload,
     }
 
 
@@ -409,29 +531,38 @@ def study_brief_from_org(org: Organization | None) -> str:
             price_lines.append(f"- {label}: {price:,} ₽".replace(",", " "))
     parts = [brief]
     if price_lines:
-        parts.append("Цены из диалогов менеджеров:\n" + "\n".join(price_lines))
+        parts.append("Цены из диалогов менеджеров (ориентир формулировок):\n" + "\n".join(price_lines))
     if preview:
-        parts.append("Фрагмент playbook:\n" + preview)
+        parts.append("Фрагмент playbook (ориентир стиля, не скрипт):\n" + preview)
     return "\n\n".join(p for p in parts if p)
 
 
 async def run_forever() -> None:
-    """Раз в сутки обновляет обучение по диалогам менеджеров для всех организаций."""
+    """Суточное обучение + короткий цикл для dirty-оргов после ответов менеджеров."""
     import asyncio
 
     from app.desk.db import SessionLocal
 
     await asyncio.sleep(45)
+    ticks = 0
+    daily_ticks = max(1, (60 * 60 * 24) // STUDY_DIRTY_POLL_SEC)
     while True:
         try:
             async with SessionLocal() as db:
                 orgs = (await db.execute(select(Organization))).scalars().all()
                 for org in orgs:
                     try:
-                        await study_manager_dialogs(db, org, force=False)
+                        stored = _study_stored(org)
+                        if stored.get("dirty"):
+                            result = await maybe_refresh_manager_study(db, org)
+                            if result is None and ticks > 0 and ticks % daily_ticks == 0:
+                                await study_manager_dialogs(db, org, force=True)
+                        elif ticks % daily_ticks == 0:
+                            await study_manager_dialogs(db, org, force=False)
                     except Exception:
                         logger.exception("manager study failed org=%s", getattr(org, "id", "?"))
                         await db.rollback()
         except Exception:
             logger.exception("manager study loop failed")
-        await asyncio.sleep(60 * 60 * 24)
+        ticks += 1
+        await asyncio.sleep(STUDY_DIRTY_POLL_SEC)
