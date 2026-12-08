@@ -745,7 +745,7 @@ export function EngineeringPanel() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        e.stopPropagation();
+        setCreating(false);
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -1303,17 +1303,12 @@ export function EngineeringPanel() {
           role="dialog"
           aria-modal="true"
           onMouseDown={(e) => {
-            // Клик по затемнению не закрывает форму — только «Отмена».
-            if (e.target === e.currentTarget) e.preventDefault();
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) e.stopPropagation();
+            if (e.target === e.currentTarget) setCreating(false);
           }}
         >
           <form
             className={styles.dialogCard}
             onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void createJob(e).catch((err) => setError(fail(err)))}
           >
             <h3>Новая заявка</h3>
