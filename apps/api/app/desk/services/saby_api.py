@@ -135,6 +135,31 @@ def _doc_inn(doc: dict[str, Any]) -> str:
     return ""
 
 
+def _doc_party_name(doc: dict[str, Any]) -> str:
+    party = doc.get("Контрагент")
+    if not isinstance(party, dict):
+        return ""
+    for key in ("СвЮЛ", "СвФЛ"):
+        block = party.get(key)
+        if not isinstance(block, dict):
+            continue
+        name = _text(block.get("Название") or block.get("Наименование"))
+        if name:
+            return name
+        fio = " ".join(
+            part
+            for part in (
+                _text(block.get("Фамилия")),
+                _text(block.get("Имя")),
+                _text(block.get("Отчество")),
+            )
+            if part
+        ).strip()
+        if fio:
+            return fio
+    return _text(party.get("Название") or party.get("Наименование"))
+
+
 def _reglament_name(doc: dict[str, Any]) -> str:
     reg = doc.get("Регламент")
     if isinstance(reg, dict):
@@ -223,6 +248,7 @@ def normalize_document(doc: dict[str, Any], *, kind: str, doc_type: str) -> dict
         "direction": _text(doc.get("Направление")),
         "link": link,
         "counterparty_inn": _doc_inn(doc),
+        "counterparty_name": _doc_party_name(doc),
         "messages": [],
     }
 

@@ -193,7 +193,9 @@ def _job_out(row: EngineeringJob, names: dict[str, str], *, extras: dict[str, An
         "address": row.address or "",
         "clientName": row.client_name or "",
         "skipInvoice": bool(getattr(row, "skip_invoice", False)),
+        "sourceAt": row.source_at.isoformat() if getattr(row, "source_at", None) else None,
         "createdAt": row.created_at.isoformat() if row.created_at else None,
+        "sourceLabel": "Реализация СБИС" if row.saby_id else "",
         "shortId": (row.id or "")[:8],
     }
     if extras:
@@ -345,6 +347,12 @@ async def _notify_deal_manager_done(db: AsyncSession, org_id: str, row: Engineer
 async def state(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
     org_id = require_org_slug(user)
     jobs = (await db.execute(select(EngineeringJob).where(EngineeringJob.org_id == org_id))).scalars().all()
+    from app.services.engineering_saby import backfill_jobs_client_fields
+
+    if await backfill_jobs_client_fields(db, org_id, list(jobs)):
+        await db.commit()
+        for row in jobs:
+            await db.refresh(row)
     names = await _names(db, {row.assignee_id for row in jobs if row.assignee_id})
     skills = (await db.execute(select(EngineeringSkill).where(EngineeringSkill.org_id == org_id))).scalars().all()
     lists = (await db.execute(select(EngineeringChecklist).where(EngineeringChecklist.org_id == org_id))).scalars().all()
@@ -491,6 +499,11 @@ async def open_job(body: JobIn, user: User = Depends(get_current_user), db: Asyn
 async def get_job(job_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
     org_id = require_org_slug(user)
     row = await _own_job(db, org_id, job_id)
+    from app.services.engineering_saby import backfill_jobs_client_fields
+
+    if await backfill_jobs_client_fields(db, org_id, [row]):
+        await db.commit()
+        await db.refresh(row)
     names = await _names(db, {row.assignee_id} if row.assignee_id else set())
     comments_count = await db.scalar(
         select(func.count()).select_from(EngineeringComment).where(EngineeringComment.job_id == row.id)

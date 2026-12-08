@@ -44,7 +44,9 @@ type Job = {
   address?: string;
   clientName?: string;
   skipInvoice?: boolean;
+  sourceAt?: string | null;
   createdAt?: string | null;
+  sourceLabel?: string;
   commentsCount?: number;
   childrenCount?: number;
   specCount?: number;
@@ -124,6 +126,19 @@ function when(value: string | null | undefined) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function dayWhen(value: string | null | undefined) {
+  if (!value) return "—";
+  return new Date(value).toLocaleDateString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
+function jobDate(row: { sourceAt?: string | null; createdAt?: string | null }) {
+  return row.sourceAt || row.createdAt || null;
 }
 
 function fail(err: unknown) {
@@ -424,11 +439,16 @@ export function EngineeringPanel() {
         return hay.includes(q);
       })
       .sort((a, b) => {
-        const left = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const right = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const left = jobDate(a) ? new Date(jobDate(a) as string).getTime() : 0;
+        const right = jobDate(b) ? new Date(jobDate(b) as string).getTime() : 0;
         return right - left;
       });
   }, [data?.jobs, query, statusFilter]);
+
+  const sabyPoolCount = useMemo(
+    () => (data?.jobs || []).filter((row) => row.sabyId && row.status === "pool").length,
+    [data?.jobs],
+  );
 
   async function run(path: string, body?: unknown) {
     setError("");
@@ -644,7 +664,8 @@ export function EngineeringPanel() {
     setAddress(job.address || "");
     setSkipInvoice(!!job.skipInvoice);
     setPriority(job.priority || "normal");
-  }, [job?.id, job?.skipInvoice]);
+    setAmount(job.amount ? String(job.amount) : "");
+  }, [job?.id, job?.clientName, job?.objectName, job?.address, job?.skipInvoice, job?.priority, job?.amount]);
 
   const checklist = job ? normalizeChecklist(job.checklist) : [];
   const doneCount = checklist.filter((item) => item.done).length;
@@ -702,6 +723,14 @@ export function EngineeringPanel() {
             ))}
           </div>
 
+          {sabyPoolCount > 0 ? (
+            <p className={styles.hint}>
+              В пуле {sabyPoolCount} заявок из <b>реализаций СБИС</b>: документ закрыли в СБИС → задача появилась здесь,
+              чтобы инженер взял работу. Тема «№…» — номер реализации; вид «Ремонт» ставится по умолчанию, если в тексте
+              документа не распознаны регистрация / перерегистрация / диагностика.
+            </p>
+          ) : null}
+
           <div className={styles.toolbar}>
             <input
               className={styles.search}
@@ -721,6 +750,7 @@ export function EngineeringPanel() {
             <table className={styles.table}>
               <thead>
                 <tr>
+                  <th>Дата</th>
                   <th>№</th>
                   <th>Тема</th>
                   <th>Клиент</th>
@@ -732,20 +762,27 @@ export function EngineeringPanel() {
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className={styles.emptyCell}>Заявок пока нет</td>
+                    <td colSpan={7} className={styles.emptyCell}>Заявок пока нет</td>
                   </tr>
                 ) : filtered.map((row) => (
                   <tr key={row.id} className={styles.clickRow} onClick={() => openJob(row.id)}>
+                    <td className={styles.mono}>{dayWhen(jobDate(row))}</td>
                     <td className={styles.mono}>{row.shortId || row.id.slice(0, 8)}</td>
                     <td>
                       <b>{row.title || row.kindLabel}</b>
                       <small>
-                        {row.kindLabel}
-                        {row.sabyId ? " · СБИС" : ""}
+                        {row.sourceLabel || row.kindLabel}
+                        {row.sabyId && !row.sourceLabel ? " · СБИС" : ""}
+                        {row.kindLabel && row.sourceLabel ? ` · ${row.kindLabel}` : ""}
                         {row.skipInvoice ? " · без счёта" : ""}
                       </small>
                     </td>
-                    <td>{row.clientName || "—"}</td>
+                    <td>
+                      {row.clientName || (row.sabyInn ? `ИНН ${row.sabyInn}` : "—")}
+                      {row.clientName && row.sabyInn ? (
+                        <small style={{ display: "block" }}>ИНН {row.sabyInn}</small>
+                      ) : null}
+                    </td>
                     <td>{row.assigneeName || "—"}</td>
                     <td>{row.objectName || "—"}</td>
                     <td>
@@ -769,7 +806,14 @@ export function EngineeringPanel() {
                 <p className={styles.mono}>#{job.shortId || job.id.slice(0, 8)}</p>
                 <h3>{job.title || job.kindLabel}</h3>
                 <p className={styles.hint}>
-                  {[job.clientName, job.objectName, job.address].filter(Boolean).join(" · ") || "Клиент / объект не указаны"}
+                  {[
+                    jobDate(job) ? `Дата ${dayWhen(jobDate(job))}` : "",
+                    job.sourceLabel || "",
+                    job.clientName,
+                    job.objectName,
+                    job.address,
+                    job.sabyInn ? `ИНН ${job.sabyInn}` : "",
+                  ].filter(Boolean).join(" · ") || "Клиент / объект не указаны"}
                 </p>
                 {job.skipInvoice ? (
                   <p className={styles.contractFlag}>На договоре — задача без счёта</p>

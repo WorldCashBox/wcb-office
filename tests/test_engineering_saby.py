@@ -1,6 +1,9 @@
 """Unit tests for Saby → engineering job helpers."""
 
+from types import SimpleNamespace
+
 from app.services.engineering_saby import (
+    apply_client_profile,
     infer_kind_from_item,
     new_realization_ids,
     parse_sum,
@@ -37,13 +40,29 @@ def test_new_realization_ids_idempotent():
     merged = {
         "items": [
             {"saby_id": "r1", "kind": "realization", "sum": "100"},
-            {"saby_id": "r2", "kind": "realization", "sum": "300"},
+            {"saby_id": "r2", "kind": "realization", "sum": "300", "date": "2026-12-01"},
             {"saby_id": "i2", "kind": "invoice", "sum": "50"},
         ]
     }
     fresh = new_realization_ids(prev, merged)
     assert [row["saby_id"] for row in fresh] == ["r2"]
     assert new_realization_ids(merged, merged) == []
+
+
+def test_new_realization_ids_first_sync_only_recent():
+    from datetime import UTC, datetime, timedelta
+
+    old = (datetime.now(UTC) - timedelta(days=120)).date().isoformat()
+    recent = (datetime.now(UTC) - timedelta(days=3)).date().isoformat()
+    merged = {
+        "items": [
+            {"saby_id": "old", "kind": "realization", "date": old, "sum": "1"},
+            {"saby_id": "new", "kind": "realization", "date": recent, "sum": "2"},
+            {"saby_id": "nodate", "kind": "realization", "sum": "3"},
+        ]
+    }
+    fresh = new_realization_ids(None, merged, first_sync_max_age_days=30)
+    assert [row["saby_id"] for row in fresh] == ["new"]
 
 
 def test_realization_title_prefers_reglament_number():
@@ -73,3 +92,29 @@ def test_infer_kind_from_item():
     assert infer_kind_from_item({"title": "Регистрация кассы"}) == "registration"
     assert infer_kind_from_item({"reglament": "Диагностика"}) == "diagnostics"
     assert infer_kind_from_item({"title": "Реализация", "note": ""}) == "repair"
+
+
+def test_apply_client_profile_fills_empty_and_fixes_number_title():
+    job = SimpleNamespace(
+        client_name="",
+        address="",
+        object_name="",
+        client_id=None,
+        title="№2840",
+        saby_id="x",
+        saby_title="№2840",
+    )
+    changed = apply_client_profile(
+        job,
+        {
+            "client_name": "ИП Тестов",
+            "address": "Владивосток",
+            "object_name": "",
+            "client_id": "",
+        },
+    )
+    assert changed is True
+    assert job.client_name == "ИП Тестов"
+    assert job.address == "Владивосток"
+    assert "ИП Тестов" in job.title
+    assert "№2840" in job.title
