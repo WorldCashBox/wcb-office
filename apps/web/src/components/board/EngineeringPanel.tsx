@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
 import { useBoard } from "./BoardProvider";
@@ -305,10 +305,16 @@ export function EngineeringPanel() {
   const [amount, setAmount] = useState("");
   const [title, setTitle] = useState("");
   const [clientName, setClientName] = useState("");
+  const [clientInn, setClientInn] = useState("");
+  const [clientLookupHint, setClientLookupHint] = useState("");
+  const [clientLookupBusy, setClientLookupBusy] = useState(false);
+  const [createAssigneeId, setCreateAssigneeId] = useState("");
   const [objectName, setObjectName] = useState("");
   const [address, setAddress] = useState("");
   const [skipInvoice, setSkipInvoice] = useState(false);
   const [priority, setPriority] = useState("normal");
+  const innLookupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const innLookupSeq = useRef(0);
   const [checkItem, setCheckItem] = useState("");
   const [comment, setComment] = useState("");
   const [doneComment, setDoneComment] = useState("");
@@ -450,6 +456,16 @@ export function EngineeringPanel() {
     [data?.jobs],
   );
 
+  const engineerOptions = useMemo(() => {
+    const skilled = new Set(
+      (data?.skills || [])
+        .filter((row) => row.skill === kind && row.accredited)
+        .map((row) => row.userId),
+    );
+    const preferred = board.users.filter((person) => skilled.has(person.id));
+    return preferred.length ? preferred : board.users;
+  }, [board.users, data?.skills, kind]);
+
   async function run(path: string, body?: unknown) {
     setError("");
     const result = await api<{ cardId?: string; startsAt?: string | null; endsAt?: string | null }>(path, {
@@ -461,6 +477,58 @@ export function EngineeringPanel() {
     }
     await load();
     if (selectedId) await loadDetail(selectedId);
+  }
+
+  async function lookupClientByInn(raw: string) {
+    const digits = raw.replace(/\D/g, "");
+    if (digits.length !== 10 && digits.length !== 12) return;
+    const seq = ++innLookupSeq.current;
+    setClientLookupBusy(true);
+    setClientLookupHint("Ищем контрагента…");
+    try {
+      const res = await api<{
+        found: boolean;
+        name?: string;
+        address?: string;
+        objectName?: string;
+        onContract?: boolean;
+        kindLabel?: string;
+        inn?: string;
+        error?: string;
+      }>(`/api/v1/engineering/client-lookup?inn=${encodeURIComponent(digits)}`);
+      if (seq !== innLookupSeq.current) return;
+      if (!res.found) {
+        setClientLookupHint(res.error || res.kindLabel || "Контрагент не найден");
+        setClientInn(digits);
+        return;
+      }
+      setClientInn(res.inn || digits);
+      if (res.name) setClientName(res.name);
+      if (res.address) setAddress(res.address);
+      if (res.objectName) setObjectName(res.objectName);
+      if (res.onContract) setSkipInvoice(true);
+      setClientLookupHint([res.kindLabel, res.inn ? `ИНН ${res.inn}` : ""].filter(Boolean).join(" · "));
+    } catch (err) {
+      if (seq !== innLookupSeq.current) return;
+      setClientLookupHint(fail(err));
+    } finally {
+      if (seq === innLookupSeq.current) setClientLookupBusy(false);
+    }
+  }
+
+  function onClientFieldChange(value: string) {
+    setClientName(value);
+    const digits = value.replace(/\D/g, "");
+    const mostlyInn = digits.length >= 10 && digits.length === value.replace(/\s/g, "").length;
+    if (innLookupTimer.current) clearTimeout(innLookupTimer.current);
+    if (!mostlyInn) {
+      setClientLookupHint("");
+      return;
+    }
+    setClientInn(digits);
+    innLookupTimer.current = setTimeout(() => {
+      void lookupClientByInn(digits);
+    }, 350);
   }
 
   async function createJob(e: FormEvent) {
@@ -477,13 +545,18 @@ export function EngineeringPanel() {
         object_name: objectName,
         address,
         client_name: clientName,
+        client_inn: clientInn || (clientName.replace(/\D/g, "").length >= 10 ? clientName.replace(/\D/g, "") : ""),
         skip_invoice: skipInvoice,
+        assignee_id: createAssigneeId || null,
         starts_at: slotIsoValue || null,
       }),
     });
     setCreating(false);
     setTitle("");
     setClientName("");
+    setClientInn("");
+    setClientLookupHint("");
+    setCreateAssigneeId("");
     setObjectName("");
     setAddress("");
     setSkipInvoice(false);
@@ -666,6 +739,18 @@ export function EngineeringPanel() {
     setPriority(job.priority || "normal");
     setAmount(job.amount ? String(job.amount) : "");
   }, [job?.id, job?.clientName, job?.objectName, job?.address, job?.skipInvoice, job?.priority, job?.amount]);
+
+  useEffect(() => {
+    if (!creating) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [creating]);
 
   const checklist = job ? normalizeChecklist(job.checklist) : [];
   const doneCount = checklist.filter((item) => item.done).length;
@@ -1213,8 +1298,24 @@ export function EngineeringPanel() {
       ) : null}
 
       {creating ? (
-        <div className={styles.dialog} role="dialog" aria-modal="true">
-          <form className={styles.dialogCard} onSubmit={(e) => void createJob(e).catch((err) => setError(fail(err)))}>
+        <div
+          className={styles.dialog}
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            // Клик по затемнению не закрывает форму — только «Отмена».
+            if (e.target === e.currentTarget) e.preventDefault();
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) e.stopPropagation();
+          }}
+        >
+          <form
+            className={styles.dialogCard}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void createJob(e).catch((err) => setError(fail(err)))}
+          >
             <h3>Новая заявка</h3>
             <label className={styles.field}>
               <span>Тема</span>
@@ -1235,8 +1336,38 @@ export function EngineeringPanel() {
               </label>
             </div>
             <label className={styles.field}>
-              <span>Клиент</span>
-              <input value={clientName} onChange={(e) => setClientName(e.target.value)} />
+              <span>Клиент (можно ввести ИНН)</span>
+              <input
+                value={clientName}
+                onChange={(e) => onClientFieldChange(e.target.value)}
+                onBlur={() => {
+                  const digits = (clientInn || clientName).replace(/\D/g, "");
+                  if (digits.length === 10 || digits.length === 12) void lookupClientByInn(digits);
+                }}
+                placeholder="Название или ИНН 10/12 цифр"
+                autoComplete="off"
+              />
+              {clientLookupBusy || clientLookupHint ? (
+                <small className={styles.hint}>{clientLookupBusy ? "Ищем контрагента…" : clientLookupHint}</small>
+              ) : (
+                <small className={styles.hint}>Введите ИНН — подставим компанию/ИП, адрес и объект из CRM или реестра</small>
+              )}
+            </label>
+            <label className={styles.field}>
+              <span>ИНН</span>
+              <input
+                value={clientInn}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/\D/g, "").slice(0, 12);
+                  setClientInn(digits);
+                  if (innLookupTimer.current) clearTimeout(innLookupTimer.current);
+                  if (digits.length === 10 || digits.length === 12) {
+                    innLookupTimer.current = setTimeout(() => void lookupClientByInn(digits), 300);
+                  }
+                }}
+                inputMode="numeric"
+                placeholder="10 или 12 цифр"
+              />
             </label>
             <label className={styles.field}>
               <span>Объект</span>
@@ -1245,6 +1376,15 @@ export function EngineeringPanel() {
             <label className={styles.field}>
               <span>Адрес</span>
               <input value={address} onChange={(e) => setAddress(e.target.value)} />
+            </label>
+            <label className={styles.field}>
+              <span>Инженер</span>
+              <select value={createAssigneeId} onChange={(e) => setCreateAssigneeId(e.target.value)}>
+                <option value="">— в пул, без назначения —</option>
+                {engineerOptions.map((person) => (
+                  <option key={person.id} value={person.id}>{person.name}</option>
+                ))}
+              </select>
             </label>
             <label className={styles.field}>
               <span>Сумма, ₽</span>

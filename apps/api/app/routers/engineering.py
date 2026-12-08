@@ -6,7 +6,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -72,7 +74,9 @@ class JobIn(BaseModel):
     object_name: str = ""
     address: str = ""
     client_name: str = ""
+    client_inn: str = ""
     skip_invoice: bool = False
+    assignee_id: str | None = None
     parent_job_id: str | None = None
 
 
@@ -447,6 +451,55 @@ async def remove_checklist(checklist_id: str, user: User = Depends(get_current_u
     return {"ok": True}
 
 
+@router.get("/client-lookup")
+async def client_lookup(
+    inn: str = Query(..., min_length=10, max_length=20),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Подбор клиента по ИНН: сначала CRM bulk, иначе реестр (DaData/ФНС)."""
+    org_id = require_org_slug(user)
+    inn_n = re.sub(r"\D", "", inn or "")
+    if len(inn_n) not in {10, 12}:
+        raise HTTPException(400, "ИНН должен содержать 10 или 12 цифр")
+    from app.services.engineering_saby import load_crm_clients_by_inn, resolve_client_profile
+
+    profile = await resolve_client_profile(db, org_id, inn_n)
+    on_contract = False
+    crm_map = await load_crm_clients_by_inn(db, org_id)
+    crm_row = crm_map.get(inn_n) or {}
+    if isinstance(crm_row, dict):
+        if crm_row.get("onContract") is True:
+            on_contract = True
+        elif crm_row.get("onContract") is None and str(crm_row.get("supportContract") or "").strip():
+            on_contract = True
+    if profile.get("client_name") or profile.get("address"):
+        return {
+            "found": True,
+            "source": "crm",
+            "inn": inn_n,
+            "name": profile.get("client_name") or "",
+            "address": profile.get("address") or "",
+            "objectName": profile.get("object_name") or "",
+            "onContract": on_contract,
+            "kindLabel": "Клиент CRM",
+        }
+    from app.desk.services.party_lookup import lookup_party
+
+    party = await lookup_party(inn_n)
+    return {
+        "found": bool(party.get("found")),
+        "source": party.get("source") or "party",
+        "inn": inn_n,
+        "name": str(party.get("name") or "").strip(),
+        "address": str(party.get("address") or "").strip(),
+        "objectName": "",
+        "onContract": False,
+        "kindLabel": str(party.get("kind_label") or ""),
+        "error": str(party.get("error") or ""),
+    }
+
+
 @router.post("/jobs")
 async def open_job(body: JobIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
     org_id = require_org_slug(user)
@@ -463,10 +516,18 @@ async def open_job(body: JobIn, user: User = Depends(get_current_user), db: Asyn
     if body.parent_job_id:
         parent = await _own_job(db, org_id, body.parent_job_id)
         parent_id = parent.id
+    assignee_id = (body.assignee_id or "").strip() or None
+    if assignee_id:
+        assignee = (
+            await db.execute(select(User).where(User.id == assignee_id, User.org_id == org_id, User.deleted_at.is_(None)))
+        ).scalar_one_or_none()
+        if assignee is None:
+            raise HTTPException(400, "Инженер не найден")
     fns = (await db.execute(select(EngineeringFns).where(EngineeringFns.org_id == org_id))).scalar_one_or_none()
     fns_down = bool(fns and not fns.ok and kind in {"registration", "reregistration"})
     checklist = checklist_from_texts(await match_checklist(db, org_id, kind, body.client_in_office))
     skip_invoice = bool(body.skip_invoice)
+    client_inn = re.sub(r"\D", "", body.client_inn or "")[:12]
     row = EngineeringJob(
         id=str(uuid4()),
         org_id=org_id,
@@ -483,16 +544,21 @@ async def open_job(body: JobIn, user: User = Depends(get_current_user), db: Asyn
         object_name=(body.object_name or "").strip()[:300],
         address=(body.address or "").strip()[:500],
         client_name=(body.client_name or "").strip()[:300],
+        saby_inn=client_inn,
         skip_invoice=skip_invoice,
         delivery_note="На договоре — без счёта" if skip_invoice else "",
         parent_job_id=parent_id,
     )
     if body.starts_at and not fns_down:
-        await _schedule(db, org_id, row, body.starts_at, None)
+        await _schedule(db, org_id, row, body.starts_at, assignee_id)
+    elif assignee_id and not fns_down:
+        row.assignee_id = assignee_id
+        row.status = "active"
     db.add(row)
     await db.commit()
     await db.refresh(row)
-    return _job_out(row, {})
+    names = await _names(db, {row.assignee_id} if row.assignee_id else set())
+    return _job_out(row, names)
 
 
 @router.get("/jobs/{job_id}")
