@@ -144,6 +144,14 @@ export function CalendarView({ department, selectedIso, setSelectedIso }: {
 
   const [forecast, setForecast] = useState<{schedule_id:string;date:string;title:string;department:string}[]>([]);
   const [forecastError, setForecastError] = useState("");
+  const [engJobs, setEngJobs] = useState<{
+    id: string;
+    title: string;
+    status: string;
+    startsAt: string | null;
+    endsAt: string | null;
+    assigneeName?: string;
+  }[]>([]);
   useEffect(() => {
     let alive = true;
     setForecast([]);setForecastError("");
@@ -154,11 +162,40 @@ export function CalendarView({ department, selectedIso, setSelectedIso }: {
     return () => {alive=false;};
   }, [cursorMonth, board.columns, department, hasActiveFilters]);
 
+  useEffect(() => {
+    let alive = true;
+    if (department !== "engineering") {
+      setEngJobs([]);
+      return () => { alive = false; };
+    }
+    api<{ jobs: typeof engJobs }>("/api/v1/engineering/state")
+      .then((res) => {
+        if (!alive) return;
+        setEngJobs(
+          (res.jobs || [])
+            .filter((job) => job.startsAt && job.status !== "done")
+            .map((job) => ({
+              id: job.id,
+              title: job.title,
+              status: job.status,
+              startsAt: job.startsAt,
+              endsAt: job.endsAt,
+              assigneeName: (job as { assigneeName?: string }).assigneeName,
+            })),
+        );
+      })
+      .catch(() => {
+        if (alive) setEngJobs([]);
+      });
+    return () => { alive = false; };
+  }, [department, cursorMonth, board.columns]);
+
   const { byDate, undated, projectById, customFieldById, datedCount, gridDays } = useMemo(() => {
     const projectMap = new Map(board.projects.map((p) => [p.id, p]));
     const customFieldMap = new Map(board.customFields.map((field) => [field.id, field]));
     const dated: CalRow[] = [];
     const noDue: CalRow[] = [];
+    const boardIds = new Set(board.columns.flatMap((col) => col.cards.map((card) => card.id)));
 
     for (const col of board.columns) {
       if (columnKind(col.title) === "done" && !isMeetingsColumnTitle(col.title)) continue;
@@ -169,6 +206,40 @@ export function CalendarView({ department, selectedIso, setSelectedIso }: {
         if (dateKey) dated.push({ ...row, dueDate: dateKey });
         else if (card.kind !== "meeting") noDue.push(row);
       }
+    }
+
+    for (const job of engJobs) {
+      if (!job.startsAt) continue;
+      const dateKey = job.startsAt.slice(0, 10);
+      if (!dateKey) continue;
+      // Уже есть карточка доски с тем же слотом — не дублируем.
+      if (boardIds.has(job.id)) continue;
+      const synthetic: CalRow = {
+        id: `engjob:${job.id}`,
+        columnId: "engineering",
+        projectId: null,
+        projectIds: [],
+        tags: [],
+        customFieldValues: {},
+        title: job.title || "Инженерная заявка",
+        description: job.assigneeName ? `Инженер: ${job.assigneeName}` : null,
+        priority: 3,
+        dueDate: dateKey,
+        estimateMin: null,
+        kind: "task",
+        startTime: null,
+        endTime: null,
+        startsAt: job.startsAt,
+        endsAt: job.endsAt,
+        workBlock: job.startsAt && job.endsAt ? { startsAt: job.startsAt, endsAt: job.endsAt } : null,
+        meetingStatus: null,
+        order: 0,
+        assignees: [],
+        subtasks: [],
+        attachments: [],
+        columnTitle: job.status === "waiting" ? "Ожидание" : "Инженерия",
+      };
+      dated.push(synthetic);
     }
 
     const map = new Map<string, CalRow[]>();
@@ -192,7 +263,7 @@ export function CalendarView({ department, selectedIso, setSelectedIso }: {
       datedCount: dated.length,
       gridDays: monthGridDays(cursorMonth),
     };
-  }, [board.columns, board.projects, board.customFields, cursorMonth, matchesFilters]);
+  }, [board.columns, board.projects, board.customFields, cursorMonth, matchesFilters, engJobs]);
 
   const selectedRows = byDate.get(selectedIso) ?? [];
   const monthDatedCount = useMemo(() => {
@@ -231,7 +302,7 @@ export function CalendarView({ department, selectedIso, setSelectedIso }: {
   );
 
   if (mode !== "month") {
-    return <div className="board-cal">{modes}<CalendarAgenda mode={mode} date={selectedIso} onDateChange={(date) => {
+    return <div className="board-cal">{modes}<CalendarAgenda mode={mode} date={selectedIso} department={department} onDateChange={(date) => {
       setSelectedIso(date);
       setCursorMonth(startOfMonth(new Date(`${date}T00:00:00`)));
     }} /></div>;
@@ -344,7 +415,7 @@ export function CalendarView({ department, selectedIso, setSelectedIso }: {
                     onClick={(e) => {
                       e.stopPropagation();
                       setSelectedIso(iso);
-                      selectCard(row.id);
+                      if (!row.id.startsWith("engjob:")) selectCard(row.id);
                     }}
                   >
                     {row.kind === "meeting"

@@ -59,6 +59,26 @@ def scrub_saby_job_title(title: str, *, client_name: str = "") -> str:
     return " · ".join(kept)[:300]
 
 
+def infer_kind_from_item(item: dict[str, Any]) -> str:
+    """По тексту реализации угадать вид работ; иначе ремонт."""
+    hay = " ".join(
+        [
+            str(item.get("note") or ""),
+            str(item.get("title") or ""),
+            str(item.get("reglament") or ""),
+            str(item.get("kind_label") or ""),
+            str(item.get("type") or ""),
+        ]
+    ).lower().replace("ё", "е")
+    if "перерегистр" in hay:
+        return "reregistration"
+    if "регистрац" in hay:
+        return "registration"
+    if "диагност" in hay:
+        return "diagnostics"
+    return "repair"
+
+
 def realization_title(item: dict[str, Any], *, client_name: str = "") -> str:
     number = str(item.get("number") or "").strip()
     note = str(item.get("note") or "").strip()
@@ -189,7 +209,7 @@ async def ensure_job_from_realization(
         existing.saby_title = title
         return existing
 
-    kind = "repair"
+    kind = infer_kind_from_item(item)
     amount = parse_sum(item.get("sum"))
     card_id = synthetic_card_id(saby_id)
 

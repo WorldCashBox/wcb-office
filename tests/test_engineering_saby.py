@@ -1,6 +1,7 @@
 """Unit tests for Saby → engineering job helpers."""
 
 from app.services.engineering_saby import (
+    infer_kind_from_item,
     new_realization_ids,
     parse_sum,
     realization_title,
@@ -65,3 +66,10 @@ def test_realization_title_hides_realization_label():
 def test_scrub_saby_job_title():
     assert scrub_saby_job_title("Реализация · 3594 · Реализация") == "3594"
     assert "Реализация" not in scrub_saby_job_title("Реализация · 3594 · Реализация", client_name="Клиент")
+
+
+def test_infer_kind_from_item():
+    assert infer_kind_from_item({"note": "Перерегистрация ККТ"}) == "reregistration"
+    assert infer_kind_from_item({"title": "Регистрация кассы"}) == "registration"
+    assert infer_kind_from_item({"reglament": "Диагностика"}) == "diagnostics"
+    assert infer_kind_from_item({"title": "Реализация", "note": ""}) == "repair"

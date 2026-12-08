@@ -41,6 +41,10 @@ const DEAL_TOPICS = [
 ];
 const TOPIC = Object.fromEntries(DEAL_TOPICS.map(t=>[t.id,t]));
 const PIPE_COL_LIMIT = 40;
+const PIPE_COL_STEP = 40;
+/** Extra cards per stage beyond PIPE_COL_LIMIT («Ещё N»). */
+const PIPE_MORE = {};
+function pipeColLimit(stageId){ return PIPE_COL_LIMIT + (PIPE_MORE[stageId]|0); }
 const DIR_SHORT = {'Кассы и оборудование':'Кассы','Эвотор':'Эвотор','СБИС лицензии (Saby)':'Saby','Digital: CRM, боты, ИИ':'Digital','Сервис и техподдержка':'Сервис'};
 const isKassa = l=>['Кассы и оборудование','Эвотор'].includes(l.direction);
 const isDigital = l=>l.direction==='Digital: CRM, боты, ИИ';
@@ -249,7 +253,25 @@ function saveLeadData(lead){
 }
 function saveLead(lead, opts){
   saveLeadData(lead);
-  render({soft: !(opts && opts.full)});
+  if(opts && opts.full) scheduleRender({full:true});
+  else scheduleRender({soft:true});
+}
+let _renderTimer=null, _renderOpts=null;
+function scheduleRender(opts){
+  const o=opts||{};
+  if(o.full || o.force){
+    if(_renderTimer){ clearTimeout(_renderTimer); _renderTimer=null; }
+    _renderOpts=null;
+    render({soft:false, force:!!o.force});
+    return;
+  }
+  _renderOpts = Object.assign({}, _renderOpts||{}, o, {soft:true});
+  if(_renderTimer) return;
+  _renderTimer = setTimeout(()=>{
+    _renderTimer=null;
+    const next=_renderOpts; _renderOpts=null;
+    render(next||{soft:true});
+  }, 80);
 }
 async function sendLeadOutbound(leadId){
   const auth = platformAuth();
@@ -684,9 +706,15 @@ async function onEnter(l, to, ctx){
     addTask(l,'Созвониться с клиентом по КП',2*24*60, l.owner||pickMgr(l));
   }
   if(to==='invoice' && rule('r_invoice')){
-    addTask(l, isDigital(l)?'Подготовить договор и ТЗ, выставить счёт на предоплату (1С)':'Выставить счёт в 1С и зарезервировать оборудование на складе', 30, accountant());
-    clientNotify(l, isDigital(l)?'Спасибо за решение! Сегодня пришлём договор с ТЗ и счёт на предоплату.':'Спасибо за решение! Счёт отправим в течение часа, оборудование уже резервируем на складе. Для регистрации кассы понадобится КЭП руководителя.');
-    l.invoiceAt=now(); l.flags=l.flags||{}; l.flags.invoiceReminded=false;
+    if(l.skipInvoice || l.onContract){
+      addMsg(l,'system','Клиент на договоре — счёт не выставляем. Можно сразу создать задачу инженерии.');
+      addLog(l,'На договоре: этап «Счёт / договор» без автозадачи на счёт','auto');
+      l.flags=l.flags||{}; l.flags.invoiceReminded=true;
+    } else {
+      addTask(l, isDigital(l)?'Подготовить договор и ТЗ, выставить счёт на предоплату (1С)':'Выставить счёт в 1С и зарезервировать оборудование на складе', 30, accountant());
+      clientNotify(l, isDigital(l)?'Спасибо за решение! Сегодня пришлём договор с ТЗ и счёт на предоплату.':'Спасибо за решение! Счёт отправим в течение часа, оборудование уже резервируем на складе. Для регистрации кассы понадобится КЭП руководителя.');
+      l.invoiceAt=now(); l.flags=l.flags||{}; l.flags.invoiceReminded=false;
+    }
   }
   if(to==='deploy' && rule('r_deploy')){
     if(isSaby(l)){
@@ -742,7 +770,7 @@ async function runTimers(manual){
       clientNotify(x, `${x.name?x.name+', ':''}добрый день! Удалось посмотреть КП? Если нужно — скорректируем комплект под бюджет или покажем кассы вживую в офисе на Толстого, 32а.`);
       addLog(x,'Дожим КП: напоминание через 3 дня'); n++;
     }
-    if(rule('r_invoice') && orig.stage==='invoice' && orig.invoiceAt && t-orig.invoiceAt>=2*DAY && !fl.invoiceReminded){
+    if(rule('r_invoice') && orig.stage==='invoice' && orig.invoiceAt && t-orig.invoiceAt>=2*DAY && !fl.invoiceReminded && !(orig.skipInvoice||orig.onContract)){
       const x=get(); x.flags=x.flags||{}; x.flags.invoiceReminded=true;
       clientNotify(x,'Добрый день! Напоминаем о счёте. Как только поступит оплата, сразу назначим установку. Если нужен счёт на другое юрлицо или ИП — напишите.');
       addTask(x,'Проверить оплату по счёту',60,x.owner||pickMgr(x)); addLog(x,'Контроль оплаты: напоминание через 2 дня'); n++;
@@ -842,17 +870,69 @@ async function summarizeCall(leadId, callId){
 }
 
 /* ============================ RENDER ============================ */
+function pipeMoreHtml(stageId, more, expanded){
+  if(more>0) return `<button type="button" class="btn sm ghost pipe-more" data-pipe-more="${esc(stageId)}">Ещё ${more}</button>`;
+  if(expanded) return `<button type="button" class="btn sm ghost pipe-more" data-pipe-more="${esc(stageId)}" data-pipe-reset="1">Свернуть</button>`;
+  return '';
+}
+function paintPipeColumn(col, stageId, listAll){
+  if(!col) return false;
+  const ls = listAll.filter(l=>l.stage===stageId).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  const limit = pipeColLimit(stageId);
+  const shown = ls.slice(0, limit);
+  const more = ls.length - shown.length;
+  const sum = ls.reduce((a,l)=>a+(Number(l.budget)||estTotal(l.docs)||0),0);
+  const nh = col.querySelector('.colh .n');
+  const sh = col.querySelector('.colh .sum');
+  if(nh) nh.textContent = String(ls.length);
+  if(sh) sh.textContent = sum ? money(sum) : '';
+  const cards = col.querySelector('.cards');
+  if(!cards) return false;
+  const scroll = col.scrollTop;
+  cards.innerHTML = shown.map(cardHtml).join('') + pipeMoreHtml(stageId, more, !!(PIPE_MORE[stageId]));
+  col.scrollTop = scroll;
+  return true;
+}
+/** Обновить только карточки колонок — без пересборки фильтров и всего #content. */
+function softPatchPipeline(){
+  const c = $('#content');
+  const kanban = c && c.querySelector('.kanban');
+  if(!kanban) return false;
+  const list = S.leads.filter(l=>leadPass(l,'p_'));
+  const shownHint = Array.from(c.querySelectorAll('.small.muted')).find(el=>/^Показано /.test(el.textContent||''));
+  if(shownHint){
+    if(list.length!==S.leads.length){
+      shownHint.textContent = `Показано ${list.length} из ${S.leads.length}`;
+      shownHint.style.display='';
+    } else {
+      shownHint.textContent = '';
+      shownHint.style.display='none';
+    }
+  }
+  let ok = true;
+  STAGES.forEach(s=>{
+    const col = kanban.querySelector('.col[data-stage="'+s.id+'"]');
+    if(!paintPipeColumn(col, s.id, list)) ok = false;
+  });
+  if(!ok) return false;
+  bindKanban();
+  return true;
+}
 function render(opts){
   const soft = !!(opts && opts.soft);
+  const force = !!(opts && opts.force);
   renderSide(); renderTop();
   const v=S.view, c=$('#content'), keep=c&&c.scrollTop;
-  // Мягкий refresh: открыта карточка сделки — не пересобираем всю воронку (главный тормоз).
-  if(soft && S.openId && v==='pipeline'){
-    mountWorkspace(S.openId, null);
-    fitInbox();
-    return;
+  // Мягкий refresh воронки: не трогаем фильтры/разметку, только карточки (+ открытая карточка).
+  if(soft && !force && v==='pipeline'){
+    const patched = softPatchPipeline();
+    if(patched){
+      if(S.openId) mountWorkspace(S.openId, null);
+      fitInbox();
+      return;
+    }
   }
-  if(soft && S.inboxId && v==='inbox'){
+  if(soft && !force && S.inboxId && v==='inbox'){
     mountWorkspace(S.inboxId, $('#ipane'));
     fitInbox();
     return;
@@ -1201,12 +1281,12 @@ function viewPipeline(){
   const filt = bar.replace(/(<div class="fbar[^"]*">)/, '$1<button class="btn pri" id="newDealBtn" type="button">Новая сделка</button>') + innHit + selBar + (list.length!==S.leads.length?`<div class="small muted" style="margin:-4px 0 10px">Показано ${list.length} из ${S.leads.length}</div>`:'');
   return banner + filt + `<div class="kanban">${STAGES.map(s=>{
     const ls = list.filter(l=>l.stage===s.id).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
-    const shown = ls.slice(0, PIPE_COL_LIMIT);
+    const shown = ls.slice(0, pipeColLimit(s.id));
     const more = ls.length - shown.length;
     const sum = ls.reduce((a,l)=>a+(Number(l.budget)||estTotal(l.docs)||0),0);
     return `<div class="col" data-stage="${s.id}">
       <div class="colh">${esc(s.name)} <span class="n">${ls.length}</span><span class="sum">${sum?money(sum):''}</span></div>
-      <div class="cards">${shown.map(cardHtml).join('')}${more>0?`<div class="small muted" style="padding:8px">Ещё ${more} — уточните фильтр</div>`:''}</div></div>`;
+      <div class="cards">${shown.map(cardHtml).join('')}${pipeMoreHtml(s.id, more, !!(PIPE_MORE[s.id]))}</div></div>`;
   }).join('')}</div>`;
 }
 function clientIdxForLeadFast(l){
@@ -1241,7 +1321,7 @@ function cardHtml(l){
     </div>
     ${company?`<div class="co muted">${esc(company)}</div>`:''}
     <div class="tx">${esc(l.task||l.aiSummary||(lm&&lm.text)||'')}</div>
-    <div class="r3">${dirTag(l)}${l.takenAt?'<span class="tag ok">в работе</span>':''}${dealIdle(l)?'<span class="tag hand">без действий 30 мин</span>':''}${cIdx>=0?'<span class="tag ok">в базе</span>':''}${S.busy[l.id]?'<span class="tag busy">пишет…</span>':''}${l.handoff?'<span class="tag hand">ждёт руководителя</span>':''}${l.budget?`<span class="tag">${money(l.budget)}</span>`:''}${l.flags&&l.flags.notTarget?'<span class="tag">нецелевой</span>':''}${l.stageDue?`<span class="tag ${l.stageDue<now()?'hand':''}" title="Срок этапа">${fmtD(l.stageDue)}</span>`:''}${openT?`<span class="tag" title="${esc(openT.title)}">${fmtD(openT.due)}</span>`:''}</div>
+    <div class="r3">${dirTag(l)}${l.takenAt?'<span class="tag ok">в работе</span>':''}${dealIdle(l)?'<span class="tag hand">без действий 30 мин</span>':''}${(l.skipInvoice||l.onContract)?'<span class="tag ok" title="Без счёта">договор</span>':''}${cIdx>=0?'<span class="tag ok">в базе</span>':''}${S.busy[l.id]?'<span class="tag busy">пишет…</span>':''}${l.handoff?'<span class="tag hand">ждёт руководителя</span>':''}${l.budget?`<span class="tag">${money(l.budget)}</span>`:''}${l.flags&&l.flags.notTarget?'<span class="tag">нецелевой</span>':''}${l.stageDue?`<span class="tag ${l.stageDue<now()?'hand':''}" title="Срок этапа">${fmtD(l.stageDue)}</span>`:''}${openT?`<span class="tag" title="${esc(openT.title)}">${fmtD(openT.due)}</span>`:''}</div>
     ${l.stage==='new' && !l.takenAt ? `<button class="btn sm" data-take="${l.id}" type="button" style="margin-top:6px">Взять в работу</button>` : ''}
     <div class="score" title="Скоринг ${l.score||0}/100"><i style="width:${l.score||0}%"></i></div>
   </div>`;
@@ -1407,76 +1487,119 @@ function dealCreateModal(){
   };
 }
 function bindKanban(){
-  const create=crmRoot().querySelector('#newDealBtn');
-  if(create) create.addEventListener('click', dealCreateModal);
-  const paintSelBar=()=>{
-    const n=selectedDealIds().length;
-    const bar=crmRoot().querySelector('.selbar');
-    if(!bar) return;
-    bar.classList.toggle('on', n>0);
-    const label=bar.querySelector(':scope > .small');
-    if(label) label.innerHTML=n?('Выбрано: <b>'+n+'</b>'):'Отметьте сделки галочкой';
-    const del=crmRoot().querySelector('#selDelete');
-    const clr=crmRoot().querySelector('#selClear');
-    if(del){ del.disabled=!n; del.textContent=n?('Удалить ('+n+')'):'Удалить'; }
-    if(clr) clr.disabled=!n;
-  };
-  const syncCard=el=>{
-    const id=el.dataset.id;
-    const on=!!(S.selected&&S.selected[id]);
-    el.classList.toggle('selected', on);
-    const box=el.querySelector('[data-sel]');
-    if(box) box.checked=on;
-  };
-  crmRoot().querySelectorAll('.card').forEach(el=>{
-    el.addEventListener('click',e=>{
-      if(e.target.closest('[data-take], [data-sel], .card-check, [data-del-deal]')) return;
-      openLead(el.dataset.id);
+  const root=crmRoot();
+  if(!root) return;
+  // Делегирование один раз на корень CRM — soft-patch колонок не плодит слушатели.
+  if(!bindKanban._delegated){
+    bindKanban._delegated=true;
+    root.addEventListener('click',e=>{
+      const more=e.target.closest('[data-pipe-more]');
+      if(more && root.contains(more)){
+        e.preventDefault();
+        const sid=more.getAttribute('data-pipe-more');
+        if(!sid) return;
+        if(more.hasAttribute('data-pipe-reset')) delete PIPE_MORE[sid];
+        else PIPE_MORE[sid]=(PIPE_MORE[sid]|0)+PIPE_COL_STEP;
+        scheduleRender({full:true});
+        return;
+      }
+      const create=e.target.closest('#newDealBtn');
+      if(create && root.contains(create)){ e.preventDefault(); dealCreateModal(); return; }
+      const take=e.target.closest('[data-take]');
+      if(take && root.contains(take)){ e.preventDefault(); e.stopPropagation(); takeDeal(take.dataset.take); return; }
+      const del=e.target.closest('[data-del-deal]');
+      if(del && root.contains(del)){ e.preventDefault(); e.stopPropagation(); confirmDeleteDeals([del.dataset.delDeal]); return; }
+      const card=e.target.closest('.kanban .card[data-id]');
+      if(card && root.contains(card)){
+        if(e.target.closest('[data-take], [data-sel], .card-check, [data-del-deal], .pipe-more')) return;
+        openLead(card.dataset.id);
+      }
     });
-    el.addEventListener('dragstart',e=>{
-      if(e.target.closest('[data-sel], .card-check, [data-del-deal]')){ e.preventDefault(); return; }
-      e.dataTransfer.setData('text/plain',el.dataset.id);
-    });
-  });
-  crmRoot().querySelectorAll('[data-sel]').forEach(box=>{
-    box.addEventListener('click',e=>e.stopPropagation());
-    box.addEventListener('change',e=>{
+    root.addEventListener('change',e=>{
+      const box=e.target.closest('[data-sel]');
+      if(!box || !root.contains(box)) return;
       e.stopPropagation();
       setDealSelected(box.dataset.sel, box.checked);
       const card=box.closest('.card');
-      if(card) syncCard(card);
-      paintSelBar();
+      if(card){
+        const on=!!(S.selected&&S.selected[card.dataset.id]);
+        card.classList.toggle('selected', on);
+      }
+      const n=selectedDealIds().length;
+      const bar=root.querySelector('.selbar');
+      if(bar){
+        bar.classList.toggle('on', n>0);
+        const label=bar.querySelector(':scope > .small');
+        if(label) label.innerHTML=n?('Выбрано: <b>'+n+'</b>'):'Отметьте сделки галочкой';
+        const delBtn=root.querySelector('#selDelete');
+        const clr=root.querySelector('#selClear');
+        if(delBtn){ delBtn.disabled=!n; delBtn.textContent=n?('Удалить ('+n+')'):'Удалить'; }
+        if(clr) clr.disabled=!n;
+      }
     });
-  });
-  crmRoot().querySelectorAll('[data-del-deal]').forEach(btn=>{
-    btn.addEventListener('click',e=>{
-      e.preventDefault(); e.stopPropagation();
-      confirmDeleteDeals([btn.dataset.delDeal]);
+    root.addEventListener('dragstart',e=>{
+      const card=e.target.closest('.kanban .card[data-id]');
+      if(!card || !root.contains(card)) return;
+      if(e.target.closest('[data-sel], .card-check, [data-del-deal]')){ e.preventDefault(); return; }
+      e.dataTransfer.setData('text/plain', card.dataset.id);
     });
-  });
-  crmRoot().querySelectorAll('[data-take]').forEach(btn=>{
-    btn.addEventListener('click',e=>{ e.preventDefault(); e.stopPropagation(); takeDeal(btn.dataset.take); });
-  });
-  const allBtn=crmRoot().querySelector('#selAllVisible');
-  if(allBtn) allBtn.addEventListener('click',()=>{
-    crmRoot().querySelectorAll('.card[data-id]').forEach(card=>{
-      setDealSelected(card.dataset.id, true);
-      syncCard(card);
+    root.addEventListener('click',e=>{
+      if(e.target.closest('#selAllVisible') && root.contains(e.target)){
+        root.querySelectorAll('.kanban .card[data-id]').forEach(card=>{
+          setDealSelected(card.dataset.id, true);
+          card.classList.add('selected');
+          const box=card.querySelector('[data-sel]'); if(box) box.checked=true;
+        });
+        const n=selectedDealIds().length;
+        const bar=root.querySelector('.selbar');
+        if(bar){
+          bar.classList.add('on');
+          const label=bar.querySelector(':scope > .small');
+          if(label) label.innerHTML='Выбрано: <b>'+n+'</b>';
+          const delBtn=root.querySelector('#selDelete');
+          const clr=root.querySelector('#selClear');
+          if(delBtn){ delBtn.disabled=!n; delBtn.textContent='Удалить ('+n+')'; }
+          if(clr) clr.disabled=!n;
+        }
+        return;
+      }
+      if(e.target.closest('#selClear') && root.contains(e.target)){
+        clearDealSelection();
+        root.querySelectorAll('.kanban .card[data-id]').forEach(card=>{
+          card.classList.remove('selected');
+          const box=card.querySelector('[data-sel]'); if(box) box.checked=false;
+        });
+        const bar=root.querySelector('.selbar');
+        if(bar){
+          bar.classList.remove('on');
+          const label=bar.querySelector(':scope > .small');
+          if(label) label.textContent='Отметьте сделки галочкой';
+          const delBtn=root.querySelector('#selDelete');
+          const clr=root.querySelector('#selClear');
+          if(delBtn){ delBtn.disabled=true; delBtn.textContent='Удалить'; }
+          if(clr) clr.disabled=true;
+        }
+        return;
+      }
+      if(e.target.closest('#selDelete') && root.contains(e.target)){
+        confirmDeleteDeals(selectedDealIds());
+      }
     });
-    paintSelBar();
-  });
-  const clrBtn=crmRoot().querySelector('#selClear');
-  if(clrBtn) clrBtn.addEventListener('click',()=>{
-    clearDealSelection();
-    crmRoot().querySelectorAll('.card[data-id]').forEach(syncCard);
-    paintSelBar();
-  });
-  const delBtn=crmRoot().querySelector('#selDelete');
-  if(delBtn) delBtn.addEventListener('click',()=>confirmDeleteDeals(selectedDealIds()));
-  crmRoot().querySelectorAll('.col').forEach(col=>{
+  }
+  root.querySelectorAll('.kanban .col').forEach(col=>{
+    if(col.dataset.boundDrop) return;
+    col.dataset.boundDrop='1';
     col.addEventListener('dragover',e=>{e.preventDefault();col.classList.add('over');});
     col.addEventListener('dragleave',()=>col.classList.remove('over'));
-    col.addEventListener('drop',async e=>{e.preventDefault();col.classList.remove('over');const id=e.dataTransfer.getData('text/plain');const l0=S.leads.find(x=>x.id===id);if(!l0||l0.stage===col.dataset.stage)return;const l=clone(l0);await moveStage(l,col.dataset.stage,'Менеджер');saveLead(l);});
+    col.addEventListener('drop',async e=>{
+      e.preventDefault(); col.classList.remove('over');
+      const id=e.dataTransfer.getData('text/plain');
+      const l0=S.leads.find(x=>x.id===id);
+      if(!l0||l0.stage===col.dataset.stage) return;
+      const l=clone(l0);
+      await moveStage(l,col.dataset.stage,'Менеджер');
+      saveLead(l,{full:true});
+    });
   });
 }
 
@@ -1697,7 +1820,7 @@ function bindWorkspace(host,id){
       return;
     }
     if(to==='invoice' && (l.skipInvoice||l.onContract)){
-      toast('Клиент на договоре — счёт не нужен. Задачу инженеру можно создать без счёта.');
+      toast('Клиент на договоре — счёт не выставляем. Создайте задачу инженеру без счёта.');
     }
     await moveStage(l,to,'Менеджер');
     saveLead(l,{full:true});
@@ -1718,7 +1841,17 @@ function bindWorkspace(host,id){
   }));
   q('#handleInp') && q('#handleInp').addEventListener('change',e=>{ const l=cur(); l.handle=e.target.value.trim(); saveLead(l); });
   q('#branchSel') && q('#branchSel').addEventListener('change',e=>{ const l=cur(); l.branchId=e.target.value; saveLead(l); });
-  q('#skipInv') && q('#skipInv').addEventListener('change',e=>{ const l=cur(); l.skipInvoice=e.target.checked; l.onContract=e.target.checked; saveLead(l); });
+  q('#skipInv') && q('#skipInv').addEventListener('change',e=>{
+    const l=cur();
+    const on=!!e.target.checked;
+    l.skipInvoice=on; l.onContract=on;
+    const cIdx=clientIdxForLeadFast(l);
+    if(cIdx>=0 && LOCALDATA.clients[cIdx]){
+      LOCALDATA.clients[cIdx].onContract=on;
+      void persistClients();
+    }
+    saveLead(l);
+  });
   q('#engJobBtn') && q('#engJobBtn').addEventListener('click',()=>void createEngJobFromLead(id));
   host.querySelectorAll('[data-mgr-check]').forEach(el=>el.addEventListener('change',e=>{
     const l=cur();
@@ -3077,7 +3210,14 @@ function openClientCard(opts){
       c.onContract=!!(document.getElementById('clOnContract')||{}).checked;
       c.branches=readBranches();
       LOCALDATA.clients[idx]=c;
+      const on=!!c.onContract;
+      S.leads.filter(l=>l.clientIdx===idx || (c.inn && String(l.inn||'').replace(/\D/g,'')===String(c.inn).replace(/\D/g,''))).forEach(l=>{
+        const x=clone(l);
+        x.onContract=on; x.skipInvoice=on;
+        saveLeadData(x);
+      });
       await persistClients('Карточка сохранена');
+      scheduleRender({soft:true});
     };
   }
   void mountClientDocs(document.getElementById('sabyHistMount'), inn);
@@ -3161,12 +3301,30 @@ function createLeadFromClient(i){
   closeModal(); saveLead(l); openLead(l.id);
   };
 }
+function leadEngAddress(l){
+  const cIdx=clientIdxForLeadFast(l);
+  const cc=cIdx>=0 ? LOCALDATA.clients[cIdx] : null;
+  let address=(l.city||'').trim();
+  let objectName='';
+  if(cc && l.branchId!=='' && l.branchId!=null){
+    const b=(cc.branches||[])[+l.branchId];
+    if(b){
+      if((b.address||'').trim()) address=String(b.address).trim();
+      objectName=String(b.name||'').trim();
+    }
+  }
+  if(!address && cc) address=String(cc.shopAddress||cc.address||'').trim();
+  const clientName=String((cc&&cc.name)||l.company||l.name||'').trim();
+  return {clientName, address, objectName, clientIdx:cIdx};
+}
 async function createEngJobFromLead(leadId){
   const l=S.leads.find(x=>x.id===leadId); if(!l) return;
   if(!l.topic && !l.task){ toast('Сначала укажите тему сделки'); return; }
   const t=topicById(l.topic||'other');
-  const title=(l.engTitle||fillTopicTitle(t.titleTpl,{name:l.company||l.name,inn:l.inn})).slice(0,300);
+  const meta=leadEngAddress(l);
+  const title=(l.engTitle||fillTopicTitle(t.titleTpl,{name:meta.clientName||l.company||l.name,inn:l.inn})).slice(0,300);
   const kind=t.engKind||'repair';
+  const skip=!!(l.skipInvoice||l.onContract);
   const auth=platformAuth();
   if(!auth){ toast('Войдите в офис'); return; }
   try{
@@ -3178,19 +3336,28 @@ async function createEngJobFromLead(leadId){
         title,
         kind,
         client_in_office:false,
-        amount:0,
+        amount:Number(l.budget)||estTotal(l.docs)||0,
+        client_name:meta.clientName,
+        address:meta.address,
+        object_name:meta.objectName,
+        skip_invoice:skip,
       }),
     });
     const data=await r.json().catch(()=>({}));
     if(!r.ok){ toast(data.detail||data.message||('Не удалось создать задачу ('+r.status+')')); return; }
     l.engJobId=data.id||'';
-    const note=l.skipInvoice||l.onContract?'На договоре — задача без счёта. ':'';
-    addMsg(l,'system', note+'Задача инженерии в пуле: '+title);
-    addLog(l,'Создана задача инженерии: '+title,'Менеджер');
-    if(l.skipInvoice||l.onContract) addTask(l,'Клиент на договоре: счёт не выставлять',30,l.owner||pickMgr(l),true);
-    else addTask(l,'Выставить счёт по сделке (если ещё нет)',120,accountant(),true);
-    saveLead(l);
-    toast('Задача ушла в пул инженерии');
+    l.skipInvoice=skip; l.onContract=skip||!!l.onContract;
+    const note=skip?'На договоре — задача без счёта. ':'';
+    addMsg(l,'system', note+'Задача инженерии в пуле: '+title+(meta.address?' · '+meta.address:''));
+    addLog(l,'Создана задача инженерии: '+title+(skip?' (без счёта)':''),'Менеджер');
+    if(skip){
+      const has= (l.tasks||[]).some(tk=>!tk.done && /на договоре|счёт не выставля/i.test(tk.title||''));
+      if(!has) addTask(l,'Клиент на договоре: счёт не выставлять',30,l.owner||pickMgr(l),true);
+    } else {
+      addTask(l,'Выставить счёт по сделке (если ещё нет)',120,accountant(),true);
+    }
+    saveLead(l,{full:true});
+    toast(skip?'Задача в пуле · без счёта (договор)':'Задача ушла в пул инженерии');
   }catch(e){ toast('Ошибка: '+(e.message||e)); }
 }
 function viewCatalog(){
@@ -3681,12 +3848,12 @@ async function init(){
     for(const id of pend){ if(!S.leads.some(x=>x.id===id) && pending[id]) S.leads.push(clone(pending[id])); }
     if(S.openId && !S.leads.some(l=>l.id===S.openId)) closeDrawer();
     maybeRepairClientLinks();
-    render();
+    scheduleRender({soft:true});
     if(!init._timersRun && !snap.metadata.fromCache){ init._timersRun=true; setTimeout(()=>runTimers(false),500); }
   }, err=>{ clearTimeout(S.loadTimer); toast('Хранилище недоступно: '+(err&&err.code||'')); });
   db.doc('settings/main').onSnapshot(snap=>{
     if(snap.exists){ const d=snap.data()||{}; S.settings={...clone(DEFAULT_SETTINGS), ...clone(d), rules:{...DEFAULT_SETTINGS.rules, ...(d.rules||{})}, stageSla:{...DEFAULT_SETTINGS.stageSla, ...(d.stageSla||{})}, team:Array.isArray(d.team)?d.team:[], teamHidden:Array.isArray(d.teamHidden)?d.teamHidden:(S.settings.teamHidden||[])}; }
-    render();
+    scheduleRender({soft:true});
   }, ()=>{});
 }
 document.addEventListener('click', function(e){

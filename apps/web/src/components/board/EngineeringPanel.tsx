@@ -43,6 +43,7 @@ type Job = {
   objectName?: string;
   address?: string;
   clientName?: string;
+  skipInvoice?: boolean;
   createdAt?: string | null;
   commentsCount?: number;
   childrenCount?: number;
@@ -291,6 +292,7 @@ export function EngineeringPanel() {
   const [clientName, setClientName] = useState("");
   const [objectName, setObjectName] = useState("");
   const [address, setAddress] = useState("");
+  const [skipInvoice, setSkipInvoice] = useState(false);
   const [priority, setPriority] = useState("normal");
   const [checkItem, setCheckItem] = useState("");
   const [comment, setComment] = useState("");
@@ -455,6 +457,7 @@ export function EngineeringPanel() {
         object_name: objectName,
         address,
         client_name: clientName,
+        skip_invoice: skipInvoice,
         starts_at: slotIsoValue || null,
       }),
     });
@@ -463,6 +466,7 @@ export function EngineeringPanel() {
     setClientName("");
     setObjectName("");
     setAddress("");
+    setSkipInvoice(false);
     setAmount("");
     setSlotIsoValue("");
     await load();
@@ -483,6 +487,7 @@ export function EngineeringPanel() {
         address,
         client_name: clientName,
         amount: Number(amount) || 0,
+        skip_invoice: skipInvoice,
       }),
     });
     await load();
@@ -627,6 +632,7 @@ export function EngineeringPanel() {
     setClientName(found?.clientName || "");
     setObjectName(found?.objectName || "");
     setAddress(found?.address || "");
+    setSkipInvoice(!!found?.skipInvoice);
     setPriority(found?.priority || "normal");
     setAmount(found?.amount ? String(found.amount) : "");
   }
@@ -636,8 +642,9 @@ export function EngineeringPanel() {
     setClientName(job.clientName || "");
     setObjectName(job.objectName || "");
     setAddress(job.address || "");
+    setSkipInvoice(!!job.skipInvoice);
     setPriority(job.priority || "normal");
-  }, [job?.id]);
+  }, [job?.id, job?.skipInvoice]);
 
   const checklist = job ? normalizeChecklist(job.checklist) : [];
   const doneCount = checklist.filter((item) => item.done).length;
@@ -685,6 +692,16 @@ export function EngineeringPanel() {
 
       {view === "list" ? (
         <>
+          <div className={styles.stats}>
+            {(data?.stats?.length ? data.stats : [{ name: "Отдел", active: 0, waiting: 0, done: 0, kpi: 0 }]).map((row) => (
+              <div className={styles.stat} key={`${row.name}-${row.active}-${row.done}-${row.kpi}`}>
+                <b>{row.name || "Пул"}</b>
+                <span>{row.active} в работе · {row.waiting} ждут · {row.done} готово</span>
+                <span>KPI {money(row.kpi)} ₽</span>
+              </div>
+            ))}
+          </div>
+
           <div className={styles.toolbar}>
             <input
               className={styles.search}
@@ -722,7 +739,11 @@ export function EngineeringPanel() {
                     <td className={styles.mono}>{row.shortId || row.id.slice(0, 8)}</td>
                     <td>
                       <b>{row.title || row.kindLabel}</b>
-                      <small>{row.kindLabel}{row.sabyId ? " · СБИС" : ""}</small>
+                      <small>
+                        {row.kindLabel}
+                        {row.sabyId ? " · СБИС" : ""}
+                        {row.skipInvoice ? " · без счёта" : ""}
+                      </small>
                     </td>
                     <td>{row.clientName || "—"}</td>
                     <td>{row.assigneeName || "—"}</td>
@@ -750,6 +771,9 @@ export function EngineeringPanel() {
                 <p className={styles.hint}>
                   {[job.clientName, job.objectName, job.address].filter(Boolean).join(" · ") || "Клиент / объект не указаны"}
                 </p>
+                {job.skipInvoice ? (
+                  <p className={styles.contractFlag}>На договоре — задача без счёта</p>
+                ) : null}
               </div>
             </header>
 
@@ -960,6 +984,15 @@ export function EngineeringPanel() {
               <label className={styles.field}>
                 <span>Сумма, ₽</span>
                 <input value={amount} disabled={job.status === "done"} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
+              </label>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={skipInvoice}
+                  disabled={job.status === "done"}
+                  onChange={(e) => setSkipInvoice(e.target.checked)}
+                />
+                <span>На договоре — без счёта</span>
               </label>
               {job.status !== "done" ? (
                 <button className="btn" type="button" onClick={() => void saveMeta().catch((err) => setError(fail(err)))}>
@@ -1176,6 +1209,10 @@ export function EngineeringPanel() {
             <label className={styles.check}>
               <input type="checkbox" checked={inOffice} onChange={(e) => setInOffice(e.target.checked)} />
               <span>Клиент в офисе</span>
+            </label>
+            <label className={styles.check}>
+              <input type="checkbox" checked={skipInvoice} onChange={(e) => setSkipInvoice(e.target.checked)} />
+              <span>На договоре — без счёта</span>
             </label>
             {slotGrid}
             <div className={styles.actions}>

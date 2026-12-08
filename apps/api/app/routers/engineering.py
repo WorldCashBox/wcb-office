@@ -72,6 +72,7 @@ class JobIn(BaseModel):
     object_name: str = ""
     address: str = ""
     client_name: str = ""
+    skip_invoice: bool = False
     parent_job_id: str | None = None
 
 
@@ -84,6 +85,7 @@ class JobPatchIn(BaseModel):
     amount: float | None = None
     kind: str | None = None
     client_in_office: bool | None = None
+    skip_invoice: bool | None = None
 
 
 class ChecklistPatchIn(BaseModel):
@@ -190,6 +192,7 @@ def _job_out(row: EngineeringJob, names: dict[str, str], *, extras: dict[str, An
         "objectName": row.object_name or "",
         "address": row.address or "",
         "clientName": row.client_name or "",
+        "skipInvoice": bool(getattr(row, "skip_invoice", False)),
         "createdAt": row.created_at.isoformat() if row.created_at else None,
         "shortId": (row.id or "")[:8],
     }
@@ -270,7 +273,7 @@ async def _notify_leaders(
         )
 
 
-async def _notify_manager_done(db: AsyncSession, org_id: str, row: EngineeringJob) -> None:
+async def _notify_assignee_done(db: AsyncSession, org_id: str, row: EngineeringJob) -> None:
     if not row.assignee_id:
         return
     await notif_svc.create(
@@ -286,6 +289,56 @@ async def _notify_manager_done(db: AsyncSession, org_id: str, row: EngineeringJo
         entity_url="/tasks?department=engineering",
         idempotency_key=f"eng-done:{row.id}:{row.assignee_id}",
     )
+
+
+async def _notify_deal_manager_done(db: AsyncSession, org_id: str, row: EngineeringJob) -> None:
+    """Менеджер сделки CRM (card_id = crm-<leadId>), если удалось сопоставить по owner/takenBy."""
+    card = (row.card_id or "").strip()
+    if not card.startswith("crm-"):
+        return
+    lead_id = card[4:].strip()
+    if not lead_id:
+        return
+    from app.desk.models import Lead
+    from app.services.engineering_saby import desk_org_id_for_slug
+
+    desk_org_id = await desk_org_id_for_slug(db, org_id)
+    if not desk_org_id:
+        return
+    lead = await db.get(Lead, lead_id)
+    if lead is None or lead.org_id != desk_org_id:
+        return
+    fields = lead.fields if isinstance(lead.fields, dict) else {}
+    owner_raw = str(fields.get("owner") or fields.get("takenBy") or "").strip()
+    if not owner_raw:
+        return
+    needle = owner_raw.lower()
+    users = (
+        await db.execute(select(User).where(User.org_id == org_id, User.deleted_at.is_(None)))
+    ).scalars().all()
+    targets = []
+    for user in users:
+        hay = f"{user.name} {user.first_name} {user.last_name}".lower()
+        if needle in hay or hay.strip() == needle:
+            targets.append(user)
+        elif user.id == owner_raw:
+            targets.append(user)
+    for user in targets:
+        if user.id == row.assignee_id:
+            continue
+        await notif_svc.create(
+            db,
+            user_id=user.id,
+            org_id=org_id,
+            title="Инженер закрыл задачу по вашей сделке",
+            body=f"{row.title or KIND_LABEL.get(row.kind, row.kind)} · KPI {row.kpi} ₽",
+            priority="normal",
+            source="engineering",
+            entity_type="engineering_job",
+            entity_id=row.card_id,
+            entity_url="/tasks?department=engineering",
+            idempotency_key=f"eng-mgr-done:{row.id}:{user.id}",
+        )
 
 
 @router.get("/state")
@@ -405,6 +458,7 @@ async def open_job(body: JobIn, user: User = Depends(get_current_user), db: Asyn
     fns = (await db.execute(select(EngineeringFns).where(EngineeringFns.org_id == org_id))).scalar_one_or_none()
     fns_down = bool(fns and not fns.ok and kind in {"registration", "reregistration"})
     checklist = checklist_from_texts(await match_checklist(db, org_id, kind, body.client_in_office))
+    skip_invoice = bool(body.skip_invoice)
     row = EngineeringJob(
         id=str(uuid4()),
         org_id=org_id,
@@ -421,6 +475,8 @@ async def open_job(body: JobIn, user: User = Depends(get_current_user), db: Asyn
         object_name=(body.object_name or "").strip()[:300],
         address=(body.address or "").strip()[:500],
         client_name=(body.client_name or "").strip()[:300],
+        skip_invoice=skip_invoice,
+        delivery_note="На договоре — без счёта" if skip_invoice else "",
         parent_job_id=parent_id,
     )
     if body.starts_at and not fns_down:
@@ -474,6 +530,10 @@ async def patch_job(job_id: str, body: JobPatchIn, user: User = Depends(get_curr
         row.address = body.address.strip()[:500]
     if body.client_name is not None:
         row.client_name = body.client_name.strip()[:300]
+    if body.skip_invoice is not None:
+        row.skip_invoice = bool(body.skip_invoice)
+        if row.skip_invoice and not (row.delivery_note or "").strip():
+            row.delivery_note = "На договоре — без счёта"
     if body.amount is not None:
         row.amount = max(0.0, float(body.amount or 0))
     if body.kind is not None:
@@ -604,6 +664,7 @@ async def create_child(job_id: str, body: JobIn, user: User = Depends(get_curren
             "client_name": body.client_name or parent.client_name,
             "object_name": body.object_name or parent.object_name,
             "address": body.address or parent.address,
+            "skip_invoice": bool(body.skip_invoice) or bool(getattr(parent, "skip_invoice", False)),
         }
     )
     return await open_job(payload, user, db)
@@ -853,7 +914,8 @@ async def finish_job(job_id: str, body: DoneIn, user: User = Depends(get_current
             row.amount = refreshed
     row.status = "done"
     row.kpi = round((row.amount or 0) * 0.1, 2)
-    await _notify_manager_done(db, org_id, row)
+    await _notify_assignee_done(db, org_id, row)
+    await _notify_deal_manager_done(db, org_id, row)
     await _notify_leaders(
         db,
         org_id,

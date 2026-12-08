@@ -94,6 +94,36 @@
 .fnsBad .lamp { background: var(--danger, #e5484d); box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger, #e5484d) 25%, transparent); }
 .fnsBad strong { color: var(--danger, #e5484d); }
 
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.stat {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--page) 70%, var(--surface));
+}
+
+.stat b { font-size: 14px; font-weight: 650; }
+.stat span { color: var(--muted); font-size: 12px; }
+
+.contractFlag {
+  margin: 8px 0 0;
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #1f9d55 40%, var(--border));
+  background: color-mix(in srgb, #1f9d55 12%, var(--surface));
+  color: #1f9d55;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 180px;
