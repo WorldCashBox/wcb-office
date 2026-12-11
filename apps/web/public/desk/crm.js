@@ -1734,6 +1734,14 @@ function mountWorkspace(id, container){
       ${l.docs.items.map((it,i)=>`<tr><td><input data-est="${i}" data-k="name" value="${esc(it.name)}"></td><td>${esc(it.unit)}${it.fromCatalog?' <span class="tag ok" title="Цена из каталога Saby">кат.</span>':''}</td><td class="num"><input data-est="${i}" data-k="qty" value="${it.qty}" style="text-align:right;width:56px"></td><td class="num"><input data-est="${i}" data-k="price" value="${it.price||''}" placeholder="из прайса" style="text-align:right;width:90px"></td><td class="num">${it.price?money(it.qty*it.price):'—'}</td></tr>`).join('')}
       <tr><td colspan="4"><b>Итого</b>${priced?` <span class="small muted">(${priced} поз. без цены)</span>`:''}</td><td class="num"><b>${money(estTotal(l.docs))}</b></td></tr></table>
       ${l.docs.note?`<div class="small muted" style="margin-top:6px">${esc(l.docs.note)}</div>`:''}</div>` : '';
+  const sabyCard = l.sabyInvoice && (l.sabyInvoice.link || l.sabyInvoice.number)
+    ? `<div class="small" style="margin:6px 0">№ ${esc(l.sabyInvoice.number||'—')} от ${esc(l.sabyInvoice.date||'')}${l.sabyInvoice.sum?' · '+esc(l.sabyInvoice.sum)+' ₽':''}${l.sabyInvoice.link?` · <a href="${esc(l.sabyInvoice.link)}" target="_blank" rel="noopener">открыть в СБИС</a>`:''}</div>`
+    : '';
+  const sabyBox = `<div class="box"><h3>Счёт в СБИС</h3>
+    <div class="small muted" style="margin-bottom:8px">Позиции из сметы уходят исходящим счётом в СБИС: Документы → Счета. Клиенту по ЭДО сам не отправляется.</div>
+    ${sabyCard}
+    <button class="btn sm pri" type="button" id="sabyInvBtn">${l.sabyInvoice?'Создать ещё счёт':'Сформировать счёт'}</button>
+  </div>`;
   const svc = (l.ofdUntil||l.fnUntil||l.licUntil) ? `<div class="box"><h3>Сервис и продления</h3><div class="small" style="line-height:1.7">${l.licUntil?`Лицензии СБИС до <b>${fmtDY(l.licUntil)}</b> (через ${Math.round((l.licUntil-now())/DAY)} дн.)<br>`:''}${l.ofdUntil?`Ключ ОФД до <b>${fmtDY(l.ofdUntil)}</b> (через ${Math.round((l.ofdUntil-now())/DAY)} дн.)<br>`:''}${l.fnUntil?`ФН до <b>${fmtDY(l.fnUntil)}</b> (через ${Math.round((l.fnUntil-now())/DAY)} дн.)`:''}<div class="muted">Напоминание клиенту за 30 дней и задача на счёт.</div></div></div>` : '';
   const cIdx = clientIdxForLead(l);
   const cc = cIdx>=0 ? LOCALDATA.clients[cIdx] : null;
@@ -1786,7 +1794,7 @@ function mountWorkspace(id, container){
       <div class="fld full"><label>Тема</label><input value="${esc(l.topicLabel||'')}" disabled></div>
       <label class="fld full small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="skipInv" ${l.skipInvoice||l.onContract?'checked':''}> На договоре — без счёта</label>
     </div></div>
-    ${partyBox(l)}${svc}${docs}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
+    ${partyBox(l)}${svc}${docs}${sabyBox}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
     <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
       ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
     </div>
@@ -1876,6 +1884,7 @@ function bindWorkspace(host,id){
     saveLead(l);
   });
   q('#engJobBtn') && q('#engJobBtn').addEventListener('click',()=>void createEngJobFromLead(id));
+  q('#sabyInvBtn') && q('#sabyInvBtn').addEventListener('click',()=>openSabyInvoice(id));
   host.querySelectorAll('[data-mgr-check]').forEach(el=>el.addEventListener('change',e=>{
     const l=cur();
     const i=+e.target.dataset.mgrCheck;
@@ -3412,6 +3421,79 @@ function leadEngAddress(l){
   if(!address && cc) address=String(cc.shopAddress||cc.address||'').trim();
   const clientName=String((cc&&cc.name)||l.company||l.name||'').trim();
   return {clientName, address, objectName, clientIdx:cIdx};
+}
+function sabyInvoiceSeed(l){
+  const items=((l.docs&&l.docs.items)||[]).filter(it=>String(it.name||'').trim());
+  if(items.length) return items.map(it=>({name:it.name, unit:it.unit||'шт', qty:it.qty||1, price:it.price||''}));
+  const title=l.equipmentLabel||l.topicLabel||l.task||'';
+  return [{name:title, unit:'шт', qty:1, price:Number(l.budget)||''}];
+}
+function sabyInvoiceRowsHtml(rows){
+  return rows.map((it,i)=>`<tr data-inv="${i}">
+    <td><input data-inv-k="name" value="${esc(it.name||'')}" placeholder="Позиция" style="width:100%"></td>
+    <td><input data-inv-k="qty" value="${esc(it.qty||1)}" style="width:64px;text-align:right"></td>
+    <td><input data-inv-k="unit" value="${esc(it.unit||'шт')}" style="width:52px"></td>
+    <td><input data-inv-k="price" value="${esc(it.price||'')}" placeholder="0" style="width:90px;text-align:right"></td>
+  </tr>`).join('');
+}
+function openSabyInvoice(leadId){
+  const l=S.leads.find(x=>x.id===leadId); if(!l) return;
+  if(l.skipInvoice||l.onContract){ toast('Клиент на договоре — счёт не выставляем'); return; }
+  const meta=leadEngAddress(l);
+  const cc=meta.clientIdx>=0?LOCALDATA.clients[meta.clientIdx]:null;
+  const inn=String((cc&&cc.inn)||l.inn||'').replace(/\D/g,'');
+  const name=meta.clientName||(cc&&cc.name)||l.company||l.name||'';
+  if(!(inn.length===10||inn.length===12)){ toast('Укажите ИНН покупателя в сделке или карточке клиента'); return; }
+  const rows=sabyInvoiceSeed(l);
+  const kpp=String((cc&&cc.kpp)||'').replace(/\D/g,'');
+  openModal(`<h2>Счёт в СБИС</h2>
+    <div class="small" style="line-height:1.6;margin-bottom:8px"><b>${esc(name||'Покупатель')}</b> · ИНН ${esc(inn)}${kpp?' · КПП '+esc(kpp):''}${meta.address?'<br>'+esc(meta.address):''}</div>
+    <div class="small muted" style="margin-bottom:8px">Проверьте позиции. Счёт появится в СБИС в «Документы → Счета» и не уйдёт клиенту, пока его не отправят оттуда.</div>
+    <table id="invRows"><tr><th>Позиция</th><th>Кол-во</th><th>Ед.</th><th>Цена</th></tr>${sabyInvoiceRowsHtml(rows)}</table>
+    <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="invGo" type="button">Создать в СБИС</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#invGo').onclick=()=>void submitSabyInvoice(leadId, {name, inn, kpp, address:meta.address||''});
+}
+async function submitSabyInvoice(leadId, buyer){
+  const table=$('#invRows'); if(!table) return;
+  const items=[...table.querySelectorAll('tr[data-inv]')].map(tr=>{
+    const val=k=>(tr.querySelector('[data-inv-k="'+k+'"]')||{}).value||'';
+    return {name:String(val('name')).trim(), qty:Number(String(val('qty')).replace(/\s/g,'').replace(',','.'))||1, unit:String(val('unit')).trim()||'шт', price:Number(String(val('price')).replace(/\s/g,'').replace(',','.'))||0};
+  }).filter(it=>it.name && it.price>0);
+  if(!items.length){ toast('Добавьте позицию с ценой'); return; }
+  const btn=$('#invGo'); if(btn) btn.disabled=true;
+  const auth=platformAuth();
+  if(!auth){ toast('Войдите в офис'); if(btn) btn.disabled=false; return; }
+  try{
+    const r=await deskFetch('/api/v1/desk/saby/invoices',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        buyer_name:buyer.name||'Покупатель',
+        buyer_inn:buyer.inn,
+        buyer_kpp:buyer.kpp||'',
+        buyer_address:buyer.address||'',
+        items,
+      }),
+    });
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){
+      const detail=typeof data.detail==='string'?data.detail:(Array.isArray(data.detail)?data.detail.map(x=>x&&x.msg||'').filter(Boolean).join('; '):'');
+      toast(detail||data.message||('Счёт не создан ('+r.status+')'));
+      if(btn) btn.disabled=false;
+      return;
+    }
+    const l=clone(S.leads.find(x=>x.id===leadId));
+    l.docs=l.docs||{tz:'',items:[],note:'',createdAt:now()};
+    l.docs.items=items.map(it=>({name:it.name, unit:it.unit, qty:it.qty, price:it.price}));
+    l.sabyInvoice={id:data.saby_id||'', number:data.number||'', date:data.date||'', sum:data.sum||'', link:data.link||'', at:now()};
+    const label=data.number?('№ '+data.number):'без номера';
+    addMsg(l,'system','Счёт в СБИС '+label+(data.sum?' на '+data.sum+' ₽':'')+(data.link?' · '+data.link:''));
+    addLog(l,'Счёт отправлен в СБИС: '+label,'Менеджер');
+    closeModal();
+    saveLead(l,{full:true});
+    toast(data.link?'Счёт создан в СБИС':'Счёт записан в СБИС');
+  }catch(e){ toast('Ошибка: '+(e.message||e)); if(btn) btn.disabled=false; }
 }
 function engClientBrief(l, cc, meta){
   const phone=String((cc&&cc.phone)||l.phone||'').split(/[,;]/).map(s=>s.trim()).filter(Boolean).slice(0,3).join(', ');

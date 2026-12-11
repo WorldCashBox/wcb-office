@@ -43,6 +43,22 @@ class DocMessagesIn(BaseModel):
     saby_id: str = Field(min_length=8, max_length=80)
 
 
+class InvoiceItemIn(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    qty: float = Field(default=1, gt=0, le=100_000)
+    unit: str = Field(default="шт", max_length=40)
+    price: float = Field(gt=0, le=100_000_000)
+
+
+class InvoiceIn(BaseModel):
+    buyer_name: str = Field(min_length=1, max_length=300)
+    buyer_inn: str = Field(min_length=10, max_length=20)
+    buyer_kpp: str = ""
+    buyer_address: str = ""
+    note: str = ""
+    items: list[InvoiceItemIn] = Field(min_length=1, max_length=40)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -211,6 +227,45 @@ async def load_doc_messages(
     await _put_payload(db, auth.org.id, inn_n, payload)
     await db.commit()
     return {"saby_id": body.saby_id, "messages": msgs, "count": len(msgs)}
+
+
+@router.post("/invoices")
+async def create_invoice(body: InvoiceIn, auth: AuthContext = Depends(get_current_auth)) -> dict:
+    """Счёт из сделки CRM → исходящий СчетИсх в кабинете Saby. Без отправки контрагенту."""
+    if not saby_api.is_configured():
+        raise HTTPException(
+            503,
+            "Saby API не настроен на сервере. Задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
+            "или SBIS_LOGIN/PASSWORD (см. docs/saby-history-import.md).",
+        )
+    from app.desk.services.saby_invoice import InvoiceInputError, create_outgoing_invoice
+
+    items = [item.model_dump() for item in body.items]
+    try:
+        card = await create_outgoing_invoice(
+            buyer_name=body.buyer_name,
+            buyer_inn=body.buyer_inn,
+            buyer_kpp=body.buyer_kpp,
+            buyer_address=body.buyer_address,
+            items=items,
+            note=body.note,
+        )
+    except InvoiceInputError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except saby_api.SabyNotConfigured as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except saby_api.SabyApiError as exc:
+        raise HTTPException(502, f"Saby: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001
+        log.exception("saby invoice failed for %s", _norm_inn(body.buyer_inn))
+        raise HTTPException(502, f"Не удалось создать счёт в Saby: {exc}") from exc
+    log.info(
+        "saby invoice created inn=%s number=%s by=%s",
+        _norm_inn(body.buyer_inn),
+        card.get("number"),
+        auth.user.email if auth.user else None,
+    )
+    return card
 
 
 def _client_inn(row: Any) -> str:
