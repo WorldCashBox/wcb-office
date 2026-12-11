@@ -3591,8 +3591,6 @@ async function submitEngJobFromLead(leadId){
     if(skip){
       const has= (l.tasks||[]).some(tk=>!tk.done && /на договоре|счёт не выставля/i.test(tk.title||''));
       if(!has) addTask(l,'Клиент на договоре: счёт не выставлять',30,l.owner||pickMgr(l),true);
-    } else {
-      addTask(l,'Выставить счёт по сделке (если ещё нет)',120,accountant(),true);
     }
     saveLead(l,{full:true});
     toast(skip?'Задача в пуле · без счёта (договор)':'Задача ушла в пул инженерии');
