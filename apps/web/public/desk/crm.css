@@ -228,7 +228,15 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .arrow{text-align:center;color:var(--muted);font-size:20px}
 #desk-crm-root .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#151821;color:#fff;padding:9px 14px;border-radius:9px;font-size:13px;z-index:60;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 #desk-crm-root .toast.on{opacity:1}
-#desk-crm-root .est td input{width:100%;border:1px solid transparent;padding:3px;border-radius:4px;font-size:12.5px}
+#desk-crm-root table.est{table-layout:fixed;width:100%}
+#desk-crm-root .est col.est-name{width:30%}
+#desk-crm-root .est col.est-unit{width:12%}
+#desk-crm-root .est col.est-qty{width:18%}
+#desk-crm-root .est col.est-price{width:22%}
+#desk-crm-root .est col.est-sum{width:18%}
+#desk-crm-root .est th,#desk-crm-root .est td{padding:4px;overflow:hidden}
+#desk-crm-root .est th.num{white-space:normal;line-height:1.15}
+#desk-crm-root .est td input{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;border:1px solid transparent;padding:3px 4px;border-radius:4px;font-size:12.5px;text-align:inherit}
 #desk-crm-root .est td input:hover, #desk-crm-root .est td input:focus{border-color:var(--line)}
 #desk-crm-root .tz{white-space:pre-wrap;font-size:12.5px;line-height:1.5;background:var(--input-bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:260px;overflow:auto}
 @media (max-width:900px){
