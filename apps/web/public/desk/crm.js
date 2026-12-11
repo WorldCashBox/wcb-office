@@ -96,7 +96,7 @@ const S = {
   leads:[], settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   db:null, sample:null, aiState:'pending',
   openId:null, inboxId:null, inboxFilter:'all', busy:{}, view:'pipeline',
-  role:'manager', mtab:'chat',
+  role:'manager', mtab:'chat', sideTab:'work',
   cardPane:(()=>{ try{ return localStorage.getItem('crm_card_pane')==='1'; }catch(e){ return false; } })(),
   selected:{},
   loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[], agentsAutoreply:false, agentsMessengerWrite:false,
@@ -1534,9 +1534,22 @@ function bindKanban(){
       if(del && root.contains(del)){ e.preventDefault(); e.stopPropagation(); confirmDeleteDeals([del.dataset.delDeal]); return; }
       const card=e.target.closest('.kanban .card[data-id]');
       if(card && root.contains(card)){
-        if(e.target.closest('[data-take], [data-sel], .card-check, [data-del-deal], .pipe-more')) return;
+        if(e.target.closest('[data-take], [data-sel], .card-check, [data-del-deal], .pipe-more, button, a, input, label')) return;
+        if(bindKanban._dragged){ bindKanban._dragged=false; return; }
         openLead(card.dataset.id);
       }
+    });
+    root.addEventListener('pointerdown',e=>{
+      const card=e.target.closest && e.target.closest('.kanban .card[data-id]');
+      if(!card || !root.contains(card) || e.button){ bindKanban._press=null; return; }
+      if(e.target.closest('button, a, input, label, [data-take], [data-del-deal]')){ bindKanban._press=null; return; }
+      bindKanban._press={x:e.clientX,y:e.clientY,drag:false};
+      bindKanban._dragged=false;
+    });
+    root.addEventListener('pointermove',e=>{
+      const p=bindKanban._press;
+      if(!p) return;
+      if(Math.hypot(e.clientX-p.x, e.clientY-p.y)>8) p.drag=true;
     });
     root.addEventListener('change',e=>{
       const box=e.target.closest('[data-sel]');
@@ -1564,8 +1577,12 @@ function bindKanban(){
       const card=e.target.closest('.kanban .card[data-id]');
       if(!card || !root.contains(card)) return;
       if(e.target.closest('[data-sel], .card-check, [data-del-deal]')){ e.preventDefault(); return; }
+      const p=bindKanban._press;
+      if(!p || !p.drag){ e.preventDefault(); return; }
+      bindKanban._dragged=true;
       e.dataTransfer.setData('text/plain', card.dataset.id);
     });
+    root.addEventListener('dragend',()=>{ setTimeout(()=>{ bindKanban._dragged=false; },0); });
     root.addEventListener('click',e=>{
       if(e.target.closest('#selAllVisible') && root.contains(e.target)){
         root.querySelectorAll('.kanban .card[data-id]').forEach(card=>{
@@ -1627,6 +1644,16 @@ function bindKanban(){
 }
 
 /* ---------- workspace (lead card) ---------- */
+function openPendingLead(){
+  const id = window.__deskCrmPendingLead || '';
+  if(!id || S.openId===id) return;
+  if(!S.leads.some(l=>l.id===id)) return;
+  openLead(id);
+}
+window.__deskCrmOpenLead = function(id){
+  window.__deskCrmPendingLead = id || '';
+  if(S.leads && S.leads.length) openPendingLead();
+};
 function openLead(id){
   S.openId=id; S.mtab='chat';
   const l=S.leads.find(x=>x.id===id);
@@ -1654,6 +1681,9 @@ function bindStaticChrome(){
       if(!drawer) return;
       if(drawer.contains(t)) return;
       closeDrawer();
+      const hit=document.elementFromPoint(e.clientX, e.clientY);
+      const card=hit && hit.closest && hit.closest('.kanban .card[data-id]');
+      if(card && !(hit.closest('button, a, input, label, [data-take], [data-del-deal]'))) openLead(card.dataset.id);
     }, true);
     document.addEventListener('keydown',e=>{
       if(e.key!=='Escape') return;
@@ -1771,22 +1801,29 @@ function mountWorkspace(id, container){
     <div class="small muted" style="margin-bottom:8px">${l.engTitle?esc(l.engTitle):'Окно задачи: описание и данные из карточки клиента'}${l.skipInvoice||l.onContract?' · без счёта (договор)':''}${l.equipmentLabel?' · '+esc(l.equipmentLabel):''}${l.engJobId?' · задача уже создана':''}</div>
     <button class="btn sm pri" type="button" id="engJobBtn">${l.engJobId?'Создать ещё задачу':'Создать задачу инженеру'}</button>
   </div>`;
+  const sideTab = S.sideTab==='client' || S.sideTab==='more' ? S.sideTab : 'work';
   const side = `<div class="side-pane">
     <div class="box mob-only-block"><h3>Действия</h3>
       <div class="fld"><label>Этап</label><select id="stageSelMob" class="btn sm" style="width:100%">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
       <label class="small" style="display:flex;align-items:center;gap:8px;margin:8px 0">Автоответ <span class="sw"><input type="checkbox" id="apTglMob" ${l.autopilot?'checked':''}><span></span></span></label>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" id="callBtnMob" type="button">Позвонить</button>${l.takenAt?`<span class="tag ok">В работе · ${esc(l.takenBy||'Менеджер')}</span>`:`<button class="btn sm pri" id="takeBtnMob" type="button">Взять в работу</button>`}</div>
     </div>
-    <div class="box"><h3>Разбор <span class="act"><button class="btn sm" id="reAnalyze" ${busy?'disabled':''}>Обновить</button></span></h3>
-      <div style="display:flex;gap:14px;align-items:center"><div><div class="big-score">${l.score||0}</div><div class="small muted">скоринг</div></div>
-      <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}${l.stageDue?` · срок этапа: ${fmtT(l.stageDue)}`:''}</div></div></div>
-      <div class="ai-sum" style="margin-top:8px">${esc(l.aiSummary||'Разбора ещё нет.')}</div>
-      ${l.nextAction?`<div class="small" style="margin-top:6px"><b>Следующий шаг:</b> ${esc(l.nextAction)}</div>`:''}
-      ${l.handoff?`<div class="small" style="margin-top:6px;color:var(--bad)"><b>Передан руководителю.</b> <button class="btn sm" id="takeBack">Вернуть ИИ</button></div>`:''}
+    <div class="side-tabs">
+      <button type="button" class="btn sm ${sideTab==='work'?'on':''}" data-side-tab="work">Работа</button>
+      <button type="button" class="btn sm ${sideTab==='client'?'on':''}" data-side-tab="client">Клиент</button>
+      <button type="button" class="btn sm ${sideTab==='more'?'on':''}" data-side-tab="more">Ещё</button>
     </div>
-    ${clientBox}
-    ${checklistBox}
+    <div class="side-sec" data-side="work" ${sideTab==='work'?'':'hidden'}>
+    ${sabyBox}
     ${engBox}
+    <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
+      ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
+    </div>
+    ${checklistBox}
+    ${svc}
+    </div>
+    <div class="side-sec" data-side="client" ${sideTab==='client'?'':'hidden'}>
+    ${clientBox}
     ${prevBox}
     <div class="box"><h3>Поля сделки</h3><div class="grid2">
       ${fld('name')}${fld('company')}${fld('phone')}${fld('inn')}${dirSel}${fld('businessType')}${fld('points')}${fld('currentSystem')}${fld('task',true)}${fld('requirements',true)}${fld('city')}${fld('deadline')}${fld('budget',false,'₽')}${fld('decisionMaker')}
@@ -1796,13 +1833,21 @@ function mountWorkspace(id, container){
       <div class="fld full"><label>Тема</label><input value="${esc(l.topicLabel||'')}" disabled></div>
       <label class="fld full small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="skipInv" ${l.skipInvoice||l.onContract?'checked':''}> На договоре — без счёта</label>
     </div></div>
-    ${partyBox(l)}${svc}${docs}${sabyBox}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
-    <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
-      ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
+    ${partyBox(l)}
     </div>
+    <div class="side-sec" data-side="more" ${sideTab==='more'?'':'hidden'}>
+    <div class="box"><h3>Разбор <span class="act"><button class="btn sm" id="reAnalyze" ${busy?'disabled':''}>Обновить</button></span></h3>
+      <div style="display:flex;gap:14px;align-items:center"><div><div class="big-score">${l.score||0}</div><div class="small muted">скоринг</div></div>
+      <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}${l.stageDue?` · срок этапа: ${fmtT(l.stageDue)}`:''}</div></div></div>
+      <div class="ai-sum" style="margin-top:8px">${esc(l.aiSummary||'Разбора ещё нет.')}</div>
+      ${l.nextAction?`<div class="small" style="margin-top:6px"><b>Следующий шаг:</b> ${esc(l.nextAction)}</div>`:''}
+      ${l.handoff?`<div class="small" style="margin-top:6px;color:var(--bad)"><b>Передан руководителю.</b> <button class="btn sm" id="takeBack">Вернуть ИИ</button></div>`:''}
+    </div>
+    ${docs}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
     ${(l.calls||[]).length?`<div class="box"><h3>Звонки</h3>${l.calls.slice().reverse().map(c=>`<div class="task"><div style="flex:1"><div class="tt">${c.missed?'Пропущенный':c.dir==='out'?'Исходящий':'Входящий'} · ${fmtT(c.ts)}${c.duration?' · '+Math.round(c.duration/60)+' мин':''}</div>${c.summary?`<div class="small muted">${esc(c.summary)}</div>`:''}</div></div>`).join('')}</div>`:''}
     <div class="box"><h3>История</h3><div class="log">${(l.log||[]).slice().reverse().map(x=>`<div>${fmtT(x.ts)} · <b>${x.who==='ai'?'Агент':x.who==='auto'?'Авто':esc(x.who)}</b> ${esc(x.text)}</div>`).join('')}</div></div>
     <div><button class="btn sm ghost" id="delLead" style="color:var(--bad)">Удалить лида</button></div>
+    </div>
   </div>`;
   host.innerHTML = head + `<div class="ws mt-${S.mtab||'chat'}${S.cardPane?'':' card-off'}">${chat}${side}</div>`;
   if(container){ host.style.display='flex'; host.style.flexDirection='column'; }
@@ -1841,6 +1886,12 @@ async function openDoc(path, name){
 function bindWorkspace(host,id){
   const q=s=>host.querySelector(s);
   const cur=()=>clone(S.leads.find(x=>x.id===id));
+  host.querySelectorAll('[data-side-tab]').forEach(btn=>{
+    btn.onclick=()=>{
+      S.sideTab=btn.getAttribute('data-side-tab')||'work';
+      mountWorkspace(id, host.id==='drawer'?null:host);
+    };
+  });
   q('#closeBtn') && q('#closeBtn').addEventListener('click',closeDrawer);
   q('#takeBtn') && q('#takeBtn').addEventListener('click',()=>takeDeal(id));
   q('#takeBtnMob') && q('#takeBtnMob').addEventListener('click',()=>takeDeal(id));
@@ -3871,6 +3922,16 @@ async function lookupParty(l){
 }
 let PLATFORM_AUTH = null;
 function platformAuth(){ return PLATFORM_AUTH; }
+function deskNotifyRealization(d){
+  const me=String((platformAuth()||{}).full_name||'').trim().toLowerCase().replace(/ё/g,'е');
+  const owner=String(d&&d.owner||'').trim().toLowerCase().replace(/ё/g,'е');
+  if(!me || me!==owner || typeof Notification==='undefined') return;
+  const real=d.sabyRealization||{};
+  const body=[d.company||d.name||'', real.number?('№ '+real.number):'', real.sum?(real.sum+' ₽'):''].filter(Boolean).join(' · ');
+  const show=()=>{ try{ new Notification('Реализация проведена в СБИС',{body}); }catch(e){} };
+  if(Notification.permission==='granted') show();
+  else if(Notification.permission==='default') Notification.requestPermission().then(p=>{ if(p==='granted') show(); });
+}
 async function loadPlatformAuth(){
   try{
     const r = await deskFetch('/api/v1/desk/session');
@@ -3913,6 +3974,9 @@ function makePlatformDb(auth, initialLeads, initialSettings){
           const paid = d && d.sabyInvoice && d.sabyInvoice.paid ? '1' : '0';
           return sig+'|'+real+'|'+paid;
         };
+        const prevReal = prev && prev.sabyRealization && prev.sabyRealization.id || '';
+        const nextReal = d && d.sabyRealization && d.sabyRealization.id || '';
+        if(prev && nextReal && nextReal!==prevReal) deskNotifyRealization(d);
         if(!prev || mark(prev) !== mark(d)){ leads.set(id, d); changed = true; }
       }
       if(changed) emitL();
@@ -4086,6 +4150,7 @@ async function init(){
     S.leads = remote.map(r=> pend.includes(r.id) ? S.leads.find(x=>x.id===r.id)||r : r);
     for(const id of pend){ if(!S.leads.some(x=>x.id===id) && pending[id]) S.leads.push(clone(pending[id])); }
     if(S.openId && !S.leads.some(l=>l.id===S.openId)) closeDrawer();
+    openPendingLead();
     maybeRepairClientLinks();
     scheduleRender({soft:true});
     if(!init._timersRun && !snap.metadata.fromCache){ init._timersRun=true; setTimeout(()=>runTimers(false),500); }

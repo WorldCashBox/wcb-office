@@ -63,6 +63,14 @@ def invoice_is_paid(item: dict[str, Any]) -> bool:
     return "оплач" in _state(item)
 
 
+def same_person(left: str, right: str) -> bool:
+    def norm(raw: str) -> str:
+        return " ".join(str(raw or "").strip().casefold().replace("ё", "е").split())
+
+    a, b = norm(left), norm(right)
+    return bool(a) and a == b
+
+
 def lead_inn(fields: dict[str, Any] | None) -> str:
     if not isinstance(fields, dict):
         return ""
@@ -213,6 +221,10 @@ async def attach_posted_documents(db: Any, desk_org_id: str, inn: str, merged: d
         lead.fields = patched
         flag_modified(lead, "fields")
         changed += 1
+        try:
+            await notify_realization(db, desk_org_id, lead, item)
+        except Exception:
+            log.exception("saby realization notify failed for %s", sid)
     for lead in leads:
         fields = lead.fields if isinstance(lead.fields, dict) else {}
         if lead_inn(fields) != _digits(inn):
@@ -226,3 +238,50 @@ async def attach_posted_documents(db: Any, desk_org_id: str, inn: str, merged: d
     if changed:
         log.info("saby deal sync inn=%s updated=%s", _digits(inn), changed)
     return changed
+
+
+async def notify_realization(db: Any, desk_org_id: str, lead: Any, item: dict[str, Any]) -> None:
+    """Колокольчик и десктопное уведомление ответственному по сделке."""
+    fields = lead.fields if isinstance(lead.fields, dict) else {}
+    owner = str(fields.get("owner") or "").strip()
+    if not owner:
+        return
+    from sqlalchemy import select
+
+    from app.desk.models import Organization
+    from app.models import User as OfficeUser
+    from app.services import notifications
+
+    org = await db.get(Organization, desk_org_id)
+    slug = (getattr(org, "slug", None) or "wcb").strip() or "wcb"
+    users = list(
+        (
+            await db.execute(
+                select(OfficeUser).where(OfficeUser.org_id == slug, OfficeUser.deleted_at.is_(None))
+            )
+        ).scalars().all()
+    )
+    user = next((row for row in users if same_person(row.name or "", owner)), None)
+    if user is None:
+        log.info("saby realization notify: no office user for %s", owner)
+        return
+    number = str(item.get("number") or "—").strip()
+    who = str(fields.get("company") or fields.get("name") or owner).strip()
+    amount = str(item.get("sum") or "").strip()
+    body = who + ": реализация № " + number
+    if amount:
+        body += " на " + amount + " ₽"
+    await notifications.create(
+        db,
+        user_id=user.id,
+        org_id=slug,
+        title="Реализация проведена в СБИС",
+        body=body,
+        priority="normal",
+        source="saby",
+        kind="office.saby.realization",
+        entity_type="crm_lead",
+        entity_id=str(lead.id),
+        entity_url="/desk/crm/pipeline?lead=" + str(lead.id),
+        idempotency_key="saby-real:" + str(item.get("saby_id") or "") + ":" + str(user.id),
+    )

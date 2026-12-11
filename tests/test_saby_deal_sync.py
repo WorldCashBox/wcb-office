@@ -13,6 +13,7 @@ from app.services.saby_deal_sync import (
     apply_realization_fields,
     pick_lead,
     realization_posted,
+    same_person,
 )
 
 
@@ -81,6 +82,10 @@ class SabyDealSyncTests(unittest.TestCase):
         other = _lead("7700000000", sabyInvoice={"id": "x"})
         chosen = pick_lead([older, other, billed], "2543082240", "real-2")
         self.assertIs(chosen, billed)
+
+    def test_owner_name_matches_the_office_user(self) -> None:
+        self.assertTrue(same_person("Чеботарь Даниил Дмитриевич", "чеботарь  даниил дмитриевич"))
+        self.assertFalse(same_person("Чеботарь Даниил", "Галдина Александра"))
 
 
 if __name__ == "__main__":
