@@ -1363,6 +1363,7 @@ class EngineeringJob(Base):
     object_name: Mapped[str] = mapped_column(String(300), nullable=False, default="")
     address: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     client_name: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     skip_invoice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     source_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())

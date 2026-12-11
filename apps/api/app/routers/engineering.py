@@ -78,6 +78,7 @@ class JobIn(BaseModel):
     skip_invoice: bool = False
     assignee_id: str | None = None
     parent_job_id: str | None = None
+    description: str = ""
 
 
 class JobPatchIn(BaseModel):
@@ -90,6 +91,7 @@ class JobPatchIn(BaseModel):
     kind: str | None = None
     client_in_office: bool | None = None
     skip_invoice: bool | None = None
+    description: str | None = None
 
 
 class ChecklistPatchIn(BaseModel):
@@ -197,6 +199,7 @@ def _job_out(row: EngineeringJob, names: dict[str, str], *, extras: dict[str, An
         "objectName": row.object_name or "",
         "address": row.address or "",
         "clientName": row.client_name or "",
+        "description": getattr(row, "description", "") or "",
         "skipInvoice": bool(getattr(row, "skip_invoice", False)),
         "sourceAt": row.source_at.isoformat() if getattr(row, "source_at", None) else None,
         "createdAt": row.created_at.isoformat() if row.created_at else None,
@@ -474,6 +477,7 @@ async def client_lookup(
             on_contract = True
         elif crm_row.get("onContract") is None and str(crm_row.get("supportContract") or "").strip():
             on_contract = True
+    equipment = _crm_equipment(crm_row if isinstance(crm_row, dict) else None)
     if profile.get("client_name") or profile.get("address"):
         return {
             "found": True,
@@ -484,6 +488,7 @@ async def client_lookup(
             "objectName": profile.get("object_name") or "",
             "onContract": on_contract,
             "kindLabel": "Клиент CRM",
+            "equipment": equipment,
         }
     from app.desk.services.party_lookup import lookup_party
 
@@ -498,7 +503,30 @@ async def client_lookup(
         "onContract": False,
         "kindLabel": str(party.get("kind_label") or ""),
         "error": str(party.get("error") or ""),
+        "equipment": equipment,
     }
+
+
+def _crm_equipment(row: dict | None) -> list[dict[str, str]]:
+    raw = row.get("equipment") if isinstance(row, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        model = str(item.get("model") or "").strip()
+        serial = str(item.get("serial") or item.get("serialNumber") or "").strip()
+        if not (name or model or serial):
+            continue
+        out.append({
+            "id": str(item.get("id") or "")[:40],
+            "name": name[:200],
+            "model": model[:200],
+            "serial": serial[:120],
+        })
+    return out[:40]
 
 
 @router.post("/jobs")
@@ -545,6 +573,7 @@ async def open_job(body: JobIn, user: User = Depends(get_current_user), db: Asyn
         object_name=(body.object_name or "").strip()[:300],
         address=(body.address or "").strip()[:500],
         client_name=(body.client_name or "").strip()[:300],
+        description=(body.description or "").strip()[:4000],
         saby_inn=client_inn,
         skip_invoice=skip_invoice,
         delivery_note="На договоре — без счёта" if skip_invoice else "",
@@ -610,6 +639,8 @@ async def patch_job(job_id: str, body: JobPatchIn, user: User = Depends(get_curr
         row.address = body.address.strip()[:500]
     if body.client_name is not None:
         row.client_name = body.client_name.strip()[:300]
+    if body.description is not None:
+        row.description = body.description.strip()[:4000]
     if body.skip_invoice is not None:
         row.skip_invoice = bool(body.skip_invoice)
         if row.skip_invoice and not (row.delivery_note or "").strip():

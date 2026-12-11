@@ -43,6 +43,7 @@ type Job = {
   objectName?: string;
   address?: string;
   clientName?: string;
+  description?: string;
   skipInvoice?: boolean;
   sourceAt?: string | null;
   createdAt?: string | null;
@@ -314,6 +315,7 @@ export function EngineeringPanel() {
   const [view, setView] = useState<ViewMode>("list");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("comments");
+  const [sideTab, setSideTab] = useState<"fields" | "time" | "link">("fields");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [creating, setCreating] = useState(false);
@@ -326,7 +328,9 @@ export function EngineeringPanel() {
   const [clientInn, setClientInn] = useState("");
   const [clientLookupHint, setClientLookupHint] = useState("");
   const [clientLookupBusy, setClientLookupBusy] = useState(false);
-  const [createAssigneeId, setCreateAssigneeId] = useState("");
+  const [jobDescription, setJobDescription] = useState("");
+  const [lookupEquipment, setLookupEquipment] = useState<{ id: string; name: string; model: string; serial: string }[]>([]);
+  const [equipmentId, setEquipmentId] = useState("");
   const [objectName, setObjectName] = useState("");
   const [address, setAddress] = useState("");
   const [skipInvoice, setSkipInvoice] = useState(false);
@@ -478,16 +482,6 @@ export function EngineeringPanel() {
     [data?.jobs],
   );
 
-  const engineerOptions = useMemo(() => {
-    const skilled = new Set(
-      (data?.skills || [])
-        .filter((row) => row.skill === kind && row.accredited)
-        .map((row) => row.userId),
-    );
-    const preferred = board.users.filter((person) => skilled.has(person.id));
-    return preferred.length ? preferred : board.users;
-  }, [board.users, data?.skills, kind]);
-
   const templateChoices = useMemo(() => {
     const rows = data?.checklists || [];
     if (!job) return rows;
@@ -525,11 +519,14 @@ export function EngineeringPanel() {
         kindLabel?: string;
         inn?: string;
         error?: string;
+        equipment?: { id: string; name: string; model: string; serial: string }[];
       }>(`/api/v1/engineering/client-lookup?inn=${encodeURIComponent(digits)}`);
       if (seq !== innLookupSeq.current) return;
       if (!res.found) {
         setClientLookupHint(res.error || res.kindLabel || "Контрагент не найден");
         setClientInn(digits);
+        setLookupEquipment([]);
+        setEquipmentId("");
         return;
       }
       setClientInn(res.inn || digits);
@@ -537,6 +534,8 @@ export function EngineeringPanel() {
       if (res.address) setAddress(res.address);
       if (res.objectName) setObjectName(res.objectName);
       if (res.onContract) setSkipInvoice(true);
+      setLookupEquipment(Array.isArray(res.equipment) ? res.equipment : []);
+      setEquipmentId("");
       setClientLookupHint([res.kindLabel, res.inn ? `ИНН ${res.inn}` : ""].filter(Boolean).join(" · "));
     } catch (err) {
       if (seq !== innLookupSeq.current) return;
@@ -564,29 +563,38 @@ export function EngineeringPanel() {
   async function createJob(e: FormEvent) {
     e.preventDefault();
     setError("");
+    const text = jobDescription.trim();
+    if (text.length < 3) {
+      setError("Напишите описание — после этого заявка попадёт в пул.");
+      return;
+    }
+    const picked = lookupEquipment.find((item) => item.id === equipmentId);
+    const eqLabel = picked ? [picked.name, picked.model, picked.serial].filter(Boolean).join(" · ") : "";
     const created = await api<Job>("/api/v1/engineering/jobs", {
       method: "POST",
       body: JSON.stringify({
         title: title.trim() || "Новая заявка",
         kind,
+        description: [eqLabel ? `Оборудование: ${eqLabel}` : "", text].filter(Boolean).join("\n"),
         client_in_office: inOffice,
         amount: Number(amount) || 0,
         priority,
-        object_name: objectName,
+        object_name: objectName || picked?.name || "",
         address,
         client_name: clientName,
         client_inn: clientInn || (clientName.replace(/\D/g, "").length >= 10 ? clientName.replace(/\D/g, "") : ""),
         skip_invoice: skipInvoice,
-        assignee_id: createAssigneeId || null,
         starts_at: slotIsoValue || null,
       }),
     });
     setCreating(false);
     setTitle("");
+    setJobDescription("");
+    setLookupEquipment([]);
+    setEquipmentId("");
     setClientName("");
     setClientInn("");
     setClientLookupHint("");
-    setCreateAssigneeId("");
     setObjectName("");
     setAddress("");
     setSkipInvoice(false);
@@ -979,6 +987,7 @@ export function EngineeringPanel() {
               <div>
                 <p className={styles.mono}>#{job.shortId || job.id.slice(0, 8)}</p>
                 <h3>{job.title || job.kindLabel}</h3>
+                {job.description ? <p className={styles.pre}>{job.description}</p> : null}
                 <p className={styles.hint}>
                   {[
                     jobDate(job) ? `Дата ${dayWhen(jobDate(job))}` : "",
@@ -1186,41 +1195,7 @@ export function EngineeringPanel() {
                 Слот: {when(job.startsAt)}{job.endsAt ? ` — ${when(job.endsAt)}` : ""}
                 {(job.status === "active" || job.status === "waiting") && job.endsAt ? ` · ${remainLabel(job.endsAt)}` : ""}
               </p>
-              {job.sabyId ? (
-                <p className={styles.hint}>СБИС: {job.sabyTitle || job.sabyId}{job.sabyInn ? ` · ИНН ${job.sabyInn}` : ""}</p>
-              ) : null}
-
-              <label className={styles.field}>
-                <span>Клиент</span>
-                <input value={clientName} disabled={job.status === "done"} onChange={(e) => setClientName(e.target.value)} />
-              </label>
-              <label className={styles.field}>
-                <span>Объект</span>
-                <input value={objectName} disabled={job.status === "done"} onChange={(e) => setObjectName(e.target.value)} />
-              </label>
-              <label className={styles.field}>
-                <span>Адрес</span>
-                <input value={address} disabled={job.status === "done"} onChange={(e) => setAddress(e.target.value)} />
-              </label>
-              <label className={styles.field}>
-                <span>Сумма, ₽</span>
-                <input value={amount} disabled={job.status === "done"} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
-              </label>
-              <label className={styles.check}>
-                <input
-                  type="checkbox"
-                  checked={skipInvoice}
-                  disabled={job.status === "done"}
-                  onChange={(e) => setSkipInvoice(e.target.checked)}
-                />
-                <span>На договоре — без счёта</span>
-              </label>
-              {job.status !== "done" ? (
-                <button className="btn" type="button" onClick={() => void saveMeta().catch((err) => setError(fail(err)))}>
-                  Сохранить поля
-                </button>
-              ) : null}
-
+              {job.status === "done" ? <p className={styles.hint}>KPI {money(job.kpi)} ₽ · {job.recommendations}</p> : null}
               <div className={styles.actions}>
                 {job.status === "pool" ? (
                   <button className="btn btn-primary" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/take`)}>Взять</button>
@@ -1228,46 +1203,103 @@ export function EngineeringPanel() {
                 {job.status === "active" ? (
                   <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/blocked`)}>Не могу выполнить</button>
                 ) : null}
+                {job.status !== "done" ? (
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    onClick={() => {
+                      setCloseError("");
+                      setClosing(true);
+                    }}
+                  >
+                    Закрыть
+                  </button>
+                ) : null}
               </div>
-
-              {job.status !== "done" ? (
-                <>
-                  <h4 className={styles.sub}>Время</h4>
-                  {slotGrid}
-                  <div className={styles.actions}>
-                    <button className="btn btn-primary" type="button" disabled={!slotIsoValue} onClick={() => act(`/api/v1/engineering/jobs/${job.id}/schedule`, { starts_at: slotIsoValue || null })}>
-                      Поставить время
-                    </button>
-                    <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/schedule`, { starts_at: null })}>
-                      Система назначит
-                    </button>
-                  </div>
-                  <label className={styles.field}>
-                    <span>Комментарий ожидания</span>
-                    <input value={waitComment} onChange={(e) => setWaitComment(e.target.value)} placeholder="Какие данные ждём" />
-                  </label>
-                  <div className={styles.actions}>
-                    <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/waiting`, { comment: waitComment })}>В ожидание</button>
-                    <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/more-time`, { reason: waitComment || "Нужно ещё время", minutes: 30 })}>Ещё 30 мин</button>
-                  </div>
-                  <div className={styles.actions}>
-                    <button
-                      className="btn btn-primary"
-                      type="button"
-                      onClick={() => {
-                        setCloseError("");
-                        setClosing(true);
-                      }}
-                    >
-                      Закрыть
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <p className={styles.hint}>KPI {money(job.kpi)} ₽ · {job.recommendations}</p>
-              )}
             </section>
 
+            <div className={styles.tabs}>
+              {([
+                ["fields", "Поля"],
+                ["time", "Время"],
+                ["link", "Связь"],
+              ] as ["fields" | "time" | "link", string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={sideTab === id ? styles.tabOn : styles.tab}
+                  onClick={() => setSideTab(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {sideTab === "fields" ? (
+              <section className={styles.card}>
+                {job.sabyId ? (
+                  <p className={styles.hint}>СБИС: {job.sabyTitle || job.sabyId}{job.sabyInn ? ` · ИНН ${job.sabyInn}` : ""}</p>
+                ) : null}
+                <label className={styles.field}>
+                  <span>Клиент</span>
+                  <input value={clientName} disabled={job.status === "done"} onChange={(e) => setClientName(e.target.value)} />
+                </label>
+                <label className={styles.field}>
+                  <span>Объект</span>
+                  <input value={objectName} disabled={job.status === "done"} onChange={(e) => setObjectName(e.target.value)} />
+                </label>
+                <label className={styles.field}>
+                  <span>Адрес</span>
+                  <input value={address} disabled={job.status === "done"} onChange={(e) => setAddress(e.target.value)} />
+                </label>
+                <label className={styles.field}>
+                  <span>Сумма, ₽</span>
+                  <input value={amount} disabled={job.status === "done"} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
+                </label>
+                <label className={styles.check}>
+                  <input
+                    type="checkbox"
+                    checked={skipInvoice}
+                    disabled={job.status === "done"}
+                    onChange={(e) => setSkipInvoice(e.target.checked)}
+                  />
+                  <span>На договоре — без счёта</span>
+                </label>
+                {job.status !== "done" ? (
+                  <button className="btn" type="button" onClick={() => void saveMeta().catch((err) => setError(fail(err)))}>
+                    Сохранить поля
+                  </button>
+                ) : null}
+              </section>
+            ) : null}
+
+            {sideTab === "time" && job.status !== "done" ? (
+              <section className={styles.card}>
+                <h4>Время</h4>
+                {slotGrid}
+                <div className={styles.actions}>
+                  <button className="btn btn-primary" type="button" disabled={!slotIsoValue} onClick={() => act(`/api/v1/engineering/jobs/${job.id}/schedule`, { starts_at: slotIsoValue || null })}>
+                    Поставить время
+                  </button>
+                  <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/schedule`, { starts_at: null })}>
+                    Система назначит
+                  </button>
+                </div>
+                <label className={styles.field}>
+                  <span>Комментарий ожидания</span>
+                  <input value={waitComment} onChange={(e) => setWaitComment(e.target.value)} placeholder="Какие данные ждём" />
+                </label>
+                <div className={styles.actions}>
+                  <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/waiting`, { comment: waitComment })}>В ожидание</button>
+                  <button className="btn" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/more-time`, { reason: waitComment || "Нужно ещё время", minutes: 30 })}>Ещё 30 мин</button>
+                </div>
+              </section>
+            ) : null}
+            {sideTab === "time" && job.status === "done" ? (
+              <section className={styles.card}><p className={styles.hint}>Заявка закрыта. Время больше не ставится.</p></section>
+            ) : null}
+
+            {sideTab === "link" ? (
             <section className={styles.card}>
               <h4>Мессенджер</h4>
               <div className={styles.actions}>
@@ -1300,6 +1332,7 @@ export function EngineeringPanel() {
               {!channels.length ? <p className={styles.hint}>{channelsHint || "Чатов клиента не найдено"}</p> : null}
               {job.deliveryNote ? <p className={styles.hint}>Доставка: {job.deliveryNote}</p> : null}
             </section>
+            ) : null}
           </aside>
         </div>
       ) : null}
@@ -1404,9 +1437,20 @@ export function EngineeringPanel() {
             onSubmit={(e) => void createJob(e).catch((err) => setError(fail(err)))}
           >
             <h3>Новая заявка</h3>
+            <p className={styles.hint}>Сначала описание. После создания заявка попадает в пул — инженер берёт её сам.</p>
             <label className={styles.field}>
               <span>Тема</span>
               <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Например: Ремонт ККТ" />
+            </label>
+            <label className={styles.field}>
+              <span>Описание</span>
+              <textarea
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                required
+                rows={4}
+                placeholder="Что сделать, симптомы, что уже проверили"
+              />
             </label>
             <div className={styles.grid}>
               <label className={styles.field}>
@@ -1464,15 +1508,19 @@ export function EngineeringPanel() {
               <span>Адрес</span>
               <input value={address} onChange={(e) => setAddress(e.target.value)} />
             </label>
-            <label className={styles.field}>
-              <span>Инженер</span>
-              <select value={createAssigneeId} onChange={(e) => setCreateAssigneeId(e.target.value)}>
-                <option value="">— в пул, без назначения —</option>
-                {engineerOptions.map((person) => (
-                  <option key={person.id} value={person.id}>{person.name}</option>
-                ))}
-              </select>
-            </label>
+            {lookupEquipment.length ? (
+              <label className={styles.field}>
+                <span>Оборудование на диагностику</span>
+                <select value={equipmentId} onChange={(e) => setEquipmentId(e.target.value)}>
+                  <option value="">— не выбрано —</option>
+                  {lookupEquipment.map((item) => (
+                    <option key={item.id || item.name} value={item.id}>
+                      {[item.name, item.model, item.serial].filter(Boolean).join(" · ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <label className={styles.field}>
               <span>Сумма, ₽</span>
               <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
