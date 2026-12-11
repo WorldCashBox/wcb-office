@@ -1740,6 +1740,8 @@ function mountWorkspace(id, container){
   const sabyBox = `<div class="box"><h3>Счёт в СБИС</h3>
     <div class="small muted" style="margin-bottom:8px">Позиции из сметы уходят исходящим счётом в СБИС: Документы → Счета. Клиенту по ЭДО сам не отправляется.</div>
     ${sabyCard}
+    ${l.sabyInvoice && l.sabyInvoice.paid ? `<div class="small">Счёт оплачен в СБИС${l.sabyInvoice.state?' · '+esc(l.sabyInvoice.state):''}</div>` : ''}
+    ${l.sabyRealization ? `<div class="small" style="margin:6px 0">Реализация № ${esc(l.sabyRealization.number||'—')} от ${esc(l.sabyRealization.date||'')}${l.sabyRealization.sum?' · '+esc(l.sabyRealization.sum)+' ₽':''}${l.sabyRealization.state?' · '+esc(l.sabyRealization.state):''}${l.sabyRealization.note?'<br>'+esc(l.sabyRealization.note):''}${l.sabyRealization.link?` · <a href="${esc(l.sabyRealization.link)}" target="_blank" rel="noopener">открыть в СБИС</a>`:''}</div>` : ''}
     <button class="btn sm pri" type="button" id="sabyInvBtn">${l.sabyInvoice?'Создать ещё счёт':'Сформировать счёт'}</button>
   </div>`;
   const svc = (l.ofdUntil||l.fnUntil||l.licUntil) ? `<div class="box"><h3>Сервис и продления</h3><div class="small" style="line-height:1.7">${l.licUntil?`Лицензии СБИС до <b>${fmtDY(l.licUntil)}</b> (через ${Math.round((l.licUntil-now())/DAY)} дн.)<br>`:''}${l.ofdUntil?`Ключ ОФД до <b>${fmtDY(l.ofdUntil)}</b> (через ${Math.round((l.ofdUntil-now())/DAY)} дн.)<br>`:''}${l.fnUntil?`ФН до <b>${fmtDY(l.fnUntil)}</b> (через ${Math.round((l.fnUntil-now())/DAY)} дн.)`:''}<div class="muted">Напоминание клиенту за 30 дней и задача на счёт.</div></div></div>` : '';
@@ -3907,10 +3909,13 @@ function makePlatformDb(auth, initialLeads, initialSettings){
       for(const [id, d] of Object.entries(incoming)){
         if(pending[id]) continue;
         const prev = leads.get(id);
-        const sig = list => (list||[]).map(m=>m && (m.id+':'+(m.from||'')+':'+(m.files?m.files.length:0))).join(',');
-        const prevSig = prev && Array.isArray(prev.messages) ? sig(prev.messages) : '';
-        const nextSig = Array.isArray(d.messages) ? sig(d.messages) : '';
-        if(!prev || prevSig !== nextSig){ leads.set(id, d); changed = true; }
+        const mark = d => {
+          const sig = (d && d.messages || []).map(m=>m && (m.id+':'+(m.from||'')+':'+(m.files?m.files.length:0))).join(',');
+          const real = d && d.sabyRealization && d.sabyRealization.id || '';
+          const paid = d && d.sabyInvoice && d.sabyInvoice.paid ? '1' : '0';
+          return sig+'|'+real+'|'+paid;
+        };
+        if(!prev || mark(prev) !== mark(d)){ leads.set(id, d); changed = true; }
       }
       if(changed) emitL();
     }catch(e){}

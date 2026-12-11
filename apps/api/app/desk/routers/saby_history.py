@@ -181,6 +181,12 @@ async def sync_history(
         )
     except Exception as exc:  # noqa: BLE001
         log.warning("engineering saby spawn failed for %s: %s", inn_n, exc)
+    try:
+        from app.services.saby_deal_sync import attach_posted_documents
+
+        await attach_posted_documents(db, auth.org.id, inn_n, merged)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("saby deal sync failed for %s: %s", inn_n, exc)
     await db.commit()
 
     if body.with_messages:
@@ -344,6 +350,12 @@ async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | Non
                         )
                     except Exception as spawn_exc:  # noqa: BLE001
                         log.warning("engineering saby spawn failed for %s: %s", inn, spawn_exc)
+                    try:
+                        from app.services.saby_deal_sync import attach_posted_documents
+
+                        await attach_posted_documents(db, org_id, inn, merged)
+                    except Exception as deal_exc:  # noqa: BLE001
+                        log.warning("saby deal sync failed for %s: %s", inn, deal_exc)
                     await db.commit()
                 progress["ok"] += 1
             except Exception as exc:  # noqa: BLE001
