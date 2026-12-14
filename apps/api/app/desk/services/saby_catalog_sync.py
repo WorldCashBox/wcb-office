@@ -14,7 +14,8 @@ from app.desk.services.saby_api import SabyApiError, SabyNotConfigured, http_aut
 log = logging.getLogger("office.desk.saby_catalog")
 
 RETAIL_BASE = "https://api.sbis.ru/retail"
-_PAGE_SIZE = 1000
+# У Saby на большой странице с остатками часто HTTP 500. 50 стабильнее лимита 1000.
+_PAGE_SIZE = 50
 _SKIP_GROUP_RE = re.compile(r"^(архив|тест)", re.IGNORECASE)
 _AUTO_POINT_HINTS = ("worldcashbox",)
 
@@ -195,14 +196,29 @@ async def _retail_get(
     retry_auth: bool = True,
 ) -> Any:
     url = f"{RETAIL_BASE}/{path.lstrip('/')}"
+    auth = await http_auth_headers(client)
+    # Retail ждёт X-SBISAccessToken. Лишний Authorization: Bearer у их шлюза даёт 500.
     headers = {"Accept": "application/json", "User-Agent": "WCB-Office-CRM/1.0"}
-    headers.update(await http_auth_headers(client))
+    if auth.get("X-SBISAccessToken"):
+        headers["X-SBISAccessToken"] = auth["X-SBISAccessToken"]
+    elif auth.get("X-SBISSessionID"):
+        headers["X-SBISSessionID"] = auth["X-SBISSessionID"]
     response = await client.get(url, params=params or {}, headers=headers)
     if response.status_code == 401 and retry_auth:
-        headers.update(await http_auth_headers(client, force=True))
+        auth = await http_auth_headers(client, force=True)
+        headers.pop("X-SBISAccessToken", None)
+        headers.pop("X-SBISSessionID", None)
+        if auth.get("X-SBISAccessToken"):
+            headers["X-SBISAccessToken"] = auth["X-SBISAccessToken"]
+        elif auth.get("X-SBISSessionID"):
+            headers["X-SBISSessionID"] = auth["X-SBISSessionID"]
         response = await client.get(url, params=params or {}, headers=headers)
     if response.status_code >= 400:
-        raise SabyApiError(f"Retail API HTTP {response.status_code}", details=response.text[:800])
+        snippet = " ".join((response.text or "")[:400].split())
+        raise SabyApiError(
+            f"Retail API HTTP {response.status_code}" + (f": {snippet}" if snippet else ""),
+            details=response.text[:800],
+        )
     try:
         return response.json()
     except ValueError as exc:
@@ -350,22 +366,18 @@ async def _fetch_folder(
 ) -> list[dict[str, Any]]:
     products: list[dict[str, Any]] = []
     folder_queue: list[tuple[int, str]] = []
-    position: int | None = None
-    while True:
+    page_no = 0
+    while page_no < 200:
         params: dict[str, Any] = {
             "pointId": point_id,
             "withBalance": "true",
-            "withBarcode": "true",
             "pageSize": _PAGE_SIZE,
-            "noStopList": "true",
+            "page": page_no,
         }
         if folder_id is not None:
             params["folder"] = folder_id
-        if position is not None:
-            params["position"] = position
-            params["order"] = "after"
         page = await _retail_get(client, "v2/nomenclature/list", params)
-        rows, has_more = _parse_nomenclature_page(page)
+        rows, _has_more = _parse_nomenclature_page(page)
         if not rows:
             break
         for row in rows:
@@ -381,14 +393,11 @@ async def _fetch_folder(
             mapped = _map_product(row, group_prefix, skip_archive=skip_archive)
             if mapped:
                 products.append(mapped)
-        last = rows[-1]
-        next_pos = last.get("hierarchicalId") or last.get("id")
-        try:
-            position = int(next_pos) if next_pos is not None else None
-        except (TypeError, ValueError):
-            position = None
-        if not has_more or position is None:
+        if len(rows) < _PAGE_SIZE:
             break
+        if isinstance(page, dict) and "outcome" in page and not page.get("outcome"):
+            break
+        page_no += 1
 
     for fid, gprefix in folder_queue:
         products.extend(await _fetch_folder(client, point_id, fid, gprefix, skip_archive=skip_archive))
