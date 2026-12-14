@@ -162,6 +162,22 @@ def _manage(user: User) -> None:
         raise HTTPException(403, "Недостаточно прав")
 
 
+def _engineering_leader(user: User) -> bool:
+    """Сводный KPI отдела — только руководитель тех. отдела, не любой admin Office."""
+    hay = f"{user.last_name} {user.first_name} {user.name}".lower()
+    return any(needle in hay for needle in LEADERS)
+
+
+def _my_kpi_stats(user: User, jobs: list[EngineeringJob], names: dict[str, str]) -> dict[str, Any]:
+    return {
+        "name": names.get(user.id) or user.name or "Мои задачи",
+        "active": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "active"),
+        "waiting": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "waiting"),
+        "done": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "done"),
+        "kpi": sum((r.kpi or 0) for r in jobs if r.assignee_id == user.id and r.status == "done"),
+    }
+
+
 def _job_out(row: EngineeringJob, names: dict[str, str], *, extras: dict[str, Any] | None = None) -> dict:
     checklist = normalize_checklist(row.checklist)
     title = row.title or ""
@@ -383,24 +399,15 @@ async def state(user: User = Depends(get_current_user), db: AsyncSession = Depen
         elif row.status == "active":
             bucket["active"] += 1
     can_manage = user.role in {"admin", "integrator", "owner"}
-    if can_manage:
+    team_kpi = _engineering_leader(user)
+    if team_kpi:
         stats_out = list(by_person.values())
     else:
         mine = by_person.get(user.id)
-        if mine:
-            stats_out = [mine]
-        else:
-            stats_out = [
-                {
-                    "name": names.get(user.id) or user.name or "Мои задачи",
-                    "active": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "active"),
-                    "waiting": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "waiting"),
-                    "done": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "done"),
-                    "kpi": sum((r.kpi or 0) for r in jobs if r.assignee_id == user.id and r.status == "done"),
-                }
-            ]
+        stats_out = [mine if mine else _my_kpi_stats(user, jobs, names)]
     return {
         "canManage": can_manage,
+        "teamKpi": team_kpi,
         "mySkills": sorted(await _skills_of(db, org_id, user.id, accredited_only=True)),
         "fns": {"ok": bool(fns and fns.ok), "detail": fns.detail if fns else "Ещё не проверяли",
                 "checkedAt": fns.checked_at.isoformat() if fns and fns.checked_at is not None else None},
