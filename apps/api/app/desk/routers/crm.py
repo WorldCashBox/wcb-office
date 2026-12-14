@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -37,6 +38,7 @@ from app.desk.services.saby_api import SabyApiError, SabyNotConfigured
 
 router = APIRouter(prefix="/desk/crm", tags=["crm"])
 log = logging.getLogger(__name__)
+_catalog_tasks: set[asyncio.Task[Any]] = set()
 
 # CRM routing ← рабочее место из раздела «Люди» / «Роли».
 _CRM_ROUTING = frozenset(
@@ -670,9 +672,63 @@ async def _run_sbis_catalog_sync(
         "file": f"Saby — склад ({point_label})",
         "via": "sbis_sync",
     }
+    meta["catalogSbisJob"] = {"running": False, "error": None, "at": now_ms, "summary": summary}
     await _put_record(db, org_id, "bulk", "meta", meta)
     await db.commit()
     return {"ok": True, "summary": summary}
+
+
+async def _mark_catalog_job(db: AsyncSession, org_id: str, **fields: Any) -> dict[str, Any]:
+    meta_row = await _record(db, org_id, "bulk", "meta")
+    meta = dict(meta_row.payload) if meta_row and isinstance(meta_row.payload, dict) else {}
+    job = dict(meta.get("catalogSbisJob") or {})
+    job.update(fields)
+    meta["catalogSbisJob"] = job
+    await _put_record(db, org_id, "bulk", "meta", meta)
+    await db.commit()
+    return job
+
+
+def _catalog_job_view(meta: dict[str, Any]) -> dict[str, Any]:
+    job = meta.get("catalogSbisJob") if isinstance(meta.get("catalogSbisJob"), dict) else {}
+    running = bool(job.get("running"))
+    started = int(job.get("at") or 0)
+    age_ms = int(datetime.now(timezone.utc).timestamp() * 1000) - started if started else 0
+    if running and age_ms > 15 * 60 * 1000:
+        running = False
+    return {
+        "running": running,
+        "error": None if running else job.get("error"),
+        "summary": job.get("summary") if isinstance(job.get("summary"), dict) else None,
+        "at": started or None,
+    }
+
+
+async def _catalog_sync_background(org_id: str, point_id: int | None) -> None:
+    from app.desk.db import SessionLocal
+
+    try:
+        async with SessionLocal() as db:
+            try:
+                await _run_sbis_catalog_sync(db, org_id, point_id_override=point_id)
+            except Exception as exc:
+                log.exception("catalog sync sbis crashed")
+                await db.rollback()
+                text = str(exc)
+                if "слишком часто" in text or "будет заблокирован" in text:
+                    text = (
+                        "СБИС ограничил частоту запросов к каталогу на 2 минуты. "
+                        "Подождите и нажмите синхронизацию один раз."
+                    )
+                await _mark_catalog_job(
+                    db,
+                    org_id,
+                    running=False,
+                    error=text[:500],
+                    at=int(datetime.now(timezone.utc).timestamp() * 1000),
+                )
+    except Exception:
+        log.exception("catalog sync sbis background failed")
 
 
 @router.get("/snapshot")
@@ -1400,13 +1456,35 @@ async def catalog_sync_sbis(
     if not _wcb_base(auth):
         raise HTTPException(404, "Синхронизация каталога Saby доступна только для кабинета WorldCashBox")
     point_id = body.pointId if body else None
-    try:
-        return await _run_sbis_catalog_sync(db, auth.org.id, point_id_override=point_id)
-    except (SabyNotConfigured, SabyApiError) as exc:
-        _catalog_sync_sbis_http_error(exc)
-    except Exception as exc:
-        log.exception("catalog sync sbis crashed")
-        raise HTTPException(502, f"Не удалось синхронизировать каталог: {exc}") from exc
+    meta_row = await _record(db, auth.org.id, "bulk", "meta")
+    meta = dict(meta_row.payload) if meta_row and isinstance(meta_row.payload, dict) else {}
+    current = _catalog_job_view(meta)
+    if current["running"]:
+        return {"ok": True, "running": True}
+    await _mark_catalog_job(
+        db,
+        auth.org.id,
+        running=True,
+        error=None,
+        summary=None,
+        at=int(datetime.now(timezone.utc).timestamp() * 1000),
+    )
+    task = asyncio.create_task(_catalog_sync_background(auth.org.id, point_id))
+    _catalog_tasks.add(task)
+    task.add_done_callback(_catalog_tasks.discard)
+    return {"ok": True, "running": True}
+
+
+@router.get("/catalog/sync-sbis/status")
+async def catalog_sync_sbis_status(
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not _wcb_base(auth):
+        raise HTTPException(404, "Синхронизация каталога Saby доступна только для кабинета WorldCashBox")
+    meta_row = await _record(db, auth.org.id, "bulk", "meta")
+    meta = dict(meta_row.payload) if meta_row and isinstance(meta_row.payload, dict) else {}
+    return {"ok": True, **_catalog_job_view(meta)}
 
 
 @router.post("/cron/catalog-sbis")

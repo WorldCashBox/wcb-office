@@ -4012,17 +4012,35 @@ async function runSbisCatalogSync(pointId){
     try{
       toast('Загружаю каталог из Saby…');
       const r=await deskFetch('/api/v1/desk/crm/catalog/sync-sbis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pid?{pointId:pid}:{})});
-      const data=await r.json().catch(()=>({}));
+      const raw=await r.text();
+      let data={}; try{ data=raw?JSON.parse(raw):{}; }catch(e){ data={}; }
       if(r.status===409){
         const d=data.detail||{};
         const pts=d.points||[];
         if(pts.length){ sbisCatalogPointModal(pts,null,p=>void doSync(p)); return; }
       }
-      if(!r.ok){ const d=data.detail; throw new Error(typeof d==='string'?d:(d&&d.message)||('Ошибка '+r.status)); }
+      if(!r.ok){
+        const d=data.detail;
+        throw new Error(typeof d==='string'?d:(d&&d.message)||(raw&&raw.slice(0,240))||('Ошибка '+r.status));
+      }
+      let summary=data.summary||null;
+      if(data.running){
+        for(let i=0;i<90;i++){
+          await new Promise(res=>setTimeout(res,2000));
+          const sr=await deskFetch('/api/v1/desk/crm/catalog/sync-sbis/status');
+          const st=await sr.json().catch(()=>({}));
+          if(!sr.ok){ const d=st.detail; throw new Error(typeof d==='string'?d:'Не удалось узнать статус синхронизации'); }
+          if(st.running) continue;
+          if(st.error) throw new Error(st.error);
+          summary=st.summary||{};
+          break;
+        }
+        if(!summary) throw new Error('Синхронизация ещё идёт. Обновите каталог через минуту.');
+      }
       const auth=platformAuth();
       await hydrateBulk(auth);
       render();
-      const s=data.summary||{};
+      const s=summary||{};
       toast(`Каталог обновлён: ${(s.total||0).toLocaleString('ru-RU')} поз.${s.pointName?` (${s.pointName})`:''}, новых ${s.new||0}`);
     }catch(err){ toast(err.message||String(err), 12000); }
     finally{ finish(); }
