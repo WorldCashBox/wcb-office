@@ -334,22 +334,26 @@
 
 .metaGrid {
   display: grid;
-  grid-template-columns: minmax(120px, 34%) 1fr;
-  gap: 6px 12px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 6px;
   margin: 0;
   font-size: 13px;
   line-height: 1.45;
+  align-items: baseline;
 }
 
 .metaGrid dt {
   margin: 0;
   color: var(--muted);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .metaGrid dd {
   margin: 0;
   font-weight: 500;
+  min-width: 0;
 }
 
 .subBlock {
