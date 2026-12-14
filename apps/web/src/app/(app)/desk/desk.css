@@ -178,6 +178,23 @@
   overflow: hidden !important;
   padding: 4px 6px 4px !important;
 }
+#desk-crm-root.embed .content:has(.kanban){
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  padding: 8px 10px 8px !important;
+}
+#desk-crm-root.embed .content:has(.kanban) .fbar,
+#desk-crm-root.embed .content:has(.kanban) .selbar,
+#desk-crm-root.embed .content:has(.kanban) .banner{
+  flex: none;
+}
+#desk-crm-root.embed .content:has(.kanban) .kanban{
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
 #desk-crm-root .ws.card-off{
   grid-template-columns: 1fr !important;
 }

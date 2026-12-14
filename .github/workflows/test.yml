@@ -64,7 +64,7 @@ jobs:
 
       - name: Migration unit tests (no DB)
         run: |
-          python -m unittest tests.test_disposable_db_guard tests.test_migrations.MigrationCliSafetyUnitTests -v
+          python -m unittest tests.test_disposable_db_guard tests.test_migrations.MigrationCliSafetyUnitTests tests.test_saby_invoice tests.test_saby_deal_sync -v
 
       - name: Migration integration tests (disposable Postgres :5435)
         env:

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 const VIEWS = new Set([
   "pipeline",
@@ -23,27 +23,34 @@ type DeskWindow = Window & {
   __deskCrmGo?: (view: string) => void;
   __deskCrmSetView?: (view: string) => void;
   __deskCrmMount?: () => void;
+  __deskCrmPendingLead?: string;
+  __deskCrmOpenLead?: (id: string) => void;
 };
 
 export function DeskCrm({ view }: { view: string }) {
   const router = useRouter();
+  const lead = useSearchParams().get("lead") || "";
   const safe = VIEWS.has(view) ? view : "pipeline";
 
   useEffect(() => {
     const desk = window as DeskWindow;
+    desk.__deskCrmPendingLead = lead;
     desk.__deskCrmView = safe;
     desk.__deskCrmGo = (id: string) => {
       const next = VIEWS.has(id) ? id : "pipeline";
       router.push(`/desk/crm/${next}`);
     };
-    const start = () => desk.__deskCrmMount?.();
+    const start = () => {
+      desk.__deskCrmMount?.();
+      if (lead) desk.__deskCrmOpenLead?.(lead);
+    };
     if (desk.__deskCrmMount) {
       desk.__deskCrmSetView?.(safe);
       start();
       return;
     }
-    const cssHref = "/desk/crm.css?v=20261207d";
-    const jsSrc = "/desk/crm.js?v=20261208a";
+    const cssHref = "/desk/crm.css?v=20261211g";
+    const jsSrc = "/desk/crm.js?v=20261211g";
     let link = document.getElementById("desk-crm-css") as HTMLLinkElement | null;
     if (!link) {
       link = document.createElement("link");
@@ -64,7 +71,7 @@ export function DeskCrm({ view }: { view: string }) {
     }
     script.addEventListener("load", start);
     return () => script?.removeEventListener("load", start);
-  }, [router, safe]);
+  }, [router, safe, lead]);
 
   return <div id="desk-crm-root" className="embed" />;
 }

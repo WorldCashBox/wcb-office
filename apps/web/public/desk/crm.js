@@ -44,7 +44,12 @@ const PIPE_COL_LIMIT = 40;
 const PIPE_COL_STEP = 40;
 /** Extra cards per stage beyond PIPE_COL_LIMIT («Ещё N»). */
 const PIPE_MORE = {};
-function pipeColLimit(stageId){ return PIPE_COL_LIMIT + (PIPE_MORE[stageId]|0); }
+/** First paint shows a short column so the funnel appears before the rest of the cards. */
+let pipeFirstPaint = true;
+function pipeColLimit(stageId){
+  const base = pipeFirstPaint ? Math.min(12, PIPE_COL_LIMIT) : PIPE_COL_LIMIT;
+  return base + (PIPE_MORE[stageId]|0);
+}
 const DIR_SHORT = {'Кассы и оборудование':'Кассы','Эвотор':'Эвотор','СБИС лицензии (Saby)':'Saby','Digital: CRM, боты, ИИ':'Digital','Сервис и техподдержка':'Сервис'};
 const isKassa = l=>['Кассы и оборудование','Эвотор'].includes(l.direction);
 const isDigital = l=>l.direction==='Digital: CRM, боты, ИИ';
@@ -91,7 +96,7 @@ const S = {
   leads:[], settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   db:null, sample:null, aiState:'pending',
   openId:null, inboxId:null, inboxFilter:'all', busy:{}, view:'pipeline',
-  role:'manager', mtab:'chat',
+  role:'manager', mtab:'chat', sideTab:'work',
   cardPane:(()=>{ try{ return localStorage.getItem('crm_card_pane')==='1'; }catch(e){ return false; } })(),
   selected:{},
   loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[], agentsAutoreply:false, agentsMessengerWrite:false,
@@ -954,6 +959,10 @@ function render(opts){
       const id=col.dataset.stage||'';
       if(id && colScroll[id]!=null) col.scrollTop=colScroll[id];
     });
+    if(pipeFirstPaint && S.leads.length){
+      pipeFirstPaint = false;
+      setTimeout(()=>scheduleRender({soft:true}), 48);
+    }
   }
   if(v==='inbox' && S.inboxId) mountWorkspace(S.inboxId, $('#ipane'));
   if(S.openId) mountWorkspace(S.openId, null);
@@ -1450,6 +1459,7 @@ function dealCreateModal(){
     <div class="fld"><label>Тема</label><select id="dTopic">${topicOpts}</select></div>
     <div class="fld"><label>Направление</label><select id="dDir"><option value="">— по теме / вручную —</option>${DIRS.map(d=>`<option>${esc(d)}</option>`).join('')}</select></div>
   </div>
+  <div id="dEq"></div>
   <div id="dAsk" class="box" style="margin-top:10px"></div>
   <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="mGo" type="button">Создать</button></div>`);
   $('#mNo').onclick=closeModal;
@@ -1460,6 +1470,17 @@ function dealCreateModal(){
     if(t.dir && !$('#dDir').value) $('#dDir').value=t.dir;
   };
   $('#dTopic').onchange=paintAsk; paintAsk();
+  let eqClient=null;
+  const paintEq=()=>{
+    const inn=($('#dInn').value||'').replace(/\D/g,'');
+    let c=null;
+    if((inn.length===10||inn.length===12) && CLIENT_BY_INN.has(inn)) c=LOCALDATA.clients[CLIENT_BY_INN.get(inn)];
+    eqClient=c;
+    const box=$('#dEq');
+    if(box) box.innerHTML=equipmentSelectHtml(equipmentChoices(c), '', 'dEqSel');
+  };
+  $('#dInn').addEventListener('change', paintEq);
+  $('#dInn').addEventListener('input', paintEq);
   $('#mGo').onclick=()=>{
     const name=$('#dName').value.trim(), company=$('#dCompany').value.trim(), phone=$('#dPhone').value.trim();
     const inn=$('#dInn').value.replace(/\D/g,'');
@@ -1479,8 +1500,10 @@ function dealCreateModal(){
       l.onContract=clientOnContract(LOCALDATA.clients[cIdx]);
       l.skipInvoice=l.onContract;
     }
+    const eq=equipmentChoices(eqClient|| (cIdx>=0?LOCALDATA.clients[cIdx]:null)).find(e=>e.id===((($('#dEqSel')||{}).value)||''))||null;
+    if(eq){ l.equipmentId=eq.id; l.equipmentLabel=equipmentLabel(eq); }
     (t.ask||[]).slice(0,4).forEach((q,qi)=>addTask(l, 'Запросить: '+q, (qi+1)*60, l.owner||pickMgr(l), true));
-    addMsg(l,'system',`Сделка создана · тема «${t.n}»${l.onContract?' · на договоре (без счёта)':''}`);
+    addMsg(l,'system',`Сделка создана · тема «${t.n}»${l.equipmentLabel?' · '+l.equipmentLabel:''}${l.onContract?' · на договоре (без счёта)':''}`);
     addLog(l,'Сделка создана вручную · '+t.n,'Менеджер');
     closeModal(); saveLead(l); openLead(l.id);
     if(inn) lookupParty(l);
@@ -1511,9 +1534,22 @@ function bindKanban(){
       if(del && root.contains(del)){ e.preventDefault(); e.stopPropagation(); confirmDeleteDeals([del.dataset.delDeal]); return; }
       const card=e.target.closest('.kanban .card[data-id]');
       if(card && root.contains(card)){
-        if(e.target.closest('[data-take], [data-sel], .card-check, [data-del-deal], .pipe-more')) return;
+        if(e.target.closest('[data-take], [data-sel], .card-check, [data-del-deal], .pipe-more, button, a, input, label')) return;
+        if(bindKanban._dragged){ bindKanban._dragged=false; return; }
         openLead(card.dataset.id);
       }
+    });
+    root.addEventListener('pointerdown',e=>{
+      const card=e.target.closest && e.target.closest('.kanban .card[data-id]');
+      if(!card || !root.contains(card) || e.button){ bindKanban._press=null; return; }
+      if(e.target.closest('button, a, input, label, [data-take], [data-del-deal]')){ bindKanban._press=null; return; }
+      bindKanban._press={x:e.clientX,y:e.clientY,drag:false};
+      bindKanban._dragged=false;
+    });
+    root.addEventListener('pointermove',e=>{
+      const p=bindKanban._press;
+      if(!p) return;
+      if(Math.hypot(e.clientX-p.x, e.clientY-p.y)>8) p.drag=true;
     });
     root.addEventListener('change',e=>{
       const box=e.target.closest('[data-sel]');
@@ -1541,8 +1577,12 @@ function bindKanban(){
       const card=e.target.closest('.kanban .card[data-id]');
       if(!card || !root.contains(card)) return;
       if(e.target.closest('[data-sel], .card-check, [data-del-deal]')){ e.preventDefault(); return; }
+      const p=bindKanban._press;
+      if(!p || !p.drag){ e.preventDefault(); return; }
+      bindKanban._dragged=true;
       e.dataTransfer.setData('text/plain', card.dataset.id);
     });
+    root.addEventListener('dragend',()=>{ setTimeout(()=>{ bindKanban._dragged=false; },0); });
     root.addEventListener('click',e=>{
       if(e.target.closest('#selAllVisible') && root.contains(e.target)){
         root.querySelectorAll('.kanban .card[data-id]').forEach(card=>{
@@ -1604,6 +1644,16 @@ function bindKanban(){
 }
 
 /* ---------- workspace (lead card) ---------- */
+function openPendingLead(){
+  const id = window.__deskCrmPendingLead || '';
+  if(!id || S.openId===id) return;
+  if(!S.leads.some(l=>l.id===id)) return;
+  openLead(id);
+}
+window.__deskCrmOpenLead = function(id){
+  window.__deskCrmPendingLead = id || '';
+  if(S.leads && S.leads.length) openPendingLead();
+};
 function openLead(id){
   S.openId=id; S.mtab='chat';
   const l=S.leads.find(x=>x.id===id);
@@ -1631,6 +1681,9 @@ function bindStaticChrome(){
       if(!drawer) return;
       if(drawer.contains(t)) return;
       closeDrawer();
+      const hit=document.elementFromPoint(e.clientX, e.clientY);
+      const card=hit && hit.closest && hit.closest('.kanban .card[data-id]');
+      if(card && !(hit.closest('button, a, input, label, [data-take], [data-del-deal]'))) openLead(card.dataset.id);
     }, true);
     document.addEventListener('keydown',e=>{
       if(e.key!=='Escape') return;
@@ -1707,10 +1760,20 @@ function mountWorkspace(id, container){
   const priced = l.docs ? l.docs.items.filter(i=>!i.price).length : 0;
   const docs = l.docs ? `<div class="box"><h3>Подбор решения и смета <span class="tag">черновик</span><span class="act">${LOCALDATA.catalog.length?`<button class="btn sm" data-cat-pick="${l.id}">Из каталога</button> `:''}<button class="btn sm" id="sendKP">Отправить КП</button></span></h3>
       <div class="tz">${esc(l.docs.tz)}</div>
-      <table class="est" style="margin-top:8px"><tr><th>Позиция</th><th>Ед.</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма</th></tr>
-      ${l.docs.items.map((it,i)=>`<tr><td><input data-est="${i}" data-k="name" value="${esc(it.name)}"></td><td>${esc(it.unit)}${it.fromCatalog?' <span class="tag ok" title="Цена из каталога Saby">кат.</span>':''}</td><td class="num"><input data-est="${i}" data-k="qty" value="${it.qty}" style="text-align:right;width:56px"></td><td class="num"><input data-est="${i}" data-k="price" value="${it.price||''}" placeholder="из прайса" style="text-align:right;width:90px"></td><td class="num">${it.price?money(it.qty*it.price):'—'}</td></tr>`).join('')}
+      <table class="est" style="margin-top:8px"><colgroup><col class="est-name"><col class="est-unit"><col class="est-qty"><col class="est-price"><col class="est-sum"></colgroup><tr><th>Позиция</th><th>Ед.</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма</th></tr>
+      ${l.docs.items.map((it,i)=>`<tr><td><input data-est="${i}" data-k="name" value="${esc(it.name)}"></td><td>${esc(it.unit)}${it.fromCatalog?' <span class="tag ok" title="Цена из каталога Saby">кат.</span>':''}</td><td class="num"><input data-est="${i}" data-k="qty" value="${it.qty}" inputmode="decimal"></td><td class="num"><input data-est="${i}" data-k="price" value="${it.price||''}" placeholder="0" title="Цена из прайса" inputmode="decimal"></td><td class="num">${it.price?money(it.qty*it.price):'—'}</td></tr>`).join('')}
       <tr><td colspan="4"><b>Итого</b>${priced?` <span class="small muted">(${priced} поз. без цены)</span>`:''}</td><td class="num"><b>${money(estTotal(l.docs))}</b></td></tr></table>
       ${l.docs.note?`<div class="small muted" style="margin-top:6px">${esc(l.docs.note)}</div>`:''}</div>` : '';
+  const sabyCard = l.sabyInvoice && (l.sabyInvoice.link || l.sabyInvoice.number)
+    ? `<div class="small" style="margin:6px 0">№ ${esc(l.sabyInvoice.number||'—')} от ${esc(l.sabyInvoice.date||'')}${l.sabyInvoice.sum?' · '+esc(l.sabyInvoice.sum)+' ₽':''}${l.sabyInvoice.link?` · <a href="${esc(l.sabyInvoice.link)}" target="_blank" rel="noopener">открыть в СБИС</a>`:''}</div>`
+    : '';
+  const sabyBox = `<div class="box"><h3>Счёт в СБИС</h3>
+    <div class="small muted" style="margin-bottom:8px">Позиции из сметы уходят исходящим счётом в СБИС: Документы → Счета. Клиенту по ЭДО сам не отправляется.</div>
+    ${sabyCard}
+    ${l.sabyInvoice && l.sabyInvoice.paid ? `<div class="small">Счёт оплачен в СБИС${l.sabyInvoice.state?' · '+esc(l.sabyInvoice.state):''}</div>` : ''}
+    ${l.sabyRealization ? `<div class="small" style="margin:6px 0">Реализация № ${esc(l.sabyRealization.number||'—')} от ${esc(l.sabyRealization.date||'')}${l.sabyRealization.sum?' · '+esc(l.sabyRealization.sum)+' ₽':''}${l.sabyRealization.state?' · '+esc(l.sabyRealization.state):''}${l.sabyRealization.note?'<br>'+esc(l.sabyRealization.note):''}${l.sabyRealization.link?` · <a href="${esc(l.sabyRealization.link)}" target="_blank" rel="noopener">открыть в СБИС</a>`:''}</div>` : ''}
+    <button class="btn sm pri" type="button" id="sabyInvBtn">${l.sabyInvoice?'Создать ещё счёт':'Сформировать счёт'}</button>
+  </div>`;
   const svc = (l.ofdUntil||l.fnUntil||l.licUntil) ? `<div class="box"><h3>Сервис и продления</h3><div class="small" style="line-height:1.7">${l.licUntil?`Лицензии СБИС до <b>${fmtDY(l.licUntil)}</b> (через ${Math.round((l.licUntil-now())/DAY)} дн.)<br>`:''}${l.ofdUntil?`Ключ ОФД до <b>${fmtDY(l.ofdUntil)}</b> (через ${Math.round((l.ofdUntil-now())/DAY)} дн.)<br>`:''}${l.fnUntil?`ФН до <b>${fmtDY(l.fnUntil)}</b> (через ${Math.round((l.fnUntil-now())/DAY)} дн.)`:''}<div class="muted">Напоминание клиенту за 30 дней и задача на счёт.</div></div></div>` : '';
   const cIdx = clientIdxForLead(l);
   const cc = cIdx>=0 ? LOCALDATA.clients[cIdx] : null;
@@ -1719,7 +1782,7 @@ function mountWorkspace(id, container){
       <div class="small" style="line-height:1.7">
         <b class="co-link" data-open-client="${esc(l.id)}" title="Открыть карточку клиента">${esc(cc.name)}</b>${cc.inn?' · ИНН '+esc(cc.inn):''}${cc.kpp?' · КПП '+esc(cc.kpp):''}<br>
         ${cc.director?`Руководитель: ${esc(cc.director)}${cc.directorPos?' ('+esc(cc.directorPos)+')':''}<br>`:''}
-        ${cc.phone?`Тел.: ${esc(cc.phone)}<br>`:''}${cc.email?`Email: ${esc(cc.email)}<br>`:''}
+        ${cc.phone?`Тел.: ${esc(cc.phone)}<br>`:''}${cc.email?`Email: ${mailClip(cc.email)}<br>`:''}
         ${cc.address?`Адрес: ${esc(cc.address)}<br>`:''}${cc.responsible?`Ответственный: ${esc(cc.responsible)}<br>`:''}
         ${(cc.contacts||[]).length?`Контактные лица: ${(cc.contacts||[]).length}<br>`:''}
         ${clientOnContract(cc)?'<span class="tag ok">на договоре</span><br>':''}
@@ -1735,25 +1798,32 @@ function mountWorkspace(id, container){
   const prevDeals = cc ? previousDealsForClient(cc, cIdx).filter(x=>x.id!==l.id).slice(0,5) : [];
   const prevBox = prevDeals.length ? `<div class="box"><h3>Другие сделки клиента</h3><div class="small">${prevDeals.map(p=>`<div style="margin:4px 0;cursor:pointer" data-open="${p.id}">${esc(STAGE[p.stage]?STAGE[p.stage].name:p.stage)} · ${esc(p.topicLabel||p.task||'Сделка')} · ${fmtD(p.updatedAt||p.createdAt)}</div>`).join('')}</div></div>` : '';
   const engBox = `<div class="box"><h3>Инженерия</h3>
-    <div class="small muted" style="margin-bottom:8px">${l.engTitle?('Шаблон: '+esc(l.engTitle)):('Тема: '+(l.topicLabel||l.task||'не указана'))}${l.skipInvoice||l.onContract?' · без счёта (договор)':''}${l.engJobId?' · задача уже создана':''}</div>
+    <div class="small muted" style="margin-bottom:8px">${l.engTitle?esc(l.engTitle):'Окно задачи: описание и данные из карточки клиента'}${l.skipInvoice||l.onContract?' · без счёта (договор)':''}${l.equipmentLabel?' · '+esc(l.equipmentLabel):''}${l.engJobId?' · задача уже создана':''}</div>
     <button class="btn sm pri" type="button" id="engJobBtn">${l.engJobId?'Создать ещё задачу':'Создать задачу инженеру'}</button>
   </div>`;
+  const sideTab = S.sideTab==='client' || S.sideTab==='more' ? S.sideTab : 'work';
   const side = `<div class="side-pane">
     <div class="box mob-only-block"><h3>Действия</h3>
       <div class="fld"><label>Этап</label><select id="stageSelMob" class="btn sm" style="width:100%">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
       <label class="small" style="display:flex;align-items:center;gap:8px;margin:8px 0">Автоответ <span class="sw"><input type="checkbox" id="apTglMob" ${l.autopilot?'checked':''}><span></span></span></label>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn sm" id="callBtnMob" type="button">Позвонить</button>${l.takenAt?`<span class="tag ok">В работе · ${esc(l.takenBy||'Менеджер')}</span>`:`<button class="btn sm pri" id="takeBtnMob" type="button">Взять в работу</button>`}</div>
     </div>
-    <div class="box"><h3>Разбор <span class="act"><button class="btn sm" id="reAnalyze" ${busy?'disabled':''}>Обновить</button></span></h3>
-      <div style="display:flex;gap:14px;align-items:center"><div><div class="big-score">${l.score||0}</div><div class="small muted">скоринг</div></div>
-      <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}${l.stageDue?` · срок этапа: ${fmtT(l.stageDue)}`:''}</div></div></div>
-      <div class="ai-sum" style="margin-top:8px">${esc(l.aiSummary||'Разбора ещё нет.')}</div>
-      ${l.nextAction?`<div class="small" style="margin-top:6px"><b>Следующий шаг:</b> ${esc(l.nextAction)}</div>`:''}
-      ${l.handoff?`<div class="small" style="margin-top:6px;color:var(--bad)"><b>Передан руководителю.</b> <button class="btn sm" id="takeBack">Вернуть ИИ</button></div>`:''}
+    <div class="side-tabs">
+      <button type="button" class="btn sm ${sideTab==='work'?'on':''}" data-side-tab="work">Работа</button>
+      <button type="button" class="btn sm ${sideTab==='client'?'on':''}" data-side-tab="client">Клиент</button>
+      <button type="button" class="btn sm ${sideTab==='more'?'on':''}" data-side-tab="more">Ещё</button>
     </div>
-    ${clientBox}
-    ${checklistBox}
+    <div class="side-sec" data-side="work" ${sideTab==='work'?'':'hidden'}>
+    ${sabyBox}
     ${engBox}
+    <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
+      ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
+    </div>
+    ${checklistBox}
+    ${svc}
+    </div>
+    <div class="side-sec" data-side="client" ${sideTab==='client'?'':'hidden'}>
+    ${clientBox}
     ${prevBox}
     <div class="box"><h3>Поля сделки</h3><div class="grid2">
       ${fld('name')}${fld('company')}${fld('phone')}${fld('inn')}${dirSel}${fld('businessType')}${fld('points')}${fld('currentSystem')}${fld('task',true)}${fld('requirements',true)}${fld('city')}${fld('deadline')}${fld('budget',false,'₽')}${fld('decisionMaker')}
@@ -1763,13 +1833,21 @@ function mountWorkspace(id, container){
       <div class="fld full"><label>Тема</label><input value="${esc(l.topicLabel||'')}" disabled></div>
       <label class="fld full small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="skipInv" ${l.skipInvoice||l.onContract?'checked':''}> На договоре — без счёта</label>
     </div></div>
-    ${partyBox(l)}${svc}${docs}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
-    <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
-      ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
+    ${partyBox(l)}
     </div>
+    <div class="side-sec" data-side="more" ${sideTab==='more'?'':'hidden'}>
+    <div class="box"><h3>Разбор <span class="act"><button class="btn sm" id="reAnalyze" ${busy?'disabled':''}>Обновить</button></span></h3>
+      <div style="display:flex;gap:14px;align-items:center"><div><div class="big-score">${l.score||0}</div><div class="small muted">скоринг</div></div>
+      <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}${l.stageDue?` · срок этапа: ${fmtT(l.stageDue)}`:''}</div></div></div>
+      <div class="ai-sum" style="margin-top:8px">${esc(l.aiSummary||'Разбора ещё нет.')}</div>
+      ${l.nextAction?`<div class="small" style="margin-top:6px"><b>Следующий шаг:</b> ${esc(l.nextAction)}</div>`:''}
+      ${l.handoff?`<div class="small" style="margin-top:6px;color:var(--bad)"><b>Передан руководителю.</b> <button class="btn sm" id="takeBack">Вернуть ИИ</button></div>`:''}
+    </div>
+    ${docs}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
     ${(l.calls||[]).length?`<div class="box"><h3>Звонки</h3>${l.calls.slice().reverse().map(c=>`<div class="task"><div style="flex:1"><div class="tt">${c.missed?'Пропущенный':c.dir==='out'?'Исходящий':'Входящий'} · ${fmtT(c.ts)}${c.duration?' · '+Math.round(c.duration/60)+' мин':''}</div>${c.summary?`<div class="small muted">${esc(c.summary)}</div>`:''}</div></div>`).join('')}</div>`:''}
     <div class="box"><h3>История</h3><div class="log">${(l.log||[]).slice().reverse().map(x=>`<div>${fmtT(x.ts)} · <b>${x.who==='ai'?'Агент':x.who==='auto'?'Авто':esc(x.who)}</b> ${esc(x.text)}</div>`).join('')}</div></div>
     <div><button class="btn sm ghost" id="delLead" style="color:var(--bad)">Удалить лида</button></div>
+    </div>
   </div>`;
   host.innerHTML = head + `<div class="ws mt-${S.mtab||'chat'}${S.cardPane?'':' card-off'}">${chat}${side}</div>`;
   if(container){ host.style.display='flex'; host.style.flexDirection='column'; }
@@ -1808,6 +1886,12 @@ async function openDoc(path, name){
 function bindWorkspace(host,id){
   const q=s=>host.querySelector(s);
   const cur=()=>clone(S.leads.find(x=>x.id===id));
+  host.querySelectorAll('[data-side-tab]').forEach(btn=>{
+    btn.onclick=()=>{
+      S.sideTab=btn.getAttribute('data-side-tab')||'work';
+      mountWorkspace(id, host.id==='drawer'?null:host);
+    };
+  });
   q('#closeBtn') && q('#closeBtn').addEventListener('click',closeDrawer);
   q('#takeBtn') && q('#takeBtn').addEventListener('click',()=>takeDeal(id));
   q('#takeBtnMob') && q('#takeBtnMob').addEventListener('click',()=>takeDeal(id));
@@ -1853,6 +1937,7 @@ function bindWorkspace(host,id){
     saveLead(l);
   });
   q('#engJobBtn') && q('#engJobBtn').addEventListener('click',()=>void createEngJobFromLead(id));
+  q('#sabyInvBtn') && q('#sabyInvBtn').addEventListener('click',()=>openSabyInvoice(id));
   host.querySelectorAll('[data-mgr-check]').forEach(el=>el.addEventListener('change',e=>{
     const l=cur();
     const i=+e.target.dataset.mgrCheck;
@@ -2179,7 +2264,7 @@ document.addEventListener('click',e=>{
   const shot=e.target.closest&&e.target.closest('[data-photo]'); if(shot){ e.preventDefault(); openPhoto(shot.dataset.photo); return; }
   const df=e.target.closest('[data-df]'); if(df){S.dirFilter=df.dataset.df;render();return;}
   const t=e.target.closest('[data-if]'); if(t){S.inboxFilter=t.dataset.if;render();return;}
-  const ii=e.target.closest('[data-ii]'); if(ii){S.inboxId=ii.dataset.ii;const l=S.leads.find(x=>x.id===S.inboxId);if(l&&l.unread){l.unread=false;} render();return;}
+  const ii=e.target.closest('[data-ii]'); if(ii){S.inboxId=ii.dataset.ii;S.mtab='chat';const l=S.leads.find(x=>x.id===S.inboxId);if(l&&l.unread){l.unread=false;} render();return;}
   const op=e.target.closest('[data-open]'); if(op && !e.target.matches('input')){ closeModal(); openLead(op.dataset.open); return; }
   const sim=e.target.closest('[data-sim]'); if(sim){simCall(sim.dataset.sim);return;}
   if(e.target.id==='runTimersBtn'){runTimers(true);return;}
@@ -2384,11 +2469,15 @@ function clientLinkOk(l, idx){
   return textSc>=70;
 }
 let clientLinksRepairVer='';
-function repairPoisonedClientLinks(){
+function repairPoisonedClientLinks(from, to){
   if(!LOCALDATA.clients.length || !(S.leads&&S.leads.length)) return 0;
   let fixed=0;
   const dirty=[];
-  for(const l of S.leads){
+  const start=from|0;
+  const end=to==null?S.leads.length:Math.min(S.leads.length, to);
+  for(let n=start;n<end;n++){
+    const l=S.leads[n];
+    if(!l) continue;
     let changed=false;
     const q=leadSearchParts(l);
     // Убрать чужое ФИО/ИНН, записанные прошлым багом
@@ -2412,6 +2501,10 @@ function repairPoisonedClientLinks(){
     if(l.clientIdx>=0 && !clientLinkOk(l, l.clientIdx)){
       l.clientIdx=-1; l.clientKey=''; changed=true;
     }
+    if(l.clientIdx>=0 && clientLinkOk(l, l.clientIdx)){
+      if(changed){ fixed++; dirty.push(l); }
+      continue;
+    }
     const i=matchClient(l,{fast:false});
     if(i>=0){
       const c=LOCALDATA.clients[i];
@@ -2430,9 +2523,21 @@ function maybeRepairClientLinks(){
   const ver='v5-prefer-company-over-phone-contact';
   if(clientLinksRepairVer===ver) return;
   if(!LOCALDATA.clients.length || !(S.leads&&S.leads.length)) return;
+  // Полный проход по базе блокировал вкладку на секунды, если воронка открыта первой.
   clientLinksRepairVer=ver;
-  const n=repairPoisonedClientLinks();
-  if(n) render();
+  let cursor=0;
+  let fixed=0;
+  const step=()=>{
+    if(clientLinksRepairVer!==ver) return;
+    fixed+=repairPoisonedClientLinks(cursor, cursor+3);
+    cursor+=3;
+    if(cursor<S.leads.length){
+      setTimeout(step, 16);
+      return;
+    }
+    if(fixed) scheduleRender({soft:true});
+  };
+  setTimeout(step, 700);
 }
 function clientHay(c){
   const bits=[c.name,c.director,c.comment,c.folder,c.tags];
@@ -3170,15 +3275,37 @@ function branchByKey(client, key){
 function branchOptsHtml(branches, selected){
   return branches.map((b,bi)=>{
     const val = branchKey(b, bi);
-  return `<option value="${esc(val)}" ${String(selected)===String(val)?'selected':''}>${esc([b.name,b.address,b.phone].filter(Boolean).join(' · '))}</option>`;
+    return `<option value="${esc(val)}" ${String(selected)===String(val)?'selected':''}>${esc([b.name,b.address,b.phone].filter(Boolean).join(' · '))}</option>`;
   }).join('');
 }
-function equipmentRowsHtml(branches, equipment){
-  if(!equipment.length) return '';
-  return equipment.map(eq=>{
-    const opts = `<option value="">— филиал —</option>`+branchOptsHtml(branches, eq.branchId||'');
-    return `<tr data-eq data-eq-id="${esc(eq.id||'')}"><td class="small"><input data-eq-f="name" value="${esc(eq.name||'')}" placeholder="Касса, сканер…" style="width:100%"></td><td class="small"><input data-eq-f="serial" value="${esc(eq.serial||eq.serial_number||'')}" placeholder="Серийный №" style="width:100%"></td><td class="small"><select data-eq-f="branch" style="width:100%">${opts}</select></td><td><button class="btn sm" type="button" data-eq-del="${esc(eq.id||'')}">×</button></td></tr>`;
-  }).join('');
+function mailClip(raw){
+  const parts=String(raw||'').split(/[,;\n]+/).map(s=>s.trim()).filter(Boolean);
+  if(!parts.length) return '';
+  const shown=parts.slice(0,2).map(esc).join(', ');
+  const more=parts.length-2;
+  return `<span class="mail-clip" title="${esc(parts.join(', '))}">${shown}${more>0?` <span class="muted">+${more}</span>`:''}</span>`;
+}
+function newEquipmentId(){ return 'eq_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function normalizeEquipment(list){
+  return (Array.isArray(list)?list:[]).map((e,i)=>({
+    id:String((e&&e.id)||('eq'+i)),
+    name:String((e&&e.name)||''),
+    model:String((e&&e.model)||''),
+    serial:String((e&&(e.serial||e.serialNumber))||''),
+    note:String((e&&e.note)||''),
+    branchId:String((e&&(e.branchId||e.branch_id))||''),
+  }));
+}
+function equipmentChoices(c){
+  return normalizeEquipment(c&&c.equipment).filter(e=>(e.name||e.model||e.serial).trim());
+}
+function equipmentLabel(e){
+  if(!e) return '';
+  return [e.name,e.model,e.serial].map(x=>String(x||'').trim()).filter(Boolean).join(' · ');
+}
+function equipmentSelectHtml(list, selected, id){
+  if(!list.length) return '';
+  return `<div class="fld full"><label>Оборудование на диагностику</label><select id="${id}"><option value="">— не выбрано —</option>${list.map(e=>`<option value="${esc(e.id)}" ${String(selected||'')===String(e.id)?'selected':''}>${esc(equipmentLabel(e))}</option>`).join('')}</select></div>`;
 }
 function openClientCard(opts){
   let c=null, idx=-1;
@@ -3206,16 +3333,16 @@ function openClientCard(opts){
   if(!Array.isArray(c.equipment)) c.equipment=[];
   c.branches = ensureClientBranches(c.branches);
   const branchRows=(c.branches||[]).map((b,bi)=>`<tr data-br="${bi}" data-br-id="${esc(b.id)}"><td class="small"><input data-br-f="name" value="${esc(b.name||'')}" placeholder="Филиал / точка" style="width:100%"></td><td class="small"><input data-br-f="address" value="${esc(b.address||'')}" placeholder="Адрес" style="width:100%"></td><td class="small"><input data-br-f="phone" value="${esc(b.phone||'')}" placeholder="Телефон" style="width:100%"></td><td><button class="btn sm" type="button" data-br-del="${bi}">×</button></td></tr>`).join('');
-  const eqRows = equipmentRowsHtml(c.branches, c.equipment);
+  c.equipment = normalizeEquipment(c.equipment);
   openModal(`<h2>${esc(c.name||'Клиент')}</h2>
   ${fromDb?'':'<div class="banner info" style="margin-bottom:10px">Клиент не найден в разделе «Клиенты» — показаны только данные сделки. Добавьте ИНН/телефон или заведите карточку в базе.</div>'}
-  <div class="grid2">${fields.filter(k=>c[k]).map(k=>`<div class="fld ${['comment','address','edoId','shopAddress','okved','messengers','social','webSource','site'].includes(k)?'full':''}"><label>${MAP_LABELS[k]||k}</label><div class="small">${k==='webAt'?fmtT(c[k]):esc(c[k])}</div></div>`).join('')||'<div class="fld full"><div class="small muted">Нет сохранённых полей карточки.</div></div>'}</div>
+  <div class="grid2">${fields.filter(k=>c[k]).map(k=>`<div class="fld ${['comment','address','edoId','shopAddress','okved','messengers','social','webSource','site','email'].includes(k)?'full':''}"><label>${MAP_LABELS[k]||k}</label><div class="small">${k==='webAt'?fmtT(c[k]):k==='email'?mailClip(c[k]):esc(c[k])}</div></div>`).join('')||'<div class="fld full"><div class="small muted">Нет сохранённых полей карточки.</div></div>'}</div>
   ${fromDb?`<div class="box" style="margin-top:12px"><h3>Договор и филиалы</h3>
     <label class="small" style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="clOnContract" ${clientOnContract(c)?'checked':''}> Клиент на договоре (задачи инженерии без счёта)${c.supportContract && c.onContract==null?` <span class="muted">· из выгрузки: ${esc(String(c.supportContract).slice(0,40))}</span>`:''}</label>
-    <div class="small muted" style="margin-bottom:8px">Филиалы / торговые точки — можно выбрать в сделке. Оборудование привязывается к филиалу.</div>
+    <div class="small muted" style="margin-bottom:8px">Филиалы / торговые точки — можно выбрать в сделке. К оборудованию можно привязать филиал.</div>
     <table id="clBranches"><tr><th>Название</th><th>Адрес</th><th>Телефон</th><th></th></tr>${branchRows||''}</table>
-    <div class="small muted" style="margin:12px 0 8px">Оборудование на точках</div>
-    <table id="clEquipment"><tr><th>Название</th><th>Серийный №</th><th>Филиал</th><th></th></tr>${eqRows||''}</table>
+    <div class="small muted" style="margin:12px 0 6px">Оборудование — список касс и устройств. Его выбирают при создании сделки и задачи на диагностику.${c.devices?` Из выгрузки: ${esc(String(c.devices).slice(0,160))}.`:''}</div>
+    <table id="clEquip"><tr><th>Название</th><th>Модель</th><th>Заводской №</th><th>Филиал</th><th></th></tr></table>
     <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="clBrAdd">+ Филиал</button><button class="btn sm" type="button" id="clEqAdd">+ Оборудование</button><button class="btn sm pri" type="button" id="clSaveMeta">Сохранить</button></div>
   </div>`:''}
   ${(c.contacts||[]).length?`<h3 style="font-size:13px;margin:14px 0 6px">Контактные лица (${c.contacts.length})</h3><table>${c.contacts.map(p=>`<tr><td class="small"><b>${esc(p.fio||'')}</b><div class="muted">${esc(p.pos||'')}</div></td><td class="small">${esc(p.phone||'')}</td><td class="small">${esc(p.email||'')}</td><td class="small">${esc(p.msg||'')}</td></tr>`).join('')}</table>`:''}
@@ -3232,27 +3359,23 @@ function openClientCard(opts){
       address:(tr.querySelector('[data-br-f="address"]')||{}).value||'',
       phone:(tr.querySelector('[data-br-f="phone"]')||{}).value||'',
     })).filter(b=>b.name||b.address||b.phone));
-    const readEquipment=()=>[...document.querySelectorAll('#clEquipment tr[data-eq]')].map(tr=>({
-      id: tr.getAttribute('data-eq-id')||uid('eq'),
+    const readEquip=()=>[...document.querySelectorAll('#clEquip tr[data-eq]')].map(tr=>({
+      id:tr.getAttribute('data-eq-id')||newEquipmentId(),
       name:(tr.querySelector('[data-eq-f="name"]')||{}).value||'',
+      model:(tr.querySelector('[data-eq-f="model"]')||{}).value||'',
       serial:(tr.querySelector('[data-eq-f="serial"]')||{}).value||'',
       branchId:(tr.querySelector('[data-eq-f="branch"]')||{}).value||'',
-    })).filter(e=>e.name||e.serial);
+      note:'',
+    })).filter(e=>e.name||e.model||e.serial);
     const redrawEq=()=>{
-      const tb=document.getElementById('clEquipment');
+      const tb=document.getElementById('clEquip');
       if(!tb) return;
       c.branches=readBranches();
-      tb.innerHTML=`<tr><th>Название</th><th>Серийный №</th><th>Филиал</th><th></th></tr>`+equipmentRowsHtml(c.branches, c.equipment||[]);
-      wireEq();
-    };
-    const wireEq=()=>{
-      const tb=document.getElementById('clEquipment');
-      if(!tb) return;
-      tb.querySelectorAll('[data-eq-del]').forEach(btn=>btn.onclick=()=>{
-        c.equipment=readEquipment();
-        c.equipment=c.equipment.filter(e=>String(e.id)!==String(btn.getAttribute('data-eq-del')));
-        redrawEq();
-      });
+      tb.innerHTML=`<tr><th>Название</th><th>Модель</th><th>Заводской №</th><th>Филиал</th><th></th></tr>`+(c.equipment||[]).map(e=>{
+        const opts=`<option value="">— филиал —</option>`+branchOptsHtml(c.branches, e.branchId||'');
+        return `<tr data-eq="1" data-eq-id="${esc(e.id)}"><td class="small"><input data-eq-f="name" value="${esc(e.name||'')}" placeholder="Касса, ФН, сканер" style="width:100%"></td><td class="small"><input data-eq-f="model" value="${esc(e.model||'')}" placeholder="Модель" style="width:100%"></td><td class="small"><input data-eq-f="serial" value="${esc(e.serial||'')}" placeholder="Заводской №" style="width:100%"></td><td class="small"><select data-eq-f="branch" style="width:100%">${opts}</select></td><td><button class="btn sm" type="button" data-eq-del="${esc(e.id)}">×</button></td></tr>`;
+      }).join('');
+      tb.querySelectorAll('[data-eq-del]').forEach(btn=>btn.onclick=()=>{ c.equipment=readEquip().filter(e=>e.id!==btn.getAttribute('data-eq-del')); redrawEq(); });
     };
     const redrawBr=()=>{
       const tb=document.getElementById('clBranches');
@@ -3263,23 +3386,23 @@ function openClientCard(opts){
         const removed=c.branches[+btn.dataset.brDel];
         const rid=removed&&removed.id;
         c.branches.splice(+btn.dataset.brDel,1);
-        c.equipment=readEquipment();
+        c.equipment=readEquip();
         if(rid && Array.isArray(c.equipment)) c.equipment.forEach(eq=>{ if(String(eq.branchId)===String(rid)) eq.branchId=''; });
         redrawBr();
         redrawEq();
       });
     };
     redrawBr();
-    wireEq();
+    redrawEq();
     const addBtn=document.getElementById('clBrAdd');
     if(addBtn) addBtn.onclick=()=>{ c.branches=readBranches(); c.branches.push({id:uid('br'),name:'',address:'',phone:''}); redrawBr(); redrawEq(); };
-    const eqAdd=document.getElementById('clEqAdd');
-    if(eqAdd) eqAdd.onclick=()=>{ c.branches=readBranches(); c.equipment=readEquipment(); c.equipment.push({id:uid('eq'),name:'',serial:'',branchId:''}); redrawEq(); };
+    const addEq=document.getElementById('clEqAdd');
+    if(addEq) addEq.onclick=()=>{ c.equipment=readEquip(); c.equipment.push({id:newEquipmentId(),name:'',model:'',serial:'',branchId:'',note:''}); redrawEq(); };
     const saveBtn=document.getElementById('clSaveMeta');
     if(saveBtn) saveBtn.onclick=async()=>{
       c.onContract=!!(document.getElementById('clOnContract')||{}).checked;
       c.branches=readBranches();
-      c.equipment=readEquipment();
+      c.equipment=readEquip();
       LOCALDATA.clients[idx]=c;
       const on=!!c.onContract;
       S.leads.filter(l=>l.clientIdx===idx || (c.inn && String(l.inn||'').replace(/\D/g,'')===String(c.inn).replace(/\D/g,''))).forEach(l=>{
@@ -3335,6 +3458,7 @@ function createLeadFromClient(i){
       <div class="fld"><label>Контакт (имя)</label><input id="ndName" value="${esc((contacts[0]&&contacts[0].fio)||c.director||'')}"></div>
       <div class="fld"><label>Телефон</label><input id="ndPhone" value="${esc(phone0||(contacts[0]&&contacts[0].phone)||'')}"></div>
       <div class="fld full"><label>Куда писать (handle / chat id, если MAX/TG/WA)</label><input id="ndHandle" placeholder="необязательно · для базы можно оставить пустым" value=""></div>
+      ${equipmentSelectHtml(equipmentChoices(c), '', 'ndEq')||'<div class="fld full"><div class="small muted">Оборудования в карточке пока нет. Добавьте список в карточке клиента — тогда его можно выбрать здесь.</div></div>'}
     </div>
     <div class="small muted" style="margin:8px 0">Без темы сделку не создаём — по ней же пойдёт чек-лист менеджеру и шаблон задачи инженеру. Счёт и реализация в процессе идут уже из сделки.</div>
     ${contacts.length?`<div class="box" style="margin:8px 0"><h3>Контакты клиента</h3><div class="small">${contacts.map(p=>`${esc(p.fio||'')}${p.pos?' · '+esc(p.pos):''}${p.phone?' · '+esc(p.phone):''}${p.email?' · '+esc(p.email):''}`).join('<br>')}</div></div>`:''}
@@ -3365,8 +3489,11 @@ function createLeadFromClient(i){
     applyTopicToLead(l, topicId, c.name);
     l.onContract=clientOnContract(c); l.skipInvoice=l.onContract;
     l.branchId='';
+    const eq=(equipmentChoices(c).find(e=>e.id===(($('#ndEq')||{}).value||'')))||null;
+    l.equipmentId=eq?eq.id:'';
+    l.equipmentLabel=eq?equipmentLabel(eq):'';
   const m=teamMemberByName(c.responsible); l.owner = m ? m.name : leastLoaded('sales');
-    addMsg(l,'system',`Сделка из базы клиентов: ${c.name} · тема «${t.n}»${l.onContract?' · на договоре (без счёта)':''}`);
+    addMsg(l,'system',`Сделка из базы клиентов: ${c.name} · тема «${t.n}»${l.equipmentLabel?' · '+l.equipmentLabel:''}${l.onContract?' · на договоре (без счёта)':''}`);
     addLog(l,`Сделка из базы · ${t.n} · канал ${CH[ch].n} → ${l.owner}`,'Менеджер');
     (t.ask||[]).slice(0,4).forEach((q,qi)=>addTask(l, 'Запросить: '+q, (qi+1)*60, l.owner||pickMgr(l), true));
   closeModal(); saveLead(l); openLead(l.id);
@@ -3388,44 +3515,173 @@ function leadEngAddress(l){
   const clientName=String((cc&&cc.name)||l.company||l.name||'').trim();
   return {clientName, address, objectName, clientIdx:cIdx};
 }
-async function createEngJobFromLead(leadId){
+function sabyInvoiceSeed(l){
+  const items=((l.docs&&l.docs.items)||[]).filter(it=>String(it.name||'').trim());
+  if(items.length) return items.map(it=>({name:it.name, unit:it.unit||'шт', qty:it.qty||1, price:it.price||''}));
+  const title=l.equipmentLabel||l.topicLabel||l.task||'';
+  return [{name:title, unit:'шт', qty:1, price:Number(l.budget)||''}];
+}
+function sabyInvoiceRowsHtml(rows){
+  return rows.map((it,i)=>`<tr data-inv="${i}">
+    <td><input data-inv-k="name" value="${esc(it.name||'')}" placeholder="Позиция" style="width:100%"></td>
+    <td><input data-inv-k="qty" value="${esc(it.qty||1)}" style="width:64px;text-align:right"></td>
+    <td><input data-inv-k="unit" value="${esc(it.unit||'шт')}" style="width:52px"></td>
+    <td><input data-inv-k="price" value="${esc(it.price||'')}" placeholder="0" style="width:90px;text-align:right"></td>
+  </tr>`).join('');
+}
+function openSabyInvoice(leadId){
   const l=S.leads.find(x=>x.id===leadId); if(!l) return;
-  if(!l.topic && !l.task){ toast('Сначала укажите тему сделки'); return; }
-  const t=topicById(l.topic||'other');
+  if(l.skipInvoice||l.onContract){ toast('Клиент на договоре — счёт не выставляем'); return; }
   const meta=leadEngAddress(l);
-  const title=(l.engTitle||fillTopicTitle(t.titleTpl,{name:meta.clientName||l.company||l.name,inn:l.inn})).slice(0,300);
-  const kind=t.engKind||'repair';
-  const skip=!!(l.skipInvoice||l.onContract);
+  const cc=meta.clientIdx>=0?LOCALDATA.clients[meta.clientIdx]:null;
+  const inn=String((cc&&cc.inn)||l.inn||'').replace(/\D/g,'');
+  const name=meta.clientName||(cc&&cc.name)||l.company||l.name||'';
+  if(!(inn.length===10||inn.length===12)){ toast('Укажите ИНН покупателя в сделке или карточке клиента'); return; }
+  const rows=sabyInvoiceSeed(l);
+  const kpp=String((cc&&cc.kpp)||'').replace(/\D/g,'');
+  openModal(`<h2>Счёт в СБИС</h2>
+    <div class="small" style="line-height:1.6;margin-bottom:8px"><b>${esc(name||'Покупатель')}</b> · ИНН ${esc(inn)}${kpp?' · КПП '+esc(kpp):''}${meta.address?'<br>'+esc(meta.address):''}</div>
+    <div class="small muted" style="margin-bottom:8px">Проверьте позиции. Счёт появится в СБИС в «Документы → Счета» и не уйдёт клиенту, пока его не отправят оттуда.</div>
+    <table id="invRows"><tr><th>Позиция</th><th>Кол-во</th><th>Ед.</th><th>Цена</th></tr>${sabyInvoiceRowsHtml(rows)}</table>
+    <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="invGo" type="button">Создать в СБИС</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#invGo').onclick=()=>void submitSabyInvoice(leadId, {name, inn, kpp, address:meta.address||''});
+}
+async function submitSabyInvoice(leadId, buyer){
+  const table=$('#invRows'); if(!table) return;
+  const items=[...table.querySelectorAll('tr[data-inv]')].map(tr=>{
+    const val=k=>(tr.querySelector('[data-inv-k="'+k+'"]')||{}).value||'';
+    return {name:String(val('name')).trim(), qty:Number(String(val('qty')).replace(/\s/g,'').replace(',','.'))||1, unit:String(val('unit')).trim()||'шт', price:Number(String(val('price')).replace(/\s/g,'').replace(',','.'))||0};
+  }).filter(it=>it.name && it.price>0);
+  if(!items.length){ toast('Добавьте позицию с ценой'); return; }
+  const btn=$('#invGo'); if(btn) btn.disabled=true;
+  const auth=platformAuth();
+  if(!auth){ toast('Войдите в офис'); if(btn) btn.disabled=false; return; }
+  try{
+    const r=await deskFetch('/api/v1/desk/saby/invoices',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        buyer_name:buyer.name||'Покупатель',
+        buyer_inn:buyer.inn,
+        buyer_kpp:buyer.kpp||'',
+        buyer_address:buyer.address||'',
+        items,
+      }),
+    });
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){
+      const detail=typeof data.detail==='string'?data.detail:(Array.isArray(data.detail)?data.detail.map(x=>x&&x.msg||'').filter(Boolean).join('; '):'');
+      toast(detail||data.message||('Счёт не создан ('+r.status+')'));
+      if(btn) btn.disabled=false;
+      return;
+    }
+    const l=clone(S.leads.find(x=>x.id===leadId));
+    l.docs=l.docs||{tz:'',items:[],note:'',createdAt:now()};
+    l.docs.items=items.map(it=>({name:it.name, unit:it.unit, qty:it.qty, price:it.price}));
+    l.sabyInvoice={id:data.saby_id||'', number:data.number||'', date:data.date||'', sum:data.sum||'', link:data.link||'', at:now()};
+    const label=data.number?('№ '+data.number):'без номера';
+    addMsg(l,'system','Счёт в СБИС '+label+(data.sum?' на '+data.sum+' ₽':'')+(data.link?' · '+data.link:''));
+    addLog(l,'Счёт отправлен в СБИС: '+label,'Менеджер');
+    closeModal();
+    saveLead(l,{full:true});
+    toast(data.link?'Счёт создан в СБИС':'Счёт записан в СБИС');
+  }catch(e){ toast('Ошибка: '+(e.message||e)); if(btn) btn.disabled=false; }
+}
+function engClientBrief(l, cc, meta){
+  const phone=String((cc&&cc.phone)||l.phone||'').split(/[,;]/).map(s=>s.trim()).filter(Boolean).slice(0,3).join(', ');
+  const name=meta.clientName||(cc&&cc.name)||l.company||l.name||'';
+  const inn=String((cc&&cc.inn)||l.inn||'').replace(/\D/g,'');
+  const lines=[];
+  if(name) lines.push('<b>'+esc(name)+'</b>'+(inn?' · ИНН '+esc(inn):''));
+  if(cc&&cc.director) lines.push('Руководитель: '+esc(cc.director)+(cc.directorPos?' ('+esc(cc.directorPos)+')':''));
+  if(phone) lines.push('Тел.: '+esc(phone));
+  if(meta.address) lines.push('Адрес: '+esc(meta.address));
+  if(meta.objectName) lines.push('Точка: '+esc(meta.objectName));
+  if(cc&&cc.responsible) lines.push('Ответственный: '+esc(cc.responsible));
+  const gear=[cc&&cc.kassa, cc&&cc.devices, cc&&cc.ofd].map(x=>String(x||'').trim()).filter(Boolean);
+  if(gear.length) lines.push('Из карточки: '+esc(gear.join(' · ').slice(0,240)));
+  const contacts=((cc&&cc.contacts)||[]).slice(0,3).map(p=>[p.fio,p.pos,p.phone].filter(Boolean).join(' · ')).filter(Boolean);
+  if(contacts.length) lines.push('Контакты: '+esc(contacts.join('; ')));
+  const on=!!(l.skipInvoice||l.onContract||(cc&&clientOnContract(cc)));
+  return {lines, on, phone, name, inn, imported:gear.join(' · ').slice(0,300)};
+}
+function createEngJobFromLead(leadId){
+  const l=S.leads.find(x=>x.id===leadId); if(!l) return;
+  const meta=leadEngAddress(l);
+  const cc=meta.clientIdx>=0?LOCALDATA.clients[meta.clientIdx]:null;
+  const eqs=equipmentChoices(cc);
+  const brief=engClientBrief(l, cc, meta);
+  const preset=(l.requirements||'').trim();
+  const topicNow=TOPIC[l.topic]?l.topic:'diag';
+  const topicOpts=DEAL_TOPICS.map(t=>`<option value="${t.id}" ${t.id===topicNow?'selected':''}>${esc(t.n)}</option>`).join('');
+  openModal(`<h2>Задача инженеру</h2>
+    <div class="small muted" style="margin-bottom:8px">Напишите, что сделать. Клиент, телефон и адрес уже из карточки — заявка уйдёт в пул.</div>
+    <div class="box" style="margin-bottom:10px"><div class="small" style="line-height:1.65">${brief.lines.length?brief.lines.join('<br>'):'Карточка клиента не привязана — напишите суть в описании.'}${brief.on?'<br><span class="tag ok">на договоре</span>':''}</div></div>
+    <div class="fld"><label>Вид работ</label><select id="engKind">${topicOpts}</select></div>
+    ${equipmentSelectHtml(eqs, l.equipmentId, 'engEq')||'<div class="small muted" style="margin:0 0 8px">В списке оборудования карточки пока пусто.</div>'}
+    <div class="fld"><label>Описание задачи</label><textarea id="engDesc" rows="5" placeholder="Что сделать, симптомы, что уже проверили">${esc(preset)}</textarea></div>
+    <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="engGo" type="button">В пул задач</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#engGo').onclick=()=>void submitEngJobFromLead(leadId);
+  setTimeout(()=>{ const ta=$('#engDesc'); if(ta) ta.focus(); }, 40);
+}
+async function submitEngJobFromLead(leadId){
+  const l=S.leads.find(x=>x.id===leadId); if(!l) return;
+  const desc=((($('#engDesc')||{}).value)||'').trim();
+  if(desc.length<3){ toast('Напишите описание задачи'); return; }
+  const topicId=((($('#engKind')||{}).value)||(TOPIC[l.topic]?l.topic:'diag'));
+  const t=topicById(topicId);
+  const meta=leadEngAddress(l);
+  const cc=meta.clientIdx>=0?LOCALDATA.clients[meta.clientIdx]:null;
+  const brief=engClientBrief(l, cc, meta);
+  const eq=equipmentChoices(cc).find(e=>e.id===((($('#engEq')||{}).value)||''))||null;
+  const eqLabel=eq?equipmentLabel(eq):(l.equipmentLabel||'');
+  const title=fillTopicTitle(t.titleTpl,{name:brief.name||meta.clientName||l.company||l.name,inn:brief.inn||l.inn}).slice(0,300);
+  const kind=t.engKind||'diagnostics';
+  const skip=brief.on;
   const auth=platformAuth();
   if(!auth){ toast('Войдите в офис'); return; }
+  const description=[
+    brief.name?('Клиент: '+brief.name):'',
+    brief.inn?('ИНН: '+brief.inn):'',
+    brief.phone?('Тел.: '+brief.phone):'',
+    meta.address?('Адрес: '+meta.address):'',
+    (cc&&cc.director)?('Руководитель: '+cc.director):'',
+    eqLabel?('Оборудование: '+eqLabel):(brief.imported?('Из карточки: '+brief.imported):''),
+    desc,
+  ].filter(Boolean).join('\n').slice(0,4000);
   try{
     const r=await deskFetch('/api/v1/engineering/jobs',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
-        card_id:('crm-'+l.id).slice(0,64),
+        card_id:('crm-'+l.id+'-'+Date.now().toString(36)).slice(0,64),
         title,
         kind,
+        description,
         client_in_office:false,
         amount:Number(l.budget)||estTotal(l.docs)||0,
-        client_name:meta.clientName,
+        client_name:brief.name||meta.clientName,
+        client_inn:brief.inn,
         address:meta.address,
-        object_name:meta.objectName,
+        object_name:eqLabel||meta.objectName,
         skip_invoice:skip,
       }),
     });
     const data=await r.json().catch(()=>({}));
     if(!r.ok){ toast(data.detail||data.message||('Не удалось создать задачу ('+r.status+')')); return; }
     l.engJobId=data.id||'';
+    l.topic=topicId; l.topicLabel=t.n; l.engTitle=title;
     l.skipInvoice=skip; l.onContract=skip||!!l.onContract;
+    if(eq){ l.equipmentId=eq.id; l.equipmentLabel=eqLabel; }
     const note=skip?'На договоре — задача без счёта. ':'';
-    addMsg(l,'system', note+'Задача инженерии в пуле: '+title+(meta.address?' · '+meta.address:''));
+    addMsg(l,'system', note+'Задача инженерии в пуле: '+title+(eqLabel?' · '+eqLabel:'')+(meta.address?' · '+meta.address:''));
+    closeModal();
     addLog(l,'Создана задача инженерии: '+title+(skip?' (без счёта)':''),'Менеджер');
     if(skip){
       const has= (l.tasks||[]).some(tk=>!tk.done && /на договоре|счёт не выставля/i.test(tk.title||''));
       if(!has) addTask(l,'Клиент на договоре: счёт не выставлять',30,l.owner||pickMgr(l),true);
-    } else {
-      addTask(l,'Выставить счёт по сделке (если ещё нет)',120,accountant(),true);
     }
     saveLead(l,{full:true});
     toast(skip?'Задача в пуле · без счёта (договор)':'Задача ушла в пул инженерии');
@@ -3706,6 +3962,16 @@ async function lookupParty(l){
 }
 let PLATFORM_AUTH = null;
 function platformAuth(){ return PLATFORM_AUTH; }
+function deskNotifyRealization(d){
+  const me=String((platformAuth()||{}).full_name||'').trim().toLowerCase().replace(/ё/g,'е');
+  const owner=String(d&&d.owner||'').trim().toLowerCase().replace(/ё/g,'е');
+  if(!me || me!==owner || typeof Notification==='undefined') return;
+  const real=d.sabyRealization||{};
+  const body=[d.company||d.name||'', real.number?('№ '+real.number):'', real.sum?(real.sum+' ₽'):''].filter(Boolean).join(' · ');
+  const show=()=>{ try{ new Notification('Реализация проведена в СБИС',{body}); }catch(e){} };
+  if(Notification.permission==='granted') show();
+  else if(Notification.permission==='default') Notification.requestPermission().then(p=>{ if(p==='granted') show(); });
+}
 async function loadPlatformAuth(){
   try{
     const r = await deskFetch('/api/v1/desk/session');
@@ -3742,10 +4008,16 @@ function makePlatformDb(auth, initialLeads, initialSettings){
       for(const [id, d] of Object.entries(incoming)){
         if(pending[id]) continue;
         const prev = leads.get(id);
-        const sig = list => (list||[]).map(m=>m && (m.id+':'+(m.from||'')+':'+(m.files?m.files.length:0))).join(',');
-        const prevSig = prev && Array.isArray(prev.messages) ? sig(prev.messages) : '';
-        const nextSig = Array.isArray(d.messages) ? sig(d.messages) : '';
-        if(!prev || prevSig !== nextSig){ leads.set(id, d); changed = true; }
+        const mark = d => {
+          const sig = (d && d.messages || []).map(m=>m && (m.id+':'+(m.from||'')+':'+(m.files?m.files.length:0))).join(',');
+          const real = d && d.sabyRealization && d.sabyRealization.id || '';
+          const paid = d && d.sabyInvoice && d.sabyInvoice.paid ? '1' : '0';
+          return sig+'|'+real+'|'+paid;
+        };
+        const prevReal = prev && prev.sabyRealization && prev.sabyRealization.id || '';
+        const nextReal = d && d.sabyRealization && d.sabyRealization.id || '';
+        if(prev && nextReal && nextReal!==prevReal) deskNotifyRealization(d);
+        if(!prev || mark(prev) !== mark(d)){ leads.set(id, d); changed = true; }
       }
       if(changed) emitL();
     }catch(e){}
@@ -3918,6 +4190,7 @@ async function init(){
     S.leads = remote.map(r=> pend.includes(r.id) ? S.leads.find(x=>x.id===r.id)||r : r);
     for(const id of pend){ if(!S.leads.some(x=>x.id===id) && pending[id]) S.leads.push(clone(pending[id])); }
     if(S.openId && !S.leads.some(l=>l.id===S.openId)) closeDrawer();
+    openPendingLead();
     maybeRepairClientLinks();
     scheduleRender({soft:true});
     if(!init._timersRun && !snap.metadata.fromCache){ init._timersRun=true; setTimeout(()=>runTimers(false),500); }

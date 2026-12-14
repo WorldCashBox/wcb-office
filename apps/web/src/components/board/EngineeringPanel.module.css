@@ -312,6 +312,20 @@
   min-width: 0;
 }
 
+.side {
+  position: sticky;
+  top: 8px;
+  max-height: calc(100dvh - 88px);
+  overflow: auto;
+  align-content: start;
+}
+
+.pre {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+
 .detailHead h3 {
   margin: 4px 0;
   font-size: 20px;

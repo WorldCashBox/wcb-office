@@ -187,13 +187,14 @@ export function CreateCardModal() {
   const effectiveDept = targetDept || (access?.current !== "all" ? access?.current || "" : "");
   const isEngineeringTask = !isMeeting && !repeat && effectiveDept === "engineering";
 
-  async function openEngineeringJob(cardId: string, title: string) {
+  async function openEngineeringJob(cardId: string, title: string, description: string) {
     await api("/api/v1/engineering/jobs", {
       method: "POST",
       body: JSON.stringify({
         card_id: cardId,
         title,
         kind: engKind,
+        description,
         client_in_office: clientInOffice,
         amount: 0,
       }),
@@ -254,6 +255,11 @@ export function CreateCardModal() {
       setError("Укажите время начала");
       return;
     }
+    const engineeringTask = !isMeeting && !repeat && (isEngineeringTask || targetDept === "engineering");
+    if (engineeringTask && desc.trim().length < 3) {
+      setError("Напишите описание для инженеров. После создания задача попадёт в пул.");
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
@@ -292,7 +298,9 @@ export function CreateCardModal() {
           priority,
         });
         if (target.key === "engineering" && submittedId) {
-          await openEngineeringJob(submittedId, t);
+          const eq = equipment.find((item) => item.id === equipmentId);
+          const eqLine = eq ? `Оборудование: ${eq.name}${eq.serial_number ? ` · ${eq.serial_number}` : ""}` : "";
+          await openEngineeringJob(submittedId, t, [eqLine, desc.trim()].filter(Boolean).join("\n"));
         }
         closeCreate();
         return;
@@ -319,7 +327,9 @@ export function CreateCardModal() {
         columnId: createIntent.columnId ?? undefined,
       });
       if (isEngineeringTask) {
-        await openEngineeringJob(id, t);
+        const eq = equipment.find((item) => item.id === equipmentId);
+        const eqLine = eq ? `Оборудование: ${eq.name}${eq.serial_number ? ` · ${eq.serial_number}` : ""}` : "";
+        await openEngineeringJob(id, t, [eqLine, desc.trim()].filter(Boolean).join("\n"));
       }
       closeCreate();
       selectCard(id);
@@ -603,6 +613,7 @@ export function CreateCardModal() {
                 />
                 Клиент в офисе
               </label>
+              <p className="board-muted">После создания задача попадёт в пул инженерного отдела.</p>
             </div>
           ) : null}
 
@@ -614,6 +625,18 @@ export function CreateCardModal() {
                 setEquipmentId(null);
                 setCatalogSelection((current) => current?.item.equipmentId ? null : current);
               }} />}
+            </label>
+          ) : null}
+
+          {!isMeeting && !repeat && (isEngineeringTask || targetDept === "engineering") && equipment.length ? (
+            <label className="board-field">
+              <span>Оборудование на диагностику</span>
+              <Select
+                aria-label="Оборудование на диагностику"
+                value={equipmentId || "none"}
+                options={[{ value: "none", label: "Без оборудования" }, ...equipment.filter((item) => item.status !== "decommissioned").map((item) => ({ value: item.id, label: item.serial_number ? `${item.name} · ${item.serial_number}` : item.name }))]}
+                onChange={(id) => setEquipmentId(id === "none" ? null : id)}
+              />
             </label>
           ) : null}
 
