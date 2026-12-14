@@ -1,0 +1,384 @@
+"""Синхронизация каталога CRM со складом Saby Retail (номенклатура + остатки)."""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+import httpx
+
+from app.desk.config import get_settings
+from app.desk.services.saby_api import SabyApiError, SabyNotConfigured, http_auth_headers, is_configured
+
+log = logging.getLogger("office.desk.saby_catalog")
+
+RETAIL_BASE = "https://api.sbis.ru/retail"
+_PAGE_SIZE = 1000
+_SKIP_GROUP_RE = re.compile(r"^(архив|тест)", re.IGNORECASE)
+
+
+def _parse_num(value: Any) -> float:
+    if value is None:
+        return 0.0
+    text = str(value).strip().replace("\xa0", " ").replace(" ", "").replace(",", ".")
+    if not text:
+        return 0.0
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+def _is_folder(row: dict[str, Any]) -> bool:
+    if row.get("isParent") or row.get("isFolder"):
+        return True
+    if row.get("isKit") and not row.get("article") and row.get("cost") is None:
+        return False
+    return not row.get("article") and row.get("cost") is None and not row.get("balance") and bool(row.get("name"))
+
+
+def _folder_id(row: dict[str, Any]) -> int | None:
+    raw = row.get("hierarchicalId") if _is_folder(row) else None
+    if raw is None:
+        raw = row.get("id") if _is_folder(row) else None
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _map_product(row: dict[str, Any], group: str, *, skip_archive: bool) -> dict[str, Any] | None:
+    name = str(row.get("name") or "").strip()
+    if not name:
+        return None
+    article = str(row.get("article") or row.get("nomNumber") or "").strip()
+    unit = str(row.get("unit") or "шт").strip() or "шт"
+    group = group.strip()
+    if skip_archive and (_SKIP_GROUP_RE.match(group) or _SKIP_GROUP_RE.match(name)):
+        return None
+    barcodes = row.get("barcodes") or []
+    barcode = ""
+    if isinstance(barcodes, list) and barcodes:
+        first = barcodes[0]
+        if isinstance(first, dict):
+            barcode = str(first.get("code") or "").strip()
+        else:
+            barcode = str(first).strip()
+    cost = row.get("cost")
+    price = _parse_num(cost)
+    sbis_id = row.get("id")
+    try:
+        sbis_id_int = int(sbis_id) if sbis_id is not None else None
+    except (TypeError, ValueError):
+        sbis_id_int = None
+    return {
+        "name": name,
+        "sku": article,
+        "price": price,
+        "unit": unit,
+        "stock": _parse_num(row.get("balance")),
+        "group": group,
+        "barcode": barcode,
+        "sbisId": sbis_id_int,
+    }
+
+
+def _parse_nomenclature_page(payload: Any) -> tuple[list[dict[str, Any]], bool]:
+    if isinstance(payload, list):
+        return [r for r in payload if isinstance(r, dict)], False
+    if not isinstance(payload, dict):
+        return [], False
+    items = (
+        payload.get("nomenclatures")
+        or payload.get("items")
+        or payload.get("salesPoints")
+        or payload.get("points")
+        or payload.get("pointList")
+        or []
+    )
+    if not isinstance(items, list):
+        items = []
+    rows = [r for r in items if isinstance(r, dict)]
+    outcome = bool(payload.get("outcome"))
+    return rows, outcome
+
+
+def _norm_key(item: dict[str, Any]) -> str:
+    sku = str(item.get("sku") or "").strip().lower()
+    name = str(item.get("name") or "").strip().lower()
+    if sku:
+        return f"sku:{sku}"
+    return f"name:{name}"
+
+
+def _sbis_id(row: dict[str, Any]) -> int | None:
+    try:
+        raw = row.get("sbisId")
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def merge_catalog(
+    existing: list[dict[str, Any]],
+    incoming: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Склад Saby — источник истины; позиции только из файла без совпадения остаются в каталоге."""
+    existing_sbis = {_sbis_id(r): r for r in existing if isinstance(r, dict) and _sbis_id(r) is not None}
+    existing_keys = {_norm_key(r) for r in existing if isinstance(r, dict)}
+    incoming_keys = {_norm_key(r) for r in incoming}
+    incoming_sbis_ids = {sid for sid in (_sbis_id(r) for r in incoming) if sid is not None}
+
+    matched = 0
+    updated = 0
+    new = 0
+    merged_incoming: list[dict[str, Any]] = []
+    for inc in incoming:
+        sid = _sbis_id(inc)
+        prior = existing_sbis.get(sid) if sid is not None else None
+        if prior is None:
+            key = _norm_key(inc)
+            for row in existing:
+                if isinstance(row, dict) and _norm_key(row) == key:
+                    prior = row
+                    break
+        if prior is not None:
+            matched += 1
+            row = {**prior, **inc}
+            if (
+                prior.get("stock") != inc.get("stock")
+                or prior.get("price") != inc.get("price")
+                or prior.get("name") != inc.get("name")
+            ):
+                updated += 1
+        else:
+            new += 1
+            row = dict(inc)
+        merged_incoming.append(row)
+
+    manual_only: list[dict[str, Any]] = []
+    for row in existing:
+        if not isinstance(row, dict):
+            continue
+        sid = _sbis_id(row)
+        if sid is not None and sid in incoming_sbis_ids:
+            continue
+        if _norm_key(row) in incoming_keys:
+            continue
+        manual_only.append(dict(row))
+
+    out = merged_incoming + manual_only
+    summary = {
+        "incoming": len(incoming),
+        "matched": matched,
+        "updated": updated,
+        "new": new,
+        "manualKept": len(manual_only),
+        "total": len(out),
+    }
+    return out, summary
+
+
+async def _retail_get(
+    client: httpx.AsyncClient,
+    path: str,
+    params: dict[str, Any] | None = None,
+    *,
+    retry_auth: bool = True,
+) -> Any:
+    url = f"{RETAIL_BASE}/{path.lstrip('/')}"
+    headers = {"Accept": "application/json", "User-Agent": "WCB-Office-CRM/1.0"}
+    headers.update(await http_auth_headers(client))
+    response = await client.get(url, params=params or {}, headers=headers)
+    if response.status_code == 401 and retry_auth:
+        headers.update(await http_auth_headers(client, force=True))
+        response = await client.get(url, params=params or {}, headers=headers)
+    if response.status_code >= 400:
+        raise SabyApiError(f"Retail API HTTP {response.status_code}", details=response.text[:800])
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise SabyApiError("Retail API вернул не JSON", details=response.text[:300]) from exc
+
+
+def _point_label(row: dict[str, Any]) -> str:
+    return str(row.get("name") or row.get("title") or row.get("address") or "").strip()
+
+
+def _point_id(row: dict[str, Any]) -> int | None:
+    raw = row.get("pointId") or row.get("id")
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def pick_retail_point(
+    rows: list[dict[str, Any]],
+    *,
+    point_id: str,
+    point_name: str,
+) -> tuple[int, str]:
+    """Какая точка продаж (и её склад) — в вашем кабинете Saby."""
+    if point_id:
+        try:
+            want = int(str(point_id).strip())
+        except ValueError as exc:
+            raise SabyApiError("SBIS_RETAIL_POINT_ID должен быть числом") from exc
+        for row in rows:
+            pid = _point_id(row)
+            if pid == want:
+                label = _point_label(row) or f"точка {want}"
+                return want, label
+        return want, f"точка {want}"
+
+    want_name = (point_name or "").strip().casefold()
+    if want_name:
+        matches: list[tuple[int, str]] = []
+        for row in rows:
+            pid = _point_id(row)
+            label = _point_label(row)
+            if pid is None:
+                continue
+            if want_name in label.casefold():
+                matches.append((pid, label or f"точка {pid}"))
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            names = ", ".join(m[1] for m in matches[:5])
+            raise SabyApiError(
+                f"Несколько точек Saby подходят под SBIS_RETAIL_POINT_NAME. Уточните имя или задайте ID: {names}"
+            )
+        raise SabyApiError(
+            f"Точка продаж с названием «{point_name}» не найдена в вашем Saby. "
+            "Проверьте SBIS_RETAIL_POINT_NAME или задайте SBIS_RETAIL_POINT_ID."
+        )
+
+    parsed: list[tuple[int, str]] = []
+    for row in rows:
+        pid = _point_id(row)
+        if pid is None:
+            continue
+        parsed.append((pid, _point_label(row) or f"точка {pid}"))
+    if len(parsed) == 1:
+        return parsed[0]
+    if len(parsed) > 1:
+        names = ", ".join(p[1] for p in parsed[:8])
+        raise SabyApiError(
+            "В вашем Saby несколько точек продаж со складами. "
+            f"Задайте на сервере SBIS_RETAIL_POINT_ID или SBIS_RETAIL_POINT_NAME. Доступно: {names}"
+        )
+    raise SabyApiError(
+        "Saby не вернул точки продаж (Retail). Нужна точка со складом; "
+        "задайте SBIS_RETAIL_POINT_ID вручную."
+    )
+
+
+async def resolve_retail_point(client: httpx.AsyncClient) -> tuple[int, str]:
+    s = get_settings()
+    payload = await _retail_get(client, "point/list")
+    rows, _ = _parse_nomenclature_page(payload)
+    if not rows:
+        raise SabyApiError(
+            "Saby не вернул точки продаж. Задайте SBIS_RETAIL_POINT_ID вручную "
+            "(точка продаж → склад с остатками в вашем кабинете)."
+        )
+    return pick_retail_point(
+        rows,
+        point_id=s.sbis_retail_point_id,
+        point_name=s.sbis_retail_point_name,
+    )
+
+
+async def _fetch_folder(
+    client: httpx.AsyncClient,
+    point_id: int,
+    folder_id: int | None,
+    group_prefix: str,
+    *,
+    skip_archive: bool,
+) -> list[dict[str, Any]]:
+    products: list[dict[str, Any]] = []
+    folder_queue: list[tuple[int, str]] = []
+    position: int | None = None
+    while True:
+        params: dict[str, Any] = {
+            "pointId": point_id,
+            "withBalance": "true",
+            "withBarcode": "true",
+            "pageSize": _PAGE_SIZE,
+            "noStopList": "true",
+        }
+        if folder_id is not None:
+            params["folder"] = folder_id
+        if position is not None:
+            params["position"] = position
+            params["order"] = "after"
+        page = await _retail_get(client, "v2/nomenclature/list", params)
+        rows, has_more = _parse_nomenclature_page(page)
+        if not rows:
+            break
+        for row in rows:
+            if _is_folder(row):
+                fid = _folder_id(row)
+                fname = str(row.get("name") or "").strip()
+                child_group = f"{group_prefix} / {fname}".strip(" /") if group_prefix and fname else fname or group_prefix
+                if skip_archive and fname and _SKIP_GROUP_RE.match(fname):
+                    continue
+                if fid is not None:
+                    folder_queue.append((fid, child_group))
+                continue
+            mapped = _map_product(row, group_prefix, skip_archive=skip_archive)
+            if mapped:
+                products.append(mapped)
+        last = rows[-1]
+        next_pos = last.get("hierarchicalId") or last.get("id")
+        try:
+            position = int(next_pos) if next_pos is not None else None
+        except (TypeError, ValueError):
+            position = None
+        if not has_more or position is None:
+            break
+
+    for fid, gprefix in folder_queue:
+        products.extend(await _fetch_folder(client, point_id, fid, gprefix, skip_archive=skip_archive))
+    return products
+
+
+async def fetch_catalog_from_sbis() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    if not is_configured():
+        raise SabyNotConfigured(
+            "Saby API не настроен: задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
+            "или SBIS_LOGIN/SBIS_PASSWORD на сервере"
+        )
+    s = get_settings()
+    skip_archive = s.sbis_catalog_skip_archive
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        point_id, point_name = await resolve_retail_point(client)
+        items = await _fetch_folder(client, point_id, None, "", skip_archive=skip_archive)
+    point_meta = {"pointId": point_id, "pointName": point_name, "balanceSource": "retail_warehouse"}
+    # dedupe by sbisId
+    seen: set[int] = set()
+    unique: list[dict[str, Any]] = []
+    for row in items:
+        sid = row.get("sbisId")
+        if sid is None:
+            unique.append(row)
+            continue
+        try:
+            sid_int = int(sid)
+        except (TypeError, ValueError):
+            unique.append(row)
+            continue
+        if sid_int in seen:
+            continue
+        seen.add(sid_int)
+        unique.append(row)
+    log.info(
+        "saby catalog fetched account=retail point=%s (%s) items=%s",
+        point_id,
+        point_name,
+        len(unique),
+    )
+    return unique, point_meta

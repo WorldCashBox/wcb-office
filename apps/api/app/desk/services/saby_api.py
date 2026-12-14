@@ -388,6 +388,14 @@ def _auth_headers() -> dict[str, str]:
     return {}
 
 
+async def http_auth_headers(client: httpx.AsyncClient, *, force: bool = False) -> dict[str, str]:
+    """Заголовки для REST api.sbis.ru (Retail) и JSON-RPC online.sbis.ru."""
+    headers = await _ensure_auth(client, force=force)
+    if _token:
+        headers.setdefault("Authorization", f"Bearer {_token}")
+    return headers
+
+
 async def _ensure_auth(client: httpx.AsyncClient, *, force: bool = False) -> dict[str, str]:
     global _token, _session_id
     async with _auth_lock:

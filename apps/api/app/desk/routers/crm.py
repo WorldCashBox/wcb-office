@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import or_, select, text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,8 +30,10 @@ from app.desk.models import (
     Pipeline,
     Stage,
 )
+from app.config import settings as office_settings
 from app.desk.services.llm import LLMProvider
 from app.desk.services.saby_clients import apply_sync, build_sync_plan, parse_saby_xlsx
+from app.desk.services.saby_api import SabyApiError, SabyNotConfigured
 
 router = APIRouter(prefix="/desk/crm", tags=["crm"])
 log = logging.getLogger(__name__)
@@ -380,6 +382,41 @@ def bulk_count(kind: str, by_key: dict[str, Any]) -> int:
     return 0
 
 
+def locate_bulk_offset(
+    lengths: list[tuple[int, int]], index: int, parts: int | None
+) -> tuple[int, int] | None:
+    """Индекс в склеенном списке → (номер части, позиция внутри неё).
+
+    Пропущенной части соответствует пустой кусок: браузер так же склеивает clients-0, clients-1, …
+    Части с номером >= parts в список не входят.
+    """
+    if index < 0:
+        return None
+    cursor = 0
+    for chunk_index, size in sorted(lengths, key=lambda row: row[0]):
+        if parts is not None and chunk_index >= parts:
+            continue
+        size = max(0, int(size))
+        if index < cursor + size:
+            return chunk_index, index - cursor
+        cursor += size
+    return None
+
+
+def bulk_item_matches(stored: Any, expect_inn: str, expect_name: str) -> bool:
+    """Не подменять другую карточку, если список на сервере уже сдвинулся."""
+    if not isinstance(stored, dict):
+        return False
+    inn = re.sub(r"\D", "", str(stored.get("inn") or ""))
+    expect_inn = re.sub(r"\D", "", expect_inn or "")
+    expect_name = str(expect_name or "").strip()
+    if expect_inn:
+        return inn == expect_inn
+    if expect_name:
+        return str(stored.get("name") or "").strip() == expect_name
+    return True
+
+
 def bulk_part(kind: str, by_key: dict[str, Any], index: int, size: int = 40) -> list[Any]:
     chunk = _unwrap_json(by_key.get(f"{kind}-{index}"))
     if isinstance(chunk, list):
@@ -559,6 +596,62 @@ async def _drop_extra_chunks(db: AsyncSession, org_id: str, kind: str, keep: int
             continue
         if int(match.group(2)) >= keep:
             await db.delete(row)
+
+
+async def _persist_catalog_bulk(db: AsyncSession, org_id: str, catalog: list[Any]) -> None:
+    chunk_size = _BULK_PAGE
+    if not catalog:
+        await _put_record(db, org_id, "bulk", "catalog", [])
+        await _drop_extra_chunks(db, org_id, "catalog", 0)
+        return
+    parts = max(1, (len(catalog) + chunk_size - 1) // chunk_size)
+    for index in range(parts):
+        await _put_record(
+            db,
+            org_id,
+            "bulk",
+            f"catalog-{index}",
+            catalog[index * chunk_size : (index + 1) * chunk_size],
+        )
+    await _put_record(
+        db,
+        org_id,
+        "bulk",
+        "catalog",
+        {"chunked": True, "parts": parts, "count": len(catalog)},
+    )
+    await _drop_extra_chunks(db, org_id, "catalog", parts)
+
+
+async def _run_sbis_catalog_sync(db: AsyncSession, org_id: str) -> dict[str, Any]:
+    from app.desk.services.saby_catalog_sync import fetch_catalog_from_sbis, merge_catalog
+
+    incoming, point_meta = await fetch_catalog_from_sbis()
+    if len(incoming) > 50_000:
+        raise HTTPException(413, "Слишком много позиций в каталоге Saby")
+    existing = await load_bulk_list(db, org_id, "catalog")
+    merged, summary = merge_catalog(existing, incoming)
+    summary = {**summary, **point_meta}
+
+    await _persist_catalog_bulk(db, org_id, merged)
+
+    meta_row = await _record(db, org_id, "bulk", "meta")
+    meta = dict(meta_row.payload) if meta_row and isinstance(meta_row.payload, dict) else {}
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    point_label = point_meta.get("pointName") or "Saby"
+    meta["catalogSbis"] = {
+        "at": now_ms,
+        "source": "sbis_retail",
+        **summary,
+    }
+    meta["catalog"] = {
+        "at": now_ms,
+        "file": f"Saby — склад ({point_label})",
+        "via": "sbis_sync",
+    }
+    await _put_record(db, org_id, "bulk", "meta", meta)
+    await db.commit()
+    return {"ok": True, "summary": summary}
 
 
 @router.get("/snapshot")
@@ -840,6 +933,133 @@ async def save_settings(
     return {"ok": True}
 
 
+class BulkClientItemIn(BaseModel):
+    index: int
+    client: dict[str, Any]
+    expectInn: str = ""
+    expectName: str = ""
+
+
+async def _chunk_lengths(db: AsyncSession, org_id: str, kind: str) -> list[tuple[int, int]]:
+    rows = (
+        await db.execute(
+            sql_text(
+                """
+                SELECT CAST((regexp_match(key, :pattern))[1] AS int),
+                       jsonb_array_length(CAST(payload AS jsonb))
+                FROM desk_crm_records
+                WHERE org_id = :org_id AND bucket = 'bulk'
+                  AND key ~ :pattern
+                  AND jsonb_typeof(CAST(payload AS jsonb)) = 'array'
+                """
+            ),
+            {"org_id": org_id, "pattern": f"^{kind}-([0-9]+)$"},
+        )
+    ).all()
+    return [(int(idx), int(size or 0)) for idx, size in rows]
+
+
+async def _read_json_at(db: AsyncSession, org_id: str, key: str, offset: int) -> Any:
+    raw = (
+        await db.execute(
+            sql_text(
+                """
+                SELECT CASE
+                  WHEN jsonb_typeof(CAST(payload AS jsonb)) = 'array'
+                   AND jsonb_array_length(CAST(payload AS jsonb)) > CAST(:offset AS int)
+                  THEN CAST(payload AS jsonb) -> CAST(:offset AS int)
+                  ELSE NULL
+                END
+                FROM desk_crm_records
+                WHERE org_id = :org_id AND bucket = 'bulk' AND key = :key
+                """
+            ),
+            {"org_id": org_id, "key": key, "offset": offset},
+        )
+    ).scalar()
+    return _unwrap_json(raw)
+
+
+async def _write_json_at(db: AsyncSession, org_id: str, key: str, offset: int, item: Any) -> bool:
+    row = (
+        await db.execute(
+            sql_text(
+                """
+                UPDATE desk_crm_records
+                SET payload = CAST(
+                      jsonb_set(
+                        CAST(payload AS jsonb),
+                        ARRAY[CAST(:offset AS text)],
+                        CAST(:item AS jsonb),
+                        false
+                      ) AS json
+                    ),
+                    updated_at = :updated_at
+                WHERE org_id = :org_id AND bucket = 'bulk' AND key = :key
+                  AND jsonb_typeof(CAST(payload AS jsonb)) = 'array'
+                  AND jsonb_array_length(CAST(payload AS jsonb)) > CAST(:offset AS int)
+                RETURNING id
+                """
+            ),
+            {
+                "org_id": org_id,
+                "key": key,
+                "offset": offset,
+                "item": json.dumps(item, ensure_ascii=False),
+                "updated_at": datetime.now(timezone.utc),
+            },
+        )
+    ).first()
+    return row is not None
+
+
+async def replace_bulk_client(db: AsyncSession, org_id: str, body: BulkClientItemIn) -> None:
+    """Записать одну карточку в её часть базы, не перезаписывая всю выгрузку."""
+    if body.index < 0 or body.index > 100_000:
+        raise HTTPException(400, "Некорректный номер клиента")
+    encoded = json.dumps(body.client, ensure_ascii=False)
+    if len(encoded) > 2_000_000:
+        raise HTTPException(413, "Карточка клиента слишком большая")
+    info = await _head_info(db, org_id, "clients")
+    key = "clients"
+    offset = body.index
+    if not info or info[0] != "array":
+        parts: int | None = None
+        head = _as_dict(info[2]) if info and info[0] == "object" else None
+        if isinstance(head, dict) and head.get("chunked"):
+            try:
+                parts = max(0, int(head.get("parts") or 0))
+            except (TypeError, ValueError):
+                parts = 0
+        slot = locate_bulk_offset(await _chunk_lengths(db, org_id, "clients"), body.index, parts)
+        if slot is None:
+            raise HTTPException(404, "Клиент не найден в базе")
+        key = f"clients-{slot[0]}"
+        offset = slot[1]
+    elif body.index >= int(info[1] or 0):
+        raise HTTPException(404, "Клиент не найден в базе")
+    stored = await _read_json_at(db, org_id, key, offset)
+    if stored is None:
+        raise HTTPException(404, "Клиент не найден в базе")
+    if not bulk_item_matches(stored, body.expectInn, body.expectName):
+        raise HTTPException(409, "Карточка на сервере уже другая. Закройте окно и откройте клиента снова.")
+    if not await _write_json_at(db, org_id, key, offset, body.client):
+        raise HTTPException(404, "Клиент не найден в базе")
+
+
+@router.put("/bulk/clients/item")
+async def save_client_item(
+    body: BulkClientItemIn,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    if not _wcb_base(auth):
+        raise HTTPException(404, "Раздел недоступен")
+    await replace_bulk_client(db, auth.org.id, body)
+    await db.commit()
+    return {"ok": True}
+
+
 @router.get("/bulk/{key}")
 async def read_bulk(
     key: str,
@@ -1102,6 +1322,47 @@ async def saby_sync_apply_file(
     except (ValueError, KeyError) as exc:
         raise HTTPException(400, str(exc)) from exc
     return await _saby_apply(db, auth, SabySyncIn(clients=clients, allow_partial=allow_partial))
+
+
+@router.post("/catalog/sync-sbis")
+async def catalog_sync_sbis(
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not _wcb_base(auth):
+        raise HTTPException(404, "Синхронизация каталога Saby доступна только для кабинета WorldCashBox")
+    try:
+        return await _run_sbis_catalog_sync(db, auth.org.id)
+    except SabyNotConfigured as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except SabyApiError as exc:
+        log.warning("catalog sync sbis failed: %s", exc)
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.post("/cron/catalog-sbis")
+async def cron_catalog_sync_sbis(
+    x_cron_secret: str | None = Header(default=None, alias="X-Cron-Secret"),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    expected = (office_settings.sbis_catalog_cron_secret or "").strip()
+    if not expected:
+        raise HTTPException(503, "SBIS_CATALOG_CRON_SECRET не задан на сервере")
+    if not x_cron_secret or x_cron_secret != expected:
+        raise HTTPException(401, "Неверный секрет cron")
+
+    from app.services.engineering_saby import desk_org_id_for_slug
+
+    org_id = await desk_org_id_for_slug(db, "wcb")
+    if not org_id:
+        raise HTTPException(404, "Организация desk wcb не найдена")
+    try:
+        return await _run_sbis_catalog_sync(db, org_id)
+    except SabyNotConfigured as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except SabyApiError as exc:
+        log.warning("cron catalog sync sbis failed: %s", exc)
+        raise HTTPException(502, str(exc)) from exc
 
 
 class AiIn(BaseModel):

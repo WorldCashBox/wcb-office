@@ -1,0 +1,25 @@
+name: Sbis catalog sync
+
+on:
+  schedule:
+    # 14:00 UTC = 00:00 Vladivostok (UTC+10)
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+
+jobs:
+  catalog-sbis:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync CRM catalog from Saby warehouse
+        env:
+          SBIS_CATALOG_CRON_SECRET: ${{ secrets.SBIS_CATALOG_CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SBIS_CATALOG_CRON_SECRET:-}" ]; then
+            echo "SBIS_CATALOG_CRON_SECRET is not set in repo secrets" >&2
+            exit 1
+          fi
+          curl -fsS -X POST \
+            "https://office.worldcashbox.ru/api/v1/desk/crm/cron/catalog-sbis" \
+            -H "X-Cron-Secret: ${SBIS_CATALOG_CRON_SECRET}" \
+            -H "Accept: application/json"

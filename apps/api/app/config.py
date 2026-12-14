@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     # Identity lifecycle cron (GHA → POST /auth/cron/lifecycle)
     auth_cron_secret: str = ""
 
+    # Desk CRM catalog sync from Saby warehouse (GHA → POST /desk/crm/cron/catalog-sbis)
+    sbis_catalog_cron_secret: str = ""
+
     # Sales demo instance (office.demo.worldcashbox.ru): banner + trimmed tenant
     demo_mode: bool = False
 

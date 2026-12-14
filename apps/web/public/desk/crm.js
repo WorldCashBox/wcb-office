@@ -3987,9 +3987,33 @@ async function submitEngJobFromLead(leadId){
   }
   await postEngJobFromLead(l,{topicId:((($('#engKind')||{}).value)||(TOPIC[l.topic]?l.topic:'diag')), manualDesc:manual, silent:false});
 }
+function catalogSbisBanner(){
+  if(!LOCAL || !ownBase()) return '';
+  const sb=LOCALDATA.meta&&LOCALDATA.meta.catalogSbis;
+  const wh=sb&&sb.pointName?` (${esc(sb.pointName)})`:'';
+  const when=sb&&sb.at?` Последняя синхронизация: ${fmtT(sb.at)}${wh}, ${(sb.total||0).toLocaleString('ru-RU')} поз.`:'';
+  return `<div class="small muted" style="margin-bottom:8px">Берём номенклатуру и остатки со <b>склада вашей точки продаж</b> в СБИС (те же ключи SBIS_* на сервере, что и для истории клиентов). Ночное обновление — 00:00.${when}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn pri sm" type="button" id="sbisCatalogSync">Синхронизировать со складом Saby</button><button class="btn sm" data-imp-open="catalog">Импорт из файла</button></div>`;
+}
+async function runSbisCatalogSync(){
+  if(!LOCAL || !ownBase()){ toast('Синхронизация Saby доступна только в CRM WorldCashBox'); return; }
+  const btn=document.getElementById('sbisCatalogSync');
+  if(btn) btn.disabled=true;
+  try{
+    toast('Загружаю каталог из Saby…');
+    const r=await deskFetch('/api/v1/desk/crm/catalog/sync-sbis',{method:'POST'});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){ const d=data.detail; throw new Error(typeof d==='string'?d:(d&&d.message)||('Ошибка '+r.status)); }
+    const auth=platformAuth();
+    await hydrateBulk(auth);
+    render();
+    const s=data.summary||{};
+    toast(`Каталог обновлён: ${(s.total||0).toLocaleString('ru-RU')} поз., новых ${s.new||0}, обновлено ${s.updated||0}`);
+  }catch(err){ toast(err.message||String(err)); }
+  finally{ const b=document.getElementById('sbisCatalogSync'); if(b) b.disabled=false; }
+}
 function viewCatalog(){
   const all=Array.isArray(LOCALDATA.catalog)?LOCALDATA.catalog:[], meta=LOCALDATA.meta.catalog;
-  if(!all.length) return `<div class="panel"><h2>Каталог пуст</h2><div class="small" style="line-height:1.6;margin-bottom:10px">Выгрузите номенклатуру из каталога Saby в XLSX или CSV, затем загрузите файл сюда. После этого ИИ-подбор и сметы будут подставлять ваши цены и артикулы.</div><button class="btn pri" data-imp-open="catalog">Импортировать каталог</button></div>`;
+  if(!all.length) return `<div class="panel"><h2>Каталог пуст</h2>${catalogSbisBanner()}<div class="small" style="line-height:1.6;margin-bottom:10px">Либо синхронизируйте склад Saby кнопкой выше, либо выгрузите номенклатуру в XLSX/CSV и загрузите файл. После этого ИИ-подбор и сметы будут подставлять ваши цены и артикулы.</div></div>`;
   const groups=[...new Set(all.map(c=>c.group).filter(Boolean))].sort();
   let list = F.cat_q ? catalogSearch(F.cat_q, 20000) : all.map((c,i)=>({c,i}));
   if(F.cat_group) list=list.filter(x=>x.c.group===F.cat_group);
@@ -3999,7 +4023,8 @@ function viewCatalog(){
   if(F.cat_max) list=list.filter(x=>(x.c.price||0)<=+F.cat_max);
   if(F.cat_sort) list=list.slice().sort((a,b)=>F.cat_sort==='pa'?(a.c.price||0)-(b.c.price||0):F.cat_sort==='pd'?(b.c.price||0)-(a.c.price||0):F.cat_sort==='st'?(b.c.stock||0)-(a.c.stock||0):a.c.name.localeCompare(b.c.name,'ru'));
   const per=100, pages=Math.max(1,Math.ceil(list.length/per)); if(CAT_PAGE>=pages) CAT_PAGE=0;
-  return `<div class="banner info">${all.length.toLocaleString('ru-RU')} позиций${meta?` (файл «${esc(meta.file)}», ${fmtT(meta.at)})`:''}. <a href="#" data-imp-open="catalog">Обновить</a></div>
+  const via=meta&&meta.via==='sbis_sync'?'склад Saby':(meta&&meta.file?`«${esc(meta.file)}»`:'');
+  return `<div class="banner info">${all.length.toLocaleString('ru-RU')} позиций${via?` (${via}, ${fmtT(meta.at)})`:''}. <button class="btn sm" type="button" id="sbisCatalogSync">Обновить из Saby</button> <a href="#" data-imp-open="catalog">Импорт из файла</a></div>
   ${fbar([['q','q','Эвотор, ФН-15, сканер, Saby Docs, артикул…'],['s','group','Все группы',groups.map(g=>[g,g])],['s','price','Цена: любая',[['with','С ценой'],['without','Без цены']]],['s','stock','Остаток: любой',[['in','В наличии'],['zero','Нет в наличии']]],['n','min','Цена от'],['n','max','Цена до'],['s','sort','Сортировка',[['name','По названию'],['pa','Сначала дешёвые'],['pd','Сначала дорогие'],['st','По остатку']]]],'cat_')}
   <div class="panel"><h2>Найдено: ${list.length.toLocaleString('ru-RU')}</h2><table><tr><th>Наименование</th><th>Артикул</th><th>Группа</th><th>Ед.</th><th class="num">Остаток</th><th class="num">Цена</th></tr>
   ${list.slice(CAT_PAGE*per,(CAT_PAGE+1)*per).map(({c})=>`<tr><td>${esc(c.name)}</td><td class="small">${esc(c.sku||'')}</td><td class="small">${esc(c.group||'')}</td><td class="small">${esc(c.unit||'')}</td><td class="num">${c.stock!==undefined?c.stock:''}</td><td class="num"><b>${c.price?money(c.price):'—'}</b></td></tr>`).join('')}</table>
@@ -4157,6 +4182,7 @@ document.addEventListener('click',e=>{
   if(e.target.id==='bkExport'){ backupExport(); return; }
   if(e.target.id==='innExport'){ exportInnList(); return; }
   if(e.target.id==='sabySync'){ sabySyncModal(); return; }
+  if(e.target.id==='sbisCatalogSync'){ e.preventDefault(); void runSbisCatalogSync(); return; }
   if(e.target.id==='enrichImp'){ enrichModal(); return; }
   if(e.target.id==='ctImp'){ contactsModal(); return; }
   if(e.target.id==='bkImport'){ backupImport(); return; }

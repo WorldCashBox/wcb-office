@@ -38,6 +38,11 @@ class DeskSettings(BaseSettings):
     sbis_login: str = ""
     sbis_password: str = ""
     sbis_account: str = ""
+    # Retail: каталог и остатки со склада точки продаж (см. retail/point/list).
+    sbis_retail_point_id: str = ""
+    # Если id не задан — выбрать точку по подстроке в названии (склад/магазин в вашем СБИС).
+    sbis_retail_point_name: str = ""
+    sbis_catalog_skip_archive: bool = True
 
     @property
     def effective_llm_api_key(self) -> str:
