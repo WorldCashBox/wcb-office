@@ -95,22 +95,116 @@ def _save_state(data: dict[str, Any]) -> None:
     STATE_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _prompt_pairing_code() -> str:
-    try:
-        import tkinter as tk
-        from tkinter import simpledialog
+def _normalize_pairing_paste(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    alnum = "".join(ch for ch in text.upper() if ch.isalnum())
+    if len(alnum) == 8:
+        return f"{alnum[:4]}-{alnum[4:]}"
+    return text
 
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes("-topmost", True)
-        code = simpledialog.askstring(
-            "WCB Desktop Agent",
-            "Код из Office:\nЗадачи на ПК → «Подключить этот ПК» → скопировать код",
-        )
-        root.destroy()
-        return (code or "").strip()
+
+def _clipboard_text(root: Any) -> str:
+    try:
+        root.update()
+        return (root.clipboard_get() or "").strip()
     except Exception:
         return ""
+
+
+def _prompt_pairing_code() -> str:
+    """Окно ввода кода: Ctrl+V, ПКМ, кнопка «Вставить», автоподстановка из буфера."""
+    try:
+        import tkinter as tk
+    except Exception:
+        return ""
+
+    result: list[str] = []
+
+    root = tk.Tk()
+    root.withdraw()
+
+    dlg = tk.Toplevel(root)
+    dlg.title("WCB Desktop Agent")
+    dlg.attributes("-topmost", True)
+    dlg.resizable(False, False)
+    dlg.grab_set()
+
+    tk.Label(dlg, text="Код из Office", font=("Segoe UI", 11, "bold")).pack(
+        padx=18, pady=(14, 4), anchor="w"
+    )
+    tk.Label(
+        dlg,
+        text="Задачи на ПК → «Подключить этот ПК» → «Скопировать код»",
+        font=("Segoe UI", 9),
+        fg="#444",
+        wraplength=380,
+        justify="left",
+    ).pack(padx=18, pady=(0, 10), anchor="w")
+
+    var = tk.StringVar()
+    prefilled = _normalize_pairing_paste(_clipboard_text(root))
+    if prefilled:
+        var.set(prefilled)
+
+    entry = tk.Entry(dlg, textvariable=var, font=("Consolas", 16), width=18, justify="center")
+    entry.pack(padx=18, pady=6)
+    entry.focus_force()
+    entry.icursor(tk.END)
+    if prefilled:
+        entry.select_range(0, tk.END)
+
+    def paste_from_clipboard(_event: Any = None) -> str:
+        text = _normalize_pairing_paste(_clipboard_text(root))
+        if text:
+            var.set(text)
+            entry.select_range(0, tk.END)
+            entry.focus_force()
+        return "break"
+
+    for seq in ("<Control-v>", "<Control-V>", "<Control-Key-v>", "<Shift-Insert>"):
+        entry.bind(seq, paste_from_clipboard)
+        dlg.bind(seq, paste_from_clipboard)
+
+    menu = tk.Menu(dlg, tearoff=0)
+    menu.add_command(label="Вставить", command=lambda: paste_from_clipboard())
+    menu.add_command(label="Выделить всё", command=lambda: entry.select_range(0, tk.END))
+
+    def show_menu(event: Any) -> None:
+        menu.tk_popup(event.x_root, event.y_root)
+
+    entry.bind("<Button-3>", show_menu)
+
+    def ok() -> None:
+        result.append(var.get().strip())
+        dlg.destroy()
+
+    def cancel() -> None:
+        dlg.destroy()
+
+    row = tk.Frame(dlg)
+    row.pack(padx=18, pady=(8, 16), fill="x")
+    tk.Button(row, text="Вставить из буфера", command=paste_from_clipboard).pack(side="left")
+    tk.Button(row, text="OK", command=ok, width=11).pack(side="right")
+    tk.Button(row, text="Отмена", command=cancel, width=11).pack(side="right", padx=(0, 6))
+
+    entry.bind("<Return>", lambda _e: ok())
+    entry.bind("<Escape>", lambda _e: cancel())
+    dlg.protocol("WM_DELETE_WINDOW", cancel)
+
+    dlg.update_idletasks()
+    w, h = dlg.winfo_reqwidth(), dlg.winfo_reqheight()
+    x = (dlg.winfo_screenwidth() // 2) - (w // 2)
+    y = (dlg.winfo_screenheight() // 2) - (h // 2)
+    dlg.geometry(f"+{x}+{y}")
+
+    # Буфер мог обновиться после «Скопировать код» в браузере — подтянем ещё раз.
+    dlg.after(200, paste_from_clipboard)
+
+    root.wait_window(dlg)
+    root.destroy()
+    return result[0] if result else ""
 
 
 def _start_health_server(api: "Api") -> None:

@@ -1,6 +1,6 @@
 ; WCB Desktop Agent — установка для сотрудников (Windows 10+)
 #define MyAppName "WCB Desktop Agent"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "WorldCashbox"
 #define MyAppExeName "WCB-Desktop-Agent.exe"
 
