@@ -336,7 +336,7 @@ export function EngineeringPanel() {
   const [lookupEquipment, setLookupEquipment] = useState<
     { id: string; name: string; model: string; serial: string; branchId?: string }[]
   >([]);
-  const [equipmentId, setEquipmentId] = useState("");
+  const [branchEquipmentLabel, setBranchEquipmentLabel] = useState("");
   const [objectName, setObjectName] = useState("");
   const [address, setAddress] = useState("");
   const [skipInvoice, setSkipInvoice] = useState(false);
@@ -488,10 +488,23 @@ export function EngineeringPanel() {
     [data?.jobs],
   );
 
-  const visibleLookupEquipment = useMemo(() => {
-    if (!branchId) return lookupEquipment;
-    return lookupEquipment.filter((item) => (item.branchId || "") === branchId);
-  }, [lookupEquipment, branchId]);
+  function formatEquipmentList(items: { name: string; model: string; serial: string }[]) {
+    return items
+      .map((item) => [item.name, item.model, item.serial].filter(Boolean).join(" · "))
+      .filter(Boolean)
+      .join("; ");
+  }
+
+  function applyBranchSelection(nextId: string, branches = lookupBranches, equipment = lookupEquipment) {
+    setBranchId(nextId);
+    const br = branches.find((b) => b.id === nextId);
+    if (br) {
+      setObjectName(br.name);
+      if (br.address) setAddress(br.address);
+    }
+    const onBranch = nextId ? equipment.filter((item) => (item.branchId || "") === nextId) : [];
+    setBranchEquipmentLabel(formatEquipmentList(onBranch));
+  }
 
   const templateChoices = useMemo(() => {
     const rows = data?.checklists || [];
@@ -540,25 +553,24 @@ export function EngineeringPanel() {
         setLookupBranches([]);
         setBranchId("");
         setLookupEquipment([]);
-        setEquipmentId("");
+        setBranchEquipmentLabel("");
         return;
       }
       setClientInn(res.inn || digits);
       if (res.name) setClientName(res.name);
       if (res.address) setAddress(res.address);
-      if (res.objectName) setObjectName(res.objectName);
       if (res.onContract) setSkipInvoice(true);
       const branches = Array.isArray(res.branches) ? res.branches : [];
+      const equipment = Array.isArray(res.equipment) ? res.equipment : [];
       setLookupBranches(branches);
+      setLookupEquipment(equipment);
       const autoBranch = branches.length === 1 ? branches[0].id : "";
-      setBranchId(autoBranch);
-      if (autoBranch) {
-        const br = branches[0];
-        if (br.name) setObjectName(br.name);
-        if (br.address) setAddress(br.address);
+      if (autoBranch) applyBranchSelection(autoBranch, branches, equipment);
+      else {
+        setBranchId("");
+        setBranchEquipmentLabel("");
+        setObjectName(res.objectName || "");
       }
-      setLookupEquipment(Array.isArray(res.equipment) ? res.equipment : []);
-      setEquipmentId("");
       setClientLookupHint([res.kindLabel, res.inn ? `ИНН ${res.inn}` : ""].filter(Boolean).join(" · "));
     } catch (err) {
       if (seq !== innLookupSeq.current) return;
@@ -591,8 +603,8 @@ export function EngineeringPanel() {
       setError("Напишите описание — после этого заявка попадёт в пул.");
       return;
     }
-    const picked = visibleLookupEquipment.find((item) => item.id === equipmentId);
-    const eqLabel = picked ? [picked.name, picked.model, picked.serial].filter(Boolean).join(" · ") : "";
+    const eqLabel = branchEquipmentLabel.trim();
+    const br = lookupBranches.find((b) => b.id === branchId);
     const created = await api<Job>("/api/v1/engineering/jobs", {
       method: "POST",
       body: JSON.stringify({
@@ -602,7 +614,7 @@ export function EngineeringPanel() {
         client_in_office: inOffice,
         amount: Number(amount) || 0,
         priority,
-        object_name: objectName || picked?.name || "",
+        object_name: br?.name || objectName || "",
         address,
         client_name: clientName,
         client_inn: clientInn || (clientName.replace(/\D/g, "").length >= 10 ? clientName.replace(/\D/g, "") : ""),
@@ -616,7 +628,7 @@ export function EngineeringPanel() {
     setLookupBranches([]);
     setBranchId("");
     setLookupEquipment([]);
-    setEquipmentId("");
+    setBranchEquipmentLabel("");
     setClientName("");
     setClientInn("");
     setClientLookupHint("");
@@ -1506,7 +1518,7 @@ export function EngineeringPanel() {
               {clientLookupBusy || clientLookupHint ? (
                 <small className={styles.hint}>{clientLookupBusy ? "Ищем контрагента…" : clientLookupHint}</small>
               ) : (
-                <small className={styles.hint}>Введите ИНН — подставим компанию/ИП, адрес и объект из CRM или реестра</small>
+                <small className={styles.hint}>Введите ИНН — подставим компанию, адрес и филиалы из CRM или реестра</small>
               )}
             </label>
             <label className={styles.field}>
@@ -1526,54 +1538,32 @@ export function EngineeringPanel() {
               />
             </label>
             <label className={styles.field}>
-              <span>Объект</span>
-              <input value={objectName} onChange={(e) => setObjectName(e.target.value)} />
+              <span>Филиалы</span>
+              <select
+                value={branchId}
+                onChange={(e) => applyBranchSelection(e.target.value)}
+                disabled={!lookupBranches.length}
+              >
+                <option value="">
+                  {lookupBranches.length ? "— выберите филиал —" : "Сначала укажите ИНН с филиалами в CRM"}
+                </option>
+                {lookupBranches.map((br) => (
+                  <option key={br.id} value={br.id}>
+                    {[br.name, br.address, br.phone].filter(Boolean).join(" · ")}
+                  </option>
+                ))}
+              </select>
             </label>
+            {branchId ? (
+              <label className={styles.field}>
+                <span>Оборудование</span>
+                <input readOnly value={branchEquipmentLabel} placeholder="На точке оборудование не указано в карточке клиента" />
+              </label>
+            ) : null}
             <label className={styles.field}>
               <span>Адрес</span>
               <input value={address} onChange={(e) => setAddress(e.target.value)} />
             </label>
-            {lookupBranches.length ? (
-              <label className={styles.field}>
-                <span>Филиал / точка</span>
-                <select
-                  value={branchId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setBranchId(next);
-                    setEquipmentId("");
-                    const br = lookupBranches.find((b) => b.id === next);
-                    if (br) {
-                      if (br.name) setObjectName(br.name);
-                      if (br.address) setAddress(br.address);
-                    }
-                  }}
-                >
-                  <option value="">— не выбран —</option>
-                  {lookupBranches.map((br) => (
-                    <option key={br.id} value={br.id}>
-                      {[br.name, br.address, br.phone].filter(Boolean).join(" · ")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            {lookupEquipment.length ? (
-              <label className={styles.field}>
-                <span>{branchId ? "Оборудование на выбранной точке" : "Оборудование на диагностику"}</span>
-                <select value={equipmentId} onChange={(e) => setEquipmentId(e.target.value)}>
-                  <option value="">— не выбрано —</option>
-                  {visibleLookupEquipment.map((item) => (
-                    <option key={item.id || item.name} value={item.id}>
-                      {[item.name, item.model, item.serial].filter(Boolean).join(" · ")}
-                    </option>
-                  ))}
-                </select>
-                {branchId && !visibleLookupEquipment.length ? (
-                  <small className={styles.hint}>На этой точке в карточке клиента оборудование не указано.</small>
-                ) : null}
-              </label>
-            ) : null}
             <label className={styles.field}>
               <span>Сумма, ₽</span>
               <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />

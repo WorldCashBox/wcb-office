@@ -3374,8 +3374,11 @@ function equipmentChoicesForBranch(c, branchKey){
   if(!key) return all;
   return all.filter(e=>String(e.branchId||'')===key);
 }
+function equipmentLabelsJoin(list){
+  return (list||[]).map(e=>equipmentLabel(e)).filter(Boolean).join('; ');
+}
 function branchSelectHtml(branches, selected, id, label){
-  const cap = label || 'Филиал / точка';
+  const cap = label || 'Филиалы';
   if(!branches.length){
     return `<div class="fld full"><label>${esc(cap)}</label><div class="small muted">Филиалы не заданы — в карточке клиента (блок «Договор и филиалы») добавьте точку и нажмите «Сохранить».</div></div>`;
   }
@@ -3385,19 +3388,20 @@ function mountBranchEquipmentPick(opts){
   const getClient = typeof opts.getClient === 'function' ? opts.getClient : ()=>opts.client;
   const branchSelId = opts.branchSelId;
   const eqWrapId = opts.eqWrapId;
-  const eqSelId = opts.eqSelId;
-  const initialEq = opts.initialEq || '';
+  const eqSelId = opts.eqSelId || 'engEqLabel';
   const paint = ()=>{
     const wrap = document.getElementById(eqWrapId);
     if(!wrap) return;
     const client = getClient();
     const branchEl = document.getElementById(branchSelId);
     const branchKey = branchEl ? String(branchEl.value || '') : '';
+    if(!branchKey){
+      wrap.innerHTML = '';
+      return;
+    }
     const list = equipmentChoicesForBranch(client, branchKey);
-    const prev = String((document.getElementById(eqSelId)||{}).value||'');
-    const keep = list.some(e=>e.id===prev) ? prev : (initialEq && list.some(e=>e.id===initialEq) ? initialEq : '');
-    wrap.innerHTML = equipmentSelectHtml(list, keep, eqSelId, branchKey ? 'Оборудование на выбранной точке' : 'Оборудование')
-      || `<div class="small muted">${branchKey ? 'На этой точке в карточке клиента оборудование не указано — добавьте в «Договор и филиалы» или выберите другой филиал.' : 'В карточке клиента пока нет оборудования.'}</div>`;
+    const text = equipmentLabelsJoin(list);
+    wrap.innerHTML = `<div class="fld full"><label>Оборудование</label><input id="${esc(eqSelId)}" readonly value="${esc(text)}" placeholder="${text ? '' : 'На этой точке в карточке оборудование не указано'}" style="width:100%;opacity:1"></div>`;
   };
   const sel = document.getElementById(branchSelId);
   if(sel) sel.addEventListener('change', paint);
@@ -3516,16 +3520,24 @@ function openClientCard(opts){
           if(innN && x.clientIdx!==idx){ x.clientIdx=idx; x.clientKey=c.inn||c.name; }
           saveLeadData(x);
         });
-        ok = await persistClients('Карточка клиента сохранена', {waitServer:false});
-        saveBtn.textContent = 'Сохранено ✓';
-        if(saveBanner){
-          saveBanner.className = 'banner ok';
-          saveBanner.style.display = 'block';
-          saveBanner.textContent = ok
-            ? 'Сохранено на этом компьютере. Синхронизация с сервером идёт в фоне (см. баннер вверху списка клиентов).'
-            : 'Не удалось записать локально — попробуйте ещё раз.';
+        ok = await persistClientAt(idx, 'Карточка клиента сохранена в базе');
+        if(!saveBtn.isConnected) return;
+        if(!ok){
+          saveBtn.textContent = label;
+          if(saveBanner){
+            saveBanner.className = 'banner info';
+            saveBanner.style.display = 'block';
+            saveBanner.textContent = 'Не удалось записать на сервер. Карточка осталась только в этой вкладке.';
+          }
+        } else {
+          saveBtn.textContent = 'Сохранено ✓';
+          if(saveBanner){
+            saveBanner.className = 'banner ok';
+            saveBanner.style.display = 'block';
+            saveBanner.textContent = 'Сохранено: филиалы и оборудование записаны в базу клиентов.';
+          }
+          setTimeout(()=>{ if(saveBtn.isConnected && saveBtn.textContent==='Сохранено ✓') saveBtn.textContent = label; }, 3000);
         }
-        setTimeout(()=>{ if(saveBtn.textContent==='Сохранено ✓') saveBtn.textContent = label; }, 3000);
       }catch(e){
         toast('Не удалось сохранить: '+(e.message||e));
         saveBtn.textContent = label;
@@ -3578,6 +3590,21 @@ async function pushClientsBulkToServer(){
 function enqueueClientsBulkPush(){
   bulkClientsPushChain = bulkClientsPushChain.then(()=>pushClientsBulkToServer()).catch(()=>{});
 }
+async function persistClientAt(idx, toastOk){
+  const client = LOCALDATA.clients[idx];
+  if(!client) return false;
+  // Одна карточка. Полная выгрузка базы в IndexedDB и на сервер держит кнопку на «Сохраняю…».
+  if(typeof window.__wcbPushClient!=='function') return persistClients(toastOk, {waitServer:true});
+  try{
+    await window.__wcbPushClient(idx, client);
+  }catch(e){
+    toast('CRM не сохранила карточку: '+(e&&e.message||e));
+    return false;
+  }
+  try{ buildClientIndex(); }catch(e){}
+  try{ if(toastOk) toast(toastOk); }catch(e){}
+  return true;
+}
 async function persistClients(toastOk, opts){
   opts = opts || {};
   try{ await IDB.put('bulk','clients',LOCALDATA.clients,{localOnly:true}); await IDB.put('bulk','meta',LOCALDATA.meta,{localOnly:true}); }catch(e){}
@@ -3606,7 +3633,7 @@ function createLeadFromClient(i){
       <div class="fld"><label>Контакт (имя)</label><input id="ndName" value="${esc((contacts[0]&&contacts[0].fio)||c.director||'')}"></div>
       <div class="fld"><label>Телефон</label><input id="ndPhone" value="${esc(phone0||(contacts[0]&&contacts[0].phone)||'')}"></div>
       <div class="fld full"><label>Куда писать (handle / chat id, если MAX/TG/WA)</label><input id="ndHandle" placeholder="необязательно · для базы можно оставить пустым" value=""></div>
-      ${branchSelectHtml(clientBranches(c), '', 'ndBranch', 'Филиал / точка')}
+      ${branchSelectHtml(clientBranches(c), '', 'ndBranch', 'Филиалы')}
       <div id="ndEqWrap"><div class="small muted">Оборудование подставится по филиалу.</div></div>
     </div>
     <div class="small muted" style="margin:8px 0">Без темы сделку не создаём — по ней же пойдёт чек-лист менеджеру и шаблон задачи инженеру. Счёт и реализация в процессе идут уже из сделки.</div>
@@ -3768,16 +3795,16 @@ function createEngJobFromLead(leadId){
   const topicNow=TOPIC[l.topic]?l.topic:'diag';
   const topicOpts=DEAL_TOPICS.map(t=>`<option value="${t.id}" ${t.id===topicNow?'selected':''}>${esc(t.n)}</option>`).join('');
   openModal(`<h2>Задача инженеру</h2>
-    <div class="small muted" style="margin-bottom:8px">Напишите, что сделать. Клиент, телефон и адрес — из карточки. Выберите филиал — список оборудования сузится до этой точки.</div>
+    <div class="small muted" style="margin-bottom:8px">Клиент и адрес — из карточки. Выберите филиал — поле «Оборудование» заполнится само.</div>
     <div class="box" style="margin-bottom:10px"><div class="small" style="line-height:1.65">${brief.lines.length?brief.lines.join('<br>'):'Карточка клиента не привязана — напишите суть в описании.'}${brief.on?'<br><span class="tag ok">на договоре</span>':''}</div></div>
     <div class="fld"><label>Вид работ</label><select id="engKind">${topicOpts}</select></div>
-    ${branchSelectHtml(branches, initBranch, 'engBranch', 'Филиал / точка')}
-    <div id="engEqWrap"><div class="small muted">Оборудование по филиалу.</div></div>
+    ${branchSelectHtml(branches, initBranch, 'engBranch', 'Филиалы')}
+    <div id="engEqWrap"></div>
     <div class="fld"><label>Описание задачи</label><textarea id="engDesc" rows="5" placeholder="Что сделать, симптомы, что уже проверили">${esc(preset)}</textarea></div>
     <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="engGo" type="button">В пул задач</button></div>`);
   $('#mNo').onclick=closeModal;
   $('#engGo').onclick=()=>void submitEngJobFromLead(leadId);
-  mountBranchEquipmentPick({getClient:getEngClient, branchSelId:'engBranch', eqWrapId:'engEqWrap', eqSelId:'engEq', initialEq:l.equipmentId});
+  mountBranchEquipmentPick({getClient:getEngClient, branchSelId:'engBranch', eqWrapId:'engEqWrap', eqSelId:'engEqLabel'});
   if(initBranch && !l.branchId){ l.branchId=initBranch; }
   setTimeout(()=>{ const ta=$('#engDesc'); if(ta) ta.focus(); }, 40);
 }
@@ -3792,9 +3819,8 @@ async function submitEngJobFromLead(leadId){
   const cc=clientForLeadEng(l).client;
   const brief=engClientBrief(l, cc, meta);
   const branchKey = l.branchId || '';
-  const eq=equipmentChoicesForBranch(cc, branchKey).find(e=>e.id===((($('#engEq')||{}).value)||''))
-    || equipmentChoices(cc).find(e=>e.id===((($('#engEq')||{}).value)||''))||null;
-  const eqLabel=eq?equipmentLabel(eq):(l.equipmentLabel||'');
+  const eqFromField = String((($('#engEqLabel')||{}).value)||'').trim();
+  const eqLabel = eqFromField || equipmentLabelsJoin(equipmentChoicesForBranch(cc, branchKey)) || (l.equipmentLabel||'');
   const title=fillTopicTitle(t.titleTpl,{name:brief.name||meta.clientName||l.company||l.name,inn:brief.inn||l.inn}).slice(0,300);
   const kind=t.engKind||'diagnostics';
   const skip=brief.on;
@@ -4226,6 +4252,39 @@ async function pushBulkToPlatform(key, val){
   }
   await put(key, val);
 }
+async function pushClientToPlatform(index, client){
+  const auth = platformAuth();
+  if(!auth || !auth.org_id) throw new Error('нет сессии CRM');
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), 20000);
+  try{
+    const r = await deskFetch('/api/v1/desk/crm/bulk/clients/item', {
+      method:'PUT',
+      headers:platformHeaders(auth),
+      body:JSON.stringify({
+        index,
+        client,
+        expectInn:String(client&&client.inn||'').replace(/\D/g,''),
+        expectName:String(client&&client.name||'').trim(),
+      }),
+      signal:ctrl.signal,
+    });
+    if(!r.ok){
+      const raw = (await r.text()).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+      let msg = raw;
+      try{
+        const parsed = JSON.parse(raw);
+        if(parsed && typeof parsed.detail==='string') msg = parsed.detail;
+      }catch(e){}
+      throw new Error((msg || ('ошибка '+r.status)).slice(0,180));
+    }
+  }catch(e){
+    if(e && e.name==='AbortError') throw new Error('сервер не ответил вовремя');
+    throw e;
+  }finally{
+    clearTimeout(timer);
+  }
+}
 async function fetchBulkList(auth, key){
   const load = async (part) => {
     const r = await deskFetch('/api/v1/desk/crm/bulk/'+encodeURIComponent(part), {headers:platformHeaders(auth)});
@@ -4290,6 +4349,7 @@ function syncBanner(){
 }
 async function initPlatform(auth){
   window.__wcbPushBulk = pushBulkToPlatform;
+  window.__wcbPushClient = pushClientToPlatform;
   S.platform = true;
   hydrateBulk(auth);
   const r = await deskFetch('/api/v1/desk/crm/snapshot', {headers:{Authorization:'Bearer '+auth.access_token, 'X-Org-Id':auth.org_id}});
