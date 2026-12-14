@@ -942,9 +942,9 @@ async def create_branch(
     c = await acl.get_client(db, access, client_id, "write")
     pos = (
         await db.execute(
-            select(func.coalesce(func.max(ClientBranch.position), -1)).where(
-                ClientBranch.client_id == c.id, ClientBranch.deleted_at.is_(None)
-            )
+            select(func.coalesce(func.max(ClientBranch.position), -1))
+            .select_from(ClientBranch)
+            .where(ClientBranch.client_id == c.id, ClientBranch.deleted_at.is_(None))
         )
     ).scalar_one()
     row = ClientBranch(

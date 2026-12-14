@@ -11,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0034_client_branches"
-down_revision = "0033_purge_saby_pool_flood"
+down_revision = "0034_engineering_description"
 branch_labels = None
 depends_on = None
 
