@@ -31,6 +31,7 @@ type Task = {
 };
 
 const LOCAL_AGENT_HEALTH = "http://127.0.0.1:39217/health";
+const AGENT_SETUP_URL = "/downloads/WCB-Desktop-Agent-Setup.exe";
 
 type AgentDevice = {
   machine_id: string;
@@ -251,21 +252,50 @@ export default function TasksPage() {
           <>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center" }}>
               <strong>Подключите агент на этом ПК</strong>
-              <button className="btn" type="button" onClick={() => void startPairing()} disabled={busy}>
+              <a className="btn" href={AGENT_SETUP_URL} download>
+                Скачать установщик (Windows)
+              </a>
+              <button className="btn secondary" type="button" onClick={() => void startPairing()} disabled={busy}>
                 Подключить этот ПК
               </button>
             </div>
             <p style={{ color: "var(--muted)", fontSize: "0.88rem", margin: "0.4rem 0 0" }}>
-              Один раз: нажмите кнопку, скопируйте код и введите его в программе WCB Desktop Agent на этом
-              компьютере (или задайте <code>PAIRING_CODE</code> в <code>.env</code> и запустите{" "}
-              <code>python agent.py</code>). Пароль Office вводить не нужно.
+              Один раз: скачайте и установите агент → в Office нажмите «Подключить этот ПК» → скопируйте код →
+              при запуске агента вставьте код в окно на этом компьютере. Пароль Office не нужен.
             </p>
             {pairOpen && pairCode && (
               <div className="hint" style={{ marginTop: "0.75rem" }}>
                 <div style={{ fontSize: "1.35rem", fontWeight: 700, letterSpacing: "0.12em" }}>{pairCode}</div>
                 <p style={{ margin: "0.35rem 0 0", fontSize: "0.85rem", color: "var(--muted)" }}>
-                  Код действует до {pairExpires ? new Date(pairExpires).toLocaleString("ru-RU") : "…"}. После
-                  успешного подключения блок исчезнет.
+                  <strong>Куда вставить:</strong> не в этот сайт — в программу агента на{" "}
+                  <strong>этом же компьютере</strong>.
+                </p>
+                <ol
+                  style={{
+                    margin: "0.5rem 0 0",
+                    paddingLeft: "1.2rem",
+                    fontSize: "0.85rem",
+                    color: "var(--muted)",
+                  }}
+                >
+                  <li>
+                    Если агент ещё не установлен —{" "}
+                    <a href={AGENT_SETUP_URL} download>
+                      скачайте установщик
+                    </a>{" "}
+                    и завершите установку.
+                  </li>
+                  <li>
+                    Запустите <strong>WCB Desktop Agent</strong> — в диалоге вставьте код{" "}
+                    <strong>{pairCode}</strong>.
+                  </li>
+                  <li>
+                    Оставьте окно агента открытым — здесь появится «Этот ПК подключён».
+                  </li>
+                </ol>
+                <p style={{ margin: "0.35rem 0 0", fontSize: "0.82rem", color: "var(--muted)" }}>
+                  Код до {pairExpires ? new Date(pairExpires).toLocaleString("ru-RU") : "…"}. После подключения
+                  блок исчезнет.
                 </p>
                 <button
                   className="btn secondary"
