@@ -382,14 +382,31 @@ async def state(user: User = Depends(get_current_user), db: AsyncSession = Depen
             bucket["waiting"] += 1
         elif row.status == "active":
             bucket["active"] += 1
+    can_manage = user.role in {"admin", "integrator", "owner"}
+    if can_manage:
+        stats_out = list(by_person.values())
+    else:
+        mine = by_person.get(user.id)
+        if mine:
+            stats_out = [mine]
+        else:
+            stats_out = [
+                {
+                    "name": names.get(user.id) or user.name or "Мои задачи",
+                    "active": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "active"),
+                    "waiting": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "waiting"),
+                    "done": sum(1 for r in jobs if r.assignee_id == user.id and r.status == "done"),
+                    "kpi": sum((r.kpi or 0) for r in jobs if r.assignee_id == user.id and r.status == "done"),
+                }
+            ]
     return {
-        "canManage": user.role in {"admin", "integrator", "owner"},
+        "canManage": can_manage,
         "mySkills": sorted(await _skills_of(db, org_id, user.id, accredited_only=True)),
         "fns": {"ok": bool(fns and fns.ok), "detail": fns.detail if fns else "Ещё не проверяли",
                 "checkedAt": fns.checked_at.isoformat() if fns and fns.checked_at is not None else None},
         "jobs": [_job_out(row, names) for row in jobs],
         "prompts": prompts,
-        "stats": list(by_person.values()),
+        "stats": stats_out,
         "skills": [
             {"userId": row.user_id, "skill": row.skill, "accredited": bool(row.accredited)}
             for row in skills

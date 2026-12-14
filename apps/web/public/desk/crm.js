@@ -28,7 +28,12 @@ const DEAL_TOPICS = [
     ask:['Что сломалось / текст ошибки','Модель и заводской №','Адрес выезда или «в офис»','Контакт на точке']},
   {id:'diag', n:'Диагностика', dir:'Кассы и оборудование', engKind:'diagnostics',
     titleTpl:'Диагностика · {company}',
-    ask:['Симптомы / когда началось','Модель кассы','Можно ли привезти в офис']},
+    ask:[
+      {id:'power_on', q:'Касса включается?'},
+      {id:'remote_ok', q:'Можно удаленно подключиться?'},
+      {id:'model', q:'Модель кассы'},
+      {id:'bring_office', q:'Можно ли привезти в офис'},
+    ]},
   {id:'saby_lic', n:'СБИС: лицензии / ЭДО', dir:'СБИС лицензии (Saby)', engKind:'repair',
     titleTpl:'СБИС · {company}',
     ask:['ИНН и кабинет Saby','Какой продукт / срок','КЭП при необходимости']},
@@ -40,6 +45,44 @@ const DEAL_TOPICS = [
     ask:['Кратко суть задачи','Какие документы уже есть','Срок']},
 ];
 const TOPIC = Object.fromEntries(DEAL_TOPICS.map(t=>[t.id,t]));
+function askDefs(t){
+  if(!t) return [];
+  return (t.ask||[]).map((x,i)=>{
+    if(x && typeof x==='object' && (x.q||x.label)) return {id:String(x.id||'q'+i), q:String(x.q||x.label||'')};
+    return {id:'q'+i, q:String(x||'')};
+  }).filter(x=>x.q);
+}
+function clientAskFormHtml(topicId, answers){
+  const items=askDefs(topicById(topicId));
+  if(!items.length) return '';
+  const ans=answers&&typeof answers==='object'?answers:{};
+  return `<h3>Запросить у клиента</h3><p class="small muted" style="margin:4px 0 8px">Впишите ответы, которые уже получили — они попадут в сделку и в задачу инженеру.</p>${
+    items.map(it=>`<div class="fld" style="margin-top:6px"><label>${esc(it.q)}</label><input type="text" class="client-ask-inp" data-ask-id="${esc(it.id)}" value="${esc(ans[it.id]||'')}" placeholder="Ответ клиента"></div>`).join('')
+  }`;
+}
+function readClientAnswers(container, topicId){
+  const root=typeof container==='string'?document.querySelector(container):(container||null);
+  const o={};
+  if(!root) return o;
+  askDefs(topicById(topicId)).forEach(it=>{
+    const inp=root.querySelector(`[data-ask-id="${CSS.escape(it.id)}"]`);
+    if(inp) o[it.id]=(inp.value||'').trim();
+  });
+  return o;
+}
+function formatClientAnswersBlock(l){
+  const defs=askDefs(topicById(l.topic));
+  if(!defs.length) return '';
+  const ans=l.clientAnswers&&typeof l.clientAnswers==='object'?l.clientAnswers:{};
+  return defs.map(d=>{
+    const v=(ans[d.id]||'').trim();
+    return v?`${d.q}: ${v}`:'';
+  }).filter(Boolean).join('\n');
+}
+function clientAnswersFilled(l){
+  const ans=l.clientAnswers||{};
+  return askDefs(topicById(l.topic)).some(d=>(ans[d.id]||'').trim());
+}
 const PIPE_COL_LIMIT = 40;
 const PIPE_COL_STEP = 40;
 /** Extra cards per stage beyond PIPE_COL_LIMIT («Ещё N»). */
@@ -1444,8 +1487,9 @@ function applyTopicToLead(l, topicId, companyHint){
   l.topic=t.id; l.topicLabel=t.n; l.task=l.task||t.n;
   if(t.dir) l.direction=t.dir;
   l.engTitle=fillTopicTitle(t.titleTpl, {name:companyHint||l.company||l.name, inn:l.inn});
+  if(!l.clientAnswers || typeof l.clientAnswers!=='object') l.clientAnswers={};
   if(!Array.isArray(l.mgrChecklist) || !l.mgrChecklist.length){
-    l.mgrChecklist=(t.ask||[]).map(text=>({text, done:false}));
+    l.mgrChecklist=askDefs(t).map(d=>({text:d.q, done:!!((l.clientAnswers||{})[d.id]||'').trim()}));
   }
   return t;
 }
@@ -1467,8 +1511,9 @@ function dealCreateModal(){
   $('#mNo').onclick=closeModal;
   bindInnSuggest($('#dInn'), $('#dCompany'), $('#dInnTips'), {forceCompany:true});
   const paintAsk=()=>{
-    const t=topicById($('#dTopic').value);
-    $('#dAsk').innerHTML=`<h3>Запросить у клиента</h3><ul class="small" style="margin:6px 0 0 18px;line-height:1.6">${(t.ask||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
+    const topicId=$('#dTopic').value;
+    $('#dAsk').innerHTML=clientAskFormHtml(topicId,{});
+    const t=topicById(topicId);
     if(t.dir && !$('#dDir').value) $('#dDir').value=t.dir;
   };
   $('#dTopic').onchange=paintAsk; paintAsk();
@@ -1493,6 +1538,7 @@ function dealCreateModal(){
     const l=newLead(ch,{name:name||company||'Новая сделка', company, phone});
     if(inn) l.inn=inn;
     l.unread=false; l.autopilot=!!S.settings.autopilot;
+    l.clientAnswers=readClientAnswers('#dAsk', topicId);
     const t=applyTopicToLead(l, topicId, company||name);
     const dir=$('#dDir').value || t.dir; if(dir) l.direction=dir;
     if(dir && rule('r_route')) l.owner=pickMgr(l);
@@ -1504,10 +1550,13 @@ function dealCreateModal(){
     }
     const eq=equipmentChoices(eqClient|| (cIdx>=0?LOCALDATA.clients[cIdx]:null)).find(e=>e.id===((($('#dEqSel')||{}).value)||''))||null;
     if(eq){ l.equipmentId=eq.id; l.equipmentLabel=equipmentLabel(eq); }
-    (t.ask||[]).slice(0,4).forEach((q,qi)=>addTask(l, 'Запросить: '+q, (qi+1)*60, l.owner||pickMgr(l), true));
+    askDefs(t).forEach((d,qi)=>{
+      if(!(l.clientAnswers[d.id]||'').trim()) addTask(l, 'Запросить: '+d.q, (qi+1)*60, l.owner||pickMgr(l), true);
+    });
     addMsg(l,'system',`Сделка создана · тема «${t.n}»${l.equipmentLabel?' · '+l.equipmentLabel:''}${l.onContract?' · на договоре (без счёта)':''}`);
     addLog(l,'Сделка создана вручную · '+t.n,'Менеджер');
     closeModal(); saveLead(l); openLead(l.id);
+    void maybeCreateEngJobFromLead(l);
     if(inn) lookupParty(l);
   };
 }
@@ -1806,6 +1855,10 @@ function mountWorkspace(id, container){
         <span class="muted">Та же карточка, что в разделе «Клиенты»: наряды, счета, контакты.</span>
       </div></div>`
     : `<div class="box"><h3>Клиент в базе <span class="act"><button class="btn sm" type="button" data-open-client="${esc(l.id)}">Найти в базе</button></span></h3><div class="small muted" style="line-height:1.6">Пока не привязан по телефону/ИНН/названию.${l.company||l.name||l.inn?`<br>Сделка: ${esc([l.company,l.name,l.inn?'ИНН '+l.inn:''].filter(Boolean).join(' · '))}`:''}<br>Нажмите «Найти в базе» или укажите ИНН в полях сделки.</div></div>`;
+  const askRows=askDefs(topicById(l.topic));
+  const clientAnsBox=askRows.length?`<div class="box"><h3>Ответы клиента</h3><p class="small muted" style="margin:0 0 6px">Используются при задаче инженеру.</p>${
+    askRows.map(d=>`<div class="fld" style="margin-top:6px"><label>${esc(d.q)}</label><input type="text" data-lead-ask="${esc(d.id)}" value="${esc((l.clientAnswers||{})[d.id]||'')}"></div>`).join('')
+  }</div>`:'';
   const checklist = Array.isArray(l.mgrChecklist)?l.mgrChecklist:[];
   const checklistBox = checklist.length ? `<div class="box"><h3>Чек-лист менеджеру${l.topicLabel?' · '+esc(l.topicLabel):''}</h3>
     ${checklist.map((item,i)=>`<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" data-mgr-check="${i}" ${item.done?'checked':''}><span>${esc(item.text||'')}</span></label>`).join('')}
@@ -1836,6 +1889,7 @@ function mountWorkspace(id, container){
     <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
       ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
     </div>
+    ${clientAnsBox}
     ${checklistBox}
     ${svc}
     </div>
@@ -1960,6 +2014,19 @@ function bindWorkspace(host,id){
     const i=+e.target.dataset.mgrCheck;
     if(!Array.isArray(l.mgrChecklist) || !l.mgrChecklist[i]) return;
     l.mgrChecklist[i].done=!!e.target.checked;
+    saveLead(l);
+  }));
+  host.querySelectorAll('[data-lead-ask]').forEach(el=>el.addEventListener('change',e=>{
+    const l=cur();
+    if(!l.clientAnswers || typeof l.clientAnswers!=='object') l.clientAnswers={};
+    const key=e.target.getAttribute('data-lead-ask')||'';
+    if(!key) return;
+    l.clientAnswers[key]=(e.target.value||'').trim();
+    const defs=askDefs(topicById(l.topic));
+    const idx=defs.findIndex(d=>d.id===key);
+    if(idx>=0 && Array.isArray(l.mgrChecklist) && l.mgrChecklist[idx]){
+      l.mgrChecklist[idx].done=!!l.clientAnswers[key];
+    }
     saveLead(l);
   }));
   const onAp=e=>{const l=cur();l.autopilot=e.target.checked;if(l.autopilot)l.handoff=false;addLog(l,'Автопилот '+(l.autopilot?'включён':'выключен'),'Менеджер');saveLead(l);};
@@ -3657,8 +3724,7 @@ function createLeadFromClient(i){
     <div id="ndAsk" class="box" style="margin:8px 0"></div>
     <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="ndGo" type="button">Создать сделку</button></div>`);
   const paintAsk=()=>{
-    const t=topicById($('#ndTopic').value);
-    $('#ndAsk').innerHTML=`<h3>Запросить у клиента</h3><ul class="small" style="margin:6px 0 0 18px;line-height:1.6">${(t.ask||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`;
+    $('#ndAsk').innerHTML=clientAskFormHtml($('#ndTopic').value,{});
   };
   $('#ndTopic').onchange=paintAsk; paintAsk();
   mountBranchEquipmentPick({client:c, branchSelId:'ndBranch', eqWrapId:'ndEqWrap', eqSelId:'ndEq'});
@@ -3678,7 +3744,6 @@ function createLeadFromClient(i){
     }
     const l=newLead(ch,{name, company:c.name, phone, handle});
   l.inn=c.inn||''; l.city=c.address||''; l.clientIdx=i; l.clientKey=c.inn||c.name; l.unread=false;
-    applyTopicToLead(l, topicId, c.name);
     l.onContract=clientOnContract(c); l.skipInvoice=l.onContract;
     l.branchId=String((($('#ndBranch')||{}).value)||'');
     const branchKey = l.branchId;
@@ -3686,10 +3751,15 @@ function createLeadFromClient(i){
     l.equipmentId=eq?eq.id:'';
     l.equipmentLabel=eq?equipmentLabel(eq):'';
   const m=teamMemberByName(c.responsible); l.owner = m ? m.name : leastLoaded('sales');
+    l.clientAnswers=readClientAnswers('#ndAsk', topicId);
+    applyTopicToLead(l, topicId, c.name);
+    askDefs(t).forEach((d,qi)=>{
+      if(!(l.clientAnswers[d.id]||'').trim()) addTask(l, 'Запросить: '+d.q, (qi+1)*60, l.owner||pickMgr(l), true);
+    });
     addMsg(l,'system',`Сделка из базы клиентов: ${c.name} · тема «${t.n}»${l.equipmentLabel?' · '+l.equipmentLabel:''}${l.onContract?' · на договоре (без счёта)':''}`);
     addLog(l,`Сделка из базы · ${t.n} · канал ${CH[ch].n} → ${l.owner}`,'Менеджер');
-    (t.ask||[]).slice(0,4).forEach((q,qi)=>addTask(l, 'Запросить: '+q, (qi+1)*60, l.owner||pickMgr(l), true));
   closeModal(); saveLead(l); openLead(l.id);
+  void maybeCreateEngJobFromLead(l);
   };
 }
 function leadEngAddress(l){
@@ -3798,36 +3868,9 @@ function engClientBrief(l, cc, meta){
   const on=!!(l.skipInvoice||l.onContract||(cc&&clientOnContract(cc)));
   return {lines, on, phone, name, inn, imported:gear.join(' · ').slice(0,300)};
 }
-function createEngJobFromLead(leadId){
-  const l=S.leads.find(x=>x.id===leadId); if(!l) return;
-  const getEngClient=()=>clientForLeadEng(l).client;
-  const cc=getEngClient();
-  const meta=leadEngAddress(l);
-  const branches = clientBranches(cc);
-  const initBranch = l.branchId || (branches.length===1 ? branchKey(branches[0], 0) : '');
-  const brief=engClientBrief(l, cc, meta);
-  const preset=(l.requirements||'').trim();
-  const topicNow=TOPIC[l.topic]?l.topic:'diag';
-  const topicOpts=DEAL_TOPICS.map(t=>`<option value="${t.id}" ${t.id===topicNow?'selected':''}>${esc(t.n)}</option>`).join('');
-  openModal(`<h2>Задача инженеру</h2>
-    <div class="small muted" style="margin-bottom:8px">Клиент и адрес — из карточки. Выберите филиал — поле «Оборудование» заполнится само.</div>
-    <div class="box" style="margin-bottom:10px"><div class="small" style="line-height:1.65">${brief.lines.length?brief.lines.join('<br>'):'Карточка клиента не привязана — напишите суть в описании.'}${brief.on?'<br><span class="tag ok">на договоре</span>':''}</div></div>
-    <div class="fld"><label>Вид работ</label><select id="engKind">${topicOpts}</select></div>
-    ${branchSelectHtml(branches, initBranch, 'engBranch', 'Филиалы')}
-    <div id="engEqWrap"></div>
-    <div class="fld"><label>Описание задачи</label><textarea id="engDesc" rows="5" placeholder="Что сделать, симптомы, что уже проверили">${esc(preset)}</textarea></div>
-    <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="engGo" type="button">В пул задач</button></div>`);
-  $('#mNo').onclick=closeModal;
-  $('#engGo').onclick=()=>void submitEngJobFromLead(leadId);
-  mountBranchEquipmentPick({getClient:getEngClient, branchSelId:'engBranch', eqWrapId:'engEqWrap', eqSelId:'engEqLabel'});
-  if(initBranch && !l.branchId){ l.branchId=initBranch; }
-  setTimeout(()=>{ const ta=$('#engDesc'); if(ta) ta.focus(); }, 40);
-}
-async function submitEngJobFromLead(leadId){
-  const l=S.leads.find(x=>x.id===leadId); if(!l) return;
-  const desc=((($('#engDesc')||{}).value)||'').trim();
-  if(desc.length<3){ toast('Напишите описание задачи'); return; }
-  const topicId=((($('#engKind')||{}).value)||(TOPIC[l.topic]?l.topic:'diag'));
+async function postEngJobFromLead(l, opts){
+  opts=opts||{};
+  const topicId=opts.topicId||((($('#engKind')||{}).value)||(TOPIC[l.topic]?l.topic:'diag'));
   const t=topicById(topicId);
   if(document.getElementById('engBranch')) l.branchId=String((($('#engBranch')||{}).value)||'');
   const meta=leadEngAddress(l);
@@ -3842,7 +3885,9 @@ async function submitEngJobFromLead(leadId){
   const kind=t.engKind||'diagnostics';
   const skip=brief.on;
   const auth=platformAuth();
-  if(!auth){ toast('Войдите в офис'); return; }
+  if(!auth){ if(!opts.silent) toast('Войдите в офис'); return null; }
+  const manual=opts.manualDesc!==undefined?String(opts.manualDesc||'').trim():((($('#engDesc')||{}).value)||'').trim();
+  const fromClient=formatClientAnswersBlock(l);
   const description=[
     brief.name?('Клиент: '+brief.name):'',
     brief.inn?('ИНН: '+brief.inn):'',
@@ -3850,8 +3895,13 @@ async function submitEngJobFromLead(leadId){
     meta.address?('Адрес: '+meta.address):'',
     (cc&&cc.director)?('Руководитель: '+cc.director):'',
     eqLabel?('Оборудование: '+eqLabel):(brief.imported?('Из карточки: '+brief.imported):''),
-    desc,
+    fromClient?('Уточнения от клиента:\n'+fromClient):'',
+    manual,
   ].filter(Boolean).join('\n').slice(0,4000);
+  if(description.length<8){
+    if(!opts.silent) toast('Напишите описание или заполните ответы клиента');
+    return null;
+  }
   try{
     const r=await deskFetch('/api/v1/engineering/jobs',{
       method:'POST',
@@ -3871,22 +3921,71 @@ async function submitEngJobFromLead(leadId){
       }),
     });
     const data=await r.json().catch(()=>({}));
-    if(!r.ok){ toast(data.detail||data.message||('Не удалось создать задачу ('+r.status+')')); return; }
+    if(!r.ok){
+      if(!opts.silent) toast(data.detail||data.message||('Не удалось создать задачу ('+r.status+')'));
+      return null;
+    }
     l.engJobId=data.id||'';
     l.topic=topicId; l.topicLabel=t.n; l.engTitle=title;
     l.skipInvoice=skip; l.onContract=skip||!!l.onContract;
     if(eq){ l.equipmentId=eq.id; l.equipmentLabel=eqLabel; }
     const note=skip?'На договоре — задача без счёта. ':'';
     addMsg(l,'system', note+'Задача инженерии в пуле: '+title+(eqLabel?' · '+eqLabel:'')+(meta.address?' · '+meta.address:''));
-    closeModal();
+    if(!opts.silent) closeModal();
     addLog(l,'Создана задача инженерии: '+title+(skip?' (без счёта)':''),'Менеджер');
     if(skip){
       const has= (l.tasks||[]).some(tk=>!tk.done && /на договоре|счёт не выставля/i.test(tk.title||''));
       if(!has) addTask(l,'Клиент на договоре: счёт не выставлять',30,l.owner||pickMgr(l),true);
     }
     saveLead(l,{full:true});
-    toast(skip?'Задача в пуле · без счёта (договор)':'Задача ушла в пул инженерии');
-  }catch(e){ toast('Ошибка: '+(e.message||e)); }
+    if(!opts.silent) toast(skip?'Задача в пуле · без счёта (договор)':'Задача ушла в пул инженерии');
+    return data;
+  }catch(e){
+    if(!opts.silent) toast('Ошибка: '+(e.message||e));
+    return null;
+  }
+}
+async function maybeCreateEngJobFromLead(l){
+  const t=TOPIC[l.topic];
+  if(!t||!t.engKind) return;
+  if(!clientAnswersFilled(l)) return;
+  if(l.engJobId) return;
+  const r=await postEngJobFromLead(l,{topicId:l.topic, manualDesc:'', silent:true});
+  if(r) toast('Задача инженерии создана из ответов клиента');
+}
+function createEngJobFromLead(leadId){
+  const l=S.leads.find(x=>x.id===leadId); if(!l) return;
+  const getEngClient=()=>clientForLeadEng(l).client;
+  const cc=getEngClient();
+  const meta=leadEngAddress(l);
+  const branches = clientBranches(cc);
+  const initBranch = l.branchId || (branches.length===1 ? branchKey(branches[0], 0) : '');
+  const brief=engClientBrief(l, cc, meta);
+  const preset=[formatClientAnswersBlock(l), (l.requirements||'').trim()].filter(Boolean).join('\n\n');
+  const topicNow=TOPIC[l.topic]?l.topic:'diag';
+  const topicOpts=DEAL_TOPICS.map(t=>`<option value="${t.id}" ${t.id===topicNow?'selected':''}>${esc(t.n)}</option>`).join('');
+  openModal(`<h2>Задача инженеру</h2>
+    <div class="small muted" style="margin-bottom:8px">Клиент и адрес — из карточки. Выберите филиал — поле «Оборудование» заполнится само.</div>
+    <div class="box" style="margin-bottom:10px"><div class="small" style="line-height:1.65">${brief.lines.length?brief.lines.join('<br>'):'Карточка клиента не привязана — напишите суть в описании.'}${brief.on?'<br><span class="tag ok">на договоре</span>':''}</div></div>
+    <div class="fld"><label>Вид работ</label><select id="engKind">${topicOpts}</select></div>
+    ${branchSelectHtml(branches, initBranch, 'engBranch', 'Филиалы')}
+    <div id="engEqWrap"></div>
+    <div class="fld"><label>Описание задачи</label><textarea id="engDesc" rows="5" placeholder="Что сделать, симптомы, что уже проверили">${esc(preset)}</textarea></div>
+    <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="engGo" type="button">В пул задач</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#engGo').onclick=()=>void submitEngJobFromLead(leadId);
+  mountBranchEquipmentPick({getClient:getEngClient, branchSelId:'engBranch', eqWrapId:'engEqWrap', eqSelId:'engEqLabel'});
+  if(initBranch && !l.branchId){ l.branchId=initBranch; }
+  setTimeout(()=>{ const ta=$('#engDesc'); if(ta) ta.focus(); }, 40);
+}
+async function submitEngJobFromLead(leadId){
+  const l=S.leads.find(x=>x.id===leadId); if(!l) return;
+  const manual=((($('#engDesc')||{}).value)||'').trim();
+  if(manual.length<3 && !formatClientAnswersBlock(l).trim()){
+    toast('Напишите описание или ответы клиента в сделке');
+    return;
+  }
+  await postEngJobFromLead(l,{topicId:((($('#engKind')||{}).value)||(TOPIC[l.topic]?l.topic:'diag')), manualDesc:manual, silent:false});
 }
 function viewCatalog(){
   const all=Array.isArray(LOCALDATA.catalog)?LOCALDATA.catalog:[], meta=LOCALDATA.meta.catalog;

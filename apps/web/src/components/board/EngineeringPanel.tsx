@@ -919,7 +919,7 @@ export function EngineeringPanel() {
       {view === "list" ? (
         <>
           <div className={styles.stats}>
-            {(data?.stats?.length ? data.stats : [{ name: "Отдел", active: 0, waiting: 0, done: 0, kpi: 0 }]).map((row) => (
+            {(data?.stats?.length ? data.stats : [{ name: data?.canManage ? "Отдел" : "Мои задачи", active: 0, waiting: 0, done: 0, kpi: 0 }]).map((row) => (
               <div className={styles.stat} key={`${row.name}-${row.active}-${row.done}-${row.kpi}`}>
                 <b>{row.name || "Пул"}</b>
                 <span>{row.active} в работе · {row.waiting} ждут · {row.done} готово</span>
