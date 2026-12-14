@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
 import { useBoard } from "./BoardProvider";
@@ -118,6 +118,161 @@ const PRIORITY: Record<string, string> = {
   normal: "Обычный",
   high: "Высокий",
 };
+
+const CLAR_MARKER = "Уточнения от клиента:";
+
+function parseKvLines(block: string) {
+  const rows: { label: string; value: string }[] = [];
+  for (const line of block.split("\n")) {
+    const m = /^([^:]+):\s*(.+)$/.exec(line.trim());
+    if (m) rows.push({ label: m[1].trim(), value: m[2].trim() });
+  }
+  return rows;
+}
+
+function parseJobDescription(raw: string | undefined, job: Job) {
+  const text = (raw || "").trim();
+  const legacyClient: { label: string; value: string }[] = [];
+  const clarifications: { q: string; a: string }[] = [];
+  let note = "";
+  if (!text) {
+    return { legacyClient, clarifications, note };
+  }
+
+  const hasStructured = Boolean(job.clientName || job.address || job.objectName || job.sabyInn);
+  const clarIdx = text.indexOf(CLAR_MARKER);
+  let head = clarIdx >= 0 ? text.slice(0, clarIdx).trim() : hasStructured ? "" : text;
+  let tail = clarIdx >= 0 ? text.slice(clarIdx + CLAR_MARKER.length).trim() : "";
+
+  const sep = tail.indexOf("\n\n---\n\n");
+  if (sep >= 0) {
+    note = tail.slice(sep + 7).trim();
+    tail = tail.slice(0, sep).trim();
+  }
+
+  if (!hasStructured && head) {
+    legacyClient.push(...parseKvLines(head));
+  }
+
+  for (const row of parseKvLines(tail)) {
+    clarifications.push({ q: row.label, a: row.value });
+  }
+
+  if (hasStructured && clarIdx < 0 && text) {
+    const clarifyLabels = new Set([
+      "касса включается?",
+      "можно удаленно подключиться?",
+      "модель кассы",
+      "можно ли привезти в офис",
+    ]);
+    const noteLabels = new Set(["руководитель", "тел.", "тел", "комментарий"]);
+    for (const row of parseKvLines(text)) {
+      const label = row.label.toLowerCase();
+      if (clarifyLabels.has(label)) {
+        clarifications.push({ q: row.label, a: row.value });
+      } else if (noteLabels.has(label) || label.startsWith("тел")) {
+        note = note ? `${note}\n${row.label}: ${row.value}` : `${row.label}: ${row.value}`;
+      }
+    }
+  }
+
+  if (!clarIdx && !hasStructured && legacyClient.length) {
+    const clarifyLabels = new Set([
+      "касса включается?",
+      "можно удаленно подключиться?",
+      "модель кассы",
+      "можно ли привезти в офис",
+    ]);
+    const splitAt = legacyClient.findIndex((r) => clarifyLabels.has(r.label.toLowerCase()));
+    if (splitAt > 0) {
+      clarifications.push(
+        ...legacyClient.splice(splitAt).map((r) => ({ q: r.label, a: r.value })),
+      );
+    }
+  }
+
+  if (!note && !clarIdx && tail && !parseKvLines(tail).length) {
+    note = tail;
+  }
+
+  return { legacyClient, clarifications, note };
+}
+
+function JobDescriptionSections({ job }: { job: Job }) {
+  const parsed = useMemo(() => parseJobDescription(job.description, job), [job]);
+  const showMeta = Boolean(job.clientName || job.sabyInn || job.address || job.objectName);
+
+  return (
+  <div className={styles.descSections}>
+    {showMeta ? (
+      <dl className={styles.metaGrid}>
+        {job.clientName ? (
+          <>
+            <dt>Клиент</dt>
+            <dd>{job.clientName}</dd>
+          </>
+        ) : null}
+        {job.sabyInn ? (
+          <>
+            <dt>ИНН</dt>
+            <dd>{job.sabyInn}</dd>
+          </>
+        ) : null}
+        {job.address ? (
+          <>
+            <dt>Адрес</dt>
+            <dd>{job.address}</dd>
+          </>
+        ) : null}
+        {job.objectName ? (
+          <>
+            <dt>Оборудование</dt>
+            <dd>{job.objectName}</dd>
+          </>
+        ) : null}
+      </dl>
+    ) : parsed.legacyClient.length ? (
+      <dl className={styles.metaGrid}>
+        {parsed.legacyClient.map((row) => (
+          <Fragment key={row.label}>
+            <dt>{row.label}</dt>
+            <dd>{row.value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    ) : null}
+
+    {parsed.clarifications.length ? (
+      <section className={styles.subBlock}>
+        <h4 className={styles.subHead}>Уточнения от клиента</h4>
+        <dl className={styles.metaGrid}>
+          {parsed.clarifications.map((row) => (
+            <Fragment key={row.q}>
+              <dt>{row.q}</dt>
+              <dd>{row.a}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      </section>
+    ) : null}
+
+    {parsed.note ? (
+      <section className={styles.subBlock}>
+        <h4 className={styles.subHead}>Комментарий</h4>
+        <p className={styles.pre}>{parsed.note}</p>
+      </section>
+    ) : null}
+
+    {!showMeta &&
+    !parsed.legacyClient.length &&
+    !parsed.clarifications.length &&
+    !parsed.note &&
+    job.description ? (
+      <p className={styles.pre}>{job.description}</p>
+    ) : null}
+  </div>
+  );
+}
 
 function when(value: string | null | undefined) {
   if (!value) return "—";
@@ -1024,16 +1179,13 @@ export function EngineeringPanel() {
               <div>
                 <p className={styles.mono}>#{job.shortId || job.id.slice(0, 8)}</p>
                 <h3>{job.title || job.kindLabel}</h3>
-                {job.description ? <p className={styles.pre}>{job.description}</p> : null}
+                <JobDescriptionSections job={job} />
                 <p className={styles.hint}>
                   {[
                     jobDate(job) ? `Дата ${dayWhen(jobDate(job))}` : "",
                     job.sourceLabel || "",
-                    job.clientName,
-                    job.objectName,
-                    job.address,
-                    job.sabyInn ? `ИНН ${job.sabyInn}` : "",
-                  ].filter(Boolean).join(" · ") || "Клиент / объект не указаны"}
+                    job.skipInvoice ? "без счёта" : "",
+                  ].filter(Boolean).join(" · ") || null}
                 </p>
                 {job.skipInvoice ? (
                   <p className={styles.contractFlag}>На договоре — задача без счёта</p>

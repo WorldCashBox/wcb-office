@@ -326,6 +326,48 @@
   line-height: 1.45;
 }
 
+.descSections {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: minmax(120px, 34%) 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.metaGrid dt {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.metaGrid dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.subBlock {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--page) 55%, var(--surface));
+}
+
+.subHead {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .detailHead h3 {
   margin: 4px 0;
   font-size: 20px;

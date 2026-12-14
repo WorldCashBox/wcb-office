@@ -3888,16 +3888,16 @@ async function postEngJobFromLead(l, opts){
   if(!auth){ if(!opts.silent) toast('Войдите в офис'); return null; }
   const manual=opts.manualDesc!==undefined?String(opts.manualDesc||'').trim():((($('#engDesc')||{}).value)||'').trim();
   const fromClient=formatClientAnswersBlock(l);
-  const description=[
-    brief.name?('Клиент: '+brief.name):'',
-    brief.inn?('ИНН: '+brief.inn):'',
+  const director=(cc&&cc.director)?String(cc.director).trim():'';
+  const extraNote=[
+    director?('Руководитель: '+director):'',
     brief.phone?('Тел.: '+brief.phone):'',
-    meta.address?('Адрес: '+meta.address):'',
-    (cc&&cc.director)?('Руководитель: '+cc.director):'',
-    eqLabel?('Оборудование: '+eqLabel):(brief.imported?('Из карточки: '+brief.imported):''),
-    fromClient?('Уточнения от клиента:\n'+fromClient):'',
     manual,
-  ].filter(Boolean).join('\n').slice(0,4000);
+  ].filter(Boolean).join('\n');
+  const description=[
+    fromClient?('Уточнения от клиента:\n'+fromClient):'',
+    extraNote,
+  ].filter(Boolean).join('\n\n---\n\n').slice(0,4000);
   if(description.length<8){
     if(!opts.silent) toast('Напишите описание или заполните ответы клиента');
     return null;
