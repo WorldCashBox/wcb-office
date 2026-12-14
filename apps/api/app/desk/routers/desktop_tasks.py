@@ -16,11 +16,28 @@ from app.desk.schemas import (
     DesktopAgentAdviseIn,
     DesktopAgentAdviseOut,
     DesktopAgentClaimIn,
+    DesktopAgentDeviceOut,
+    DesktopAgentHeartbeatIn,
+    DesktopAgentPairingCompleteIn,
+    DesktopAgentPairingCompleteOut,
+    DesktopAgentPairingStartOut,
+    DesktopAgentRefreshIn,
+    DesktopAgentStatusOut,
     DesktopHumanIn,
     DesktopTaskIn,
     DesktopTaskOut,
 )
+from app.desk.services.desktop_agent_session import (
+    complete_pairing,
+    device_online,
+    issue_agent_tokens,
+    list_devices,
+    start_pairing,
+    touch_device,
+)
 from app.desk.services.desktop_planner import add_step, advise_next_action, continue_after_human, plan_task
+from app.models import User as OfficeUser
+from app.security import decode_token
 
 router = APIRouter(prefix="/desk/desktop-tasks", tags=["desktop-tasks"])
 
@@ -126,6 +143,94 @@ async def create_task(
     return _out(task)
 
 
+@router.get("/agent/status", response_model=DesktopAgentStatusOut)
+async def agent_status(
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> DesktopAgentStatusOut:
+    now = utcnow()
+    rows = await list_devices(db, org_id=auth.org.id, user_id=auth.user.id)
+    devices = [
+        DesktopAgentDeviceOut(
+            machine_id=d.machine_id,
+            label=d.label or d.machine_id,
+            last_seen_at=d.last_seen_at,
+            online=device_online(d.last_seen_at, now=now),
+        )
+        for d in rows
+    ]
+    return DesktopAgentStatusOut(devices=devices)
+
+
+@router.post("/agent/pairing/start", response_model=DesktopAgentPairingStartOut)
+async def agent_pairing_start(
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> DesktopAgentPairingStartOut:
+    row = await start_pairing(db, org_id=auth.org.id, user_id=auth.user.id)
+    await db.commit()
+    return DesktopAgentPairingStartOut(code=row.code, expires_at=row.expires_at)
+
+
+@router.post("/agent/pairing/complete", response_model=DesktopAgentPairingCompleteOut)
+async def agent_pairing_complete(
+    body: DesktopAgentPairingCompleteIn,
+    db: AsyncSession = Depends(get_db),
+) -> DesktopAgentPairingCompleteOut:
+    office_user, _device = await complete_pairing(
+        db,
+        code=body.code,
+        machine_id=body.machine_id,
+        label=body.label,
+    )
+    access, refresh = issue_agent_tokens(office_user)
+    await db.commit()
+    return DesktopAgentPairingCompleteOut(
+        access_token=access,
+        refresh_token=refresh,
+        org_id=office_user.org_id or "",
+        email=office_user.email,
+    )
+
+
+@router.post("/agent/refresh", response_model=DesktopAgentPairingCompleteOut)
+async def agent_token_refresh(
+    body: DesktopAgentRefreshIn,
+    db: AsyncSession = Depends(get_db),
+) -> DesktopAgentPairingCompleteOut:
+    try:
+        payload = decode_token(body.refresh_token.strip(), expected_type="refresh")
+    except ValueError as exc:
+        raise HTTPException(401, "Недействительный refresh-токен") from exc
+    office_user = await db.get(OfficeUser, payload.get("sub"))
+    if office_user is None or office_user.deleted_at is not None:
+        raise HTTPException(401, "Пользователь не найден")
+    access, refresh = issue_agent_tokens(office_user)
+    return DesktopAgentPairingCompleteOut(
+        access_token=access,
+        refresh_token=refresh,
+        org_id=office_user.org_id or "",
+        email=office_user.email,
+    )
+
+
+@router.post("/agent/heartbeat")
+async def agent_heartbeat(
+    body: DesktopAgentHeartbeatIn,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    await touch_device(
+        db,
+        org_id=auth.org.id,
+        user_id=auth.user.id,
+        machine_id=body.machine_id,
+        label=body.label,
+    )
+    await db.commit()
+    return {"ok": "1"}
+
+
 @router.post("/agent/next")
 async def agent_claim_next(
     body: DesktopAgentClaimIn,
@@ -150,6 +255,12 @@ async def agent_claim_next(
     task.status = DesktopTaskStatus.running.value
     task.machine_id = body.machine_id
     task.updated_at = utcnow()
+    await touch_device(
+        db,
+        org_id=auth.org.id,
+        user_id=auth.user.id,
+        machine_id=body.machine_id,
+    )
     await add_step(
         db,
         task,

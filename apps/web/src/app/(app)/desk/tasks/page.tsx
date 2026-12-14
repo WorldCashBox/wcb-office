@@ -30,6 +30,21 @@ type Task = {
   steps: Step[];
 };
 
+const LOCAL_AGENT_HEALTH = "http://127.0.0.1:39217/health";
+
+type AgentDevice = {
+  machine_id: string;
+  label: string;
+  last_seen_at: string;
+  online: boolean;
+};
+
+type LocalAgentHealth = {
+  ok?: boolean;
+  machine_id?: string;
+  email?: string;
+};
+
 const STATUS_LABEL: Record<string, string> = {
   queued: "В очереди на ПК",
   planning: "Планирует…",
@@ -50,6 +65,11 @@ export default function TasksPage() {
   const [humanNote, setHumanNote] = useState("Готово, продолжайте");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [localAgent, setLocalAgent] = useState<LocalAgentHealth | null>(null);
+  const [pairCode, setPairCode] = useState("");
+  const [pairExpires, setPairExpires] = useState("");
+  const [pairOpen, setPairOpen] = useState(false);
+  const [devices, setDevices] = useState<AgentDevice[]>([]);
 
   const active = tasks.find((t) => t.id === activeId) || null;
   const role = normalizeRole(session?.role);
@@ -61,6 +81,33 @@ export default function TasksPage() {
       const dept = s?.department || (normalizeRole(s?.role) === "accountant" ? "accounting" : "sales");
       setDepartment(dept);
     });
+  }, []);
+
+  const probeLocalAgent = useCallback(async () => {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 800);
+      const res = await fetch(LOCAL_AGENT_HEALTH, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!res.ok) {
+        setLocalAgent(null);
+        return;
+      }
+      const data = (await res.json()) as LocalAgentHealth;
+      if (data?.ok) setLocalAgent(data);
+      else setLocalAgent(null);
+    } catch {
+      setLocalAgent(null);
+    }
+  }, []);
+
+  const loadAgentStatus = useCallback(async () => {
+    try {
+      const st = await api<{ devices: AgentDevice[] }>("/api/v1/desk/desktop-tasks/agent/status");
+      setDevices(st.devices || []);
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   const load = useCallback(async () => {
@@ -75,11 +122,39 @@ export default function TasksPage() {
   useEffect(() => {
     if (!session) return;
     load().catch((e) => setError(String(e.message || e)));
+    void probeLocalAgent();
+    void loadAgentStatus();
     const t = setInterval(() => {
       load().catch(() => undefined);
+      void probeLocalAgent();
+      void loadAgentStatus();
     }, 2500);
     return () => clearInterval(t);
-  }, [load, session]);
+  }, [load, loadAgentStatus, probeLocalAgent, session]);
+
+  const pcConnected = Boolean(localAgent?.ok);
+
+  useEffect(() => {
+    if (pcConnected) setPairOpen(false);
+  }, [pcConnected]);
+
+  async function startPairing() {
+    setBusy(true);
+    setError("");
+    try {
+      const row = await api<{ code: string; expires_at: string }>(
+        "/api/v1/desk/desktop-tasks/agent/pairing/start",
+        { method: "POST", body: "{}" },
+      );
+      setPairCode(row.code);
+      setPairExpires(row.expires_at);
+      setPairOpen(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -163,12 +238,55 @@ export default function TasksPage() {
       {error && <p className="error">{error}</p>}
 
       <div className="card" style={{ marginBottom: "1rem" }}>
-        <strong>Как запустить агента на своём ПК</strong>
-        <p style={{ color: "var(--muted)", fontSize: "0.88rem", margin: "0.4rem 0 0" }}>
-          Desk — это этот сайт. Локальный агент (<code>apps/desktop_agent</code>) в <code>.env</code> должен
-          иметь <strong>тот же email, что справа внизу</strong> (сейчас вы вошли как сотрудник) → затем{" "}
-          <code>python agent.py</code>. Иначе задача останется «В очереди».
-        </p>
+        {pcConnected ? (
+          <>
+            <strong style={{ color: "var(--accent)" }}>Этот ПК подключён</strong>
+            <p style={{ color: "var(--muted)", fontSize: "0.88rem", margin: "0.4rem 0 0" }}>
+              Агент на этой машине активен
+              {localAgent?.machine_id ? ` (${localAgent.machine_id})` : ""}. Новые задачи из очереди будут
+              выполняться здесь. Держите окно агента запущенным.
+            </p>
+          </>
+        ) : (
+          <>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "center" }}>
+              <strong>Подключите агент на этом ПК</strong>
+              <button className="btn" type="button" onClick={() => void startPairing()} disabled={busy}>
+                Подключить этот ПК
+              </button>
+            </div>
+            <p style={{ color: "var(--muted)", fontSize: "0.88rem", margin: "0.4rem 0 0" }}>
+              Один раз: нажмите кнопку, скопируйте код и введите его в программе WCB Desktop Agent на этом
+              компьютере (или задайте <code>PAIRING_CODE</code> в <code>.env</code> и запустите{" "}
+              <code>python agent.py</code>). Пароль Office вводить не нужно.
+            </p>
+            {pairOpen && pairCode && (
+              <div className="hint" style={{ marginTop: "0.75rem" }}>
+                <div style={{ fontSize: "1.35rem", fontWeight: 700, letterSpacing: "0.12em" }}>{pairCode}</div>
+                <p style={{ margin: "0.35rem 0 0", fontSize: "0.85rem", color: "var(--muted)" }}>
+                  Код действует до {pairExpires ? new Date(pairExpires).toLocaleString("ru-RU") : "…"}. После
+                  успешного подключения блок исчезнет.
+                </p>
+                <button
+                  className="btn secondary"
+                  type="button"
+                  style={{ marginTop: "0.5rem" }}
+                  onClick={() => void navigator.clipboard?.writeText(pairCode)}
+                >
+                  Скопировать код
+                </button>
+              </div>
+            )}
+            {!!devices.length && (
+              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.5rem 0 0" }}>
+                Ваши ПК в аккаунте:{" "}
+                {devices
+                  .map((d) => `${d.label || d.machine_id}${d.online ? " · онлайн" : ""}`)
+                  .join("; ")}
+              </p>
+            )}
+          </>
+        )}
       </div>
 
       <div className="grid-2" style={{ alignItems: "start" }}>

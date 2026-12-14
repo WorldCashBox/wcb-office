@@ -357,6 +357,45 @@ class DesktopGesture(BaseModel):
     wait_ms: int = 200
 
 
+class DesktopAgentDeviceOut(BaseModel):
+    machine_id: str
+    label: str = ""
+    last_seen_at: datetime
+    online: bool = False
+
+
+class DesktopAgentStatusOut(BaseModel):
+    devices: list[DesktopAgentDeviceOut] = Field(default_factory=list)
+    local_health_port: int = 39217
+
+
+class DesktopAgentPairingStartOut(BaseModel):
+    code: str
+    expires_at: datetime
+
+
+class DesktopAgentPairingCompleteIn(BaseModel):
+    code: str
+    machine_id: str
+    label: str = ""
+
+
+class DesktopAgentPairingCompleteOut(BaseModel):
+    access_token: str
+    refresh_token: str
+    org_id: str
+    email: str
+
+
+class DesktopAgentRefreshIn(BaseModel):
+    refresh_token: str
+
+
+class DesktopAgentHeartbeatIn(BaseModel):
+    machine_id: str
+    label: str = ""
+
+
 class DesktopAgentAdviseOut(BaseModel):
     action: str  # click|type|hotkey|wait|wait_human|done|fail|open|focus
     detail: str = ""

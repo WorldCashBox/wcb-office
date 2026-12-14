@@ -378,6 +378,33 @@ class DesktopTask(Base):
     )
 
 
+class DesktopAgentDevice(Base):
+    """ПК сотрудника с установленным desktop-агентом (pairing + heartbeat)."""
+
+    __tablename__ = "desk_desktop_agent_devices"
+    __table_args__ = (UniqueConstraint("org_id", "user_id", "machine_id", name="uq_desktop_agent_device"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("desk_organizations.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("desk_users.id"), index=True)
+    machine_id: Mapped[str] = mapped_column(String(120), index=True)
+    label: Mapped[str] = mapped_column(String(255), default="")
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DesktopAgentPairingCode(Base):
+    __tablename__ = "desk_desktop_agent_pairing_codes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    org_id: Mapped[str] = mapped_column(ForeignKey("desk_organizations.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("desk_users.id"), index=True)
+    code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bound_machine_id: Mapped[str] = mapped_column(String(120), default="")
+
+
 class DesktopTaskStep(Base):
     __tablename__ = "desk_desktop_task_steps"
 
