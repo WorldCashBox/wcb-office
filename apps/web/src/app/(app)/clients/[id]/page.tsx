@@ -8,7 +8,7 @@ import { Select } from "@/components/Select";
 import { AccessPanel } from "@/components/clients/AccessPanel";
 import { MaintenancePlans } from "@/components/clients/MaintenancePlans";
 import { CustomFieldInput } from "@/components/clients/CustomFieldInput";
-import { DealsTab, EquipmentTab, TimelineTab } from "@/components/clients/ClientTabs";
+import { BranchesTab, DealsTab, EquipmentTab, TimelineTab } from "@/components/clients/ClientTabs";
 import { api, User } from "@/lib/api";
 import {
   CHANNEL_LABEL,
@@ -23,10 +23,11 @@ import {
   formatMoney,
 } from "@/lib/clients";
 
-type Tab = "timeline" | "deals" | "equipment" | "maintenance";
+type Tab = "timeline" | "deals" | "branches" | "equipment" | "maintenance";
 const TABS: { id: Tab; label: string }[] = [
   { id: "timeline", label: "Лента" },
   { id: "deals", label: "Сделки" },
+  { id: "branches", label: "Филиалы" },
   { id: "equipment", label: "Оборудование" },
   { id: "maintenance", label: "Повторяющиеся задачи" },
 ];
@@ -236,6 +237,7 @@ export default function ClientCardPage() {
             <div id="client-tabpanel" role="tabpanel" aria-labelledby={`client-tab-${tab}`}>
               {tab === "timeline" ? <TimelineTab clientId={client.id} canEdit={client.can_edit} onChanged={load} /> : null}
               {tab === "deals" ? <DealsTab clientId={client.id} canEdit={client.can_edit} onChanged={load} /> : null}
+              {tab === "branches" ? <BranchesTab clientId={client.id} canEdit={client.can_edit} onChanged={load} /> : null}
               {tab === "equipment" ? <EquipmentTab clientId={client.id} canEdit={client.can_edit} onChanged={load} /> : null}
               {tab === "maintenance" ? <MaintenancePlans clientId={client.id} clientName={client.name} canCreate={client.can_edit} onChanged={load} /> : null}
             </div>

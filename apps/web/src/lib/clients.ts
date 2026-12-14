@@ -104,10 +104,21 @@ export type Interaction = {
   body: string;
 };
 
+export type Branch = {
+  id: string;
+  name: string;
+  address: string;
+  phone: string;
+  position: number;
+  created_at: string;
+};
+
 export type Equipment = {
   id: string;
   product_id?: string | null;
   product_name?: string | null;
+  branch_id?: string | null;
+  branch_name?: string | null;
   name: string;
   model: string;
   serial_number: string;

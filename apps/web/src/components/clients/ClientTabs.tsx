@@ -10,6 +10,7 @@ import {
   DEAL_STATUS_LABEL,
   EQUIPMENT_STATUS_LABEL,
   INTERACTION_LABEL,
+  type Branch,
   type Deal,
   type Equipment,
   type Interaction,
@@ -217,10 +218,97 @@ export function DealsTab({ clientId, canEdit, onChanged }: Common) {
   );
 }
 
+export function BranchesTab({ clientId, canEdit, onChanged }: Common) {
+  const { items, error, reload } = useList<Branch>(`/api/v1/clients/${clientId}/branches`);
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    setFormError("");
+    try {
+      await api(`/api/v1/clients/${clientId}/branches`, {
+        method: "POST",
+        body: JSON.stringify({ name: name.trim(), address: address.trim(), phone: phone.trim() }),
+      });
+      setName("");
+      setAddress("");
+      setPhone("");
+      await reload();
+      onChanged();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Не удалось сохранить");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    await api(`/api/v1/clients/${clientId}/branches/${id}`, { method: "DELETE" });
+    await reload();
+    onChanged();
+  }
+
+  return (
+    <div className="clients-tab">
+      {canEdit ? (
+        <form className="clients-compose" onSubmit={submit}>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Филиал / точка" aria-label="Название филиала" />
+          <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Адрес" aria-label="Адрес филиала" />
+          <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Телефон" aria-label="Телефон филиала" />
+          <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>
+            Добавить филиал
+          </button>
+        </form>
+      ) : null}
+      {formError ? <p className="error" role="alert">{formError}</p> : null}
+      {error ? <p className="error">{error}</p> : null}
+      {items && items.length === 0 ? <p className="muted">Филиалы не добавлены.</p> : null}
+      {items && items.length > 0 ? (
+        <div className="fin-table-wrap">
+          <table className="fin-table clients-table">
+            <thead>
+              <tr>
+                <th>Название</th>
+                <th>Адрес</th>
+                <th>Телефон</th>
+                {canEdit ? <th /> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((b) => (
+                <tr key={b.id}>
+                  <td data-label="Название">{b.name}</td>
+                  <td data-label="Адрес">{b.address || "—"}</td>
+                  <td data-label="Телефон">{b.phone || "—"}</td>
+                  {canEdit ? (
+                    <td data-label="">
+                      <button className="btn btn-ghost" type="button" onClick={() => void remove(b.id)}>
+                        Убрать
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
   const { items, error, reload } = useList<Equipment>(`/api/v1/clients/${clientId}/equipment`);
+  const { items: branches } = useList<Branch>(`/api/v1/clients/${clientId}/branches`);
   const [name, setName] = useState("");
   const [serial, setSerial] = useState("");
+  const [branchId, setBranchId] = useState("");
   const [picked, setPicked] = useState<Product | null>(null);
   const [picker, setPicker] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -234,10 +322,16 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
     try {
       await api(`/api/v1/clients/${clientId}/equipment`, {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), serial_number: serial.trim(), product_id: picked?.id }),
+        body: JSON.stringify({
+          name: name.trim(),
+          serial_number: serial.trim(),
+          product_id: picked?.id,
+          branch_id: branchId || null,
+        }),
       });
       setName("");
       setSerial("");
+      setBranchId("");
       setPicked(null);
       setPicker(null);
       await reload();
@@ -253,6 +347,23 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
     await api(`/api/v1/clients/${clientId}/equipment/${id}`, { method: "DELETE" });
     await reload();
     onChanged();
+  }
+
+  async function linkBranch(id: string, nextBranchId: string | null) {
+    setBusy(true);
+    setFormError("");
+    try {
+      await api(`/api/v1/clients/${clientId}/equipment/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ branch_id: nextBranchId }),
+      });
+      await reload();
+      onChanged();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Не удалось сохранить филиал");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function linkProduct(id: string, productId: string | null) {
@@ -278,6 +389,20 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
         <form className="clients-compose" onSubmit={submit}>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Оборудование, например касса" aria-label="Название оборудования" />
           <input className="input" value={serial} onChange={(e) => setSerial(e.target.value)} placeholder="Серийный номер" aria-label="Серийный номер" />
+          {branches && branches.length > 0 ? (
+            <Select
+              aria-label="Филиал"
+              value={branchId || "none"}
+              options={[
+                { value: "none", label: "Без филиала" },
+                ...branches.map((b) => ({
+                  value: b.id,
+                  label: [b.name, b.address].filter(Boolean).join(" · "),
+                })),
+              ]}
+              onChange={(v) => setBranchId(v === "none" ? "" : v)}
+            />
+          ) : null}
           <button type="button" className="btn btn-ghost" aria-expanded={picker === "new"}
             onClick={() => setPicker(picker === "new" ? null : "new")}>
             {picked ? productLabel(picked) : "Выбрать товар"}
@@ -307,6 +432,7 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
               <tr>
                 <th>Оборудование</th>
                 <th>Серийный номер</th>
+                <th>Филиал</th>
                 <th>Статус</th>
                 {canEdit ? <th /> : null}
               </tr>
@@ -322,6 +448,24 @@ export function EquipmentTab({ clientId, canEdit, onChanged }: Common) {
                     ) : null}
                   </td>
                   <td data-label="Серийный номер">{e.serial_number || "—"}</td>
+                  <td data-label="Филиал">
+                    {canEdit && branches && branches.length > 0 ? (
+                      <Select
+                        aria-label={`Филиал для ${e.name}`}
+                        value={e.branch_id || "none"}
+                        options={[
+                          { value: "none", label: "—" },
+                          ...branches.map((b) => ({
+                            value: b.id,
+                            label: [b.name, b.address].filter(Boolean).join(" · "),
+                          })),
+                        ]}
+                        onChange={(v) => void linkBranch(e.id, v === "none" ? null : v)}
+                      />
+                    ) : (
+                      e.branch_name || "—"
+                    )}
+                  </td>
                   <td data-label="Статус">{EQUIPMENT_STATUS_LABEL[e.status] ?? e.status}</td>
                   {canEdit ? (
                     <td data-label="">

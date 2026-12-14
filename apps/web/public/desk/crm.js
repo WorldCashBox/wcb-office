@@ -1730,8 +1730,8 @@ function mountWorkspace(id, container){
   const checklistBox = checklist.length ? `<div class="box"><h3>Чек-лист менеджеру${l.topicLabel?' · '+esc(l.topicLabel):''}</h3>
     ${checklist.map((item,i)=>`<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" data-mgr-check="${i}" ${item.done?'checked':''}><span>${esc(item.text||'')}</span></label>`).join('')}
   </div>` : '';
-  const branches = (cc && Array.isArray(cc.branches) ? cc.branches : []).filter(b=>b&& (b.name||b.address));
-  const branchSel = branches.length ? `<div class="fld full"><label>Филиал / точка</label><select id="branchSel"><option value="">— не выбран —</option>${branches.map((b,bi)=>`<option value="${bi}" ${String(l.branchId)===String(bi)?'selected':''}>${esc([b.name,b.address,b.phone].filter(Boolean).join(' · '))}</option>`).join('')}</select></div>` : '';
+  const branches = cc ? ensureClientBranches(cc.branches) : [];
+  const branchSel = branches.length ? `<div class="fld full"><label>Филиал / точка</label><select id="branchSel"><option value="">— не выбран —</option>${branchOptsHtml(branches, l.branchId)}</select></div>` : '';
   const prevDeals = cc ? previousDealsForClient(cc, cIdx).filter(x=>x.id!==l.id).slice(0,5) : [];
   const prevBox = prevDeals.length ? `<div class="box"><h3>Другие сделки клиента</h3><div class="small">${prevDeals.map(p=>`<div style="margin:4px 0;cursor:pointer" data-open="${p.id}">${esc(STAGE[p.stage]?STAGE[p.stage].name:p.stage)} · ${esc(p.topicLabel||p.task||'Сделка')} · ${fmtD(p.updatedAt||p.createdAt)}</div>`).join('')}</div></div>` : '';
   const engBox = `<div class="box"><h3>Инженерия</h3>
@@ -3150,6 +3150,36 @@ async function refreshSabySyncAllPanel(){
     box.innerHTML=`<div class="small" style="color:var(--bad)">${esc(e.message||e)}</div>`;
   }
 }
+function ensureClientBranches(branches){
+  return (branches||[]).map(b=>({
+    id: String(b&&b.id||'').trim()||uid('br'),
+    name: String(b&&b.name||'').trim(),
+    address: String(b&&b.address||'').trim(),
+    phone: String(b&&b.phone||'').trim(),
+  })).filter(b=>b.name||b.address||b.phone);
+}
+function branchKey(b, bi){ return String(b.id!=null&&b.id!==''?b.id:bi); }
+function branchByKey(client, key){
+  if(!client || !Array.isArray(client.branches)) return null;
+  const branches = client.branches;
+  const direct = branches.find(b=>String(b.id)===String(key));
+  if(direct) return direct;
+  const ix = +key;
+  return Number.isFinite(ix) && branches[ix] ? branches[ix] : null;
+}
+function branchOptsHtml(branches, selected){
+  return branches.map((b,bi)=>{
+    const val = branchKey(b, bi);
+  return `<option value="${esc(val)}" ${String(selected)===String(val)?'selected':''}>${esc([b.name,b.address,b.phone].filter(Boolean).join(' · '))}</option>`;
+  }).join('');
+}
+function equipmentRowsHtml(branches, equipment){
+  if(!equipment.length) return '';
+  return equipment.map(eq=>{
+    const opts = `<option value="">— филиал —</option>`+branchOptsHtml(branches, eq.branchId||'');
+    return `<tr data-eq data-eq-id="${esc(eq.id||'')}"><td class="small"><input data-eq-f="name" value="${esc(eq.name||'')}" placeholder="Касса, сканер…" style="width:100%"></td><td class="small"><input data-eq-f="serial" value="${esc(eq.serial||eq.serial_number||'')}" placeholder="Серийный №" style="width:100%"></td><td class="small"><select data-eq-f="branch" style="width:100%">${opts}</select></td><td><button class="btn sm" type="button" data-eq-del="${esc(eq.id||'')}">×</button></td></tr>`;
+  }).join('');
+}
 function openClientCard(opts){
   let c=null, idx=-1;
   if(typeof opts==='number'){ idx=opts; c=LOCALDATA.clients[idx]; CLIENT_CARD_OPTS=idx; }
@@ -3173,15 +3203,20 @@ function openClientCard(opts){
   const leads=idx>=0?S.leads.filter(l=>l.clientIdx===idx||(inn&&String(l.inn||'').replace(/\D/g,'')===inn)):S.leads.filter(l=>inn&&String(l.inn||'').replace(/\D/g,'')===inn);
   const fields=['inn','kpp','director','directorPos','phone','fax','email','messengers','site','social','webAt','webSource','edoOp','edoId','address','shopAddress','responsible','folder','tags','okved','kassa','software','devices','ofd','acquiring','supportContract','egais','last','comment'];
   if(!Array.isArray(c.branches)) c.branches=[];
-  const branchRows=(c.branches||[]).map((b,bi)=>`<tr data-br="${bi}"><td class="small"><input data-br-f="name" value="${esc(b.name||'')}" placeholder="Филиал / точка" style="width:100%"></td><td class="small"><input data-br-f="address" value="${esc(b.address||'')}" placeholder="Адрес" style="width:100%"></td><td class="small"><input data-br-f="phone" value="${esc(b.phone||'')}" placeholder="Телефон" style="width:100%"></td><td><button class="btn sm" type="button" data-br-del="${bi}">×</button></td></tr>`).join('');
+  if(!Array.isArray(c.equipment)) c.equipment=[];
+  c.branches = ensureClientBranches(c.branches);
+  const branchRows=(c.branches||[]).map((b,bi)=>`<tr data-br="${bi}" data-br-id="${esc(b.id)}"><td class="small"><input data-br-f="name" value="${esc(b.name||'')}" placeholder="Филиал / точка" style="width:100%"></td><td class="small"><input data-br-f="address" value="${esc(b.address||'')}" placeholder="Адрес" style="width:100%"></td><td class="small"><input data-br-f="phone" value="${esc(b.phone||'')}" placeholder="Телефон" style="width:100%"></td><td><button class="btn sm" type="button" data-br-del="${bi}">×</button></td></tr>`).join('');
+  const eqRows = equipmentRowsHtml(c.branches, c.equipment);
   openModal(`<h2>${esc(c.name||'Клиент')}</h2>
   ${fromDb?'':'<div class="banner info" style="margin-bottom:10px">Клиент не найден в разделе «Клиенты» — показаны только данные сделки. Добавьте ИНН/телефон или заведите карточку в базе.</div>'}
   <div class="grid2">${fields.filter(k=>c[k]).map(k=>`<div class="fld ${['comment','address','edoId','shopAddress','okved','messengers','social','webSource','site'].includes(k)?'full':''}"><label>${MAP_LABELS[k]||k}</label><div class="small">${k==='webAt'?fmtT(c[k]):esc(c[k])}</div></div>`).join('')||'<div class="fld full"><div class="small muted">Нет сохранённых полей карточки.</div></div>'}</div>
   ${fromDb?`<div class="box" style="margin-top:12px"><h3>Договор и филиалы</h3>
     <label class="small" style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="clOnContract" ${clientOnContract(c)?'checked':''}> Клиент на договоре (задачи инженерии без счёта)${c.supportContract && c.onContract==null?` <span class="muted">· из выгрузки: ${esc(String(c.supportContract).slice(0,40))}</span>`:''}</label>
-    <div class="small muted" style="margin-bottom:8px">Филиалы / торговые точки — можно выбрать в сделке.</div>
+    <div class="small muted" style="margin-bottom:8px">Филиалы / торговые точки — можно выбрать в сделке. Оборудование привязывается к филиалу.</div>
     <table id="clBranches"><tr><th>Название</th><th>Адрес</th><th>Телефон</th><th></th></tr>${branchRows||''}</table>
-    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="clBrAdd">+ Филиал</button><button class="btn sm pri" type="button" id="clSaveMeta">Сохранить</button></div>
+    <div class="small muted" style="margin:12px 0 8px">Оборудование на точках</div>
+    <table id="clEquipment"><tr><th>Название</th><th>Серийный №</th><th>Филиал</th><th></th></tr>${eqRows||''}</table>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="clBrAdd">+ Филиал</button><button class="btn sm" type="button" id="clEqAdd">+ Оборудование</button><button class="btn sm pri" type="button" id="clSaveMeta">Сохранить</button></div>
   </div>`:''}
   ${(c.contacts||[]).length?`<h3 style="font-size:13px;margin:14px 0 6px">Контактные лица (${c.contacts.length})</h3><table>${c.contacts.map(p=>`<tr><td class="small"><b>${esc(p.fio||'')}</b><div class="muted">${esc(p.pos||'')}</div></td><td class="small">${esc(p.phone||'')}</td><td class="small">${esc(p.email||'')}</td><td class="small">${esc(p.msg||'')}</td></tr>`).join('')}</table>`:''}
   ${c.extra?`<details style="margin-top:10px"><summary class="small" style="cursor:pointer"><b>Доп. поля</b> (${Object.keys(c.extra).length})</summary><div class="grid2" style="margin-top:6px">${Object.entries(c.extra).map(([k,v])=>`<div class="fld"><label>${esc(k)}</label><div class="small">${esc(v)}</div></div>`).join('')}</div></details>`:''}
@@ -3191,24 +3226,60 @@ function openClientCard(opts){
   <div class="mrow"><button class="btn" id="mNo" type="button">Закрыть</button>${idx>=0?`<button class="btn pri" data-client-lead="${idx}" type="button">Создать сделку</button>`:''}</div>`);
   $('#mNo').onclick=closeModal;
   if(fromDb){
-    const readBranches=()=>[...document.querySelectorAll('#clBranches tr[data-br]')].map(tr=>({
+    const readBranches=()=>ensureClientBranches([...document.querySelectorAll('#clBranches tr[data-br]')].map(tr=>({
+      id: tr.getAttribute('data-br-id')||'',
       name:(tr.querySelector('[data-br-f="name"]')||{}).value||'',
       address:(tr.querySelector('[data-br-f="address"]')||{}).value||'',
       phone:(tr.querySelector('[data-br-f="phone"]')||{}).value||'',
-    })).filter(b=>b.name||b.address||b.phone);
+    })).filter(b=>b.name||b.address||b.phone));
+    const readEquipment=()=>[...document.querySelectorAll('#clEquipment tr[data-eq]')].map(tr=>({
+      id: tr.getAttribute('data-eq-id')||uid('eq'),
+      name:(tr.querySelector('[data-eq-f="name"]')||{}).value||'',
+      serial:(tr.querySelector('[data-eq-f="serial"]')||{}).value||'',
+      branchId:(tr.querySelector('[data-eq-f="branch"]')||{}).value||'',
+    })).filter(e=>e.name||e.serial);
+    const redrawEq=()=>{
+      const tb=document.getElementById('clEquipment');
+      if(!tb) return;
+      c.branches=readBranches();
+      tb.innerHTML=`<tr><th>Название</th><th>Серийный №</th><th>Филиал</th><th></th></tr>`+equipmentRowsHtml(c.branches, c.equipment||[]);
+      wireEq();
+    };
+    const wireEq=()=>{
+      const tb=document.getElementById('clEquipment');
+      if(!tb) return;
+      tb.querySelectorAll('[data-eq-del]').forEach(btn=>btn.onclick=()=>{
+        c.equipment=readEquipment();
+        c.equipment=c.equipment.filter(e=>String(e.id)!==String(btn.getAttribute('data-eq-del')));
+        redrawEq();
+      });
+    };
     const redrawBr=()=>{
       const tb=document.getElementById('clBranches');
       if(!tb) return;
-      tb.innerHTML=`<tr><th>Название</th><th>Адрес</th><th>Телефон</th><th></th></tr>`+(c.branches||[]).map((b,bi)=>`<tr data-br="${bi}"><td class="small"><input data-br-f="name" value="${esc(b.name||'')}" placeholder="Филиал / точка" style="width:100%"></td><td class="small"><input data-br-f="address" value="${esc(b.address||'')}" placeholder="Адрес" style="width:100%"></td><td class="small"><input data-br-f="phone" value="${esc(b.phone||'')}" placeholder="Телефон" style="width:100%"></td><td><button class="btn sm" type="button" data-br-del="${bi}">×</button></td></tr>`).join('');
-      tb.querySelectorAll('[data-br-del]').forEach(btn=>btn.onclick=()=>{ c.branches=readBranches(); c.branches.splice(+btn.dataset.brDel,1); redrawBr(); });
+      tb.innerHTML=`<tr><th>Название</th><th>Адрес</th><th>Телефон</th><th></th></tr>`+(c.branches||[]).map((b,bi)=>`<tr data-br="${bi}" data-br-id="${esc(b.id)}"><td class="small"><input data-br-f="name" value="${esc(b.name||'')}" placeholder="Филиал / точка" style="width:100%"></td><td class="small"><input data-br-f="address" value="${esc(b.address||'')}" placeholder="Адрес" style="width:100%"></td><td class="small"><input data-br-f="phone" value="${esc(b.phone||'')}" placeholder="Телефон" style="width:100%"></td><td><button class="btn sm" type="button" data-br-del="${bi}">×</button></td></tr>`).join('');
+      tb.querySelectorAll('[data-br-del]').forEach(btn=>btn.onclick=()=>{
+        c.branches=readBranches();
+        const removed=c.branches[+btn.dataset.brDel];
+        const rid=removed&&removed.id;
+        c.branches.splice(+btn.dataset.brDel,1);
+        c.equipment=readEquipment();
+        if(rid && Array.isArray(c.equipment)) c.equipment.forEach(eq=>{ if(String(eq.branchId)===String(rid)) eq.branchId=''; });
+        redrawBr();
+        redrawEq();
+      });
     };
     redrawBr();
+    wireEq();
     const addBtn=document.getElementById('clBrAdd');
-    if(addBtn) addBtn.onclick=()=>{ c.branches=readBranches(); c.branches.push({name:'',address:'',phone:''}); redrawBr(); };
+    if(addBtn) addBtn.onclick=()=>{ c.branches=readBranches(); c.branches.push({id:uid('br'),name:'',address:'',phone:''}); redrawBr(); redrawEq(); };
+    const eqAdd=document.getElementById('clEqAdd');
+    if(eqAdd) eqAdd.onclick=()=>{ c.branches=readBranches(); c.equipment=readEquipment(); c.equipment.push({id:uid('eq'),name:'',serial:'',branchId:''}); redrawEq(); };
     const saveBtn=document.getElementById('clSaveMeta');
     if(saveBtn) saveBtn.onclick=async()=>{
       c.onContract=!!(document.getElementById('clOnContract')||{}).checked;
       c.branches=readBranches();
+      c.equipment=readEquipment();
       LOCALDATA.clients[idx]=c;
       const on=!!c.onContract;
       S.leads.filter(l=>l.clientIdx===idx || (c.inn && String(l.inn||'').replace(/\D/g,'')===String(c.inn).replace(/\D/g,''))).forEach(l=>{
@@ -3307,7 +3378,7 @@ function leadEngAddress(l){
   let address=(l.city||'').trim();
   let objectName='';
   if(cc && l.branchId!=='' && l.branchId!=null){
-    const b=(cc.branches||[])[+l.branchId];
+    const b=branchByKey(cc, l.branchId);
     if(b){
       if((b.address||'').trim()) address=String(b.address).trim();
       objectName=String(b.name||'').trim();

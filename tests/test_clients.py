@@ -200,6 +200,27 @@ class ChildResourcesTests(ClientsCase):
         self.assertEqual((await self.w.call("anna", "DELETE", f"{base}/{eid}")).status_code, 204)
         self.assertEqual((await self.w.call("anna", "GET", base)).json(), [])
 
+    async def test_equipment_links_to_branch(self):
+        c = await self.make()
+        br = await self.w.call(
+            "anna", "POST", f"/clients/{c['id']}/branches", json={"name": "Точка на Светланской", "address": "ул. Светланская 1"},
+        )
+        self.assertEqual(br.status_code, 201, br.text)
+        bid = br.json()["id"]
+        eq = await self.w.call(
+            "anna",
+            "POST",
+            f"/clients/{c['id']}/equipment",
+            json={"name": "Касса", "serial_number": "A1", "branch_id": bid},
+        )
+        self.assertEqual(eq.status_code, 201, eq.text)
+        self.assertEqual(eq.json()["branch_id"], bid)
+        listed = (await self.w.call("anna", "GET", f"/clients/{c['id']}/equipment")).json()
+        self.assertEqual(listed[0]["branch_name"], "Точка на Светланской")
+        self.assertEqual((await self.w.call("anna", "DELETE", f"/clients/{c['id']}/branches/{bid}")).status_code, 204)
+        cleared = (await self.w.call("anna", "GET", f"/clients/{c['id']}/equipment")).json()[0]
+        self.assertIsNone(cleared["branch_id"])
+
     async def test_saved_views_are_personal(self):
         r = await self.w.call("anna", "POST", "/clients/views", json={"name": "Мои лиды", "filters": {"status": "lead"}})
         self.assertEqual(r.status_code, 201, r.text)

@@ -21,6 +21,7 @@ from app.dependencies import get_current_user, require_modules
 from app.models import (
     Client,
     ClientAccessGrant,
+    ClientBranch,
     ClientContact,
     ClientContactChannel,
     ClientDeal,
@@ -163,9 +164,31 @@ class InteractionIn(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class BranchIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    address: str = Field(default="", max_length=500)
+    phone: str = Field(default="", max_length=64)
+
+    @field_validator("name")
+    @classmethod
+    def _branch_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Название филиала обязательно")
+        return v
+
+
+class BranchPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    address: str | None = Field(default=None, max_length=500)
+    phone: str | None = Field(default=None, max_length=64)
+    position: int | None = None
+
+
 class EquipmentIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     product_id: str | None = Field(default=None, max_length=36)
+    branch_id: str | None = None
     model: str = Field(default="", max_length=255)
     serial_number: str = Field(default="", max_length=100)
     status: Literal["in_use", "repair", "decommissioned"] = "in_use"
@@ -175,6 +198,7 @@ class EquipmentIn(BaseModel):
 class EquipmentPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     product_id: str | None = Field(default=None, max_length=36)
+    branch_id: str | None = None
     model: str | None = Field(default=None, max_length=255)
     serial_number: str | None = Field(default=None, max_length=100)
     status: Literal["in_use", "repair", "decommissioned"] | None = None
@@ -861,27 +885,160 @@ async def create_interaction(client_id: str, payload: InteractionIn, user: User 
     return _interaction_out(i, {user.id: user.name})
 
 
+# ------------------------------------------------------------------ branches
+
+
+def _branch_out(b: ClientBranch) -> dict:
+    return {
+        "id": b.id,
+        "name": b.name,
+        "address": b.address,
+        "phone": b.phone,
+        "position": b.position,
+        "created_at": b.created_at,
+    }
+
+
+async def _branch_or_404(db: AsyncSession, client: Client, branch_id: str, org_id: str) -> ClientBranch:
+    row = (
+        await db.execute(
+            select(ClientBranch).where(
+                ClientBranch.id == branch_id,
+                ClientBranch.client_id == client.id,
+                ClientBranch.org_id == org_id,
+                ClientBranch.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Филиал не найден")
+    return row
+
+
+@main.get("/{client_id}/branches")
+async def list_branches(client_id: str, access: acl.ClientAccess = Depends(_access), db: AsyncSession = Depends(get_db)):
+    c = await acl.get_client(db, access, client_id)
+    rows = (
+        await db.execute(
+            select(ClientBranch)
+            .where(
+                ClientBranch.client_id == c.id,
+                ClientBranch.org_id == access.org_id,
+                ClientBranch.deleted_at.is_(None),
+            )
+            .order_by(ClientBranch.position, ClientBranch.created_at)
+        )
+    ).scalars().all()
+    return [_branch_out(b) for b in rows]
+
+
+@main.post("/{client_id}/branches", status_code=201)
+async def create_branch(
+    client_id: str,
+    payload: BranchIn,
+    access: acl.ClientAccess = Depends(_access),
+    db: AsyncSession = Depends(get_db),
+):
+    c = await acl.get_client(db, access, client_id, "write")
+    pos = (
+        await db.execute(
+            select(func.coalesce(func.max(ClientBranch.position), -1)).where(
+                ClientBranch.client_id == c.id, ClientBranch.deleted_at.is_(None)
+            )
+        )
+    ).scalar_one()
+    row = ClientBranch(
+        org_id=access.org_id,
+        client_id=c.id,
+        name=payload.name.strip(),
+        address=(payload.address or "").strip(),
+        phone=(payload.phone or "").strip(),
+        position=int(pos) + 1,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return _branch_out(row)
+
+
+@main.patch("/{client_id}/branches/{branch_id}")
+async def patch_branch(
+    client_id: str,
+    branch_id: str,
+    payload: BranchPatch,
+    access: acl.ClientAccess = Depends(_access),
+    db: AsyncSession = Depends(get_db),
+):
+    c = await acl.get_client(db, access, client_id, "write")
+    row = await _branch_or_404(db, c, branch_id, access.org_id)
+    for k, v in payload.model_dump(exclude_unset=True).items():
+        if v is not None:
+            setattr(row, k, v.strip() if isinstance(v, str) else v)
+    await db.commit()
+    return _branch_out(row)
+
+
+@main.delete("/{client_id}/branches/{branch_id}", status_code=204)
+async def delete_branch(
+    client_id: str,
+    branch_id: str,
+    access: acl.ClientAccess = Depends(_access),
+    db: AsyncSession = Depends(get_db),
+):
+    c = await acl.get_client(db, access, client_id, "write")
+    row = await _branch_or_404(db, c, branch_id, access.org_id)
+    row.deleted_at = _now()
+    equipment = (
+        await db.execute(
+            select(ClientEquipment).where(
+                ClientEquipment.client_id == c.id,
+                ClientEquipment.branch_id == row.id,
+                ClientEquipment.deleted_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    for item in equipment:
+        item.branch_id = None
+    await db.commit()
+    return Response(status_code=204)
+
+
 # ------------------------------------------------------------------ equipment
 
 
-def _equipment_out(e: ClientEquipment) -> dict:
-    return {"id": e.id, "product_id": e.product_id, "name": e.name, "model": e.model, "serial_number": e.serial_number,
-            "status": e.status, "note": e.note, "source": e.source, "created_at": e.created_at}
+def _equipment_out(e: ClientEquipment, *, branch_name: str | None = None) -> dict:
+    return {
+        "id": e.id,
+        "product_id": e.product_id,
+        "branch_id": e.branch_id,
+        "branch_name": branch_name,
+        "name": e.name,
+        "model": e.model,
+        "serial_number": e.serial_number,
+        "status": e.status,
+        "note": e.note,
+        "source": e.source,
+        "created_at": e.created_at,
+    }
 
 
 @main.get("/{client_id}/equipment")
 async def list_equipment(client_id: str, access: acl.ClientAccess = Depends(_access), db: AsyncSession = Depends(get_db)):
     c = await acl.get_client(db, access, client_id)
     rows = (await db.execute(
-        select(ClientEquipment, Product.name, Product.variant)
+        select(ClientEquipment, Product.name, Product.variant, ClientBranch.name)
         .outerjoin(Product, (Product.org_id == ClientEquipment.org_id) & (Product.id == ClientEquipment.product_id))
+        .outerjoin(ClientBranch, ClientBranch.id == ClientEquipment.branch_id)
         .where(ClientEquipment.client_id == c.id, ClientEquipment.org_id == access.org_id,
                ClientEquipment.deleted_at.is_(None))
         .order_by(ClientEquipment.created_at)
     )).all()
     return [
-        {**_equipment_out(e), "product_name": " / ".join(part for part in (name, variant) if part) if name else None}
-        for e, name, variant in rows
+        {
+            **_equipment_out(e, branch_name=branch_name),
+            "product_name": " / ".join(part for part in (name, variant) if part) if name else None,
+        }
+        for e, name, variant, branch_name in rows
     ]
 
 
@@ -891,10 +1048,17 @@ async def create_equipment(client_id: str, payload: EquipmentIn, access: acl.Cli
     c = await acl.get_client(db, access, client_id, "write")
     if payload.product_id is not None:
         await require_active_product(db, access.org_id, payload.product_id)
-    e = ClientEquipment(org_id=access.org_id, client_id=c.id, **payload.model_dump())
+    if payload.branch_id:
+        await _branch_or_404(db, c, payload.branch_id, access.org_id)
+    data = payload.model_dump()
+    e = ClientEquipment(org_id=access.org_id, client_id=c.id, **data)
     db.add(e)
     await db.commit()
-    return _equipment_out(e)
+    branch_name = None
+    if e.branch_id:
+        branch = await db.get(ClientBranch, e.branch_id)
+        branch_name = branch.name if branch else None
+    return _equipment_out(e, branch_name=branch_name)
 
 
 async def _equipment_or_404(db: AsyncSession, client: Client, equipment_id: str) -> ClientEquipment:
@@ -915,11 +1079,19 @@ async def patch_equipment(client_id: str, equipment_id: str, payload: EquipmentP
         if payload.product_id is not None:
             await require_active_product(db, access.org_id, payload.product_id)
         e.product_id = payload.product_id
+    if "branch_id" in payload.model_fields_set:
+        if payload.branch_id:
+            await _branch_or_404(db, c, payload.branch_id, access.org_id)
+        e.branch_id = payload.branch_id
     for k, v in payload.model_dump(exclude_unset=True).items():
-        if k != "product_id" and v is not None:
+        if k not in ("product_id", "branch_id") and v is not None:
             setattr(e, k, v)
     await db.commit()
-    return _equipment_out(e)
+    branch_name = None
+    if e.branch_id:
+        branch = await db.get(ClientBranch, e.branch_id)
+        branch_name = branch.name if branch else None
+    return _equipment_out(e, branch_name=branch_name)
 
 
 @main.delete("/{client_id}/equipment/{equipment_id}", status_code=204)

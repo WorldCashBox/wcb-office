@@ -1165,6 +1165,22 @@ class Product(Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ClientBranch(Base):
+    """Филиал / торговая точка клиента."""
+
+    __tablename__ = "client_branches"
+
+    id: Mapped[str] = _uuid_pk()
+    org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    address: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    phone: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ClientEquipment(Base):
     __tablename__ = "client_equipment"
     __table_args__ = (
@@ -1177,6 +1193,7 @@ class ClientEquipment(Base):
     id: Mapped[str] = _uuid_pk()
     org_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), nullable=False, index=True)
+    branch_id: Mapped[str | None] = mapped_column(ForeignKey("client_branches.id"), nullable=True, index=True)
     product_id: Mapped[str | None] = mapped_column(String(36), index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     model: Mapped[str] = mapped_column(String(255), nullable=False, default="")
