@@ -31,7 +31,9 @@ def test_merge_catalog_keeps_manual_and_updates_sbis():
 
 def test_is_folder_detects_section_row():
     assert _is_folder({"name": "Кассы", "isParent": True})
+    assert _is_folder({"name": "Кассы", "hierarchicalId": 5})
     assert not _is_folder({"name": "Эвотор", "article": "EV1", "cost": 100})
+    assert not _is_folder({"name": "ФН без цены", "id": 99, "balance": 0, "cost": None})
 
 
 def test_pick_retail_point_by_name():

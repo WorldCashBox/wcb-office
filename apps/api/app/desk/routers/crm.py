@@ -1404,6 +1404,9 @@ async def catalog_sync_sbis(
         return await _run_sbis_catalog_sync(db, auth.org.id, point_id_override=point_id)
     except (SabyNotConfigured, SabyApiError) as exc:
         _catalog_sync_sbis_http_error(exc)
+    except Exception as exc:
+        log.exception("catalog sync sbis crashed")
+        raise HTTPException(502, f"Не удалось синхронизировать каталог: {exc}") from exc
 
 
 @router.post("/cron/catalog-sbis")

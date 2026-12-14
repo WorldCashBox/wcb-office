@@ -187,7 +187,7 @@ const fmtD = t=>new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'sho
 const fmtDY = t=>new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'});
 const money = n=>{n=Number(n)||0; if(!n) return '—'; if(n>=1e6) return (n/1e6).toFixed(n%1e6?1:0).replace('.',',')+' млн ₽'; if(n>=1e4) return Math.round(n/1000)+' тыс ₽'; return n.toLocaleString('ru-RU')+' ₽';};
 const clone = o=>JSON.parse(JSON.stringify(o));
-function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),2800);}
+function toast(t,ms){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),ms||2800);}
 function parseBudget(v){
   if(typeof v==='number') return v;
   const s=String(v||'').toLowerCase().replace(/\s/g,'').replace(',', '.');
@@ -4024,7 +4024,7 @@ async function runSbisCatalogSync(pointId){
       render();
       const s=data.summary||{};
       toast(`Каталог обновлён: ${(s.total||0).toLocaleString('ru-RU')} поз.${s.pointName?` (${s.pointName})`:''}, новых ${s.new||0}`);
-    }catch(err){ toast(err.message||String(err)); }
+    }catch(err){ toast(err.message||String(err), 12000); }
     finally{ finish(); }
   };
   return doSync(pointId||null);

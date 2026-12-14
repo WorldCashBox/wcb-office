@@ -67,11 +67,16 @@ def _parse_num(value: Any) -> float:
 
 
 def _is_folder(row: dict[str, Any]) -> bool:
-    if row.get("isParent") or row.get("isFolder"):
+    """Раздел каталога. Товар с нулевым остатком и без цены остаётся товаром."""
+    if row.get("isParent") is True or row.get("isFolder") is True:
         return True
-    if row.get("isKit") and not row.get("article") and row.get("cost") is None:
+    if row.get("article") or row.get("nomNumber") or row.get("cost") is not None:
         return False
-    return not row.get("article") and row.get("cost") is None and not row.get("balance") and bool(row.get("name"))
+    if row.get("balance") not in (None, ""):
+        return False
+    if row.get("id") not in (None, ""):
+        return False
+    return row.get("hierarchicalId") is not None and bool(row.get("name"))
 
 
 def _folder_id(row: dict[str, Any]) -> int | None:
@@ -405,7 +410,12 @@ async def _fetch_folder(
     group_prefix: str,
     *,
     skip_archive: bool,
+    depth: int = 0,
+    seen: set[int] | None = None,
 ) -> list[dict[str, Any]]:
+    if depth > 3:
+        return []
+    seen = seen if seen is not None else set()
     products: list[dict[str, Any]] = []
     folder_queue: list[tuple[int, str]] = []
     page_no = 0
@@ -429,7 +439,8 @@ async def _fetch_folder(
                 child_group = f"{group_prefix} / {fname}".strip(" /") if group_prefix and fname else fname or group_prefix
                 if skip_archive and fname and _SKIP_GROUP_RE.match(fname):
                     continue
-                if fid is not None:
+                if fid is not None and fid not in seen:
+                    seen.add(fid)
                     folder_queue.append((fid, child_group))
                 continue
             mapped = _map_product(row, group_prefix, skip_archive=skip_archive)
@@ -442,7 +453,11 @@ async def _fetch_folder(
         page_no += 1
 
     for fid, gprefix in folder_queue:
-        products.extend(await _fetch_folder(client, point_id, fid, gprefix, skip_archive=skip_archive))
+        products.extend(
+            await _fetch_folder(
+                client, point_id, fid, gprefix, skip_archive=skip_archive, depth=depth + 1, seen=seen
+            )
+        )
     return products
 
 
