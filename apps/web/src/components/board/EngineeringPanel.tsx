@@ -329,7 +329,13 @@ export function EngineeringPanel() {
   const [clientLookupHint, setClientLookupHint] = useState("");
   const [clientLookupBusy, setClientLookupBusy] = useState(false);
   const [jobDescription, setJobDescription] = useState("");
-  const [lookupEquipment, setLookupEquipment] = useState<{ id: string; name: string; model: string; serial: string }[]>([]);
+  const [lookupBranches, setLookupBranches] = useState<
+    { id: string; name: string; address: string; phone: string }[]
+  >([]);
+  const [branchId, setBranchId] = useState("");
+  const [lookupEquipment, setLookupEquipment] = useState<
+    { id: string; name: string; model: string; serial: string; branchId?: string }[]
+  >([]);
   const [equipmentId, setEquipmentId] = useState("");
   const [objectName, setObjectName] = useState("");
   const [address, setAddress] = useState("");
@@ -482,6 +488,11 @@ export function EngineeringPanel() {
     [data?.jobs],
   );
 
+  const visibleLookupEquipment = useMemo(() => {
+    if (!branchId) return lookupEquipment;
+    return lookupEquipment.filter((item) => (item.branchId || "") === branchId);
+  }, [lookupEquipment, branchId]);
+
   const templateChoices = useMemo(() => {
     const rows = data?.checklists || [];
     if (!job) return rows;
@@ -519,12 +530,15 @@ export function EngineeringPanel() {
         kindLabel?: string;
         inn?: string;
         error?: string;
-        equipment?: { id: string; name: string; model: string; serial: string }[];
+        branches?: { id: string; name: string; address: string; phone: string }[];
+        equipment?: { id: string; name: string; model: string; serial: string; branchId?: string }[];
       }>(`/api/v1/engineering/client-lookup?inn=${encodeURIComponent(digits)}`);
       if (seq !== innLookupSeq.current) return;
       if (!res.found) {
         setClientLookupHint(res.error || res.kindLabel || "Контрагент не найден");
         setClientInn(digits);
+        setLookupBranches([]);
+        setBranchId("");
         setLookupEquipment([]);
         setEquipmentId("");
         return;
@@ -534,6 +548,15 @@ export function EngineeringPanel() {
       if (res.address) setAddress(res.address);
       if (res.objectName) setObjectName(res.objectName);
       if (res.onContract) setSkipInvoice(true);
+      const branches = Array.isArray(res.branches) ? res.branches : [];
+      setLookupBranches(branches);
+      const autoBranch = branches.length === 1 ? branches[0].id : "";
+      setBranchId(autoBranch);
+      if (autoBranch) {
+        const br = branches[0];
+        if (br.name) setObjectName(br.name);
+        if (br.address) setAddress(br.address);
+      }
       setLookupEquipment(Array.isArray(res.equipment) ? res.equipment : []);
       setEquipmentId("");
       setClientLookupHint([res.kindLabel, res.inn ? `ИНН ${res.inn}` : ""].filter(Boolean).join(" · "));
@@ -568,7 +591,7 @@ export function EngineeringPanel() {
       setError("Напишите описание — после этого заявка попадёт в пул.");
       return;
     }
-    const picked = lookupEquipment.find((item) => item.id === equipmentId);
+    const picked = visibleLookupEquipment.find((item) => item.id === equipmentId);
     const eqLabel = picked ? [picked.name, picked.model, picked.serial].filter(Boolean).join(" · ") : "";
     const created = await api<Job>("/api/v1/engineering/jobs", {
       method: "POST",
@@ -590,6 +613,8 @@ export function EngineeringPanel() {
     setCreating(false);
     setTitle("");
     setJobDescription("");
+    setLookupBranches([]);
+    setBranchId("");
     setLookupEquipment([]);
     setEquipmentId("");
     setClientName("");
@@ -1508,17 +1533,45 @@ export function EngineeringPanel() {
               <span>Адрес</span>
               <input value={address} onChange={(e) => setAddress(e.target.value)} />
             </label>
+            {lookupBranches.length ? (
+              <label className={styles.field}>
+                <span>Филиал / точка</span>
+                <select
+                  value={branchId}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setBranchId(next);
+                    setEquipmentId("");
+                    const br = lookupBranches.find((b) => b.id === next);
+                    if (br) {
+                      if (br.name) setObjectName(br.name);
+                      if (br.address) setAddress(br.address);
+                    }
+                  }}
+                >
+                  <option value="">— не выбран —</option>
+                  {lookupBranches.map((br) => (
+                    <option key={br.id} value={br.id}>
+                      {[br.name, br.address, br.phone].filter(Boolean).join(" · ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {lookupEquipment.length ? (
               <label className={styles.field}>
-                <span>Оборудование на диагностику</span>
+                <span>{branchId ? "Оборудование на выбранной точке" : "Оборудование на диагностику"}</span>
                 <select value={equipmentId} onChange={(e) => setEquipmentId(e.target.value)}>
                   <option value="">— не выбрано —</option>
-                  {lookupEquipment.map((item) => (
+                  {visibleLookupEquipment.map((item) => (
                     <option key={item.id || item.name} value={item.id}>
                       {[item.name, item.model, item.serial].filter(Boolean).join(" · ")}
                     </option>
                   ))}
                 </select>
+                {branchId && !visibleLookupEquipment.length ? (
+                  <small className={styles.hint}>На этой точке в карточке клиента оборудование не указано.</small>
+                ) : null}
               </label>
             ) : null}
             <label className={styles.field}>

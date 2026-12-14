@@ -477,7 +477,9 @@ async def client_lookup(
             on_contract = True
         elif crm_row.get("onContract") is None and str(crm_row.get("supportContract") or "").strip():
             on_contract = True
-    equipment = _crm_equipment(crm_row if isinstance(crm_row, dict) else None)
+    crm_dict = crm_row if isinstance(crm_row, dict) else None
+    equipment = _crm_equipment(crm_dict)
+    branches = _crm_branches(crm_dict)
     if profile.get("client_name") or profile.get("address"):
         return {
             "found": True,
@@ -488,6 +490,7 @@ async def client_lookup(
             "objectName": profile.get("object_name") or "",
             "onContract": on_contract,
             "kindLabel": "Клиент CRM",
+            "branches": branches,
             "equipment": equipment,
         }
     from app.desk.services.party_lookup import lookup_party
@@ -503,8 +506,32 @@ async def client_lookup(
         "onContract": False,
         "kindLabel": str(party.get("kind_label") or ""),
         "error": str(party.get("error") or ""),
+        "branches": branches,
         "equipment": equipment,
     }
+
+
+def _crm_branches(row: dict | None) -> list[dict[str, str]]:
+    raw = row.get("branches") if isinstance(row, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        address = str(item.get("address") or "").strip()
+        phone = str(item.get("phone") or "").strip()
+        if not (name or address or phone):
+            continue
+        bid = str(item.get("id") or "").strip() or str(i)
+        out.append({
+            "id": bid[:40],
+            "name": name[:200],
+            "address": address[:300],
+            "phone": phone[:40],
+        })
+    return out[:60]
 
 
 def _crm_equipment(row: dict | None) -> list[dict[str, str]]:
@@ -525,6 +552,7 @@ def _crm_equipment(row: dict | None) -> list[dict[str, str]]:
             "name": name[:200],
             "model": model[:200],
             "serial": serial[:120],
+            "branchId": str(item.get("branchId") or item.get("branch_id") or "").strip()[:40],
         })
     return out[:40]
 
