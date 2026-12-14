@@ -1,4 +1,4 @@
-from app.desk.services.saby_catalog_sync import _is_folder, merge_catalog, pick_retail_point
+from app.desk.services.saby_catalog_sync import SabyPointPickError, _is_folder, merge_catalog, pick_retail_point
 from app.desk.services.saby_api import SabyApiError
 import pytest
 
@@ -38,5 +38,13 @@ def test_pick_retail_point_by_name():
 
 def test_pick_retail_point_requires_choice_when_many():
     rows = [{"pointId": 1, "name": "A"}, {"pointId": 2, "name": "B"}]
-    with pytest.raises(SabyApiError):
+    with pytest.raises(SabyPointPickError):
         pick_retail_point(rows, point_id="", point_name="")
+
+
+def test_pick_retail_point_auto_worldcashbox():
+    rows = [
+        {"pointId": 1, "name": "WorldCashbox"},
+        {"pointId": 2, "name": "Филиал"},
+    ]
+    assert pick_retail_point(rows, point_id="", point_name="") == (1, "WorldCashbox")

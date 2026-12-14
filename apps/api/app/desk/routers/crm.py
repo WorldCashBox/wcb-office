@@ -623,10 +623,32 @@ async def _persist_catalog_bulk(db: AsyncSession, org_id: str, catalog: list[Any
     await _drop_extra_chunks(db, org_id, "catalog", parts)
 
 
-async def _run_sbis_catalog_sync(db: AsyncSession, org_id: str) -> dict[str, Any]:
+def _meta_catalog_point_id(meta: dict[str, Any]) -> int | None:
+    block = meta.get("catalogSbis")
+    if not isinstance(block, dict):
+        return None
+    try:
+        raw = block.get("pointId")
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+async def _run_sbis_catalog_sync(
+    db: AsyncSession,
+    org_id: str,
+    *,
+    point_id_override: int | None = None,
+) -> dict[str, Any]:
     from app.desk.services.saby_catalog_sync import fetch_catalog_from_sbis, merge_catalog
 
-    incoming, point_meta = await fetch_catalog_from_sbis()
+    meta_row = await _record(db, org_id, "bulk", "meta")
+    meta_existing = dict(meta_row.payload) if meta_row and isinstance(meta_row.payload, dict) else {}
+    point_pick = point_id_override
+    if point_pick is None:
+        point_pick = _meta_catalog_point_id(meta_existing)
+
+    incoming, point_meta = await fetch_catalog_from_sbis(point_id_override=point_pick)
     if len(incoming) > 50_000:
         raise HTTPException(413, "Слишком много позиций в каталоге Saby")
     existing = await load_bulk_list(db, org_id, "catalog")
@@ -635,8 +657,7 @@ async def _run_sbis_catalog_sync(db: AsyncSession, org_id: str) -> dict[str, Any
 
     await _persist_catalog_bulk(db, org_id, merged)
 
-    meta_row = await _record(db, org_id, "bulk", "meta")
-    meta = dict(meta_row.payload) if meta_row and isinstance(meta_row.payload, dict) else {}
+    meta = meta_existing
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     point_label = point_meta.get("pointName") or "Saby"
     meta["catalogSbis"] = {
@@ -1324,20 +1345,63 @@ async def saby_sync_apply_file(
     return await _saby_apply(db, auth, SabySyncIn(clients=clients, allow_partial=allow_partial))
 
 
-@router.post("/catalog/sync-sbis")
-async def catalog_sync_sbis(
+class CatalogSyncSbisIn(BaseModel):
+    pointId: int | None = None
+
+
+def _catalog_sync_sbis_http_error(exc: Exception) -> None:
+    from app.desk.services.saby_catalog_sync import SabyPointPickError
+
+    if isinstance(exc, SabyNotConfigured):
+        raise HTTPException(503, str(exc)) from exc
+    if isinstance(exc, SabyPointPickError):
+        raise HTTPException(
+            409,
+            detail={"message": str(exc), "points": exc.points},
+        ) from exc
+    if isinstance(exc, SabyApiError):
+        log.warning("catalog sync sbis failed: %s", exc)
+        raise HTTPException(502, str(exc)) from exc
+    raise exc
+
+
+@router.get("/catalog/sbis-points")
+async def catalog_sbis_points(
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     if not _wcb_base(auth):
         raise HTTPException(404, "Синхронизация каталога Saby доступна только для кабинета WorldCashBox")
+    from app.desk.services.saby_catalog_sync import fetch_retail_points
+
     try:
-        return await _run_sbis_catalog_sync(db, auth.org.id)
+        points = await fetch_retail_points()
     except SabyNotConfigured as exc:
         raise HTTPException(503, str(exc)) from exc
     except SabyApiError as exc:
-        log.warning("catalog sync sbis failed: %s", exc)
         raise HTTPException(502, str(exc)) from exc
+    meta_row = await _record(db, auth.org.id, "bulk", "meta")
+    meta = dict(meta_row.payload) if meta_row and isinstance(meta_row.payload, dict) else {}
+    return {
+        "points": points,
+        "savedPointId": _meta_catalog_point_id(meta),
+        "defaultName": "WorldCashbox",
+    }
+
+
+@router.post("/catalog/sync-sbis")
+async def catalog_sync_sbis(
+    body: CatalogSyncSbisIn | None = Body(default=None),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if not _wcb_base(auth):
+        raise HTTPException(404, "Синхронизация каталога Saby доступна только для кабинета WorldCashBox")
+    point_id = body.pointId if body else None
+    try:
+        return await _run_sbis_catalog_sync(db, auth.org.id, point_id_override=point_id)
+    except (SabyNotConfigured, SabyApiError) as exc:
+        _catalog_sync_sbis_http_error(exc)
 
 
 @router.post("/cron/catalog-sbis")
@@ -1358,11 +1422,8 @@ async def cron_catalog_sync_sbis(
         raise HTTPException(404, "Организация desk wcb не найдена")
     try:
         return await _run_sbis_catalog_sync(db, org_id)
-    except SabyNotConfigured as exc:
-        raise HTTPException(503, str(exc)) from exc
     except SabyApiError as exc:
-        log.warning("cron catalog sync sbis failed: %s", exc)
-        raise HTTPException(502, str(exc)) from exc
+        _catalog_sync_sbis_http_error(exc)
 
 
 class AiIn(BaseModel):

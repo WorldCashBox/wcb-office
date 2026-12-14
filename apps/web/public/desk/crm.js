@@ -3994,22 +3994,52 @@ function catalogSbisBanner(){
   const when=sb&&sb.at?` Последняя синхронизация: ${fmtT(sb.at)}${wh}, ${(sb.total||0).toLocaleString('ru-RU')} поз.`:'';
   return `<div class="small muted" style="margin-bottom:8px">Берём номенклатуру и остатки со <b>склада вашей точки продаж</b> в СБИС (те же ключи SBIS_* на сервере, что и для истории клиентов). Ночное обновление — 00:00.${when}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn pri sm" type="button" id="sbisCatalogSync">Синхронизировать со складом Saby</button><button class="btn sm" data-imp-open="catalog">Импорт из файла</button></div>`;
 }
-async function runSbisCatalogSync(){
+function sbisCatalogPointModal(points, savedPointId, onPick){
+  const opts=(points||[]).map(p=>`<option value="${p.pointId}"${savedPointId&&+savedPointId===+p.pointId?' selected':''}>${esc(p.name)}</option>`).join('');
+  openModal(`<h2>Склад Saby для каталога</h2><div class="small muted" style="margin-bottom:10px">В кабинете несколько точек продаж. Выберите склад офиса (обычно <b>WorldCashbox</b>).</div>
+  <select id="sbisPointPick" class="btn" style="width:100%;text-align:left">${opts}</select>
+  <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="sbisPointGo">Синхронизировать</button></div>`);
+  $('#mNo').onclick=closeModal;
+  $('#sbisPointGo').onclick=()=>{ const v=+($('#sbisPointPick').value||0); if(!v) return; closeModal(); onPick(v); };
+}
+async function runSbisCatalogSync(pointId){
   if(!LOCAL || !ownBase()){ toast('Синхронизация Saby доступна только в CRM WorldCashBox'); return; }
   const btn=document.getElementById('sbisCatalogSync');
   if(btn) btn.disabled=true;
+  const finish=()=>{ const b=document.getElementById('sbisCatalogSync'); if(b) b.disabled=false; };
+  const doSync=async(pid)=>{
+    if(btn) btn.disabled=true;
+    try{
+      toast('Загружаю каталог из Saby…');
+      const r=await deskFetch('/api/v1/desk/crm/catalog/sync-sbis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pid?{pointId:pid}:{})});
+      const data=await r.json().catch(()=>({}));
+      if(r.status===409){
+        const d=data.detail||{};
+        const pts=d.points||[];
+        if(pts.length){ sbisCatalogPointModal(pts,null,p=>void doSync(p)); return; }
+      }
+      if(!r.ok){ const d=data.detail; throw new Error(typeof d==='string'?d:(d&&d.message)||('Ошибка '+r.status)); }
+      const auth=platformAuth();
+      await hydrateBulk(auth);
+      render();
+      const s=data.summary||{};
+      toast(`Каталог обновлён: ${(s.total||0).toLocaleString('ru-RU')} поз.${s.pointName?` (${s.pointName})`:''}, новых ${s.new||0}`);
+    }catch(err){ toast(err.message||String(err)); }
+    finally{ finish(); }
+  };
+  if(pointId) return doSync(pointId);
   try{
-    toast('Загружаю каталог из Saby…');
-    const r=await deskFetch('/api/v1/desk/crm/catalog/sync-sbis',{method:'POST'});
-    const data=await r.json().catch(()=>({}));
-    if(!r.ok){ const d=data.detail; throw new Error(typeof d==='string'?d:(d&&d.message)||('Ошибка '+r.status)); }
-    const auth=platformAuth();
-    await hydrateBulk(auth);
-    render();
-    const s=data.summary||{};
-    toast(`Каталог обновлён: ${(s.total||0).toLocaleString('ru-RU')} поз., новых ${s.new||0}, обновлено ${s.updated||0}`);
-  }catch(err){ toast(err.message||String(err)); }
-  finally{ const b=document.getElementById('sbisCatalogSync'); if(b) b.disabled=false; }
+    const pr=await deskFetch('/api/v1/desk/crm/catalog/sbis-points');
+    const pdata=await pr.json().catch(()=>({}));
+    if(pr.ok && Array.isArray(pdata.points) && pdata.points.length>1 && !pointId){
+      const def=(pdata.points||[]).find(p=>/worldcashbox/i.test(p.name||''));
+      if(def && pdata.savedPointId==null && !pdata.points.some(p=>pdata.savedPointId===p.pointId)){
+        return doSync(def.pointId);
+      }
+      if(pdata.savedPointId) return doSync(pdata.savedPointId);
+    }
+  }catch(e){}
+  return doSync(pointId||null);
 }
 function viewCatalog(){
   const all=Array.isArray(LOCALDATA.catalog)?LOCALDATA.catalog:[], meta=LOCALDATA.meta.catalog;

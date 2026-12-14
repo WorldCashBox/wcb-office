@@ -16,6 +16,13 @@ log = logging.getLogger("office.desk.saby_catalog")
 RETAIL_BASE = "https://api.sbis.ru/retail"
 _PAGE_SIZE = 1000
 _SKIP_GROUP_RE = re.compile(r"^(архив|тест)", re.IGNORECASE)
+_AUTO_POINT_HINTS = ("worldcashbox",)
+
+
+class SabyPointPickError(SabyApiError):
+    def __init__(self, message: str, *, points: list[dict[str, Any]]):
+        super().__init__(message)
+        self.points = points
 
 
 def _parse_num(value: Any) -> float:
@@ -214,13 +221,33 @@ def _point_id(row: dict[str, Any]) -> int | None:
         return None
 
 
+def normalize_retail_points(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        pid = _point_id(row)
+        if pid is None:
+            continue
+        label = _point_label(row) or f"точка {pid}"
+        out.append({"pointId": pid, "name": label})
+    return out
+
+
 def pick_retail_point(
     rows: list[dict[str, Any]],
     *,
     point_id: str,
     point_name: str,
+    point_id_override: int | None = None,
 ) -> tuple[int, str]:
     """Какая точка продаж (и её склад) — в вашем кабинете Saby."""
+    if point_id_override is not None:
+        want = int(point_id_override)
+        for row in rows:
+            pid = _point_id(row)
+            if pid == want:
+                return want, _point_label(row) or f"точка {want}"
+        return want, f"точка {want}"
+
     if point_id:
         try:
             want = int(str(point_id).strip())
@@ -264,18 +291,39 @@ def pick_retail_point(
     if len(parsed) == 1:
         return parsed[0]
     if len(parsed) > 1:
+        for hint in _AUTO_POINT_HINTS:
+            hits = [p for p in parsed if hint in p[1].casefold()]
+            if len(hits) == 1:
+                return hits[0]
+        points = normalize_retail_points(rows)
         names = ", ".join(p[1] for p in parsed[:8])
-        raise SabyApiError(
-            "В вашем Saby несколько точек продаж со складами. "
-            f"Задайте на сервере SBIS_RETAIL_POINT_ID или SBIS_RETAIL_POINT_NAME. Доступно: {names}"
-        )
+        raise SabyPointPickError(
+            "Выберите точку продаж (склад) для каталога или задайте SBIS_RETAIL_POINT_ID на сервере.",
+            points=points,
+        ) from None
     raise SabyApiError(
         "Saby не вернул точки продаж (Retail). Нужна точка со складом; "
         "задайте SBIS_RETAIL_POINT_ID вручную."
     )
 
 
-async def resolve_retail_point(client: httpx.AsyncClient) -> tuple[int, str]:
+async def fetch_retail_points() -> list[dict[str, Any]]:
+    if not is_configured():
+        raise SabyNotConfigured(
+            "Saby API не настроен: задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
+            "или SBIS_LOGIN/SBIS_PASSWORD на сервере"
+        )
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        payload = await _retail_get(client, "point/list")
+    rows, _ = _parse_nomenclature_page(payload)
+    return normalize_retail_points(rows)
+
+
+async def resolve_retail_point(
+    client: httpx.AsyncClient,
+    *,
+    point_id_override: int | None = None,
+) -> tuple[int, str]:
     s = get_settings()
     payload = await _retail_get(client, "point/list")
     rows, _ = _parse_nomenclature_page(payload)
@@ -288,6 +336,7 @@ async def resolve_retail_point(client: httpx.AsyncClient) -> tuple[int, str]:
         rows,
         point_id=s.sbis_retail_point_id,
         point_name=s.sbis_retail_point_name,
+        point_id_override=point_id_override,
     )
 
 
@@ -346,7 +395,10 @@ async def _fetch_folder(
     return products
 
 
-async def fetch_catalog_from_sbis() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+async def fetch_catalog_from_sbis(
+    *,
+    point_id_override: int | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if not is_configured():
         raise SabyNotConfigured(
             "Saby API не настроен: задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
@@ -355,7 +407,7 @@ async def fetch_catalog_from_sbis() -> tuple[list[dict[str, Any]], dict[str, Any
     s = get_settings()
     skip_archive = s.sbis_catalog_skip_archive
     async with httpx.AsyncClient(timeout=120.0) as client:
-        point_id, point_name = await resolve_retail_point(client)
+        point_id, point_name = await resolve_retail_point(client, point_id_override=point_id_override)
         items = await _fetch_folder(client, point_id, None, "", skip_archive=skip_archive)
     point_meta = {"pointId": point_id, "pointName": point_name, "balanceSource": "retail_warehouse"}
     # dedupe by sbisId
