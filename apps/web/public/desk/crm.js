@@ -1214,14 +1214,10 @@ function fitInbox(){
     pane.style.setProperty('height', h+'px', 'important');
     pane.style.setProperty('overflow-y', 'auto', 'important');
   });
-  const col = root.querySelector('.kanban .col');
-  if(col){
-    const top = col.getBoundingClientRect().top;
-    const h = Math.max(160, Math.floor(availBottom - top));
-    root.querySelectorAll('.kanban .col').forEach(c=>{
-      c.style.setProperty('max-height', h+'px', 'important');
-    });
-  }
+  root.querySelectorAll('.kanban .col').forEach(c=>{
+    c.style.removeProperty('max-height');
+    c.style.removeProperty('height');
+  });
 }
 if(!window.__deskFitInbox){
   window.__deskFitInbox = true;

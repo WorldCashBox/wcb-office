@@ -178,22 +178,55 @@
   overflow: hidden !important;
   padding: 4px 6px 4px !important;
 }
+/* Воронка на всю доступную ширину, без рамки фиксированной высоты. */
+.shell:has(#desk-crm-root .kanban),
+.shell-body:has(#desk-crm-root .kanban),
+.shell-body:has(#desk-crm-root .kanban) > .main,
+.desk-app:has(#desk-crm-root .kanban),
+.desk-app:has(#desk-crm-root .kanban) .desk-main{
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+#desk-crm-root.embed:has(.kanban),
+#desk-crm-root.embed:has(.kanban) .app,
+#desk-crm-root.embed:has(.kanban) .main{
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
 #desk-crm-root.embed .content:has(.kanban){
-  display: flex !important;
-  flex-direction: column !important;
-  overflow: hidden !important;
-  padding: 8px 10px 8px !important;
+  display: block !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  padding: 8px 0 28px !important;
 }
 #desk-crm-root.embed .content:has(.kanban) .fbar,
 #desk-crm-root.embed .content:has(.kanban) .selbar,
 #desk-crm-root.embed .content:has(.kanban) .banner{
-  flex: none;
+  margin-left: 12px;
+  margin-right: 12px;
 }
 #desk-crm-root.embed .content:has(.kanban) .kanban{
-  flex: 1 1 0%;
+  width: 100%;
+  min-height: calc(100dvh - 11rem);
+  overflow: visible;
+  align-items: stretch;
+}
+#desk-crm-root.embed .content:has(.kanban) .col{
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  max-height: none !important;
+  height: auto !important;
+  border-radius: 0;
+}
+#desk-crm-root.embed .content:has(.kanban) .cards{
+  overflow: visible;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
 }
 #desk-crm-root .ws.card-off{
   grid-template-columns: 1fr !important;
