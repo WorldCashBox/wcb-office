@@ -210,23 +210,31 @@
   margin-right: 12px;
 }
 #desk-crm-root.embed .content:has(.kanban) .kanban{
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   min-height: calc(100dvh - 11rem);
   overflow: visible;
   align-items: stretch;
 }
 #desk-crm-root.embed .content:has(.kanban) .col{
-  flex: 1 1 0;
-  width: auto;
-  min-width: 0;
+  flex: 0 0 280px;
+  width: 280px;
+  min-width: 280px;
   max-height: none !important;
   height: auto !important;
-  border-radius: 0;
+}
+#desk-crm-root.embed .content:has(.kanban) .colh{
+  flex-wrap: wrap;
+  align-items: flex-start;
 }
 #desk-crm-root.embed .content:has(.kanban) .cards{
   overflow: visible;
   flex: 1 1 auto;
   min-height: 0;
+}
+#desk-crm-root.embed .content:has(.kanban) .card{
+  max-width: 100%;
+  overflow: hidden;
 }
 #desk-crm-root .ws.card-off{
   grid-template-columns: 1fr !important;
