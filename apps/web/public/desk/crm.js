@@ -1511,13 +1511,20 @@ function dealCreateModal(){
     if(inn) lookupParty(l);
   };
 }
+function crmEventRoot(e){
+  const root = crmRoot();
+  if(!root || !(e.target instanceof Element) || !root.contains(e.target)) return null;
+  return root;
+}
 function bindKanban(){
   const root=crmRoot();
   if(!root) return;
-  // Делегирование один раз на корень CRM — soft-patch колонок не плодит слушатели.
+  // Один раз на document: #desk-crm-root пересоздаётся при уходе из CRM и обратно.
   if(!bindKanban._delegated){
     bindKanban._delegated=true;
-    root.addEventListener('click',e=>{
+    document.addEventListener('click',e=>{
+      const root=crmEventRoot(e);
+      if(!root) return;
       const more=e.target.closest('[data-pipe-more]');
       if(more && root.contains(more)){
         e.preventDefault();
@@ -1541,19 +1548,23 @@ function bindKanban(){
         openLead(card.dataset.id);
       }
     });
-    root.addEventListener('pointerdown',e=>{
+    document.addEventListener('pointerdown',e=>{
+      const root=crmEventRoot(e);
+      if(!root) return;
       const card=e.target.closest && e.target.closest('.kanban .card[data-id]');
       if(!card || !root.contains(card) || e.button){ bindKanban._press=null; return; }
       if(e.target.closest('button, a, input, label, [data-take], [data-del-deal]')){ bindKanban._press=null; return; }
       bindKanban._press={x:e.clientX,y:e.clientY,drag:false};
       bindKanban._dragged=false;
     });
-    root.addEventListener('pointermove',e=>{
+    document.addEventListener('pointermove',e=>{
       const p=bindKanban._press;
       if(!p) return;
       if(Math.hypot(e.clientX-p.x, e.clientY-p.y)>8) p.drag=true;
     });
-    root.addEventListener('change',e=>{
+    document.addEventListener('change',e=>{
+      const root=crmEventRoot(e);
+      if(!root) return;
       const box=e.target.closest('[data-sel]');
       if(!box || !root.contains(box)) return;
       e.stopPropagation();
@@ -1575,7 +1586,9 @@ function bindKanban(){
         if(clr) clr.disabled=!n;
       }
     });
-    root.addEventListener('dragstart',e=>{
+    document.addEventListener('dragstart',e=>{
+      const root=crmEventRoot(e);
+      if(!root) return;
       const card=e.target.closest('.kanban .card[data-id]');
       if(!card || !root.contains(card)) return;
       if(e.target.closest('[data-sel], .card-check, [data-del-deal]')){ e.preventDefault(); return; }
@@ -1584,8 +1597,10 @@ function bindKanban(){
       bindKanban._dragged=true;
       e.dataTransfer.setData('text/plain', card.dataset.id);
     });
-    root.addEventListener('dragend',()=>{ setTimeout(()=>{ bindKanban._dragged=false; },0); });
-    root.addEventListener('click',e=>{
+    document.addEventListener('dragend',()=>{ setTimeout(()=>{ bindKanban._dragged=false; },0); });
+    document.addEventListener('click',e=>{
+      const root=crmEventRoot(e);
+      if(!root) return;
       if(e.target.closest('#selAllVisible') && root.contains(e.target)){
         root.querySelectorAll('.kanban .card[data-id]').forEach(card=>{
           setDealSelected(card.dataset.id, true);
@@ -3819,8 +3834,10 @@ async function submitEngJobFromLead(leadId){
   const cc=clientForLeadEng(l).client;
   const brief=engClientBrief(l, cc, meta);
   const branchKey = l.branchId || '';
+  const branchEq = equipmentChoicesForBranch(cc, branchKey);
   const eqFromField = String((($('#engEqLabel')||{}).value)||'').trim();
-  const eqLabel = eqFromField || equipmentLabelsJoin(equipmentChoicesForBranch(cc, branchKey)) || (l.equipmentLabel||'');
+  const eqLabel = eqFromField || equipmentLabelsJoin(branchEq) || (l.equipmentLabel||'');
+  const eq = branchEq.length === 1 ? branchEq[0] : (branchEq.find(e=>equipmentLabel(e)===eqFromField) || null);
   const title=fillTopicTitle(t.titleTpl,{name:brief.name||meta.clientName||l.company||l.name,inn:brief.inn||l.inn}).slice(0,300);
   const kind=t.engKind||'diagnostics';
   const skip=brief.on;
