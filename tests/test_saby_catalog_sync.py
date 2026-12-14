@@ -1,4 +1,10 @@
-from app.desk.services.saby_catalog_sync import SabyPointPickError, _is_folder, merge_catalog, pick_retail_point
+from app.desk.services.saby_catalog_sync import (
+    SabyPointPickError,
+    _is_folder,
+    merge_catalog,
+    pick_retail_point,
+    retail_error_text,
+)
 from app.desk.services.saby_api import SabyApiError
 import pytest
 
@@ -40,6 +46,13 @@ def test_pick_retail_point_requires_choice_when_many():
     rows = [{"pointId": 1, "name": "A"}, {"pointId": 2, "name": "B"}]
     with pytest.raises(SabyPointPickError):
         pick_retail_point(rows, point_id="", point_name="")
+
+
+def test_retail_error_text_rate_limit():
+    raw = '{"error":{"details":"Метод вызывается слишком часто и будет заблокирован на 120 секунд"}}'
+    text = retail_error_text(500, raw)
+    assert "2 минуты" in text
+    assert "jsonrpc" not in text.lower()
 
 
 def test_pick_retail_point_auto_worldcashbox():

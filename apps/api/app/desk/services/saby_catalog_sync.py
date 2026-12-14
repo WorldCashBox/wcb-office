@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import time
 from typing import Any
 
 import httpx
@@ -18,6 +20,32 @@ RETAIL_BASE = "https://api.sbis.ru/retail"
 _PAGE_SIZE = 50
 _SKIP_GROUP_RE = re.compile(r"^(архив|тест)", re.IGNORECASE)
 _AUTO_POINT_HINTS = ("worldcashbox",)
+# СБИС блокирует метод на 120 с, если вызывать его пачкой.
+_RETAIL_GAP_SEC = 1.5
+_retail_gap_lock = asyncio.Lock()
+_last_retail_at = 0.0
+_sync_lock = asyncio.Lock()
+_point_cache: tuple[int, str] | None = None
+
+
+def retail_error_text(status: int, body: str) -> str:
+    low = (body or "").lower()
+    if "слишком часто" in low or "будет заблокирован" in low:
+        return (
+            "СБИС ограничил частоту запросов к каталогу на 2 минуты. "
+            "Подождите и нажмите синхронизацию один раз."
+        )
+    snippet = " ".join((body or "")[:180].split())
+    return f"Retail API HTTP {status}" + (f": {snippet}" if snippet else "")
+
+
+async def _pace_retail() -> None:
+    global _last_retail_at
+    async with _retail_gap_lock:
+        wait = _RETAIL_GAP_SEC - (time.monotonic() - _last_retail_at)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _last_retail_at = time.monotonic()
 
 
 class SabyPointPickError(SabyApiError):
@@ -195,6 +223,7 @@ async def _retail_get(
     *,
     retry_auth: bool = True,
 ) -> Any:
+    await _pace_retail()
     url = f"{RETAIL_BASE}/{path.lstrip('/')}"
     auth = await http_auth_headers(client)
     # Retail ждёт X-SBISAccessToken. Лишний Authorization: Bearer у их шлюза даёт 500.
@@ -214,10 +243,9 @@ async def _retail_get(
             headers["X-SBISSessionID"] = auth["X-SBISSessionID"]
         response = await client.get(url, params=params or {}, headers=headers)
     if response.status_code >= 400:
-        snippet = " ".join((response.text or "")[:400].split())
         raise SabyApiError(
-            f"Retail API HTTP {response.status_code}" + (f": {snippet}" if snippet else ""),
-            details=response.text[:800],
+            retail_error_text(response.status_code, response.text or ""),
+            details=(response.text or "")[:800],
         )
     try:
         return response.json()
@@ -340,7 +368,19 @@ async def resolve_retail_point(
     *,
     point_id_override: int | None = None,
 ) -> tuple[int, str]:
+    global _point_cache
+    if point_id_override is not None:
+        cached_name = _point_cache[1] if _point_cache and _point_cache[0] == point_id_override else ""
+        return point_id_override, cached_name or f"точка {point_id_override}"
+    if _point_cache is not None:
+        return _point_cache
     s = get_settings()
+    if (s.sbis_retail_point_id or "").strip() and not (s.sbis_retail_point_name or "").strip():
+        try:
+            pid = int(str(s.sbis_retail_point_id).strip())
+        except ValueError as exc:
+            raise SabyApiError("SBIS_RETAIL_POINT_ID должен быть числом") from exc
+        return pid, f"точка {pid}"
     payload = await _retail_get(client, "point/list")
     rows, _ = _parse_nomenclature_page(payload)
     if not rows:
@@ -348,12 +388,14 @@ async def resolve_retail_point(
             "Saby не вернул точки продаж. Задайте SBIS_RETAIL_POINT_ID вручную "
             "(точка продаж → склад с остатками в вашем кабинете)."
         )
-    return pick_retail_point(
+    picked = pick_retail_point(
         rows,
         point_id=s.sbis_retail_point_id,
         point_name=s.sbis_retail_point_name,
-        point_id_override=point_id_override,
+        point_id_override=None,
     )
+    _point_cache = picked
+    return picked
 
 
 async def _fetch_folder(
@@ -413,9 +455,11 @@ async def fetch_catalog_from_sbis(
             "Saby API не настроен: задайте SBIS_APP_CLIENT_ID/SECRET/SECRET_KEY "
             "или SBIS_LOGIN/SBIS_PASSWORD на сервере"
         )
+    if _sync_lock.locked():
+        raise SabyApiError("Синхронизация каталога уже выполняется. Дождитесь окончания и не нажимайте кнопку повторно.")
     s = get_settings()
     skip_archive = s.sbis_catalog_skip_archive
-    async with httpx.AsyncClient(timeout=120.0) as client:
+    async with _sync_lock, httpx.AsyncClient(timeout=120.0) as client:
         point_id, point_name = await resolve_retail_point(client, point_id_override=point_id_override)
         items = await _fetch_folder(client, point_id, None, "", skip_archive=skip_archive)
     point_meta = {"pointId": point_id, "pointName": point_name, "balanceSource": "retail_warehouse"}

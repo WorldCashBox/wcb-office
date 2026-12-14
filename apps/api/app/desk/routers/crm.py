@@ -1361,7 +1361,9 @@ def _catalog_sync_sbis_http_error(exc: Exception) -> None:
         ) from exc
     if isinstance(exc, SabyApiError):
         log.warning("catalog sync sbis failed: %s", exc)
-        raise HTTPException(502, str(exc)) from exc
+        text = str(exc)
+        status = 429 if ("ограничил частоту" in text or "уже выполняется" in text) else 502
+        raise HTTPException(status, text) from exc
     raise exc
 
 

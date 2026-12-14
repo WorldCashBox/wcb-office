@@ -4027,18 +4027,6 @@ async function runSbisCatalogSync(pointId){
     }catch(err){ toast(err.message||String(err)); }
     finally{ finish(); }
   };
-  if(pointId) return doSync(pointId);
-  try{
-    const pr=await deskFetch('/api/v1/desk/crm/catalog/sbis-points');
-    const pdata=await pr.json().catch(()=>({}));
-    if(pr.ok && Array.isArray(pdata.points) && pdata.points.length>1 && !pointId){
-      const def=(pdata.points||[]).find(p=>/worldcashbox/i.test(p.name||''));
-      if(def && pdata.savedPointId==null && !pdata.points.some(p=>pdata.savedPointId===p.pointId)){
-        return doSync(def.pointId);
-      }
-      if(pdata.savedPointId) return doSync(pdata.savedPointId);
-    }
-  }catch(e){}
   return doSync(pointId||null);
 }
 function viewCatalog(){
