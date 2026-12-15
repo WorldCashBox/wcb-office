@@ -638,11 +638,6 @@ export function EngineeringPanel() {
       });
   }, [data?.jobs, query, statusFilter]);
 
-  const sabyPoolCount = useMemo(
-    () => (data?.jobs || []).filter((row) => row.sabyId && row.status === "pool").length,
-    [data?.jobs],
-  );
-
   function formatEquipmentList(items: { name: string; model: string; serial: string }[]) {
     return items
       .map((item) => [item.name, item.model, item.serial].filter(Boolean).join(" · "))
@@ -1083,14 +1078,6 @@ export function EngineeringPanel() {
             ))}
           </div>
 
-          {sabyPoolCount > 0 ? (
-            <p className={styles.hint}>
-              В пуле {sabyPoolCount} заявок из <b>реализаций СБИС</b>: документ закрыли в СБИС → задача появилась здесь,
-              чтобы инженер взял работу. Тема «№…» — номер реализации; вид «Ремонт» ставится по умолчанию, если в тексте
-              документа не распознаны регистрация / перерегистрация / диагностика.
-            </p>
-          ) : null}
-
           <div className={styles.toolbar}>
             <input
               className={styles.search}
@@ -1485,7 +1472,7 @@ export function EngineeringPanel() {
               </section>
             ) : null}
             {sideTab === "time" && job.status === "done" ? (
-              <section className={styles.card}><p className={styles.hint}>Заявка закрыта. Время больше не ставится.</p></section>
+              <section className={styles.card}><p className={styles.hint}>Заявка закрыта.</p></section>
             ) : null}
 
             {sideTab === "link" ? (
@@ -1626,7 +1613,6 @@ export function EngineeringPanel() {
             onSubmit={(e) => void createJob(e).catch((err) => setError(fail(err)))}
           >
             <h3>Новая заявка</h3>
-            <p className={styles.hint}>Сначала описание. После создания заявка попадает в пул — инженер берёт её сам.</p>
             <label className={styles.field}>
               <span>Тема</span>
               <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Например: Ремонт ККТ" />
@@ -1669,9 +1655,7 @@ export function EngineeringPanel() {
               />
               {clientLookupBusy || clientLookupHint ? (
                 <small className={styles.hint}>{clientLookupBusy ? "Ищем контрагента…" : clientLookupHint}</small>
-              ) : (
-                <small className={styles.hint}>Введите ИНН — подставим компанию, адрес и филиалы из CRM или реестра</small>
-              )}
+              ) : null}
             </label>
             <label className={styles.field}>
               <span>ИНН</span>
@@ -1749,9 +1733,6 @@ export function EngineeringPanel() {
         >
           <div className={styles.dialogCard} onMouseDown={(e) => e.stopPropagation()}>
             <h3 id="eng-tpl-title">Шаблон чек-листа</h3>
-            <p className={styles.hint}>
-              Вид работ: {job.kindLabel || KINDS.find(([id]) => id === job.kind)?.[1] || job.kind}. Выберите шаблон — пункты добавятся к текущему чек-листу.
-            </p>
             {templateChoices.length === 0 ? (
               <div className={styles.closeWarn}>
                 <b>Шаблонов пока нет</b>
@@ -1835,9 +1816,7 @@ export function EngineeringPanel() {
                   ))}
                 </ul>
               </div>
-            ) : (
-              <p className={styles.hint}>Чек-лист выполнен. Укажите, что сделано, и подтвердите закрытие.</p>
-            )}
+            ) : null}
 
             <label className={styles.field}>
               <span>Что было сделано</span>

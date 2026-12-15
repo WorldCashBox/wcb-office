@@ -167,6 +167,11 @@
   display: flex !important;
   flex-direction: column !important;
 }
+#desk-crm-root #ffWrap,
+#desk-crm-root #simCallBtn,
+#desk-crm-root #simLeadBtn{
+  display: none !important;
+}
 #desk-crm-root.embed .content{
   flex: 1 1 0% !important;
   min-height: 0 !important;

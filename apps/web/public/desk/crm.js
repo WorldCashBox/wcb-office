@@ -155,7 +155,6 @@ const NAV = [
   {id:'team', n:'Команда', i:''},
   {id:'automation', n:'Автоматизации', i:''},
   {id:'dashboard', n:'Аналитика', i:''},
-  {id:'integrations', n:'Интеграции', i:''},
   {id:'settings', n:'Настройки', i:''},
 ];
 function ownBase(){ return !!(PLATFORM_AUTH && PLATFORM_AUTH.org_slug==='wcb'); }
@@ -970,6 +969,7 @@ function render(opts){
   const soft = !!(opts && opts.soft);
   const force = !!(opts && opts.force);
   renderSide(); renderTop();
+  ['clock','ffSel','ffBtn'].forEach(id=>{ const el=byId(id); if(el) el.removeAttribute('title'); });
   const v=S.view, c=$('#content'), keep=c&&c.scrollTop;
   // Мягкий refresh воронки: не трогаем фильтры/разметку, только карточки (+ открытая карточка).
   if(soft && !force && v==='pipeline'){
@@ -1797,7 +1797,7 @@ function mountWorkspace(id, container){
     </div>
   </div>`;
   const msgs = (l.messages||[]).map(m=>msgHtml(l,m)).join('') || '<div class="empty">Сообщений пока нет</div>';
-  const roleSel = `<select id="roleSel" class="btn sm desk-hide-mob" title="Тест: можно писать от имени клиента, чтобы проверить сотрудника"><option value="manager" ${S.role==='manager'?'selected':''}>Я — менеджер</option><option value="client" ${S.role==='client'?'selected':''}>Я — клиент (тест)</option></select>`;
+  const roleSel = '';
   const bbOpts = (S.bbProviders||[]).filter(p=>p.available!==false);
   const bbSel = bbOpts.length ? `<select id="bbProv" class="btn sm desk-hide-mob" title="Агент bb на этом компьютере">${bbOpts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button class="btn sm desk-hide-mob" id="bbBtn" ${busy?'disabled':''}>Поручить bb</button>` : '';
   const WRITE_CHS = ['max','tg','wa','call'];
@@ -2028,7 +2028,7 @@ function bindWorkspace(host,id){
   const onAp=e=>{const l=cur();l.autopilot=e.target.checked;if(l.autopilot)l.handoff=false;addLog(l,'Автопилот '+(l.autopilot?'включён':'выключен'),'Менеджер');saveLead(l);};
   q('#apTgl') && q('#apTgl').addEventListener('change',onAp);
   q('#apTglMob') && q('#apTglMob').addEventListener('change',onAp);
-  q('#roleSel').addEventListener('change',e=>{
+  q('#roleSel') && q('#roleSel').addEventListener('change',e=>{
     S.role=e.target.value;
     const ta=q('#cmpText');
     const lead=S.leads.find(x=>x.id===id);
@@ -2138,8 +2138,7 @@ function renewalRows(){
 function viewRenewals(){
   const rowsAll=renewalRows(); const rows=rowsAll.filter(r=>(!F.r_kind||r.kind===F.r_kind)&&(!F.r_win||r.days<=+F.r_win)&&(!F.r_status||(F.r_status==='sent'?r.sent:!r.sent))&&(!F.r_owner||r.l.owner===F.r_owner)&&(!F.r_q||fnorm((r.l.name||'')+' '+(r.l.company||'')+' '+(r.l.inn||'')).includes(fnorm(F.r_q)))); const soon=rows.filter(r=>r.days<=30), q=rows.filter(r=>r.days>30&&r.days<=90);
   const ofdSum = soon.filter(r=>r.kind==='Ключ ОФД').length*450*12;
-  return `<div class="banner info">Повторные продажи без участия менеджера. Когда кассу запускают, CRM запоминает сроки ключа ОФД и ФН. За 30 дней до окончания ИИ пишет клиенту в мессенджер и ставит менеджеру задачу выставить счёт. В боевой версии сроки подтягиваются из ЛК ОФД или облака Эвотор. Проверить можно кнопкой «Сдвинуть» в шапке.</div>
-  <div class="kpis"><div class="kpi"><div class="l">Касс на сервисе</div><div class="v">${new Set(rows.map(r=>r.l.id)).size}</div></div><div class="kpi"><div class="l">Истекает ≤ 30 дней</div><div class="v" style="color:${soon.length?'var(--warn)':'inherit'}">${soon.length}</div><div class="s">${ofdSum?'продление ОФД ≈ '+money(ofdSum):''}</div></div><div class="kpi"><div class="l">Истекает за 31–90 дней</div><div class="v">${q.length}</div></div></div>
+  return `<div class="kpis"><div class="kpi"><div class="l">Касс на сервисе</div><div class="v">${new Set(rows.map(r=>r.l.id)).size}</div></div><div class="kpi"><div class="l">Истекает ≤ 30 дней</div><div class="v" style="color:${soon.length?'var(--warn)':'inherit'}">${soon.length}</div><div class="s">${ofdSum?'продление ОФД ≈ '+money(ofdSum):''}</div></div><div class="kpi"><div class="l">Истекает за 31–90 дней</div><div class="v">${q.length}</div></div></div>
   ${fbar([['q','q','Клиент или ИНН…'],['s','kind','Все виды',[['Ключ ОФД','Ключ ОФД'],['Фискальный накопитель','Фискальный накопитель'],['Лицензия СБИС (Saby)','Лицензия СБИС (Saby)']]],['s','win','Любой срок',[['0','Уже истекло'],['30','≤ 30 дней'],['90','≤ 90 дней'],['365','≤ года']]],['s','status','Любой статус',[['sent','ИИ уведомил'],['pending','Ещё не уведомлён']]],['s','owner','Все ответственные',ownerOpts()]],'r_')}
   <div class="panel"><h2>Сроки ФН, ОФД и лицензий СБИС</h2>${rows.length?`<table><tr><th>Клиент</th><th>Что</th><th>До</th><th class="num">Осталось</th><th>Статус</th></tr>${rows.map(r=>`<tr style="cursor:pointer" data-open="${r.l.id}"><td>${chBadge(r.l.channel)} ${esc(r.l.name||r.l.phone||'—')}${r.l.company?' <span class="muted">· '+esc(r.l.company)+'</span>':''}</td><td>${r.kind}</td><td>${fmtDY(r.until)}</td><td class="num" style="${r.days<=30?'color:var(--warn);font-weight:600':''}">${r.days} дн.</td><td>${r.sent?'<span class="tag ok">ИИ уведомил клиента</span>':r.days<=30?'<span class="tag hand">ждёт таймера</span>':'<span class="tag">на контроле</span>'}</td></tr>`).join('')}</table>`:'<div class="small muted">Пока нет запущенных касс. Сроки появятся, когда сделка по кассам перейдёт в «Запущено · на сервисе».</div>'}</div>`;
 }
@@ -2161,15 +2160,14 @@ function viewTeam(){
 function viewAutomation(){
   const sla=S.settings.stageSla||{};
   const slaRows=STAGES.filter(s=>!['won','lost'].includes(s.id)).map(s=>`<tr><td>${esc(s.name)}</td><td class="num"><input type="number" min="0" step="0.5" data-stage-sla="${s.id}" value="${sla[s.id]!=null?sla[s.id]:0}" style="width:80px;text-align:right"></td></tr>`).join('');
-  return `<div class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h2 style="margin:0">Автоответ</h2><div class="small muted">Когда выключен, готовится черновик, а отправляет менеджер.</div></div><label class="sw"><input type="checkbox" id="gAuto" ${S.settings.autopilot?'checked':''}><span></span></label><button class="btn" id="runTimersBtn">Проверить таймеры</button></div></div>
+  return `<div class="panel"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:240px"><h2 style="margin:0">Автоответ</h2></div><label class="sw"><input type="checkbox" id="gAuto" ${S.settings.autopilot?'checked':''}><span></span></label></div></div>
   <div class="panel"><h2>Срок этапа (авто)</h2>
-  <div class="small muted" style="margin-bottom:10px">При переходе на этап CRM сама ставит задачу ответственному со сроком. Менеджерам не нужно указывать время вручную. <b>0</b> — без автосрока. Можно дробные дни (например 0.5 = 12 часов).</div>
+  <div class="small muted" style="margin-bottom:10px"><b>0</b> — без автосрока.</div>
   <table><tr><th>Этап</th><th class="num">Дней</th></tr>${slaRows}</table>
   </div>
   <div class="panel"><h2>Сценарии автоматизации</h2>
-  ${RULES.map(r=>`<div class="rule"><div><div class="ti">${esc(r.t)}</div><div class="de">${esc(r.d)}</div><div class="flow">${esc(r.f)}</div></div><label class="sw"><input type="checkbox" data-rule="${r.id}" ${rule(r.id)?'checked':''}><span></span></label></div>`).join('')}
-  </div>
-  <div class="banner info">Сценарии с таймерами (3 дня без ответа на КП, 2 дня без оплаты, 7 дней тишины, 30 дней до конца ОФД/ФН) в боевой версии запускает планировщик на сервере. Здесь их можно проверить кнопкой <b>Сдвинуть</b> в шапке — она двигает внутренние часы CRM.</div>`;
+  ${RULES.map(r=>`<div class="rule"><div><div class="ti">${esc(r.t)}</div><div class="de">${esc(r.d)}</div></div><label class="sw"><input type="checkbox" data-rule="${r.id}" ${rule(r.id)?'checked':''}><span></span></label></div>`).join('')}
+  </div>`;
 }
 /* ---------- dashboard ---------- */
 function viewDashboard(){
@@ -2254,8 +2252,8 @@ function viewSettings(){
   <div class="small muted" style="margin-bottom:10px">Сотрудники, распределение и эскалации настраиваются на вкладке <a href="#team">«Команда»</a>.</div>
   <div class="fld full"><label>Тон общения</label><input data-s="tone" value="${esc(st.tone)}"></div>
   </div>
-  ${LOCAL && ownBase()?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div class="small muted" style="margin-bottom:10px">Клиенты и каталог сохраняются в CRM офиса и видны всем сотрудникам. Резервная копия нужна, если файл понадобится снова. Карточка клиента сама подтягивает задачи, переписку, счета и реализации из кабинета Saby по ИНН (нужны ключи SBIS_* на сервере).</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" data-cl-remove>Удалить клиентов по файлу</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div><div id="sabySyncAllBox" style="margin-top:12px"><div class="small muted">Загрузка статуса полной синхронизации…</div></div></div>`:''}
-  <div class="panel"><h2>Сервис</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="resetClock">Сбросить внутренние часы</button><button class="btn" id="resetSettings">Вернуть настройки WorldCashbox по умолчанию</button></div></div>`;
+  ${LOCAL && ownBase()?`<div class="panel"><h2>Данные Saby и резервные копии</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-imp-open="clients">Импорт клиентов</button><button class="btn" data-imp-open="catalog">Импорт каталога</button><button class="btn" data-cl-remove>Удалить клиентов по файлу</button><button class="btn" id="bkExport">Резервная копия</button><button class="btn" id="bkImport">Восстановить из копии</button></div><div id="sabySyncAllBox" style="margin-top:12px"><div class="small muted">Загрузка статуса полной синхронизации…</div></div></div>`:''}
+  <div class="panel"><h2>Сервис</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="resetSettings">Вернуть настройки WorldCashbox по умолчанию</button></div></div>`;
 }
 
 /* ============================ MODALS ============================ */
@@ -2289,7 +2287,6 @@ async function simCall(k){
 function callModal(id){
   const l=S.leads.find(x=>x.id===id);
   openModal(`<h2>Звонок: ${esc(l.name||l.phone||'клиент')}</h2>
-  <div class="small muted" style="margin-bottom:10px">В боевой версии кнопка вызывает API АТС (click-to-call), а запись разговора расшифровывается автоматически. Здесь впишите итог разговора — ИИ сделает резюме и обновит карточку.</div>
   <div class="fld"><label>Телефон</label><input id="cPh" value="${esc(l.phone||'')}" placeholder="+7…"></div>
   <div class="fld"><label>Расшифровка / заметки</label><textarea id="cTr" rows="7" placeholder="2 точки, нужны Эвотор + сканеры, пиво — ЕГАИС, открытие 1 декабря, решение за владельцем…"></textarea></div>
   <div class="grid2"><div class="fld"><label>Длительность, мин</label><input id="cDur" value="5"></div><div class="fld"><label>Результат</label><select id="cRes"><option value="ok">Состоялся</option><option value="missed">Не дозвонились</option></select></div></div>
@@ -3988,7 +3985,7 @@ function catalogSbisBanner(){
   const sb=LOCALDATA.meta&&LOCALDATA.meta.catalogSbis;
   const wh=sb&&sb.pointName?` (${esc(sb.pointName)})`:'';
   const when=sb&&sb.at?` Последняя синхронизация: ${fmtT(sb.at)}${wh}, ${(sb.total||0).toLocaleString('ru-RU')} поз.`:'';
-  return `<div class="small muted" style="margin-bottom:8px">Берём номенклатуру и остатки со <b>склада вашей точки продаж</b> в СБИС (те же ключи SBIS_* на сервере, что и для истории клиентов). Ночное обновление — 00:00.${when}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn pri sm" type="button" id="sbisCatalogSync">Синхронизировать со складом Saby</button><button class="btn sm" data-imp-open="catalog">Импорт из файла</button></div>`;
+  return `${when?`<div class="small muted" style="margin-bottom:8px">${when.trim()}</div>`:''}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn pri sm" type="button" id="sbisCatalogSync">Синхронизировать со складом Saby</button><button class="btn sm" data-imp-open="catalog">Импорт из файла</button></div>`;
 }
 function sbisCatalogPointModal(points, savedPointId, onPick){
   const opts=(points||[]).map(p=>`<option value="${p.pointId}"${savedPointId&&+savedPointId===+p.pointId?' selected':''}>${esc(p.name)}</option>`).join('');
