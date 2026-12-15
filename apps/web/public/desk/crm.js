@@ -1959,7 +1959,7 @@ function mountWorkspace(id, container){
   const prevBox = prevDeals.length ? `<div class="box"><h3>Другие сделки клиента</h3><div class="small">${prevDeals.map(p=>`<div style="margin:4px 0;cursor:pointer" data-open="${p.id}">${esc(STAGE[p.stage]?STAGE[p.stage].name:p.stage)} · ${esc(p.topicLabel||p.task||'Сделка')} · ${fmtD(p.updatedAt||p.createdAt)}</div>`).join('')}</div></div>` : '';
   const engJobs = engJobsOf(l);
   const engLinks = engJobs.map(j=>`<a class="btn sm" href="/tasks?department=engineering&job=${encodeURIComponent(j.id)}">${esc(j.title||'Задача инженера')}</a>`).join('');
-  const engBox = `<div class="box"><h3>Инженерия</h3>
+  const engBox = `<div class="box"><h3>Инженерный отдел</h3>
     <div class="small muted" style="margin-bottom:8px">${l.engTitle?esc(l.engTitle):'Задача инженеру создаётся из этой сделки'}${l.skipInvoice||l.onContract?' · без счёта (договор)':''}${l.equipmentLabel?' · '+esc(l.equipmentLabel):''}</div>
     ${engLinks?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${engLinks}</div>`:''}
     <button class="btn sm pri" type="button" id="engJobBtn">${engJobs.length?'Создать ещё задачу':'Создать задачу инженеру'}</button>
