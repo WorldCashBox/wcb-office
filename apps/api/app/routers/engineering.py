@@ -302,6 +302,37 @@ async def _notify_assignee_done(db: AsyncSession, org_id: str, row: EngineeringJ
     )
 
 
+async def linked_deal_id(db: AsyncSession, org_slug: str, row: EngineeringJob) -> str:
+    """Сделка, из которой создана заявка: по card_id, затем по engJobId в карточке сделки."""
+    direct = crm_lead_id(row.card_id)
+    if direct:
+        return direct
+    from app.desk.models import Lead
+    from app.services.engineering_saby import desk_org_id_for_slug
+
+    desk_org_id = await desk_org_id_for_slug(db, org_slug)
+    if not desk_org_id:
+        return ""
+    leads = (await db.execute(select(Lead).where(Lead.org_id == desk_org_id))).scalars().all()
+    inn = re.sub(r"\D", "", row.saby_inn or "")
+    inn_hit = ""
+    inn_count = 0
+    for lead in leads:
+        fields = lead.fields if isinstance(lead.fields, dict) else {}
+        linked = {str(fields.get("engJobId") or "")}
+        for item in fields.get("engJobs") or []:
+            if isinstance(item, dict) and item.get("id"):
+                linked.add(str(item.get("id")))
+        linked.discard("")
+        if row.id in linked:
+            return lead.id
+        lead_inn = re.sub(r"\D", "", str(fields.get("inn") or ""))
+        if inn and len(inn) in (10, 12) and lead_inn == inn:
+            inn_count += 1
+            inn_hit = lead.id
+    return inn_hit if inn_count == 1 else ""
+
+
 def crm_lead_id(card_id: str) -> str:
     """card_id вида crm-<id сделки>-<время>. Время без дефисов, id сделки может их содержать."""
     card = (card_id or "").strip()
@@ -672,6 +703,7 @@ async def get_job(job_id: str, user: User = Depends(get_current_user), db: Async
             "childrenCount": int(children_count or 0),
             "specCount": int(spec_count or 0),
             "channels": channels,
+            "dealLeadId": await linked_deal_id(db, org_id, row),
         },
     )
 

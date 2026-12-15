@@ -1191,9 +1191,6 @@ export function EngineeringPanel() {
               <div>
                 <p className={styles.mono}>#{job.shortId || job.id.slice(0, 8)}</p>
                 <h3>{job.title || job.kindLabel}</h3>
-                {dealHref(job) ? (
-                  <p className={styles.hint}><a href={dealHref(job)}>Сделка в CRM</a></p>
-                ) : null}
                 <JobDescriptionSections job={job} />
                 <p className={styles.hint}>
                   {[
@@ -1381,6 +1378,11 @@ export function EngineeringPanel() {
           </div>
 
           <aside className={styles.side}>
+            {dealHref(job) ? (
+              <a className="btn btn-primary" href={dealHref(job)} style={{ display: "block", textAlign: "center" }}>
+                Сделка в CRM
+              </a>
+            ) : null}
             <section className={styles.card}>
               <h4>Статус</h4>
               <span className={`${styles.badge} ${statusClass(job.status)}`}>{STATUS[job.status] || job.status}</span>
