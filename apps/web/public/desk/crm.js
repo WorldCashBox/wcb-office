@@ -1987,7 +1987,7 @@ function mountWorkspace(id, container){
       <div class="fld"><label>Диалог</label><input id="handleInp" value="${esc(l.handle||'')}" placeholder="подставится после первого сообщения"></div>
       ${branchSel}
       <div class="fld full"><label>Тема</label><input value="${esc(l.topicLabel||'')}" disabled></div>
-      <label class="fld full small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="skipInv" ${l.skipInvoice||l.onContract?'checked':''}> На договоре — без счёта</label>
+      <label class="fld full small checkline"><input type="checkbox" id="skipInv" ${l.skipInvoice||l.onContract?'checked':''}><span>На договоре — без счёта</span></label>
     </div></div>
     ${partyBox(l)}
     </div>
