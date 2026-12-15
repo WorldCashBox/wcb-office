@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { MCP_OAUTH, scopeGroups, scopeLabel, type McpConsent, type McpScope } from "@/lib/mcp";
 
 function defaultScopes(scopes: McpScope[] = []) {
-  return scopes.filter((scope) => scope.endsWith(":read"));
+  return scopes.filter((scope) => scope === "board:read");
 }
 
 function ConsentForm() {

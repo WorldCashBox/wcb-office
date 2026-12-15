@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import hashlib
+import json
 import unittest
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
@@ -200,7 +201,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual((await self.http.post(endpoint, headers=employee, json=decision)).status_code, 403)
         escalated = await self.http.post(endpoint, headers=origin, json={**decision, "scopes": ["clients:delete"]})
-        self.assertEqual(escalated.status_code, 403)
+        self.assertEqual(escalated.status_code, 422)
         approved = await self.http.post(endpoint, headers=origin, json=decision)
         self.assertEqual(approved.status_code, 200, approved.text)
         callback = urlsplit(approved.json()["redirect_to"])
@@ -264,6 +265,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         result = await self.rpc(token)
         self.assertEqual([tool["name"] for tool in result["result"]["tools"]], [
             "clients_search", "tasks_list_for_client", "clients_get", "tasks_list_boards", "tasks_search", "tasks_get",
+            "tasks_comments", "tasks_checklist",
         ])
         found = await self.call(token, "clients_search", query="7700123456")
         self.assertEqual([item["id"] for item in found["structuredContent"]["items"]], [self.visible.id])
@@ -351,7 +353,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
     async def test_client_crud_preserves_acl_and_replays_create(self):
         read_token = (await self.mint(["clients:read"]))["token"]
         write_token = (await self.mint(["clients:write"]))["token"]
-        token = (await self.mint(["clients:read", "clients:write", "clients:delete"]))["token"]
+        token = (await self.mint(["clients:read", "clients:write"]))["token"]
         fields = {"request_id": "new-client", "name": "Новая компания", "inn": "7712345678"}
         self.assertTrue((await self.call(read_token, "clients_create", **fields))["isError"])
         self.assertTrue((await self.call(token, "clients_get", client_id=self.hidden.id))["isError"])
@@ -369,9 +371,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                          "Обновлённая компания")
         self.assertTrue((await self.call(write_token, "clients_delete", client_id=client_id))["isError"])
         self.assertTrue((await self.call(token, "clients_delete", client_id=self.foreign.id))["isError"])
-        self.assertTrue((await self.call(token, "clients_delete", client_id=client_id))["structuredContent"]["deleted"])
-        self.assertTrue((await self.call(token, "clients_get", client_id=client_id))["isError"])
-        self.assertTrue((await self.call(token, "clients_create", **fields))["isError"])
+        self.assertTrue((await self.call(token, "clients_delete", client_id=client_id))["isError"])
 
     async def test_task_write_requires_explicit_scope_and_checks_client_before_delegation(self):
         write_token = (await self.mint(["board:write"]))["token"]
@@ -433,7 +433,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.rpc(token))["result"]["tools"], [])
 
     async def test_live_role_downgrade_removes_crud_tools(self):
-        token = (await self.mint([*SCOPES, "clients:write", "clients:delete", "board:write", "board:delete"]))["token"]
+        token = (await self.mint([*SCOPES, "clients:write", "board:write"]))["token"]
         async with self.sessions() as db:
             membership = await db.get(models.OrganizationMembership, self.membership.id)
             membership.role = "viewer"
@@ -444,23 +444,62 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse({"clients_create", "clients_delete", "tasks_update", "tasks_delete"} & names)
         self.assertTrue((await self.call(token, "clients_delete", client_id=self.visible.id))["isError"])
 
-    async def test_task_delete_unlinks_only_its_organization_attachments(self):
-        token = (await self.mint(["board:delete"]))["token"]
-        task_id = str(uuid4())
+    async def test_retired_delete_permissions_cannot_be_granted_or_used(self):
+        for scope in ("clients:delete", "board:delete"):
+            await self.mint([scope], status_code=422)
+            for url in (RESOURCE_METADATA_PATH, SERVER_METADATA_PATH):
+                self.assertNotIn(scope, (await self.http.get(url)).json()["scopes_supported"])
+        credential = await self.mint()
         async with self.sessions() as db:
-            own_file = models.StoredFile(org_id="org-a", original_name="own", stored_name="own", size=1)
-            foreign_file = models.StoredFile(org_id="org-b", original_name="foreign", stored_name="foreign", size=1)
-            db.add_all([own_file, foreign_file])
-            await db.flush()
-            own_link = models.FileLink(file_id=own_file.id, entity_type="task_card", entity_id=task_id)
-            foreign_link = models.FileLink(file_id=foreign_file.id, entity_type="kanban_card", entity_id=task_id)
-            db.add_all([own_link, foreign_link])
+            row = await db.get(models.McpCredential, credential["id"])
+            row.scopes = [*SCOPES, "board:delete", "clients:delete"]
             await db.commit()
-        original_client = httpx.AsyncClient
-        with patch.object(mcp_tools.httpx, "AsyncClient", side_effect=lambda **_: original_client(
-            transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"id": task_id, "deleted": True}))
-        )):
-            self.assertTrue((await self.call(token, "tasks_delete", task_id=task_id))["structuredContent"]["deleted"])
+        listed = await self.http.get(CREDENTIALS, headers=self.bearer(self.employee_token))
+        self.assertEqual(set(listed.json()[0]["scopes"]), set(SCOPES))
+        token = credential["token"]
+        for name, args in [("tasks_delete", {"task_id": "example"}), ("clients_delete", {"client_id": self.visible.id})]:
+            self.assertTrue((await self.call(token, name, **args))["isError"])
+        self.assertFalse((await self.call(token, "clients_get", client_id=self.visible.id)).get("isError"))
+
+    async def test_selected_organization_and_account_for_manual_token(self):
+        org = self.other_membership.organization_id
         async with self.sessions() as db:
-            self.assertIsNotNone((await db.get(models.FileLink, own_link.id)).deleted_at)
-            self.assertIsNone((await db.get(models.FileLink, foreign_link.id)).deleted_at)
+            db.add(models.MembershipModuleGrant(membership_id=self.other_membership.id, module_key="clients"))
+            await db.commit()
+        headers = self.bearer(self.employee_token)
+        url = f"{CREDENTIALS}/permissions?organization_id={org}"
+        rights = (await self.http.get(url, headers=headers)).json()
+        self.assertEqual(rights, {"account_id": self.person.id, "scopes": ["clients:read", "clients:write"]})
+        self.assertEqual((await self.http.get(url, headers=self.bearer(self.teammate_token))).status_code, 403)
+        data = {**rights, "scopes": ["clients:read"], "name": "Agent", "organization_id": org, "expires_in_days": 7}
+        for change, code in [({"scopes": ["board:read"]}, 403), ({"account_id": str(uuid4())}, 409),
+                             ({"expires_in_days": 91}, 422)]:
+            self.assertEqual((await self.http.post(CREDENTIALS, headers=headers, json={**data, **change})).status_code, code)
+        response = await self.http.post(CREDENTIALS, headers=headers, json=data)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        result = await self.call(response.json()["token"], "clients_search", query="7700123456")
+        self.assertEqual([item["id"] for item in result["structuredContent"]["items"]], [self.foreign.id])
+
+    async def test_task_read_filters_and_detail_pages(self):
+        token = (await self.mint(["board:read"]))["token"]
+        client_token = (await self.mint(["clients:read"]))["token"]
+        requests = []
+        def tasks(request):
+            claims = jwt.decode(request.headers["authorization"].removeprefix("Bearer "),
+                                settings.office_jwt_secret, algorithms=["HS256"], audience="tasks-mcp")
+            requests.append((claims["operation"], json.loads(request.content)))
+            return httpx.Response(200, json={"items": [], "next_offset": None})
+
+        original = httpx.AsyncClient
+        with patch.object(mcp_tools.httpx, "AsyncClient", side_effect=lambda **_: original(
+            transport=httpx.MockTransport(tasks)
+        )):
+            filters = dict(assignee="me", status="Новое", overdue=True, due_to="2026-12-01", department="engineering")
+            self.assertTrue((await self.call(token, "tasks_search", **filters, due_from="2027-01-01"))["isError"])
+            for name, args in [("tasks_search", filters), ("tasks_comments", {"task_id": "one"}),
+                               ("tasks_checklist", {"task_id": "one"})]:
+                self.assertTrue((await self.call(client_token, name, **args))["isError"])
+                self.assertFalse((await self.call(token, name, **args, offset=3)).get("isError"))
+        self.assertEqual([op for op, _ in requests], ["search", "comments", "checklist"])
+        self.assertEqual(requests[0][1], {**filters, "limit": 20, "offset": 3})

@@ -6,7 +6,7 @@ import styles from "@/components/McpConnections.module.css";
 import { api } from "@/lib/api";
 import {
   MCP_CONFIG, MCP_CREDENTIALS, scopeGroups, scopeLabel,
-  type McpCredential, type McpOrganization,
+  type McpCredential, type McpOrganization, type McpScope,
 } from "@/lib/mcp";
 
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long", timeStyle: "short" });
@@ -24,6 +24,112 @@ function deadline(row: McpCredential) {
   return { label: "Действует до", date: row.expires_at, active: true };
 }
 
+function TokenForm({ organizationId, busy, setBusy, onCreated }: {
+  organizationId: string;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  onCreated: () => void;
+}) {
+  const [permissions, setPermissions] = useState<{ account_id: string; scopes: McpScope[] }>();
+  const [selected, setSelected] = useState<McpScope[]>([]);
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    api<{ account_id: string; scopes: McpScope[] }>(
+      `${MCP_CREDENTIALS}/permissions?organization_id=${encodeURIComponent(organizationId)}`
+    ).then((data) => {
+      if (!active) return;
+      setPermissions(data);
+      setSelected(data.scopes.filter(s => s === "board:read"));
+    }).catch(() => { if (active) setError("Не удалось получить права. Обновите страницу."); });
+    return () => { active = false; };
+  }, [organizationId]);
+
+  async function create(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !permissions || !selected.length) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<{ token: string }>(MCP_CREDENTIALS, {
+        method: "POST",
+        body: JSON.stringify({
+          account_id: permissions.account_id, organization_id: organizationId,
+          name: form.get("name"), expires_in_days: Number(form.get("days")), scopes: selected,
+        }),
+      });
+      setToken(result.token);
+      setCopied(false);
+      onCreated();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось создать токен.");
+    } finally { setBusy(false); }
+  }
+
+  if (token) return (
+    <div className={styles.panel}>
+      <strong>Токен создан</strong>
+      <p>Скопируйте его сейчас. После закрытия посмотреть токен повторно нельзя.</p>
+      <div className={styles.address}>
+        <input aria-label="Новый токен" ref={field} className="input" type="password"
+          autoComplete="off" readOnly value={token} />
+        <button type="button" className="btn btn-primary" onClick={async () => {
+          try {
+            setError("");
+            await navigator.clipboard.writeText(token);
+            setCopied(true);
+          } catch {
+            if (field.current) field.current.type = "text";
+            field.current?.select();
+            setError("Не удалось скопировать. Выделите токен и скопируйте вручную.");
+          }
+        }}>Скопировать токен</button>
+        <button className="btn" type="button" onClick={() => { setToken(""); setError(""); }}>Закрыть</button>
+      </div>
+      {copied && <p role="status">Токен скопирован</p>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+
+  return (
+    <form className={styles.panel} onSubmit={create}>
+      <h3 className={styles.entryTitle}>Новый токен для агента</h3>
+      <label className="field">Название подключения
+        <input name="name" className="input" required maxLength={100} pattern=".*\S.*"
+          placeholder="Например, Claude" disabled={busy} />
+      </label>
+      <label className="field">Срок действия в днях (1–90)
+        <input className="input" name="days" type="number" defaultValue={30} required min={1} max={90} disabled={busy} />
+      </label>
+      {scopeGroups.map(group => {
+        const choices = group.scopes.filter(s => permissions?.scopes.includes(s));
+        return choices.length > 0 && (
+          <fieldset className={styles.permissions} key={group.title} disabled={busy}>
+            <legend>{group.title}</legend>
+            {choices.map(s => (
+              <label className={styles.choice} key={s}>
+                <input type="checkbox" checked={selected.includes(s)} onChange={event =>
+                  setSelected(event.target.checked ? [...selected, s] : selected.filter(item => item !== s))} />
+                {scopeLabel[s]}
+              </label>
+            ))}
+          </fieldset>
+        );
+      })}
+      <p className={styles.help}>{permissions?.scopes.length === 0
+        ? "В этой организации у вас нет доступных разрешений MCP."
+        : "Удаление задач и клиентов через MCP запрещено."}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div><button className="btn btn-primary" disabled={busy || !selected.length}>Создать токен</button></div>
+    </form>
+  );
+}
+
 export default function McpConnectionsPage() {
   const [server, setServer] = useState<string | null>();
   const [organizations, setOrganizations] = useState<McpOrganization[]>([]);
@@ -35,6 +141,7 @@ export default function McpConnectionsPage() {
   const [actionError, setActionError] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const [notice, setNotice] = useState("");
+  const [formKey, setFormKey] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const address = useRef<HTMLInputElement>(null);
 
@@ -91,6 +198,7 @@ export default function McpConnectionsPage() {
       setConfirmId("");
       setRows(null);
       setAttempt((value) => value + 1);
+      setFormKey(n => n + 1);
       setNotice("Доступ отозван.");
     } catch {
       setActionError("Не удалось отозвать доступ. Попробуйте ещё раз.");
@@ -146,6 +254,10 @@ export default function McpConnectionsPage() {
               </label>
             ) : <p className={styles.help}>У вас пока нет доступных организаций.</p>}
 
+            {organizationId && <TokenForm key={organizationId + formKey} organizationId={organizationId}
+              busy={busy} setBusy={setBusy} onCreated={() => {
+                setNotice(""); setActionError(""); setConfirmId(""); setAttempt(n => n + 1);
+              }} />}
             {actionError && <p className="error" role="alert">{actionError}</p>}
             {notice && <p className="profile__ok" role="status">{notice}</p>}
             {organizationId && rows === null && (

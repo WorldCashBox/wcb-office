@@ -5,7 +5,7 @@ import re
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -20,9 +20,10 @@ from app.tenant_gates import modules_for_org
 
 McpScope = Literal[
     "sites:catalog", "sites:edit", "sites:leads", "sites:status", "sites:chats",
-    "clients:read", "clients:write", "clients:delete",
-    "board:read", "board:write", "board:delete",
+    "clients:read", "clients:write",
+    "board:read", "board:write",
 ]
+SUPPORTED_SCOPES = frozenset(get_args(McpScope))
 TOKEN_PATTERN = re.compile(r"wcb_mcp_[A-Za-z0-9_-]{43}")
 
 
@@ -43,7 +44,7 @@ async def available_scopes(db: AsyncSession, user: User) -> set[McpScope]:
         if policy.allows("board", "write") or (
             not policy.roles and (is_admin_user_role(user.role) or user.role == "manager")
         ):
-            scopes.update(("board:write", "board:delete"))
+            scopes.add("board:write")
     if "clients" in modules:
         try:
             access = await clients_access.load_access(db, user)
@@ -53,7 +54,7 @@ async def available_scopes(db: AsyncSession, user: User) -> set[McpScope]:
         else:
             scopes.add("clients:read")
             if access.level != "read":
-                scopes.update(("clients:write", "clients:delete"))
+                scopes.add("clients:write")
     return scopes
 
 

@@ -5,7 +5,7 @@ import hashlib
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal
 from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
@@ -27,7 +27,7 @@ from app.session_context import apply_membership_context, project_device_context
 from app.sessions import cookie_csrf_allowed_origins, normalize_origin
 
 router = APIRouter(tags=["mcp-oauth"])
-SCOPES = frozenset(get_args(McpScope))
+SCOPES = mcp_access.SUPPORTED_SCOPES
 ACCESS_DAYS = 30
 PRIVATE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}

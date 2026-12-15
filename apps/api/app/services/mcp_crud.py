@@ -2,23 +2,21 @@
 
 import hashlib
 import json
-from datetime import UTC, date, datetime
+from datetime import date
 from typing import Annotated, Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models import AuditEvent, Client, FileLink, StoredFile, User
+from app.models import AuditEvent, Client, User
 from app.routers import clients
-from app.routers.files import TASK_ENTITY_TYPES
-from app.services import audit
 from app.services.clients import access as clients_access
 from app.services.mcp_tools import (
-    TaskItem, LinkedTask, call_tasks, task_url,
+    TaskItem, LinkedTask, PageArgs, call_tasks, task_url,
 )
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -73,11 +71,6 @@ class ClientRecord(BaseModel):
     url: str
 
 
-class DeletedRecord(BaseModel):
-    id: str
-    deleted: Literal[True] = True
-
-
 def _client_result(fields: dict) -> ClientRecord:
     return ClientRecord(**fields, url=f"{settings.issuer}/clients/{fields['id']}")
 
@@ -125,13 +118,6 @@ async def update_client(db: AsyncSession, user: User, args: ClientUpdate) -> Cli
         str(args.client_id), clients.ClientPatch.model_validate(changes), user, access, db
     )
     return _client_result(result)
-
-
-async def delete_client(db: AsyncSession, user: User, args: ClientId) -> DeletedRecord:
-    client_id = str(args.client_id)
-    access = await clients_access.load_access(db, user)
-    await clients.delete_client_record(client_id, user, access, db)
-    return DeletedRecord(id=client_id)
 
 
 class TaskId(Args):
@@ -190,10 +176,53 @@ class TaskBoards(BaseModel):
     items: list[TaskBoard]
 
 
-class TaskSearch(Args):
-    query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-    limit: int = Field(default=20, ge=1, le=50)
-    offset: int = Field(default=0, ge=0, le=2_147_483_647)
+class TaskSearch(PageArgs):
+    query: TaskTitle | None = None
+    assignee: Name | None = Field(default=None, description="me, имя или ID исполнителя")
+    status: Name | None = Field(default=None, description="Название колонки")
+    department: Department | None = None
+    due_from: date | None = None
+    due_to: date | None = None
+    overdue: bool = Field(default=False, description="Только незавершённые задачи со сроком до сегодня")
+
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.due_from and self.due_to and self.due_from > self.due_to:
+            raise ValueError("Начало периода позже конца")
+        return self
+
+
+class TaskPageArgs(PageArgs):
+    task_id: CardId
+
+
+class Comment(BaseModel):
+    author: str
+    body: str
+    created_at: int
+
+
+class ChecklistItem(BaseModel):
+    title: str
+    done: bool
+
+
+class Comments(BaseModel):
+    items: list[Comment]
+    next_offset: int | None
+
+
+class Checklist(BaseModel):
+    items: list[ChecklistItem]
+    next_offset: int | None
+
+
+async def task_comments(db: AsyncSession, user: User, args: TaskPageArgs) -> Comments:
+    return await call_tasks(db, user, "comments", args.model_dump(), Comments)
+
+
+async def task_checklist(db: AsyncSession, user: User, args: TaskPageArgs) -> Checklist:
+    return await call_tasks(db, user, "checklist", args.model_dump(), Checklist)
 
 
 class TaskSearchResult(BaseModel):
@@ -206,7 +235,7 @@ async def task_boards(db: AsyncSession, user: User, args: Args) -> TaskBoards:
 
 
 async def search_tasks(db: AsyncSession, user: User, args: TaskSearch) -> TaskSearchResult:
-    result = await call_tasks(db, user, "search", args.model_dump(), TaskSearchResultRaw)
+    result = await call_tasks(db, user, "search", args.model_dump(mode="json", exclude_none=True), TaskSearchResultRaw)
     return TaskSearchResult(
         items=[LinkedTask(**row.model_dump(), url=task_url(row)) for row in result.items],
         next_offset=result.next_offset,
@@ -263,25 +292,3 @@ async def update_task(db: AsyncSession, user: User, args: TaskUpdate) -> LinkedT
     await _verify_client(db, user, changes.get("client_id"))
     task = await call_tasks(db, user, "update", {"task_id": args.task_id, "changes": changes}, TaskRecord)
     return await _linked_task(db, user, task)
-
-
-async def delete_task(db: AsyncSession, user: User, args: TaskId) -> DeletedRecord:
-    result = await call_tasks(db, user, "delete", args.model_dump(), DeletedRecord)
-    try:
-        task_id = str(UUID(result.id))
-    except ValueError:
-        # Older Tasks card IDs predate the Office attachment links, which require a UUID.
-        return result
-    links = (await db.scalars(
-        select(FileLink).join(StoredFile).where(
-            FileLink.entity_type.in_(TASK_ENTITY_TYPES), FileLink.entity_id == task_id,
-            FileLink.deleted_at.is_(None), StoredFile.org_id == user.org_id, StoredFile.private_chat.is_(False),
-        )
-    )).all()
-    for link in links:
-        link.deleted_at = datetime.now(UTC)
-        await audit.record(
-            db, actor=user, action="file.unlink", entity_type="file_link", entity_id=link.id,
-            meta={"file_id": link.file_id, "link_entity_type": link.entity_type, "link_entity_id": task_id},
-        )
-    return result

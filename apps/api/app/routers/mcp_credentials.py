@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,8 @@ class CredentialCreate(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     scopes: set[McpScope] = Field(min_length=1)
     expires_in_days: int = Field(default=30, ge=1, le=90)
+    organization_id: UUID | None = None
+    account_id: UUID | None = None
 
 
 class CredentialOut(BaseModel):
@@ -38,9 +40,28 @@ class CredentialOut(BaseModel):
     expires_at: datetime
     revoked_at: datetime | None
 
+    @field_validator("scopes", mode="before")
+    @classmethod
+    def supported_scopes(cls, scopes):
+        # Older credentials may still contain retired permissions in JSON.
+        return [s for s in scopes if s in mcp_access.SUPPORTED_SCOPES]
+
 
 class CredentialCreated(CredentialOut):
     token: str
+
+
+@router.get("/permissions")
+async def permissions(
+    organization_id: UUID, response: Response,
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    membership = await mcp_access.current_membership(db, user, str(organization_id))
+    await apply_membership_context(
+        db, user=user, organization_id=membership.organization_id, membership_id=membership.id
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return {"account_id": user.id, "scopes": sorted(await mcp_access.available_scopes(db, user))}
 
 
 @router.get("", response_model=list[CredentialOut])
@@ -70,7 +91,11 @@ async def create_credential(
     db: AsyncSession = Depends(get_db),
 ):
     assert_cookie_csrf(request)
-    membership = await mcp_access.current_membership(db, user)
+    if body.account_id and str(body.account_id) != user.id:
+        raise HTTPException(409, "Аккаунт изменился. Обновите страницу.")
+    membership = await mcp_access.current_membership(
+        db, user, str(body.organization_id) if body.organization_id else None
+    )
     # Read the active membership even when the ordinary Office session uses legacy claims.
     await apply_membership_context(
         db, user=user, organization_id=membership.organization_id, membership_id=membership.id

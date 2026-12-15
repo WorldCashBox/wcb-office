@@ -48,7 +48,13 @@ class ClientSearchResult(BaseModel):
     next_offset: int | None
 
 
+class Assignee(BaseModel):
+    id: str
+    name: str
+
+
 class TaskItem(BaseModel):
+    assignees: list[Assignee] | None = None
     id: str
     title: str
     status: str

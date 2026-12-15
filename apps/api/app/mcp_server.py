@@ -47,7 +47,6 @@ def _tool(
     handler: Callable[..., Awaitable[BaseModel]],
     *,
     mutation: bool = False,
-    destructive: bool = False,
     idempotent: bool = False,
 ) -> ToolDefinition:
     return ToolDefinition(
@@ -58,7 +57,7 @@ def _tool(
             output_schema=result.model_json_schema(),
             annotations=ToolAnnotations(
                 read_only_hint=not mutation,
-                destructive_hint=destructive,
+                destructive_hint=False,
                 idempotent_hint=idempotent,
                 open_world_hint=False,
             ),
@@ -108,15 +107,16 @@ TOOLS = {
         _tool("clients_update", "Изменить перечисленные поля клиента по ID.",
               frozenset({"clients:write"}), mcp_crud.ClientUpdate, mcp_crud.ClientRecord,
               mcp_crud.update_client, mutation=True),
-        _tool("clients_delete", "Удалить карточку клиента по ID. Карточка перестанет отображаться в CRM.",
-              frozenset({"clients:delete"}), mcp_crud.ClientId, mcp_crud.DeletedRecord,
-              mcp_crud.delete_client, mutation=True, destructive=True),
         _tool("tasks_list_boards", "Показать доступные доски и ID их колонок для создания и перемещения задач.",
               frozenset({"board:read"}), mcp_crud.Args, mcp_crud.TaskBoards, mcp_crud.task_boards),
-        _tool("tasks_search", "Найти доступные задачи по названию, включая завершённые.",
+        _tool("tasks_search", "Список задач. Фильтры необязательны и сочетаются. assignee=me — мои, overdue=true — просроченные. Сроки включительно, YYYY-MM-DD. next_offset передавайте как offset.",
               frozenset({"board:read"}), mcp_crud.TaskSearch, mcp_crud.TaskSearchResult, mcp_crud.search_tasks),
         _tool("tasks_get", "Открыть задачу по ID, включая описание, срок и текущую колонку.",
               frozenset({"board:read"}), mcp_crud.TaskId, mcp_crud.LinkedTaskRecord, mcp_crud.get_task),
+        _tool("tasks_comments", "Читать комментарии задачи, сначала новые. created_at в секундах Unix. Следующая страница — next_offset.",
+              frozenset({"board:read"}), mcp_crud.TaskPageArgs, mcp_crud.Comments, mcp_crud.task_comments),
+        _tool("tasks_checklist", "Читать пункты чек-листа задачи по порядку и отметки выполнения. Следующая страница — next_offset.",
+              frozenset({"board:read"}), mcp_crud.TaskPageArgs, mcp_crud.Checklist, mcp_crud.task_checklist),
         _tool("tasks_create", "Создать задачу. Если колонка не указана, используется входящая колонка отдела. "
               "При повторе передайте тот же request_id и те же поля. Для привязки клиента нужны права clients:read.",
               frozenset({"board:write"}), mcp_crud.TaskCreate, mcp_crud.LinkedTaskRecord,
@@ -125,9 +125,6 @@ TOOLS = {
               "Для привязки клиента нужны права clients:read.",
               frozenset({"board:write"}), mcp_crud.TaskUpdate, mcp_crud.LinkedTaskRecord,
               mcp_crud.update_task, mutation=True),
-        _tool("tasks_delete", "Удалить задачу по ID вместе с её чек-листом, комментариями и связями вложений.",
-              frozenset({"board:delete"}), mcp_crud.TaskId, mcp_crud.DeletedRecord,
-              mcp_crud.delete_task, mutation=True, destructive=True, idempotent=True),
     )
 }
 
