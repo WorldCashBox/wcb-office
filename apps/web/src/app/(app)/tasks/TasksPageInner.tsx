@@ -57,6 +57,7 @@ function normalizeBoard(raw: BoardData): BoardData {
 export default function TasksPageInner() {
   const search = useSearchParams();
   const deepCardId = search.get("card");
+  const deepJobId = search.get("job");
   const deepProjectId = search.get("project");
   const deepDepartment = search.get("department");
   const [user, setUser] = useState<User | null>(null);
@@ -81,7 +82,7 @@ export default function TasksPageInner() {
     });
 
     // Apply notification links on entry only. A workspace switch clears this override.
-    if (deepCardId && deepDepartment && ["all", "engineering", "managers", "development", "marketing"].includes(deepDepartment)) {
+    if ((deepCardId || deepJobId) && deepDepartment && ["all", "engineering", "managers", "development", "marketing"].includes(deepDepartment)) {
       window.sessionStorage.setItem(DEPARTMENT_STORAGE_KEY, deepDepartment);
     }
     window.addEventListener("office:workspace-changed", reloadBoard);

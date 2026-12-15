@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
 import { useBoard } from "./BoardProvider";
@@ -18,6 +19,7 @@ type Job = {
   id: string;
   shortId?: string;
   cardId: string;
+  dealLeadId?: string;
   title: string;
   kind: string;
   kindLabel: string;
@@ -463,8 +465,22 @@ function SlotGrid({
   );
 }
 
+function dealHref(job: { cardId?: string; dealLeadId?: string }) {
+  const leadId = (job.dealLeadId || "").trim() || crmLeadFromCard(job.cardId || "");
+  return leadId ? `/desk/crm/pipeline?lead=${encodeURIComponent(leadId)}` : "";
+}
+
+function crmLeadFromCard(cardId: string) {
+  if (!cardId.startsWith("crm-")) return "";
+  const rest = cardId.slice(4);
+  const cut = rest.lastIndexOf("-");
+  return (cut > 0 ? rest.slice(0, cut) : rest).trim();
+}
+
 export function EngineeringPanel() {
   const { board } = useBoard();
+  const deepJob = useSearchParams().get("job");
+  const openedDeep = useRef("");
   const [data, setData] = useState<State | null>(null);
   const [error, setError] = useState("");
   const [view, setView] = useState<ViewMode>("list");
@@ -595,6 +611,15 @@ export function EngineeringPanel() {
       });
     return () => { cancelled = true; };
   }, [selectedId, view]);
+
+  useEffect(() => {
+    if (!deepJob || openedDeep.current === deepJob) return;
+    if (!data?.jobs.some((row) => row.id === deepJob)) return;
+    openedDeep.current = deepJob;
+    setSelectedId(deepJob);
+    setView("detail");
+    setTab("comments");
+  }, [deepJob, data]);
 
   const job = data?.jobs.find((item) => item.id === selectedId) ?? null;
   const fnsOk = Boolean(data?.fns.ok);
@@ -1166,6 +1191,9 @@ export function EngineeringPanel() {
               <div>
                 <p className={styles.mono}>#{job.shortId || job.id.slice(0, 8)}</p>
                 <h3>{job.title || job.kindLabel}</h3>
+                {dealHref(job) ? (
+                  <p className={styles.hint}><a href={dealHref(job)}>Сделка в CRM</a></p>
+                ) : null}
                 <JobDescriptionSections job={job} />
                 <p className={styles.hint}>
                   {[

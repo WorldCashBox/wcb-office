@@ -170,6 +170,7 @@ def _job_out(row: EngineeringJob, names: dict[str, str], *, extras: dict[str, An
     payload = {
         "id": row.id,
         "cardId": row.card_id,
+        "dealLeadId": crm_lead_id(row.card_id),
         "title": title,
         "kind": row.kind,
         "kindLabel": KIND_LABEL.get(row.kind, row.kind),
@@ -301,12 +302,19 @@ async def _notify_assignee_done(db: AsyncSession, org_id: str, row: EngineeringJ
     )
 
 
-async def _notify_deal_manager_done(db: AsyncSession, org_id: str, row: EngineeringJob) -> None:
-    """Менеджер сделки CRM (card_id = crm-<leadId>), если удалось сопоставить по owner/takenBy."""
-    card = (row.card_id or "").strip()
+def crm_lead_id(card_id: str) -> str:
+    """card_id вида crm-<id сделки>-<время>. Время без дефисов, id сделки может их содержать."""
+    card = (card_id or "").strip()
     if not card.startswith("crm-"):
-        return
-    lead_id = card[4:].strip()
+        return ""
+    rest = card[4:]
+    lead_id, sep, _suffix = rest.rpartition("-")
+    return (lead_id if sep else rest).strip()
+
+
+async def _notify_deal_manager_done(db: AsyncSession, org_id: str, row: EngineeringJob) -> None:
+    """Менеджер сделки CRM (card_id = crm-<leadId>-<время>), если удалось сопоставить по owner/takenBy."""
+    lead_id = crm_lead_id(row.card_id)
     if not lead_id:
         return
     from app.desk.models import Lead

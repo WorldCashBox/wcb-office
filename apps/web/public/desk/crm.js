@@ -490,6 +490,11 @@ function newLead(channel, contact){
 function addMsg(l, from, text, extra){ l.messages = l.messages||[]; const msg={id:uid('m'),from,text,ts:now(),...(extra||{})}; l.messages.push(msg); return msg; }
 function addLog(l, text, who){ l.log=l.log||[]; l.log.push({ts:now(), text, who:who||'auto'}); }
 function addTask(l, title, dueInMin, who, auto){ l.tasks=l.tasks||[]; l.tasks.push({id:uid('t'),title,due:now()+dueInMin*60000,who:who||'Менеджер',done:false,auto:auto!==false,createdAt:now()}); }
+function engJobsOf(l){
+  const rows=(Array.isArray(l.engJobs)?l.engJobs:[]).filter(j=>j&&j.id).map(j=>({id:String(j.id),title:String(j.title||'')}));
+  if(l.engJobId && !rows.some(j=>j.id===l.engJobId)) rows.push({id:String(l.engJobId), title:String(l.engTitle||'')});
+  return rows;
+}
 function completeness(l){ const k=['name','businessType','task','points','city','requirements','phone']; return k.filter(x=>l[x]&&String(l[x]).trim()).length/k.length; }
 function findLeadByContact(channel, handle, phone){
   return S.leads.find(l=>(handle && l.handle===handle && l.channel===channel) || (phone && l.phone && l.phone.replace(/\D/g,'').slice(-10)===String(phone).replace(/\D/g,'').slice(-10)));
@@ -1952,9 +1957,12 @@ function mountWorkspace(id, container){
   const branchSel = branches.length ? `<div class="fld full"><label>Филиал / точка</label><select id="branchSel"><option value="">— не выбран —</option>${branchOptsHtml(branches, l.branchId)}</select></div>` : '';
   const prevDeals = cc ? previousDealsForClient(cc, cIdx).filter(x=>x.id!==l.id).slice(0,5) : [];
   const prevBox = prevDeals.length ? `<div class="box"><h3>Другие сделки клиента</h3><div class="small">${prevDeals.map(p=>`<div style="margin:4px 0;cursor:pointer" data-open="${p.id}">${esc(STAGE[p.stage]?STAGE[p.stage].name:p.stage)} · ${esc(p.topicLabel||p.task||'Сделка')} · ${fmtD(p.updatedAt||p.createdAt)}</div>`).join('')}</div></div>` : '';
+  const engJobs = engJobsOf(l);
+  const engLinks = engJobs.map(j=>`<a class="btn sm" href="/tasks?department=engineering&job=${encodeURIComponent(j.id)}">${esc(j.title||'Задача инженера')}</a>`).join('');
   const engBox = `<div class="box"><h3>Инженерия</h3>
-    <div class="small muted" style="margin-bottom:8px">${l.engTitle?esc(l.engTitle):'Окно задачи: описание и данные из карточки клиента'}${l.skipInvoice||l.onContract?' · без счёта (договор)':''}${l.equipmentLabel?' · '+esc(l.equipmentLabel):''}${l.engJobId?' · задача уже создана':''}</div>
-    <button class="btn sm pri" type="button" id="engJobBtn">${l.engJobId?'Создать ещё задачу':'Создать задачу инженеру'}</button>
+    <div class="small muted" style="margin-bottom:8px">${l.engTitle?esc(l.engTitle):'Задача инженеру создаётся из этой сделки'}${l.skipInvoice||l.onContract?' · без счёта (договор)':''}${l.equipmentLabel?' · '+esc(l.equipmentLabel):''}</div>
+    ${engLinks?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${engLinks}</div>`:''}
+    <button class="btn sm pri" type="button" id="engJobBtn">${engJobs.length?'Создать ещё задачу':'Создать задачу инженеру'}</button>
   </div>`;
   const sideTab = S.sideTab==='client' || S.sideTab==='more' ? S.sideTab : 'work';
   const side = `<div class="side-pane">
@@ -4039,6 +4047,8 @@ async function postEngJobFromLead(l, opts){
       return null;
     }
     l.engJobId=data.id||'';
+    l.engJobs=engJobsOf(l).filter(j=>j.id!==data.id);
+    if(data.id) l.engJobs.push({id:data.id, title});
     l.topic=topicId; l.topicLabel=t.n; l.engTitle=title;
     l.skipInvoice=skip; l.onContract=skip||!!l.onContract;
     if(eq){ l.equipmentId=eq.id; l.equipmentLabel=eqLabel; }
