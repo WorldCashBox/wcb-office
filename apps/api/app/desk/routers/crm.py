@@ -284,6 +284,27 @@ def _doc_from_lead(lead: Lead, slug: str) -> dict[str, Any]:
     return doc
 
 
+def _remember_outbound_handle(lead: Lead, doc: dict[str, Any]) -> None:
+    fields = dict(lead.fields or {})
+    changed = False
+    handle = str(doc.get("handle") or "")
+    if handle.startswith("bb:") and fields.get("handle") != handle:
+        fields["handle"] = handle
+        changed = True
+    if isinstance(doc.get("replyHandles"), dict) and fields.get("replyHandles") != doc.get("replyHandles"):
+        fields["replyHandles"] = doc["replyHandles"]
+        changed = True
+    for key in ("replyVia", "handleVia"):
+        value = str(doc.get(key) or "")
+        if value and fields.get(key) != value:
+            fields[key] = value
+            changed = True
+    if not changed:
+        return
+    lead.fields = fields
+    flag_modified(lead, "fields")
+
+
 def _apply_doc(lead: Lead, doc: dict[str, Any], stage: Stage | None) -> None:
     messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
     preview = ""
@@ -945,10 +966,11 @@ async def save_lead(
 @router.post("/leads/{lead_id}/send-outbound")
 async def send_outbound(
     lead_id: str,
+    message_id: str = "",
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, bool]:
-    """Явная отправка последнего сообщения менеджера в MAX (только из композера)."""
+    """Отправка одного сообщения менеджера. Без message_id ничего не уходит."""
     if len(lead_id) > 36:
         raise HTTPException(400, "Слишком длинный id сделки")
     lead = await db.get(Lead, lead_id)
@@ -961,14 +983,28 @@ async def send_outbound(
         if st and st.name:
             # stage slug живёт в fields; для relay нужен только handle+messages
             pass
+    if not str(message_id or "").strip():
+        return {"ok": True, "handle": ""}
     doc = _doc_from_lead(lead, str((lead.fields or {}).get("stage") or slug))
+    handle = ""
     try:
+        from app.desk.services.baobab import BaobabError
         from app.desk.services.baobab_sync import relay_crm_reply
 
-        await relay_crm_reply(db, auth.org, doc)
+        handle = await relay_crm_reply(db, auth.org, doc, message_id)
+    except BaobabError as exc:
+        _remember_outbound_handle(lead, doc)
+        await db.commit()
+        detail = exc.detail if exc.detail and len(exc.detail) < 180 and not exc.detail.startswith(("{", "<", "HTTP")) else "Не удалось отправить в мессенджер"
+        raise HTTPException(exc.status if 400 <= exc.status < 500 else 502, detail) from exc
     except Exception:
         log.exception("baobab outbound send failed")
+        _remember_outbound_handle(lead, doc)
+        await db.commit()
         raise HTTPException(502, "Не удалось отправить в мессенджер")
+    _remember_outbound_handle(lead, doc)
+    if handle:
+        await db.commit()
     messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
     has_manager = any(
         isinstance(m, dict) and m.get("from") == "manager" and len(str(m.get("text") or "").strip()) >= 8
@@ -983,7 +1019,53 @@ async def send_outbound(
                 await mark_manager_study_dirty(db, org)
         except Exception:
             log.exception("manager study dirty mark after outbound failed")
-    return {"ok": True}
+    return {"ok": True, "handle": handle}
+
+
+class OfferPdfIn(BaseModel):
+    kind: str
+    items: list[dict[str, Any]] = []
+
+
+@router.post("/leads/{lead_id}/offer-pdf")
+async def offer_pdf(
+    lead_id: str,
+    body: OfferPdfIn,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """PDF счёта или КП из подбора. В диалог не кладётся — менеджер сначала смотрит файл."""
+    if body.kind not in ("invoice", "proposal"):
+        raise HTTPException(400, "Неизвестный документ")
+    lead = await db.get(Lead, lead_id)
+    if not lead or lead.org_id != auth.org.id:
+        raise HTTPException(404, "Сделка не найдена")
+    items = _priced_items({"items": body.items})
+    if not items:
+        raise HTTPException(400, "В подборе решения нет позиций с ценой")
+    fields = lead.fields if isinstance(lead.fields, dict) else {}
+    buyer = str(fields.get("company") or lead.contact_name or fields.get("name") or "Покупатель")
+    from app.desk.services.invoice_pdf import write_document_pdf
+
+    try:
+        doc = write_document_pdf(
+            org_id=auth.org.id,
+            kind=body.kind,
+            buyer_name=buyer,
+            buyer_inn=str(fields.get("inn") or ""),
+            buyer_address=str(fields.get("city") or ""),
+            items=items,
+        )
+    except Exception:
+        log.exception("offer pdf failed")
+        raise HTTPException(502, "Не удалось собрать PDF")
+    return {
+        "url": doc["url"],
+        "name": doc["name"],
+        "number": doc["number"],
+        "date": doc["date"],
+        "kind": doc["kind"],
+    }
 
 
 @router.delete("/leads/{lead_id}")

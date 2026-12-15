@@ -52,8 +52,16 @@ def _fonts() -> None:
     global _FONTS
     if _FONTS:
         return
-    pdfmetrics.registerFont(TTFont("Arial", r"C:\Windows\Fonts\arial.ttf"))
-    pdfmetrics.registerFont(TTFont("Arial-Bold", r"C:\Windows\Fonts\arialbd.ttf"))
+    pairs = (
+        (r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\arialbd.ttf"),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+    )
+    from pathlib import Path
+
+    regular, bold = next((a, b) for a, b in pairs if Path(a).is_file() and Path(b).is_file())
+    pdfmetrics.registerFont(TTFont("Arial", regular))
+    pdfmetrics.registerFont(TTFont("Arial-Bold", bold))
     _FONTS = True
 
 

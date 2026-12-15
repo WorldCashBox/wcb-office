@@ -337,41 +337,72 @@ def _relayable_manager_text(item: dict[str, Any]) -> str:
     return text
 
 
-async def relay_crm_reply(db, org: Organization, doc: dict[str, Any]) -> None:
-    """Отправка в MAX только по явному флагу _outbound с save (композер), не при каждом save."""
-    handle = str(doc.get("handle") or "")
-    if not handle.startswith("bb:"):
-        return
-    chat_id = handle[3:]
+_CRM_TRANSPORT = {"max": "max", "tg": "telegram", "wa": "whatsapp"}
+
+
+async def relay_crm_reply(db, org: Organization, doc: dict[str, Any], message_id: str = "") -> str:
+    """Отправка одного сообщения, которое менеджер только что отметил кнопкой «Отправить»."""
+    message_id = str(message_id or "").strip()
+    if not message_id:
+        return ""
     messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
     last = None
-    text = ""
-    for item in reversed(messages):
-        if not isinstance(item, dict) or item.get("from") != "manager":
-            continue
-        text = _relayable_manager_text(item)
-        if text:
+    for item in messages:
+        if isinstance(item, dict) and str(item.get("id") or "") == message_id:
             last = item
             break
-    if not last or not text:
-        return
+    # Без явной пометки deliver старые реплики менеджера наружу не уходят.
+    if not last or last.get("from") != "manager" or not last.get("deliver"):
+        return ""
+    text = _relayable_manager_text(last)
+    if not text:
+        return ""
+    via = str(doc.get("replyVia") or doc.get("channel") or "")
+    transport = _CRM_TRANSPORT.get(via)
+    if not transport:
+        raise baobab.BaobabError(400, "Выберите MAX, Telegram или WhatsApp")
+    book = dict(doc.get("replyHandles") or {}) if isinstance(doc.get("replyHandles"), dict) else {}
+    handle = str(book.get(via) or "")
+    legacy = str(doc.get("handle") or "")
+    legacy_via = str(doc.get("handleVia") or "")
+    if not handle.startswith("bb:") and legacy.startswith("bb:") and (not legacy_via or legacy_via == via):
+        handle = legacy
+    if not handle.startswith("bb:"):
+        url, key = baobab.credentials(org)
+        if not key:
+            raise baobab.BaobabError(400, "Мессенджер не подключён")
+        chat_id = await baobab.open_dialog(
+            url,
+            key,
+            transport=transport,
+            phone=str(doc.get("phone") or ""),
+            title=str(doc.get("name") or doc.get("company") or ""),
+        )
+        handle = "bb:" + chat_id
+    book[via] = handle
+    doc["replyHandles"] = book
+    doc["replyVia"] = via
+    doc["handle"] = handle
+    doc["handleVia"] = via
+    chat_id = handle[3:]
     message_id = str(last.get("id") or "")
     fp = _out_fingerprint(chat_id, text)
     if not message_id:
-        return
+        return handle
     if await _seen(db, org.id, "out:" + message_id) or await _seen(db, org.id, fp):
-        return
+        return handle
     url, key = baobab.credentials(org)
     if not key:
-        return
+        raise baobab.BaobabError(400, "Мессенджер не подключён")
     try:
         await baobab.send_message(url, key, chat_id, text)
     except baobab.BaobabError:
         log.warning("baobab outbound failed")
-        return
+        raise
     await _mark(db, org.id, "out:" + message_id, chat_id)
     await _mark(db, org.id, fp, chat_id)
     await db.commit()
+    return handle
 
 
 async def run_forever() -> None:

@@ -232,6 +232,109 @@ async def fetch_media(start: str, key: str, base_url: str) -> tuple[bytes, str]:
     raise BaobabError(404, "media")
 
 
+def phone_key(raw: str) -> str:
+    """Номер в виде 7XXXXXXXXXX. Пустая строка, если цифр меньше десяти."""
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) == 11 and digits.startswith("8"):
+        digits = "7" + digits[1:]
+    elif len(digits) == 10:
+        digits = "7" + digits
+    if len(digits) < 11:
+        return ""
+    return digits
+
+
+def _chat_blob(chat: dict[str, Any]) -> str:
+    parts: list[str] = []
+    for key in ("title", "phone", "peer", "contactPhone", "username", "name", "externalId"):
+        value = chat.get(key)
+        if isinstance(value, str):
+            parts.append(value)
+        elif isinstance(value, dict):
+            parts.append(str(value.get("phone") or value.get("title") or ""))
+    return " ".join(parts)
+
+
+def pick_chat(chats: list[dict[str, Any]], *, phone: str, transport: str) -> str:
+    """Уже открытый диалог Baobab с этим номером и транспортом."""
+    needle = phone_key(phone)
+    if len(needle) < 11:
+        return ""
+    tail = needle[-10:]
+    found = ""
+    for chat in chats:
+        if not isinstance(chat, dict) or chat.get("kind") not in (None, "dialog"):
+            continue
+        if transport and str(chat.get("transport") or "") != transport:
+            continue
+        blob = "".join(ch for ch in _chat_blob(chat) if ch.isdigit())
+        if tail and tail in blob:
+            found = str(chat.get("id") or "")
+    return found
+
+
+def chat_id_from(data: Any) -> str:
+    if not isinstance(data, dict):
+        return ""
+    for key in ("id", "chatId", "chat_id"):
+        value = data.get(key)
+        if value:
+            return str(value)
+    chat = data.get("chat")
+    if isinstance(chat, dict) and chat.get("id"):
+        return str(chat["id"])
+    return ""
+
+
+async def open_dialog(
+    url: str,
+    key: str,
+    *,
+    transport: str,
+    phone: str,
+    title: str,
+) -> str:
+    """Найти диалог Baobab по телефону или открыть новый, не дожидаясь сообщения клиента."""
+    number = phone_key(phone)
+    if not number:
+        raise BaobabError(400, "В сделке нет телефона — написать клиенту некуда")
+    channels = await list_channels(url, key)
+    channel_id = ""
+    for item in channels:
+        if str(item.get("transport") or "") != transport:
+            continue
+        channel_id = str(item.get("id") or "")
+        if item.get("status") == "connected":
+            break
+    if not channel_id:
+        raise BaobabError(404, "Этот мессенджер не подключён")
+    chats = await list_chats(url, key)
+    existing = pick_chat(chats, phone=number, transport=transport)
+    if existing:
+        return existing
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await client.post(
+            f"{url}/chats",
+            headers={**_headers(key), "Content-Type": "application/json"},
+            json={
+                "channelId": channel_id,
+                "transport": transport,
+                "phone": number,
+                "title": (title or number)[:120],
+            },
+        )
+    if resp.status_code >= 400:
+        raise BaobabError(resp.status_code, "Не удалось открыть диалог в мессенджере")
+    try:
+        payload = resp.json()
+    except ValueError:
+        payload = None
+    chat_id = chat_id_from(payload)
+    if not chat_id:
+        raise BaobabError(502, "Мессенджер не вернул диалог")
+    return chat_id
+
+
 async def send_message(url: str, key: str, chat_id: str, text: str) -> None:
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(

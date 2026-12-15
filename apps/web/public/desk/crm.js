@@ -56,8 +56,8 @@ function clientAskFormHtml(topicId, answers){
   const items=askDefs(topicById(topicId));
   if(!items.length) return '';
   const ans=answers&&typeof answers==='object'?answers:{};
-  return `<h3>Запросить у клиента</h3><p class="small muted" style="margin:4px 0 8px">Впишите ответы, которые уже получили — они попадут в сделку и в задачу инженеру.</p>${
-    items.map(it=>`<div class="fld" style="margin-top:6px"><label>${esc(it.q)}</label><input type="text" class="client-ask-inp" data-ask-id="${esc(it.id)}" value="${esc(ans[it.id]||'')}" placeholder="Ответ клиента"></div>`).join('')
+  return `<h3>Запросить у клиента</h3><p class="small muted" style="margin:4px 0 8px">Все поля обязательны. Без них сделку не создаём.</p>${
+    items.map(it=>`<div class="fld" style="margin-top:6px"><label>${esc(it.q)} <span style="color:var(--bad)">*</span></label><input type="text" class="client-ask-inp" data-ask-id="${esc(it.id)}" value="${esc(ans[it.id]||'')}" required placeholder="Обязательно"></div>`).join('')
   }`;
 }
 function readClientAnswers(container, topicId){
@@ -69,6 +69,80 @@ function readClientAnswers(container, topicId){
     if(inp) o[it.id]=(inp.value||'').trim();
   });
   return o;
+}
+function requireClientAnswers(container, topicId){
+  const root=typeof container==='string'?document.querySelector(container):(container||null);
+  const defs=askDefs(topicById(topicId));
+  for(const it of defs){
+    const inp=root && root.querySelector(`[data-ask-id="${CSS.escape(it.id)}"]`);
+    const value=inp ? (inp.value||'').trim() : '';
+    if(!value){
+      if(inp){ inp.focus(); inp.classList.add('ask-miss'); }
+      toast('Заполните: '+it.q);
+      return false;
+    }
+    if(inp) inp.classList.remove('ask-miss');
+  }
+  return true;
+}
+const WRITE_CHS = ['max','tg','wa'];
+function outboundVia(l){
+  if(!l) return '';
+  if(WRITE_CHS.includes(l.replyVia)) return l.replyVia;
+  if(WRITE_CHS.includes(l.channel)) return l.channel;
+  if(String(l.phone||'').replace(/\D/g,'').length>=10) return 'max';
+  return '';
+}
+function pinOutbound(l, via){
+  l.replyVia=via;
+  const book=(l.replyHandles && typeof l.replyHandles==='object')?l.replyHandles:{};
+  if(book[via]) l.handle=book[via];
+  if(l.channel!==via){
+    if(l.channel==='base'||l.channel==='site'||l.channel==='call') l.sourceChannel=l.sourceChannel||l.channel;
+    l.channel=via;
+  }
+}
+async function previewOffer(leadId, kind){
+  const l=S.leads.find(x=>x.id===leadId);
+  if(!l) return;
+  const items=((l.docs&&l.docs.items)||[]).filter(it=>String(it.name||'').trim() && Number(String(it.price).replace(/\s/g,'').replace(',','.'))>0);
+  if(!items.length){ toast('В подборе решения нет позиций с ценой'); return; }
+  const title=kind==='invoice'?'Счёт':'Коммерческое предложение';
+  openModal(`<h2>${title}</h2><div class="small muted" id="docWait">Собираю файл…</div><div class="mrow"><button class="btn" id="mNo" type="button">Закрыть</button></div>`);
+  $('#mNo').onclick=closeModal;
+  try{
+    const r=await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/offer-pdf',{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({kind, items}),
+    });
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){ toast(typeof data.detail==='string'?data.detail:'Не удалось собрать PDF'); closeModal(); return; }
+    const file=await deskFetch(data.url);
+    if(!file.ok){ toast('Файл не открылся'); closeModal(); return; }
+    const blobUrl=URL.createObjectURL(await file.blob());
+    const box=$('#mbox');
+    box.style.width='min(920px,100%)';
+    box.style.maxWidth='920px';
+    box.innerHTML=`<h2>${esc(data.name||title)}</h2><iframe class="doc-frame" src="${blobUrl}" title="${esc(title)}"></iframe><div class="mrow"><button class="btn" id="mNo" type="button">Закрыть</button><button class="btn pri" id="docSend" type="button">Отправить</button></div>`;
+    const drop=()=>{ URL.revokeObjectURL(blobUrl); closeModal(); };
+    $('#mNo').onclick=drop;
+    $('#docSend').onclick=()=>{
+      const lead=clone(S.leads.find(x=>x.id===leadId));
+      if(!lead){ drop(); return; }
+      const via=outboundVia(lead);
+      if(via) pinOutbound(lead, via);
+      const sum=items.reduce((s,it)=>s+(Number(it.qty)||1)*(Number(String(it.price).replace(/\s/g,'').replace(',','.'))||0),0);
+      const text=`${title} № ${data.number} от ${data.date}${sum?' · '+money(sum):''}`;
+      const msg=addMsg(lead,'manager',text,{deliver:true, who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||lead.takenBy||lead.owner||'Менеджер', file:data.url, fileName:data.name|| (title+'.pdf')});
+      lead.unread=false;
+      saveLead(lead);
+      if(via) afterLeadSaved(lead.id).then(ok=>{ if(ok) sendLeadOutbound(lead.id, msg.id); });
+      drop();
+    };
+  }catch(e){
+    toast('Не удалось собрать PDF');
+    closeModal();
+  }
 }
 function formatClientAnswersBlock(l){
   const defs=askDefs(topicById(l.topic));
@@ -289,14 +363,20 @@ function saveLeadData(lead){
   if(i<0) S.leads.push(lead); else S.leads[i]=lead;
   if(!S.db || S.readOnly) return;
   pending[lead.id] = clone(lead);
-  writeChain[lead.id] = (writeChain[lead.id]||Promise.resolve()).then(async()=>{
-    const body = pending[lead.id]; if(!body) return; delete pending[lead.id];
+  writeChain[lead.id] = (writeChain[lead.id]||Promise.resolve(true)).then(async(prevOk)=>{
+    const body = pending[lead.id];
+    if(!body) return prevOk !== false;
+    delete pending[lead.id];
     const data = {...body}; delete data.id;
     // Save сделки никогда не шлёт в MAX (см. POST .../send-outbound).
     delete data._outbound; delete data.outbound;
-    try{ await S.db.collection('leads').doc(lead.id).set(data); }
-    catch(e){ handleWriteErr(e); }
+    try{ await S.db.collection('leads').doc(lead.id).set(data); return true; }
+    catch(e){ handleWriteErr(e); return false; }
   });
+}
+function afterLeadSaved(leadId){
+  if(!S.db || S.readOnly || !leadId) return Promise.resolve(false);
+  return writeChain[leadId] || Promise.resolve(false);
 }
 function saveLead(lead, opts){
   saveLeadData(lead);
@@ -320,14 +400,27 @@ function scheduleRender(opts){
     render(next||{soft:true});
   }, 80);
 }
-async function sendLeadOutbound(leadId){
+async function sendLeadOutbound(leadId, messageId){
   const auth = platformAuth();
-  if(!auth || !auth.org_id || !leadId) return;
+  if(!auth || !auth.org_id || !leadId || !messageId) return;
   try{
-    const r = await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/send-outbound', {
+    const r = await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/send-outbound?message_id='+encodeURIComponent(messageId), {
       method:'POST', headers:platformHeaders(auth),
     });
-    if(!r.ok) toast('Не удалось отправить в мессенджер');
+    const data = await r.json().catch(()=>({}));
+    if(!r.ok){
+      toast(typeof data.detail==='string' && data.detail ? data.detail : 'Не удалось отправить в мессенджер');
+      return;
+    }
+    const lead = S.leads.find(x=>x.id===leadId);
+    if(lead && data.handle && String(data.handle).startsWith('bb:')){
+      const via=outboundVia(lead);
+      lead.handle=data.handle;
+      lead.handleVia=via;
+      lead.replyVia=via;
+      lead.replyHandles=Object.assign({}, lead.replyHandles||{}, {[via]:data.handle});
+      saveLeadData(lead);
+    }
   }catch(e){ toast('Не удалось отправить в мессенджер'); }
 }
 let settingsChain = Promise.resolve(), settingsPending=null;
@@ -394,7 +487,7 @@ function newLead(channel, contact){
   l.name=contact.name||''; l.company=contact.company||''; l.phone=contact.phone||'';
   return l;
 }
-function addMsg(l, from, text, extra){ l.messages = l.messages||[]; l.messages.push({id:uid('m'),from,text,ts:now(),...(extra||{})}); }
+function addMsg(l, from, text, extra){ l.messages = l.messages||[]; const msg={id:uid('m'),from,text,ts:now(),...(extra||{})}; l.messages.push(msg); return msg; }
 function addLog(l, text, who){ l.log=l.log||[]; l.log.push({ts:now(), text, who:who||'auto'}); }
 function addTask(l, title, dueInMin, who, auto){ l.tasks=l.tasks||[]; l.tasks.push({id:uid('t'),title,due:now()+dueInMin*60000,who:who||'Менеджер',done:false,auto:auto!==false,createdAt:now()}); }
 function completeness(l){ const k=['name','businessType','task','points','city','requirements','phone']; return k.filter(x=>l[x]&&String(l[x]).trim()).length/k.length; }
@@ -1497,7 +1590,7 @@ function dealCreateModal(){
     <div class="fld"><label>ИНН</label><div class="inn-wrap"><input id="dInn" inputmode="numeric" autocomplete="off" placeholder="10 или 12 цифр"><div id="dInnTips" class="inn-tips"></div></div></div>
     <div class="fld"><label>Компания / ИП</label><input id="dCompany" placeholder="Подставится по ИНН"></div>
     <div class="fld"><label>Телефон</label><input id="dPhone" placeholder="+7…"></div>
-    <div class="fld"><label>Канал</label><select id="dCh">${Object.keys(CH).map(k=>`<option value="${k}"${k==='site'?' selected':''}>${esc(CH[k].n)}</option>`).join('')}</select></div>
+    <div class="fld"><label>Канал</label><select id="dCh">${Object.keys(CH).map(k=>`<option value="${k}"${k==='max'?' selected':''}>${esc(CH[k].n)}</option>`).join('')}</select></div>
     <div class="fld"><label>Тема</label><select id="dTopic">${topicOpts}</select></div>
     <div class="fld"><label>Направление</label><select id="dDir"><option value="">— по теме / вручную —</option>${DIRS.map(d=>`<option>${esc(d)}</option>`).join('')}</select></div>
   </div>
@@ -1530,6 +1623,7 @@ function dealCreateModal(){
     if(!name && !company && !phone && !inn){ toast('Укажите имя, компанию, телефон или ИНН'); return; }
     const topicId=$('#dTopic').value;
     if(!topicId){ toast('Выберите тему сделки'); return; }
+    if(!requireClientAnswers('#dAsk', topicId)) return;
     const ch=CH[$('#dCh').value] ? $('#dCh').value : 'site';
     const l=newLead(ch,{name:name||company||'Новая сделка', company, phone});
     if(inn) l.inn=inn;
@@ -1546,9 +1640,6 @@ function dealCreateModal(){
     }
     const eq=equipmentChoices(eqClient|| (cIdx>=0?LOCALDATA.clients[cIdx]:null)).find(e=>e.id===((($('#dEqSel')||{}).value)||''))||null;
     if(eq){ l.equipmentId=eq.id; l.equipmentLabel=equipmentLabel(eq); }
-    askDefs(t).forEach((d,qi)=>{
-      if(!(l.clientAnswers[d.id]||'').trim()) addTask(l, 'Запросить: '+d.q, (qi+1)*60, l.owner||pickMgr(l), true);
-    });
     addMsg(l,'system',`Сделка создана · тема «${t.n}»${l.equipmentLabel?' · '+l.equipmentLabel:''}${l.onContract?' · на договоре (без счёта)':''}`);
     addLog(l,'Сделка создана вручную · '+t.n,'Менеджер');
     closeModal(); saveLead(l); openLead(l.id);
@@ -1800,27 +1891,25 @@ function mountWorkspace(id, container){
   const roleSel = '';
   const bbOpts = (S.bbProviders||[]).filter(p=>p.available!==false);
   const bbSel = bbOpts.length ? `<select id="bbProv" class="btn sm desk-hide-mob" title="Агент bb на этом компьютере">${bbOpts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><button class="btn sm desk-hide-mob" id="bbBtn" ${busy?'disabled':''}>Поручить bb</button>` : '';
-  const WRITE_CHS = ['max','tg','wa','call'];
-  const writeCh = WRITE_CHS.includes(l.channel) ? l.channel : (l.channel==='site' ? 'max' : '');
+  const writeCh = outboundVia(l);
   const outCh = writeCh ? (CH[writeCh]||{}).n : ((CH[l.channel]||{}).n||'канал');
-  const needOutPick = l.channel==='base' || l.channel==='site' || !WRITE_CHS.includes(l.channel);
-  const chPick = `<div class="box" style="margin:0 0 8px;padding:10px 12px">
-      <div class="small" style="margin-bottom:8px"><b>Куда писать клиенту</b>${needOutPick?' <span class="muted">— выберите канал</span>':''}</div>
-      <div class="row" style="gap:6px;flex-wrap:wrap">${WRITE_CHS.map(k=>`<button type="button" class="btn sm ${l.channel===k?'pri':''}" data-out-ch="${k}">${esc(CH[k].n)}</button>`).join('')}</div>
-      ${l.phone?`<div class="small muted" style="margin-top:6px">Телефон в сделке: ${esc(l.phone)}</div>`:''}
+  const chPick = `<div class="out-pick" title="${l.phone?esc('Телефон '+l.phone):''}">
+      <span class="small muted">Куда</span>
+      ${WRITE_CHS.map(k=>`<button type="button" class="out-ch ${k} ${writeCh===k?'on':''}" data-out-ch="${k}" title="${esc(CH[k].n)}">${esc(CH[k].s)}</button>`).join('')}
+      <span class="doc-acts"><button type="button" class="btn sm" id="makeInvoice">Сформировать счёт</button><button type="button" class="btn sm" id="makeProposal">Сформировать КП</button></span>
     </div>`;
   const chat = `<div class="chat"><div class="msgs">${msgs}</div>
     <div class="composer">
       ${chPick}
       ${l.draft?`<div class="draft"><b>Черновик ИИ:</b>\n${esc(l.draft)}${l.pendingName?`\n${esc(l.pendingName)}`:''}<div class="row"><button class="btn sm pri" id="sendDraft">Отправить</button><button class="btn sm" id="editDraft">В редактор</button><button class="btn sm ghost" id="dropDraft">Удалить</button></div></div>`:''}
-      <div class="composer-line"><textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':(writeCh?'Сообщение в '+outCh+'…':'Сначала выберите канал выше…')}" ${(!writeCh && S.role!=='client')?'disabled':''}></textarea><button class="btn sm pri" id="sendBtn" ${(!writeCh && S.role!=='client')?'disabled':''}>➤</button></div>
-      <div class="row composer-tools">${roleSel}<button class="btn sm desk-hide-mob" id="aiDraftBtn" ${busy||(!writeCh && S.role!=='client')?'disabled':''}>Черновик</button>${bbSel}<span class="small muted desk-hide-mob">${writeCh?esc((CH[writeCh]||{}).n||''):(l.channel==='base'?'Источник — база Saby':'Выберите канал выше')}</span></div>
+      <div class="composer-line"><textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':(writeCh?'Сообщение в '+outCh+'…':'Укажите телефон клиента в карточке')}" ${(!writeCh && S.role!=='client')?'disabled':''}></textarea><button class="btn sm pri" id="sendBtn" ${(!writeCh && S.role!=='client')?'disabled':''}>➤</button></div>
+      <div class="row composer-tools">${roleSel}<button class="btn sm desk-hide-mob" id="aiDraftBtn" ${busy||(!writeCh && S.role!=='client')?'disabled':''}>Черновик</button>${bbSel}<span class="small muted desk-hide-mob">${writeCh?esc((CH[writeCh]||{}).n||''):'Нужен телефон'}</span></div>
     </div></div>`;
   const fld = (k,full,ph)=>`<div class="fld ${full?'full':''}"><label>${FIELD_N[k]}</label><input data-f="${k}" value="${esc(k==='budget'?(l.budget||''):l[k])}" placeholder="${ph||''}"></div>`;
   const dirSel = `<div class="fld"><label>${FIELD_N.direction}</label><select data-f="direction"><option value="">— не выбрано —</option>${DIRS.map(d=>`<option ${l.direction===d?'selected':''}>${esc(d)}</option>`).join('')}</select></div>`;
   const tasks = (l.tasks||[]).slice().sort((a,b)=>(a.done-b.done)||(a.due-b.due));
   const priced = l.docs ? l.docs.items.filter(i=>!i.price).length : 0;
-  const docs = l.docs ? `<div class="box"><h3>Подбор решения и смета <span class="tag">черновик</span><span class="act">${LOCALDATA.catalog.length?`<button class="btn sm" data-cat-pick="${l.id}">Из каталога</button> `:''}<button class="btn sm" id="sendKP">Отправить КП</button></span></h3>
+  const docs = l.docs ? `<div class="box"><h3>Подбор решения и смета <span class="tag">черновик</span><span class="act">${LOCALDATA.catalog.length?`<button class="btn sm" data-cat-pick="${l.id}">Из каталога</button> `:''}</span></h3>
       <div class="tz">${esc(l.docs.tz)}</div>
       <table class="est" style="margin-top:8px"><colgroup><col class="est-name"><col class="est-unit"><col class="est-qty"><col class="est-price"><col class="est-sum"></colgroup><tr><th>Позиция</th><th>Ед.</th><th class="num">Кол-во</th><th class="num">Цена</th><th class="num">Сумма</th></tr>
       ${l.docs.items.map((it,i)=>`<tr><td><input data-est="${i}" data-k="name" value="${esc(it.name)}"></td><td>${esc(it.unit)}${it.fromCatalog?' <span class="tag ok" title="Цена из каталога Saby">кат.</span>':''}</td><td class="num"><input data-est="${i}" data-k="qty" value="${it.qty}" inputmode="decimal"></td><td class="num"><input data-est="${i}" data-k="price" value="${it.price||''}" placeholder="0" title="Цена из прайса" inputmode="decimal"></td><td class="num">${it.price?money(it.qty*it.price):'—'}</td></tr>`).join('')}
@@ -1834,7 +1923,7 @@ function mountWorkspace(id, container){
     ${sabyCard}
     ${l.sabyInvoice && l.sabyInvoice.paid ? `<div class="small">Счёт оплачен в СБИС${l.sabyInvoice.state?' · '+esc(l.sabyInvoice.state):''}</div>` : ''}
     ${l.sabyRealization ? `<div class="small" style="margin:6px 0">Реализация № ${esc(l.sabyRealization.number||'—')} от ${esc(l.sabyRealization.date||'')}${l.sabyRealization.sum?' · '+esc(l.sabyRealization.sum)+' ₽':''}${l.sabyRealization.state?' · '+esc(l.sabyRealization.state):''}${l.sabyRealization.note?'<br>'+esc(l.sabyRealization.note):''}${l.sabyRealization.link?` · <a href="${esc(l.sabyRealization.link)}" target="_blank" rel="noopener">открыть в СБИС</a>`:''}</div>` : ''}
-    <button class="btn sm pri" type="button" id="sabyInvBtn">${l.sabyInvoice?'Создать ещё счёт':'Сформировать счёт'}</button>
+    <button class="btn sm pri" type="button" id="sabyInvBtn">${l.sabyInvoice?'Ещё счёт в СБИС':'Создать в СБИС'}</button>
   </div>`;
   const svc = (l.ofdUntil||l.fnUntil||l.licUntil) ? `<div class="box"><h3>Сервис и продления</h3><div class="small" style="line-height:1.7">${l.licUntil?`Лицензии СБИС до <b>${fmtDY(l.licUntil)}</b> (через ${Math.round((l.licUntil-now())/DAY)} дн.)<br>`:''}${l.ofdUntil?`Ключ ОФД до <b>${fmtDY(l.ofdUntil)}</b> (через ${Math.round((l.ofdUntil-now())/DAY)} дн.)<br>`:''}${l.fnUntil?`ФН до <b>${fmtDY(l.fnUntil)}</b> (через ${Math.round((l.fnUntil-now())/DAY)} дн.)`:''}<div class="muted">Напоминание клиенту за 30 дней и задача на счёт.</div></div></div>` : '';
   const cIdx = clientIdxForLead(l);
@@ -1895,7 +1984,7 @@ function mountWorkspace(id, container){
     <div class="box"><h3>Поля сделки</h3><div class="grid2">
       ${fld('name')}${fld('company')}${fld('phone')}${fld('inn')}${dirSel}${fld('businessType')}${fld('points')}${fld('currentSystem')}${fld('task',true)}${fld('requirements',true)}${fld('city')}${fld('deadline')}${fld('budget',false,'₽')}${fld('decisionMaker')}
       <div class="fld"><label>Канал связи</label><select id="chSel">${Object.keys(CH).map(k=>`<option value="${k}" ${k===l.channel?'selected':''}>${esc(CH[k].n)}</option>`).join('')}</select></div>
-      <div class="fld"><label>Handle / chat</label><input id="handleInp" value="${esc(l.handle||'')}" placeholder="bb:… / tg:… / base:ИНН"></div>
+      <div class="fld"><label>Диалог</label><input id="handleInp" value="${esc(l.handle||'')}" placeholder="подставится после первого сообщения"></div>
       ${branchSel}
       <div class="fld full"><label>Тема</label><input value="${esc(l.topicLabel||'')}" disabled></div>
       <label class="fld full small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="skipInv" ${l.skipInvoice||l.onContract?'checked':''}> На договоре — без счёта</label>
@@ -1984,10 +2073,26 @@ function bindWorkspace(host,id){
   host.querySelectorAll('[data-out-ch]').forEach(btn=>btn.addEventListener('click',()=>{
     const l=cur();
     const next=btn.getAttribute('data-out-ch');
-    if(!next || l.channel===next) return;
-    if(l.channel==='base' || l.channel==='site') l.sourceChannel=l.channel;
-    l.channel=next;
-    addLog(l,'Канал для ответа: '+(CH[next]?CH[next].n:next),'Менеджер');
+    if(!next || !WRITE_CHS.includes(next)) return;
+    const book=(l.replyHandles && typeof l.replyHandles==='object')?l.replyHandles:{};
+    if(l.replyVia===next && l.channel===next && (!book[next] || l.handle===book[next])) return;
+    l.replyVia=next;
+    if(book[next]) l.handle=book[next];
+    else if(String(l.handle||'').startsWith('bb:')){
+      const owned=l.handleVia || (WRITE_CHS.includes(l.channel)?l.channel:'');
+      if(owned && owned!==next){
+        l.replyHandles=Object.assign({}, book, {[owned]:l.handle});
+        l.handle=(l.sourceChannel==='base' && l.inn)?('base:'+String(l.inn).replace(/\D/g,'')):'';
+      } else if(l.channel!==next){
+        l.handle=(l.sourceChannel==='base' && l.inn)?('base:'+String(l.inn).replace(/\D/g,'')):'';
+      }
+    }
+    l.handleVia=next;
+    if(l.channel!==next){
+      if(l.channel==='base'||l.channel==='site'||l.channel==='call') l.sourceChannel=l.sourceChannel||l.channel;
+      l.channel=next;
+    }
+    addLog(l,'Ответ клиенту: '+(CH[next]?CH[next].n:next),'Менеджер');
     saveLead(l);
   }));
   q('#handleInp') && q('#handleInp').addEventListener('change',e=>{ const l=cur(); l.handle=e.target.value.trim(); saveLead(l); });
@@ -2038,12 +2143,15 @@ function bindWorkspace(host,id){
   const send=()=>{const ta=q('#cmpText');const txt=ta.value.trim();if(!txt)return;ta.value='';draftsTyped[id]='';
     const l=cur(); if(S.role==='client'){ addMsg(l,'client',txt); saveLead(l); runAgent(l.id,'Новое сообщение клиента'); }
     else {
-      addMsg(l,'manager',txt,{who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'});
+      const via=outboundVia(l);
+      if(!via){ toast('Укажите телефон клиента в карточке'); ta.value=txt; draftsTyped[id]=txt; return; }
+      pinOutbound(l, via);
+      const msg=addMsg(l,'manager',txt,{deliver:true, who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'});
       l.unread=false;
       const lid=l.id;
       saveLead(l);
-      // Ждём запись сделки, потом отдельный POST в MAX (save сам никогда не шлёт).
-      (writeChain[lid]||Promise.resolve()).then(()=>sendLeadOutbound(lid));
+      // Ждём успешную запись сделки. Без неё в мессенджер ничего не шлём.
+      afterLeadSaved(lid).then(ok=>{ if(ok) sendLeadOutbound(lid, msg.id); });
     }};
   q('#sendBtn').addEventListener('click',send);
   q('#cmpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send();}});
@@ -2052,7 +2160,21 @@ function bindWorkspace(host,id){
   q('#reAnalyze').addEventListener('click',()=>runAgent(id,'Повторный анализ диалога. Ответ клиенту не нужен — верни reply пустым.',{draftOnly:true}));
   host.querySelectorAll('a.doc').forEach(a=>a.addEventListener('click', e=>{ if(a.dataset.mediaLink) return; e.preventDefault(); openDoc(a.dataset.doc, a.dataset.docname); }));
   hydrateMedia(host);
-  q('#sendDraft') && q('#sendDraft').addEventListener('click',()=>{const l=cur();addMsg(l,'ai',l.draft,{src:'claude', file:l.pendingFile||'', fileName:l.pendingName||''});l.draft='';l.pendingFile='';l.pendingName='';addLog(l,'Менеджер отправил черновик','Менеджер');saveLead(l);});
+  q('#sendDraft') && q('#sendDraft').addEventListener('click',()=>{
+    const l=cur();
+    const txt=(l.draft||'').trim();
+    if(!txt) return;
+    const via=outboundVia(l);
+    if(!via){ toast('Укажите телефон клиента в карточке'); return; }
+    pinOutbound(l, via);
+    const extra={deliver:true, who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'};
+    if(l.pendingFile){ extra.file=l.pendingFile; extra.fileName=l.pendingName||'document.pdf'; }
+    const msg=addMsg(l,'manager',txt,extra);
+    l.draft=''; l.pendingFile=''; l.pendingName='';
+    addLog(l,'Менеджер отправил черновик','Менеджер');
+    saveLead(l);
+    afterLeadSaved(l.id).then(ok=>{ if(ok) sendLeadOutbound(l.id, msg.id); });
+  });
   q('#editDraft') && q('#editDraft').addEventListener('click',()=>{const l=cur();draftsTyped[id]=l.draft;l.draft='';saveLead(l);});
   q('#dropDraft') && q('#dropDraft').addEventListener('click',()=>{const l=cur();l.draft='';l.pendingFile='';l.pendingName='';saveLead(l);});
   q('#takeBack') && q('#takeBack').addEventListener('click',()=>{const l=cur();l.handoff=false;l.autopilot=true;addLog(l,'Диалог возвращён ИИ','Менеджер');saveLead(l);});
@@ -2085,7 +2207,8 @@ function bindWorkspace(host,id){
   }
   host.querySelectorAll('input[data-task]').forEach(cb=>cb.addEventListener('change',()=>{const l=cur();const t=l.tasks.find(t=>t.id===cb.dataset.task);t.done=cb.checked;addLog(l,(t.done?'Выполнена':'Возобновлена')+' задача: '+t.title,'Менеджер');saveLead(l);}));
   host.querySelectorAll('input[data-est]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const it=l.docs.items[+inp.dataset.est];const k=inp.dataset.k;it[k]=k==='name'?inp.value:(Number(String(inp.value).replace(/\s/g,''))||0);saveLead(l);}));
-  q('#sendKP') && q('#sendKP').addEventListener('click',async()=>{const l=cur();await moveStage(l,'proposal','Менеджер');saveLead(l);});
+  q('#makeInvoice') && q('#makeInvoice').addEventListener('click',()=>previewOffer(id,'invoice'));
+  q('#makeProposal') && q('#makeProposal').addEventListener('click',()=>previewOffer(id,'proposal'));
   q('#addTaskBtn').addEventListener('click',()=>taskModal(id));
   q('#callBtn') && q('#callBtn').addEventListener('click',()=>callModal(id));
   q('#callBtnMob') && q('#callBtnMob').addEventListener('click',()=>callModal(id));
@@ -2258,7 +2381,7 @@ function viewSettings(){
 
 /* ============================ MODALS ============================ */
 function openModal(html){ $('#mbox').innerHTML=html; $('#modal').classList.add('on'); }
-function closeModal(){ $('#modal').classList.remove('on'); $('#mbox').innerHTML=''; }
+function closeModal(){ $('#modal').classList.remove('on'); const box=$('#mbox'); if(box){ box.innerHTML=''; box.style.width=''; box.style.maxWidth=''; } }
 function confirmModal(text,fn){ openModal(`<h2>${esc(text)}</h2><div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mYes" style="background:var(--bad);border-color:var(--bad)">Удалить</button></div>`); $('#mNo').onclick=closeModal; $('#mYes').onclick=()=>{closeModal();fn();}; }
 function leadModal(){
   openModal(`<h2>Входящее обращение (симуляция вебхука)</h2>
@@ -3698,7 +3821,7 @@ function createLeadFromClient(i){
   const prev=previousDealsForClient(c, i);
   const contacts=(c.contacts||[]).slice(0,6);
   const phone0=String(c.phone||'').split(/[,;]/)[0].trim();
-  const chOptsHtml=Object.keys(CH).filter(k=>k!=='site').map(k=>`<option value="${k}" ${k==='base'?'selected':''}>${esc(CH[k].n)}</option>`).join('');
+  const chOptsHtml=Object.keys(CH).filter(k=>k!=='site').map(k=>`<option value="${k}" ${k==='max'?'selected':''}>${esc(CH[k].n)}</option>`).join('');
   const topicOpts=DEAL_TOPICS.map(t=>`<option value="${t.id}">${esc(t.n)}</option>`).join('');
   openModal(`<h2>Новая сделка</h2>
     <div class="banner info" style="margin-bottom:10px">${esc(c.name||'Клиент')}${c.inn?' · ИНН '+esc(c.inn):''}${clientOnContract(c)?' · <b>на договоре</b>':''}</div>
@@ -3707,7 +3830,6 @@ function createLeadFromClient(i){
       <div class="fld"><label>Канал связи с клиентом</label><select id="ndCh">${chOptsHtml}</select></div>
       <div class="fld"><label>Контакт (имя)</label><input id="ndName" value="${esc((contacts[0]&&contacts[0].fio)||c.director||'')}"></div>
       <div class="fld"><label>Телефон</label><input id="ndPhone" value="${esc(phone0||(contacts[0]&&contacts[0].phone)||'')}"></div>
-      <div class="fld full"><label>Куда писать (handle / chat id, если MAX/TG/WA)</label><input id="ndHandle" placeholder="необязательно · для базы можно оставить пустым" value=""></div>
       ${branchSelectHtml(clientBranches(c), '', 'ndBranch', 'Филиалы')}
       <div id="ndEqWrap"><div class="small muted">Оборудование подставится по филиалу.</div></div>
     </div>
@@ -3726,11 +3848,12 @@ function createLeadFromClient(i){
     const topicId=$('#ndTopic').value;
     const t=topicById(topicId);
     if(!topicId){ toast('Выберите тему'); return; }
+    if(!requireClientAnswers('#ndAsk', topicId)) return;
     const ch=$('#ndCh').value;
     if(!CH[ch]){ toast('Выберите канал'); return; }
     const name=($('#ndName').value||'').trim();
     const phone=($('#ndPhone').value||'').trim();
-    let handle=($('#ndHandle').value||'').trim();
+    let handle='';
     if(!handle){
       if(ch==='base') handle='base:'+(c.inn||i);
       else if(ch==='call' && phone) handle='tel:'+phone.replace(/\D/g,'');
@@ -3746,9 +3869,6 @@ function createLeadFromClient(i){
   const m=teamMemberByName(c.responsible); l.owner = m ? m.name : leastLoaded('sales');
     l.clientAnswers=readClientAnswers('#ndAsk', topicId);
     applyTopicToLead(l, topicId, c.name);
-    askDefs(t).forEach((d,qi)=>{
-      if(!(l.clientAnswers[d.id]||'').trim()) addTask(l, 'Запросить: '+d.q, (qi+1)*60, l.owner||pickMgr(l), true);
-    });
     addMsg(l,'system',`Сделка из базы клиентов: ${c.name} · тема «${t.n}»${l.equipmentLabel?' · '+l.equipmentLabel:''}${l.onContract?' · на договоре (без счёта)':''}`);
     addLog(l,`Сделка из базы · ${t.n} · канал ${CH[ch].n} → ${l.owner}`,'Менеджер');
   closeModal(); saveLead(l); openLead(l.id);
