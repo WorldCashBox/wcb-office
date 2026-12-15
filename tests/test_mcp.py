@@ -406,6 +406,32 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(linked["structuredContent"]["client_id"], self.visible.id)
         self.assertIsNone(unlinked["structuredContent"]["client_id"])
 
+    async def test_sites_grant_and_revocation(self):
+        async with self.sessions() as db:
+            membership = await db.get(models.OrganizationMembership, self.membership.id)
+            membership.role = "admin"
+            db.add(models.Capability(key="sites", title="Sites", kind="module"))
+            await db.flush()
+            db.add(models.OrganizationEntitlement(organization_id=membership.organization_id,
+                   capability_key="sites", source="manual", value_json={"enabled": True}))
+            user = await db.get(models.User, self.person.id)
+            user.role = "admin"
+            user.modules = ["sites"]
+            db.add(models.MembershipModuleGrant(membership_id=membership.id, module_key="sites"))
+            await db.commit()
+        token = (await self.mint(["sites:chats"]))["token"]
+        tools = (await self.rpc(token))["result"]["tools"]
+        self.assertEqual([tool["name"] for tool in tools], ["sites_conversations"])
+        with patch("app.services.mcp_sites.request", return_value={"items": []}) as request:
+            result = await self.call(token, "sites_conversations", site_key="evobox")
+            self.assertEqual(result["structuredContent"]["data"]["items"], [])
+            request.assert_awaited_once()
+        async with self.sessions() as db:
+            membership = await db.get(models.OrganizationMembership, self.membership.id)
+            membership.role = "manager"
+            await db.commit()
+        self.assertEqual((await self.rpc(token))["result"]["tools"], [])
+
     async def test_live_role_downgrade_removes_crud_tools(self):
         token = (await self.mint([*SCOPES, "clients:write", "clients:delete", "board:write", "board:delete"]))["token"]
         async with self.sessions() as db:

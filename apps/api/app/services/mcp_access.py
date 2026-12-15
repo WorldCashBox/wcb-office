@@ -19,6 +19,7 @@ from app.session_context import apply_membership_context
 from app.tenant_gates import modules_for_org
 
 McpScope = Literal[
+    "sites:catalog", "sites:edit", "sites:leads", "sites:status", "sites:chats",
     "clients:read", "clients:write", "clients:delete",
     "board:read", "board:write", "board:delete",
 ]
@@ -34,6 +35,8 @@ class McpIdentity:
 async def available_scopes(db: AsyncSession, user: User) -> set[McpScope]:
     modules = modules_for_org(user.modules, org_id=user.org_id)
     scopes: set[McpScope] = set()
+    if "sites" in modules and user.role == "admin":
+        scopes.update(("sites:catalog", "sites:edit", "sites:leads", "sites:status", "sites:chats"))
     if "board" in modules:
         scopes.add("board:read")
         policy = await current_workspace(db, user)

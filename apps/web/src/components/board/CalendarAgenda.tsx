@@ -118,7 +118,7 @@ export function CalendarAgenda({ mode, date, onDateChange, department }: {
           const iso = toIsoDate(day);
           const times = cards.map((card) => scheduled(card, day)).filter((entry): entry is NonNullable<typeof entry> => !!entry)
             .sort((left, right) => left.start - right.start);
-          const deadlines = cards.filter((card) => card.kind === "task" && card.dueDate === iso && !card.workBlock);
+          const deadlines = cards.filter((card) => card.kind === "task" && card.dueDate === iso && !card.id.startsWith("engjob:"));
           return (
             <section className={styles.day} key={iso} aria-label={dayLabel.format(day)}>
               <h3>{dayLabel.format(day)}</h3>
