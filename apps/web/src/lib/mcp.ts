@@ -3,6 +3,7 @@ export const MCP_CREDENTIALS = "/api/v1/mcp-credentials";
 export const MCP_OAUTH = "/api/v1/mcp-oauth";
 
 export const scopeGroups = [
+  { title: "Сайты", scopes: ["sites:catalog", "sites:edit", "sites:leads", "sites:status", "sites:chats"] },
   { title: "Клиенты", scopes: ["clients:read", "clients:write", "clients:delete"] },
   { title: "Задачи", scopes: ["board:read", "board:write", "board:delete"] },
 ] as const;
@@ -10,6 +11,11 @@ export const scopeGroups = [
 export type McpScope = (typeof scopeGroups)[number]["scopes"][number];
 
 export const scopeLabel: Record<McpScope, string> = {
+  "sites:catalog": "Читать каталог сайтов",
+  "sites:edit": "Изменять черновики товаров (нужно чтение каталога)",
+  "sites:leads": "Читать заявки и контакты",
+  "sites:status": "Менять статус заявок",
+  "sites:chats": "Читать переписку и имена из заявок",
   "clients:read": "Читать карточки",
   "clients:write": "Создавать и изменять карточки",
   "clients:delete": "Удалять карточки",
