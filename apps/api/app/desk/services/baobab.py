@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 from typing import Any
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import httpx
 
@@ -273,17 +273,60 @@ def pick_chat(chats: list[dict[str, Any]], *, phone: str, transport: str) -> str
     return found
 
 
+_OUTBOUND_ERRORS = {
+    "CONTACT_NOT_FOUND": "В этом мессенджере нет человека с таким номером",
+    "CONTACT_LOOKUP_FAILED": "Мессенджер не ответил. Проверьте, что канал подключён в Баобабе",
+    "CHANNEL_OFFLINE": "Канал не подключён в Баобабе",
+    "INVALID_MESSAGE": "Сообщение пустое или длиннее 4096 символов",
+    "ACTION_UNSUPPORTED": "Этот канал не умеет начать переписку по номеру",
+    "FORBIDDEN": "Ключу Баобаба не хватает права на отправку",
+}
+
+
+def outbound_error(payload: Any, fallback: str) -> str:
+    if not isinstance(payload, dict):
+        return fallback
+    return _OUTBOUND_ERRORS.get(str(payload.get("error") or "")) or fallback
+
+
 def chat_id_from(data: Any) -> str:
     if not isinstance(data, dict):
         return ""
     for key in ("id", "chatId", "chat_id"):
         value = data.get(key)
-        if value:
+        if value and not isinstance(value, (dict, list)):
             return str(value)
     chat = data.get("chat")
     if isinstance(chat, dict) and chat.get("id"):
         return str(chat["id"])
+    details = data.get("details") if isinstance(data.get("details"), dict) else {}
+    candidates = details.get("candidates") if isinstance(details.get("candidates"), list) else data.get("candidates")
+    if isinstance(candidates, list):
+        for item in candidates:
+            if isinstance(item, dict) and item.get("id"):
+                return str(item["id"])
     return ""
+
+
+def _json_body(resp: httpx.Response) -> Any:
+    try:
+        return resp.json()
+    except ValueError:
+        return None
+
+
+async def _post_json(url: str, key: str, path: str, payload: dict[str, Any]) -> httpx.Response:
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        return await client.post(
+            f"{url}{path}",
+            headers={**_headers(key), "Content-Type": "application/json"},
+            json=payload,
+        )
+
+
+def _raise_api(resp: httpx.Response, fallback: str) -> None:
+    status = resp.status_code if 400 <= resp.status_code < 500 else 502
+    raise BaobabError(status, outbound_error(_json_body(resp), fallback))
 
 
 async def open_dialog(
@@ -312,35 +355,46 @@ async def open_dialog(
     existing = pick_chat(chats, phone=number, transport=transport)
     if existing:
         return existing
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(
-            f"{url}/chats",
-            headers={**_headers(key), "Content-Type": "application/json"},
-            json={
+    query = "+" + number
+    encoded_channel = quote(channel_id, safe="")
+    resp = await _post_json(url, key, f"/channels/{encoded_channel}/chats", {"query": query})
+    if resp.status_code in {404, 405}:
+        resp = await _post_json(url, key, f"/connections/{encoded_channel}/chats", {"query": query})
+    if resp.status_code in {404, 405}:
+        resp = await _post_json(
+            url,
+            key,
+            "/chats",
+            {
                 "channelId": channel_id,
                 "transport": transport,
-                "phone": number,
-                "title": (title or number)[:120],
+                "phone": query,
+                "query": query,
+                "title": (title or query)[:120],
             },
         )
     if resp.status_code >= 400:
-        raise BaobabError(resp.status_code, "Не удалось открыть диалог в мессенджере")
-    try:
-        payload = resp.json()
-    except ValueError:
-        payload = None
-    chat_id = chat_id_from(payload)
+        payload = _json_body(resp)
+        if isinstance(payload, dict) and str(payload.get("error") or "") == "CONTACT_AMBIGUOUS":
+            chat_id = chat_id_from(payload)
+            if chat_id:
+                return chat_id
+        _raise_api(resp, "Не удалось открыть диалог в мессенджере")
+    chat_id = chat_id_from(_json_body(resp))
     if not chat_id:
         raise BaobabError(502, "Мессенджер не вернул диалог")
     return chat_id
 
 
-async def send_message(url: str, key: str, chat_id: str, text: str) -> None:
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(
-            f"{url}/chats/{chat_id}/messages",
-            headers={**_headers(key), "Content-Type": "application/json"},
-            json={"text": text},
-        )
+async def send_message(url: str, key: str, chat_id: str, text: str, request_id: str = "") -> None:
+    """Исходящее в уже открытый диалог. Сначала /send, затем прежний /messages."""
+    body: dict[str, Any] = {"text": text}
+    token = "".join(ch for ch in str(request_id or "") if ch.isalnum())[:64]
+    if token:
+        body["requestId"] = token
+    encoded = quote(str(chat_id), safe="")
+    resp = await _post_json(url, key, f"/chats/{encoded}/send", body)
+    if resp.status_code in {404, 405}:
+        resp = await _post_json(url, key, f"/chats/{encoded}/messages", body)
     if resp.status_code >= 400:
-        raise BaobabError(resp.status_code, resp.text[:180])
+        _raise_api(resp, "Не удалось отправить сообщение")

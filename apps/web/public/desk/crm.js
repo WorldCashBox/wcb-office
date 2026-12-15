@@ -420,6 +420,7 @@ async function sendLeadOutbound(leadId, messageId){
       lead.replyVia=via;
       lead.replyHandles=Object.assign({}, lead.replyHandles||{}, {[via]:data.handle});
       saveLeadData(lead);
+      toast('Сообщение ушло в '+((CH[via]||{}).n||'мессенджер'));
     }
   }catch(e){ toast('Не удалось отправить в мессенджер'); }
 }

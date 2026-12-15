@@ -395,7 +395,7 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any], message_id
     if not key:
         raise baobab.BaobabError(400, "Мессенджер не подключён")
     try:
-        await baobab.send_message(url, key, chat_id, text)
+        await baobab.send_message(url, key, chat_id, text, request_id=message_id)
     except baobab.BaobabError:
         log.warning("baobab outbound failed")
         raise

@@ -1,4 +1,9 @@
-from app.desk.services.baobab import chat_id_from, phone_key, pick_chat
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
+
+from app.desk.services.baobab import chat_id_from, outbound_error, phone_key, pick_chat
 
 
 def test_phone_key_normalizes_russian_numbers():
@@ -23,3 +28,10 @@ def test_chat_id_from_response_shapes():
     assert chat_id_from({"id": "abc"}) == "abc"
     assert chat_id_from({"chat": {"id": "nested"}}) == "nested"
     assert chat_id_from({"ok": True}) == ""
+    assert chat_id_from({"error": "CONTACT_AMBIGUOUS", "details": {"candidates": [{"id": "wa-2"}]}}) == "wa-2"
+
+
+def test_outbound_error_is_readable():
+    assert outbound_error({"error": "CONTACT_NOT_FOUND"}, "fail") == "В этом мессенджере нет человека с таким номером"
+    assert outbound_error({"error": "SOMETHING"}, "fail") == "fail"
+    assert outbound_error(None, "fail") == "fail"
