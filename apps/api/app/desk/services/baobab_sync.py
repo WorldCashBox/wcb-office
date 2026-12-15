@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.desk.models import Channel, ChannelKind, Conversation, CrmRecord, Message, MessageRole, Organization
@@ -119,6 +120,64 @@ async def _mark(db, org_id: str, message_id: str, chat_id: str) -> None:
             payload={"chatId": chat_id},
         )
     )
+
+
+async def _claim_outbound(db, org_id: str, message_id: str, chat_id: str) -> bool:
+    """Занять сообщение до отправки. Повтор того же id ничего не шлёт."""
+    key = ("out:" + message_id)[:64]
+    if await _seen(db, org_id, key):
+        return False
+    await _mark(db, org_id, key, chat_id)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        return False
+    return True
+
+
+async def _release_outbound(db, org_id: str, message_id: str) -> None:
+    key = ("out:" + message_id)[:64]
+    row = (
+        await db.execute(
+            select(CrmRecord).where(
+                CrmRecord.org_id == org_id,
+                CrmRecord.bucket == "baobab_msg",
+                CrmRecord.key == key,
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return
+    await db.delete(row)
+    await db.commit()
+
+
+def manager_echo(existing: list[Any], item: dict[str, Any]) -> bool:
+    """Копия уже показанной реплики менеджера, которую Баобаб вернул обратно."""
+    if item.get("from") != "manager":
+        return False
+    text = str(item.get("text") or "").strip()
+    if not text:
+        return False
+    try:
+        ts = int(item.get("ts") or 0)
+    except (TypeError, ValueError):
+        ts = 0
+    for old in existing:
+        if not isinstance(old, dict) or str(old.get("id") or "") == str(item.get("id") or ""):
+            continue
+        if old.get("from") not in {"manager", "ai"}:
+            continue
+        if str(old.get("text") or "").strip() != text:
+            continue
+        try:
+            old_ts = int(old.get("ts") or 0)
+        except (TypeError, ValueError):
+            old_ts = 0
+        if not ts or not old_ts or abs(ts - old_ts) <= 3 * 60 * 1000:
+            return True
+    return False
 
 
 async def upsert_channels(db, org: Organization, remote: list[dict[str, Any]]) -> dict[str, Channel]:
@@ -243,6 +302,10 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
                 continue
             meta = {"baobabMessageId": message_id, "chatId": chat_id, "files": files}
             if item.get("direction") == "out":
+                if await _seen(db, org.id, _out_fingerprint(chat_id, text)):
+                    await _mark(db, org.id, message_id, chat_id)
+                    await db.commit()
+                    continue
                 db.add(
                     Message(
                         org_id=org.id,
@@ -351,8 +414,9 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any], message_id
         if isinstance(item, dict) and str(item.get("id") or "") == message_id:
             last = item
             break
-    # Без явной пометки deliver старые реплики менеджера наружу не уходят.
-    if not last or last.get("from") != "manager" or not last.get("deliver"):
+    # Только явная кнопка «Отправить»: deliver строго true и автор — менеджер.
+    # Сообщения ИИ, эхо из Баобаба и повторное сохранение сделки сюда не попадают.
+    if not last or last.get("from") != "manager" or last.get("deliver") is not True:
         return ""
     text = _relayable_manager_text(last)
     if not text:
@@ -386,21 +450,31 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any], message_id
     doc["handleVia"] = via
     chat_id = handle[3:]
     message_id = str(last.get("id") or "")
-    fp = _out_fingerprint(chat_id, text)
     if not message_id:
         return handle
-    if await _seen(db, org.id, "out:" + message_id) or await _seen(db, org.id, fp):
+    if not await _claim_outbound(db, org.id, message_id, chat_id):
+        last["deliver"] = False
+        last["sent"] = True
         return handle
     url, key = baobab.credentials(org)
     if not key:
+        await _release_outbound(db, org.id, message_id)
         raise baobab.BaobabError(400, "Мессенджер не подключён")
     try:
         await baobab.send_message(url, key, chat_id, text, request_id=message_id)
-    except baobab.BaobabError:
+    except baobab.BaobabError as exc:
         log.warning("baobab outbound failed")
+        if 400 <= exc.status < 500 and exc.status != 409:
+            await _release_outbound(db, org.id, message_id)
         raise
-    await _mark(db, org.id, "out:" + message_id, chat_id)
-    await _mark(db, org.id, fp, chat_id)
+    except Exception:
+        log.exception("baobab outbound failed before accept")
+        raise
+    last["deliver"] = False
+    last["sent"] = True
+    fp = _out_fingerprint(chat_id, text)
+    if not await _seen(db, org.id, fp):
+        await _mark(db, org.id, fp, chat_id)
     await db.commit()
     return handle
 

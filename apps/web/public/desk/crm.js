@@ -400,29 +400,40 @@ function scheduleRender(opts){
     render(next||{soft:true});
   }, 80);
 }
+const outboundOnce = {};
+const sendLock = {};
 async function sendLeadOutbound(leadId, messageId){
   const auth = platformAuth();
-  if(!auth || !auth.org_id || !leadId || !messageId) return;
+  if(!auth || !auth.org_id || !leadId || !messageId || outboundOnce[messageId]) return;
+  outboundOnce[messageId] = 'busy';
   try{
     const r = await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/send-outbound?message_id='+encodeURIComponent(messageId), {
       method:'POST', headers:platformHeaders(auth),
     });
     const data = await r.json().catch(()=>({}));
     if(!r.ok){
+      delete outboundOnce[messageId];
       toast(typeof data.detail==='string' && data.detail ? data.detail : 'Не удалось отправить в мессенджер');
       return;
     }
+    outboundOnce[messageId] = 'sent';
     const lead = S.leads.find(x=>x.id===leadId);
-    if(lead && data.handle && String(data.handle).startsWith('bb:')){
+    if(!lead) return;
+    const sent = (lead.messages||[]).find(m=>m && m.id===messageId);
+    if(sent){ sent.deliver=false; sent.sent=true; }
+    if(data.handle && String(data.handle).startsWith('bb:')){
       const via=outboundVia(lead);
       lead.handle=data.handle;
       lead.handleVia=via;
       lead.replyVia=via;
       lead.replyHandles=Object.assign({}, lead.replyHandles||{}, {[via]:data.handle});
-      saveLeadData(lead);
       toast('Сообщение ушло в '+((CH[via]||{}).n||'мессенджер'));
     }
-  }catch(e){ toast('Не удалось отправить в мессенджер'); }
+    saveLeadData(lead);
+  }catch(e){
+    delete outboundOnce[messageId];
+    toast('Не удалось отправить в мессенджер');
+  }
 }
 let settingsChain = Promise.resolve(), settingsPending=null;
 function saveSettings(){
@@ -2034,7 +2045,7 @@ function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
   if(m.kind==='call') return `<div class="m callm"><b>${m.missed?'Пропущенный звонок':esc(m.summary||'Звонок')}</b>${m.missed?'':`<details><summary>Расшифровка разговора</summary><div style="margin-top:6px;font-size:12.5px">${esc(m.text)}</div></details>`}<div class="meta">${fmtT(m.ts)}</div></div>`;
   const mgrName=m.who||m.by||l.takenBy||(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||'Менеджер';
-  const who = m.from==='client'? esc(l.name||'Клиент') : m.from==='ai' ? esc(m.who||'Сотрудник')+(m.src==='rules'?' · правила':m.src==='auto'?' · авто':'') : esc(mgrName);
+  const who = m.from==='client'? esc(l.name||'Клиент') : m.from==='ai' ? esc(m.who||'Сотрудник')+(m.src==='rules'?' · правила':m.src==='auto'?' · авто':'') : esc(mgrName)+(m.sent?' · отправлено':'');
   const file = m.file ? `<a class="doc" href="#" data-doc="${esc(m.file)}" data-docname="${esc(m.fileName||'document.pdf')}">${esc(m.fileName||'PDF')}</a>` : '';
   const stub = (m.files||[]).length && (/^Вложение:/.test(m.text||'') || m.text==='Фото' || m.text==='Файл' || m.text==='Голосовое');
   const body = stub ? '' : esc(m.text);
@@ -2149,18 +2160,21 @@ function bindWorkspace(host,id){
     const ch=lead && CH[lead.channel] ? (lead.channel==='call'||lead.channel==='site'?'MAX':CH[lead.channel].n) : '';
     if(ta) ta.placeholder = S.role==='client' ? 'Напишите как клиент…' : ('Сообщение клиенту в '+ch+'…');
   });
-  const send=()=>{const ta=q('#cmpText');const txt=ta.value.trim();if(!txt)return;ta.value='';draftsTyped[id]='';
-    const l=cur(); if(S.role==='client'){ addMsg(l,'client',txt); saveLead(l); runAgent(l.id,'Новое сообщение клиента'); }
+  const send=()=>{
+    if(sendLock[id]) return;
+    const ta=q('#cmpText');const txt=ta.value.trim();if(!txt)return;
+    sendLock[id]=true; ta.value=''; draftsTyped[id]='';
+    const l=cur(); if(S.role==='client'){ addMsg(l,'client',txt); saveLead(l); runAgent(l.id,'Новое сообщение клиента'); sendLock[id]=false; }
     else {
       const via=outboundVia(l);
-      if(!via){ toast('Укажите телефон клиента в карточке'); ta.value=txt; draftsTyped[id]=txt; return; }
+      if(!via){ toast('Укажите телефон клиента в карточке'); ta.value=txt; draftsTyped[id]=txt; sendLock[id]=false; return; }
       pinOutbound(l, via);
       const msg=addMsg(l,'manager',txt,{deliver:true, who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'});
       l.unread=false;
       const lid=l.id;
       saveLead(l);
       // Ждём успешную запись сделки. Без неё в мессенджер ничего не шлём.
-      afterLeadSaved(lid).then(ok=>{ if(ok) sendLeadOutbound(lid, msg.id); });
+      afterLeadSaved(lid).then(ok=>{ if(ok) return sendLeadOutbound(lid, msg.id); }).finally(()=>{ sendLock[id]=false; });
     }};
   q('#sendBtn').addEventListener('click',send);
   q('#cmpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send();}});
@@ -2170,11 +2184,13 @@ function bindWorkspace(host,id){
   host.querySelectorAll('a.doc').forEach(a=>a.addEventListener('click', e=>{ if(a.dataset.mediaLink) return; e.preventDefault(); openDoc(a.dataset.doc, a.dataset.docname); }));
   hydrateMedia(host);
   q('#sendDraft') && q('#sendDraft').addEventListener('click',()=>{
+    if(sendLock[id]) return;
     const l=cur();
     const txt=(l.draft||'').trim();
     if(!txt) return;
     const via=outboundVia(l);
     if(!via){ toast('Укажите телефон клиента в карточке'); return; }
+    sendLock[id]=true;
     pinOutbound(l, via);
     const extra={deliver:true, who:(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||l.takenBy||l.owner||'Менеджер'};
     if(l.pendingFile){ extra.file=l.pendingFile; extra.fileName=l.pendingName||'document.pdf'; }
@@ -2182,7 +2198,7 @@ function bindWorkspace(host,id){
     l.draft=''; l.pendingFile=''; l.pendingName='';
     addLog(l,'Менеджер отправил черновик','Менеджер');
     saveLead(l);
-    afterLeadSaved(l.id).then(ok=>{ if(ok) sendLeadOutbound(l.id, msg.id); });
+    afterLeadSaved(l.id).then(ok=>{ if(ok) return sendLeadOutbound(l.id, msg.id); }).finally(()=>{ sendLock[id]=false; });
   });
   q('#editDraft') && q('#editDraft').addEventListener('click',()=>{const l=cur();draftsTyped[id]=l.draft;l.draft='';saveLead(l);});
   q('#dropDraft') && q('#dropDraft').addEventListener('click',()=>{const l=cur();l.draft='';l.pendingFile='';l.pendingName='';saveLead(l);});

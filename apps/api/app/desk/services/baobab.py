@@ -289,6 +289,28 @@ def outbound_error(payload: Any, fallback: str) -> str:
     return _OUTBOUND_ERRORS.get(str(payload.get("error") or "")) or fallback
 
 
+def route_missing(status: int, payload: Any) -> bool:
+    """404/405 без кода приложения: такого адреса нет, сообщение ещё не уходило."""
+    if status not in {404, 405}:
+        return False
+    if not isinstance(payload, dict):
+        return True
+    code = str(payload.get("error") or "")
+    if code in {"NOT_FOUND", "not_found"}:
+        return True
+    if code:
+        return False
+    return payload.get("detail") in (None, "", "Not Found", "Method Not Allowed")
+
+
+def send_accepted(status: int, payload: Any) -> bool:
+    if status < 400:
+        return True
+    if not isinstance(payload, dict):
+        return False
+    return str(payload.get("error") or "") in {"IDEMPOTENCY_CONFLICT", "IDEMPOTENT_REPLAY"}
+
+
 def chat_id_from(data: Any) -> str:
     if not isinstance(data, dict):
         return ""
@@ -358,9 +380,9 @@ async def open_dialog(
     query = "+" + number
     encoded_channel = quote(channel_id, safe="")
     resp = await _post_json(url, key, f"/channels/{encoded_channel}/chats", {"query": query})
-    if resp.status_code in {404, 405}:
+    if route_missing(resp.status_code, _json_body(resp)):
         resp = await _post_json(url, key, f"/connections/{encoded_channel}/chats", {"query": query})
-    if resp.status_code in {404, 405}:
+    if route_missing(resp.status_code, _json_body(resp)):
         resp = await _post_json(
             url,
             key,
@@ -394,7 +416,9 @@ async def send_message(url: str, key: str, chat_id: str, text: str, request_id: 
         body["requestId"] = token
     encoded = quote(str(chat_id), safe="")
     resp = await _post_json(url, key, f"/chats/{encoded}/send", body)
-    if resp.status_code in {404, 405}:
+    if route_missing(resp.status_code, _json_body(resp)):
         resp = await _post_json(url, key, f"/chats/{encoded}/messages", body)
-    if resp.status_code >= 400:
-        _raise_api(resp, "Не удалось отправить сообщение")
+    payload = _json_body(resp)
+    if send_accepted(resp.status_code, payload):
+        return
+    _raise_api(resp, "Не удалось отправить сообщение")

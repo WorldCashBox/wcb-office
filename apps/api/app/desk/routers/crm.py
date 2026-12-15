@@ -819,9 +819,13 @@ async def snapshot(
         if target_id:
             doc = out[target_id]
             have = {item.get("id"): item for item in doc.get("messages") or [] if isinstance(item, dict)}
+            from app.desk.services.baobab_sync import manager_echo
+
             for item in conv_msgs:
                 old = have.get(item["id"])
                 if old is None:
+                    if manager_echo(doc.get("messages") or [], item):
+                        continue
                     doc.setdefault("messages", []).append(item)
                     continue
                 if item.get("files"):
@@ -1003,6 +1007,8 @@ async def send_outbound(
         await db.commit()
         raise HTTPException(502, "Не удалось отправить в мессенджер")
     _remember_outbound_handle(lead, doc)
+    if isinstance(lead.fields, dict):
+        flag_modified(lead, "fields")
     if handle:
         await db.commit()
     messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
