@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import re
 from typing import Any
@@ -576,6 +577,37 @@ def send_payload(text: str, request_id: str = "", attachment_id: str = "") -> di
     return body
 
 
+def upload_urls(base_url: str, chat_id: str) -> list[str]:
+    """Сначала адрес, которым пользуется сам Баобаб, затем внешний /v1."""
+    encoded = quote(str(chat_id), safe="")
+    root = str(base_url or "").rstrip("/")
+    parsed = urlparse(root)
+    origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else root
+    urls = [f"{origin}/api/chats/{encoded}/upload"]
+    configured = f"{root}/chats/{encoded}/upload"
+    if configured not in urls:
+        urls.append(configured)
+    return urls
+
+
+_UPLOAD_RETRY = frozenset({401, 403, 404, 405, 415, 422, 501})
+
+
+def _upload_id(resp: httpx.Response) -> str:
+    if resp.status_code >= 400:
+        return ""
+    return attachment_id_from(_json_body(resp))
+
+
+def _upload_try_next(resp: httpx.Response) -> bool:
+    """Этот адрес не принял файл. Следующий формат ещё можно пробовать."""
+    if _upload_id(resp):
+        return False
+    if resp.status_code < 400:
+        return True
+    return resp.status_code in _UPLOAD_RETRY
+
+
 async def upload_file(
     url: str,
     key: str,
@@ -590,21 +622,57 @@ async def upload_file(
     name = str(filename or "document.pdf").replace("\\", "/").split("/")[-1].strip() or "document.pdf"
     if not name.lower().endswith(".pdf"):
         name = f"{name}.pdf"
-    encoded = quote(str(chat_id), safe="")
-    headers = {
+    name = name[:180]
+    mime = content_type or "application/pdf"
+    octet_headers = {
         **_headers(key),
         "Content-Type": "application/octet-stream",
-        "X-File-Name": quote(name[:180], safe=""),
-        "X-File-Type": content_type or "application/pdf",
+        "X-File-Name": quote(name, safe=""),
+        "X-File-Type": mime,
     }
+    wire_name = name if name.isascii() else "document.pdf"
+    last: httpx.Response | None = None
     async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(f"{url}/chats/{encoded}/upload", headers=headers, content=data)
-    if resp.status_code >= 400:
-        _raise_api(resp, "Не удалось приложить PDF")
-    found = attachment_id_from(_json_body(resp))
-    if not found:
-        raise BaobabError(502, "Мессенджер не принял файл")
-    return found
+        for target in upload_urls(url, chat_id):
+            resp = await client.post(target, headers=octet_headers, content=data)
+            found = _upload_id(resp)
+            if found:
+                return found
+            last = resp
+            if not _upload_try_next(resp):
+                break
+            resp = await client.post(
+                target,
+                headers=_headers(key),
+                files={"file": (wire_name, data, mime)},
+            )
+            found = _upload_id(resp)
+            if found:
+                return found
+            last = resp
+            if not _upload_try_next(resp):
+                break
+            resp = await client.post(
+                target,
+                headers={**_headers(key), "Content-Type": "application/json"},
+                json={
+                    "fileName": name,
+                    "mime": mime,
+                    "contentType": mime,
+                    "data": base64.b64encode(data).decode("ascii"),
+                },
+            )
+            found = _upload_id(resp)
+            if found:
+                return found
+            last = resp
+            if not _upload_try_next(resp):
+                break
+    if last is None:
+        raise BaobabError(502, "Не удалось приложить PDF")
+    if last.status_code >= 400:
+        _raise_api(last, "Не удалось приложить PDF")
+    raise BaobabError(502, "Мессенджер не принял файл")
 
 
 async def send_message(
