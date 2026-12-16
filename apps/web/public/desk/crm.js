@@ -3989,8 +3989,7 @@ function leadEngAddress(l){
 function sabyInvoiceSeed(l){
   const items=((l.docs&&l.docs.items)||[]).filter(it=>String(it.name||'').trim());
   if(items.length) return items.map(it=>({name:it.name, unit:it.unit||'шт', qty:it.qty||1, price:it.price||''}));
-  const title=l.equipmentLabel||l.topicLabel||l.task||'';
-  return [{name:title, unit:'шт', qty:1, price:Number(l.budget)||''}];
+  return [{name:'', unit:'шт', qty:1, price:''}];
 }
 function sabyInvoiceRowsHtml(rows){
   return rows.map((it,i)=>`<tr data-inv="${i}">
@@ -3998,7 +3997,18 @@ function sabyInvoiceRowsHtml(rows){
     <td><input data-inv-k="qty" value="${esc(it.qty||1)}" style="width:64px;text-align:right"></td>
     <td><input data-inv-k="unit" value="${esc(it.unit||'шт')}" style="width:52px"></td>
     <td><input data-inv-k="price" value="${esc(it.price||'')}" placeholder="0" style="width:90px;text-align:right"></td>
+    <td><button type="button" class="btn sm ghost" data-inv-del title="Убрать строку">×</button></td>
   </tr>`).join('');
+}
+function sabyInvoiceAddRow(table){
+  const n=table.querySelectorAll('tr[data-inv]').length;
+  if(n>=40){ toast('В счёте не больше 40 позиций'); return; }
+  const tr=document.createElement('tr');
+  tr.dataset.inv=String(n);
+  tr.innerHTML=`<td><input data-inv-k="name" value="" placeholder="Позиция" style="width:100%"></td><td><input data-inv-k="qty" value="1" style="width:64px;text-align:right"></td><td><input data-inv-k="unit" value="шт" style="width:52px"></td><td><input data-inv-k="price" value="" placeholder="0" style="width:90px;text-align:right"></td><td><button type="button" class="btn sm ghost" data-inv-del title="Убрать строку">×</button></td>`;
+  table.appendChild(tr);
+  const name=tr.querySelector('[data-inv-k="name"]');
+  if(name) name.focus();
 }
 function openSabyInvoice(leadId){
   const l=S.leads.find(x=>x.id===leadId); if(!l) return;
@@ -4013,9 +4023,19 @@ function openSabyInvoice(leadId){
   openModal(`<h2>Счёт в СБИС</h2>
     <div class="small" style="line-height:1.6;margin-bottom:8px"><b>${esc(name||'Покупатель')}</b> · ИНН ${esc(inn)}${kpp?' · КПП '+esc(kpp):''}${meta.address?'<br>'+esc(meta.address):''}</div>
     <div class="small muted" style="margin-bottom:8px">Проверьте позиции. Счёт появится в СБИС в «Документы → Счета» и не уйдёт клиенту, пока его не отправят оттуда.</div>
-    <table id="invRows"><tr><th>Позиция</th><th>Кол-во</th><th>Ед.</th><th>Цена</th></tr>${sabyInvoiceRowsHtml(rows)}</table>
+    <table id="invRows"><tr><th>Позиция</th><th>Кол-во</th><th>Ед.</th><th>Цена</th><th></th></tr>${sabyInvoiceRowsHtml(rows)}</table>
+    <div style="margin-top:8px"><button class="btn sm" id="invAdd" type="button">Добавить позицию</button></div>
     <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="invGo" type="button">Создать в СБИС</button></div>`);
   $('#mNo').onclick=closeModal;
+  $('#invAdd').onclick=()=>{ const table=$('#invRows'); if(table) sabyInvoiceAddRow(table); };
+  $('#invRows').onclick=e=>{
+    const btn=e.target.closest('[data-inv-del]');
+    if(!btn) return;
+    const table=$('#invRows');
+    const rows=table.querySelectorAll('tr[data-inv]');
+    if(rows.length<=1){ toast('В счёте нужна хотя бы одна строка'); return; }
+    btn.closest('tr').remove();
+  };
   $('#invGo').onclick=()=>void submitSabyInvoice(leadId, {name, inn, kpp, address:meta.address||''});
 }
 async function submitSabyInvoice(leadId, buyer){
