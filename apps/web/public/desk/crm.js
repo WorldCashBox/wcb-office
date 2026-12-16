@@ -4567,7 +4567,12 @@ function makePlatformDb(auth, initialLeads, initialSettings){
   async function send(path, method, body){
     const r = await deskFetch(api+path, {method, headers:headers(), body: body==null?undefined:JSON.stringify(body)});
     if(r.status===401) throw {code:'invalid_argument', message:'Войдите в Desk'};
-    if(!r.ok) throw {message: (await r.text()).slice(0,240)};
+    if(!r.ok){
+      const raw=await r.text();
+      let message=raw.slice(0,240);
+      try{ const data=JSON.parse(raw); if(typeof data.detail==='string' && data.detail) message=data.detail; }catch(err){}
+      throw {message: message||('Ошибка '+r.status)};
+    }
     return r.status===204 ? null : r.json().catch(()=>null);
   }
   async function pullLeadSnapshot(){

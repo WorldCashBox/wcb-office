@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import or_, select, text as sql_text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
@@ -305,6 +306,21 @@ def _remember_outbound_handle(lead: Lead, doc: dict[str, Any]) -> None:
     flag_modified(lead, "fields")
 
 
+def _json_safe(value: Any) -> Any:
+    """Postgres JSON и строки не принимают \\0 и битые суррогаты — из‑за них падает сохранение любой сделки."""
+    if isinstance(value, str):
+        return value.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, float) and (value != value or value in (float("inf"), float("-inf"))):
+        return None
+    if isinstance(value, dict):
+        return {str(_json_safe(key)): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    if value is None or isinstance(value, (int, bool)):
+        return value
+    return _json_safe(str(value))[:4000]
+
+
 def _apply_doc(lead: Lead, doc: dict[str, Any], stage: Stage | None) -> None:
     messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
     preview = ""
@@ -321,8 +337,9 @@ def _apply_doc(lead: Lead, doc: dict[str, Any], stage: Stage | None) -> None:
     lead.last_message_preview = preview
     lead.fields = doc
     flag_modified(lead, "fields")
-    if doc.get("conversationId"):
-        lead.conversation_id = str(doc["conversationId"])[:36]
+    conv_id = str(doc.get("conversationId") or "").replace("\x00", "").strip()[:36]
+    if conv_id:
+        lead.conversation_id = conv_id
 
 
 async def _record(db: AsyncSession, org_id: str, bucket: str, key: str) -> CrmRecord | None:
@@ -917,6 +934,14 @@ async def save_lead(
 ) -> dict[str, bool]:
     if len(lead_id) > 36:
         raise HTTPException(400, "Слишком длинный id сделки")
+    body = _json_safe(body)
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Некорректная сделка")
+    conv_id = str(body.get("conversationId") or "").strip()
+    if conv_id:
+        conv = await db.get(Conversation, conv_id[:36])
+        if conv is None or conv.org_id != auth.org.id:
+            body.pop("conversationId", None)
     pipeline = await _pipeline(db, auth.org.id)
     stage = await _stage_for(db, pipeline, str(body.get("stage") or "new"))
     lead = await db.get(Lead, lead_id)
@@ -946,7 +971,12 @@ async def save_lead(
     prev_messages = (lead.fields or {}).get("messages") if isinstance(lead.fields, dict) else None
     prev_count = len(prev_messages) if isinstance(prev_messages, list) else 0
     _apply_doc(lead, body, None if keep_funnel else stage)
-    await db.commit()
+    try:
+        await db.commit()
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        log.exception("crm save lead failed")
+        raise HTTPException(500, "Не удалось сохранить сделку") from exc
     new_messages = (lead.fields or {}).get("messages") if isinstance(lead.fields, dict) else None
     if isinstance(new_messages, list) and len(new_messages) > prev_count:
         added = new_messages[prev_count:]
@@ -967,13 +997,18 @@ async def save_lead(
     return {"ok": True}
 
 
+class SendOutboundOut(BaseModel):
+    ok: bool = True
+    handle: str = ""
+
+
 @router.post("/leads/{lead_id}/send-outbound")
 async def send_outbound(
     lead_id: str,
     message_id: str = "",
     auth: AuthContext = Depends(get_current_auth),
     db: AsyncSession = Depends(get_db),
-) -> dict[str, bool]:
+) -> SendOutboundOut:
     """Отправка одного сообщения менеджера. Без message_id ничего не уходит."""
     if len(lead_id) > 36:
         raise HTTPException(400, "Слишком длинный id сделки")
@@ -988,7 +1023,7 @@ async def send_outbound(
             # stage slug живёт в fields; для relay нужен только handle+messages
             pass
     if not str(message_id or "").strip():
-        return {"ok": True, "handle": ""}
+        return SendOutboundOut()
     doc = _doc_from_lead(lead, str((lead.fields or {}).get("stage") or slug))
     handle = ""
     try:
@@ -1025,7 +1060,7 @@ async def send_outbound(
                 await mark_manager_study_dirty(db, org)
         except Exception:
             log.exception("manager study dirty mark after outbound failed")
-    return {"ok": True, "handle": handle}
+    return SendOutboundOut(ok=True, handle=str(handle or ""))
 
 
 class OfferPdfIn(BaseModel):
