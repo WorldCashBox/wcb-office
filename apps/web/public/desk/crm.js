@@ -1897,11 +1897,11 @@ function mountWorkspace(id, container){
     </div>
     <div class="dhead-tools">
       ${dirTag(l)}
-      <select id="stageSel" class="btn sm">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select>
+      <label class="small" style="display:flex;align-items:center;gap:6px">Этап <select id="stageSel" class="btn sm" title="Передвинуть сделку по воронке">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
     <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
     <button class="btn sm" id="callBtn">Позвонить</button>
       <button class="btn sm desk-hide-mob" id="cardPaneBtn" type="button" title="Показать или скрыть правую карточку">${S.cardPane?'Скрыть карточку':'Карточка'}</button>
-    ${container?'':'<button class="btn sm ghost" id="closeBtn">Закрыть</button>'}
+    ${container?'':'<button class="btn sm ghost" id="closeBtn" title="Свернуть окно, сделка останется на воронке">Свернуть</button>'}
     </div>
   </div>`;
   const msgs = (l.messages||[]).map(m=>msgHtml(l,m)).join('') || '<div class="empty">Сообщений пока нет</div>';
@@ -1938,9 +1938,13 @@ function mountWorkspace(id, container){
   const sabyBox = `<div class="box"><h3>Счёт в СБИС</h3>
     <div class="small muted" style="margin-bottom:8px">Позиции из сметы уходят исходящим счётом в СБИС: Документы → Счета. Клиенту по ЭДО сам не отправляется.</div>
     ${sabyCard}
-    ${l.sabyInvoice && l.sabyInvoice.paid ? `<div class="small">Счёт оплачен в СБИС${l.sabyInvoice.state?' · '+esc(l.sabyInvoice.state):''}</div>` : ''}
+    ${l.sabyInvoice && l.sabyInvoice.paid ? `<div class="small">Счёт оплачен в СБИС${l.sabyInvoice.state?' · '+esc(l.sabyInvoice.state):''}</div>` : (l.sabyInvoice?`<div class="small muted">Оплата подтянется, когда в СБИС у этого счёта состояние с оплатой. Сверка идёт по номеру счёта и ИНН.</div>`:'')}
     ${l.sabyRealization ? `<div class="small" style="margin:6px 0">Реализация № ${esc(l.sabyRealization.number||'—')} от ${esc(l.sabyRealization.date||'')}${l.sabyRealization.sum?' · '+esc(l.sabyRealization.sum)+' ₽':''}${l.sabyRealization.state?' · '+esc(l.sabyRealization.state):''}${l.sabyRealization.note?'<br>'+esc(l.sabyRealization.note):''}${l.sabyRealization.link?` · <a href="${esc(l.sabyRealization.link)}" target="_blank" rel="noopener">открыть в СБИС</a>`:''}</div>` : ''}
-    <button class="btn sm pri" type="button" id="sabyInvBtn">${l.sabyInvoice?'Ещё счёт в СБИС':'Создать в СБИС'}</button>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button class="btn sm pri" type="button" id="sabyInvBtn">${l.sabyInvoice?'Ещё счёт в СБИС':'Создать в СБИС'}</button>
+      <button class="btn sm" type="button" id="sabyPayCheck">Проверить оплату</button>
+      ${l.sabyInvoice && l.sabyInvoice.paid?'':`<button class="btn sm" type="button" id="sabyPayMark">Оплата пришла</button>`}
+    </div>
   </div>`;
   const svc = (l.ofdUntil||l.fnUntil||l.licUntil) ? `<div class="box"><h3>Сервис и продления</h3><div class="small" style="line-height:1.7">${l.licUntil?`Лицензии СБИС до <b>${fmtDY(l.licUntil)}</b> (через ${Math.round((l.licUntil-now())/DAY)} дн.)<br>`:''}${l.ofdUntil?`Ключ ОФД до <b>${fmtDY(l.ofdUntil)}</b> (через ${Math.round((l.ofdUntil-now())/DAY)} дн.)<br>`:''}${l.fnUntil?`ФН до <b>${fmtDY(l.fnUntil)}</b> (через ${Math.round((l.fnUntil-now())/DAY)} дн.)`:''}<div class="muted">Напоминание клиенту за 30 дней и задача на счёт.</div></div></div>` : '';
   const cIdx = clientIdxForLead(l);
@@ -1989,10 +1993,18 @@ function mountWorkspace(id, container){
       <button type="button" class="btn sm ${sideTab==='more'?'on':''}" data-side-tab="more">Ещё</button>
     </div>
     <div class="side-sec" data-side="work" ${sideTab==='work'?'':'hidden'}>
+    <div class="box"><h3>Этап сделки</h3>
+      <div class="fld"><select id="stageSelCard" class="btn sm" style="width:100%" title="Передвинуть сделку по воронке">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn sm pri" type="button" id="dealWon">Закрыть успешно</button>
+        <button class="btn sm" type="button" id="dealLost">Отказ</button>
+      </div>
+      <div class="small muted" style="margin-top:6px">Успех — клиент запущен. Отказ — без продажи. Оплата счёта сама переводит сделку на «Оплачено · внедрение».</div>
+    </div>
     ${sabyBox}
     ${engBox}
-    <div class="box"><h3>Задачи <span class="act"><button class="btn sm" id="addTaskBtn">Добавить</button></span></h3>
-      ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет задач</div>'}
+    <div class="box"><h3>Запланированные события <span class="act"><button class="btn sm" id="addTaskBtn">Запланировать</button></span></h3>
+      ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''} title="Сделано"><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет событий. Запланируйте звонок, встречу или напоминание — дата и время.</div>'}
     </div>
     ${clientAnsBox}
     ${checklistBox}
@@ -2087,6 +2099,11 @@ function bindWorkspace(host,id){
   };
   q('#stageSel') && q('#stageSel').addEventListener('change',onStage);
   q('#stageSelMob') && q('#stageSelMob').addEventListener('change',onStage);
+  q('#stageSelCard') && q('#stageSelCard').addEventListener('change',onStage);
+  q('#dealWon') && q('#dealWon').addEventListener('click',()=>finishDeal(id,'won'));
+  q('#dealLost') && q('#dealLost').addEventListener('click',()=>finishDeal(id,'lost'));
+  q('#sabyPayCheck') && q('#sabyPayCheck').addEventListener('click',()=>checkSabyPayment(id));
+  q('#sabyPayMark') && q('#sabyPayMark').addEventListener('click',()=>markDealPaid(id));
   q('#chSel') && q('#chSel').addEventListener('change',e=>{
     const l=cur(); l.channel=e.target.value; addLog(l,'Канал связи: '+(CH[l.channel]?CH[l.channel].n:l.channel),'Менеджер'); saveLead(l);
   });
@@ -2453,17 +2470,71 @@ function localInputValue(ts){
   const d=new Date(ts), p=n=>String(n).padStart(2,'0');
   return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+const EARLY_STAGES = ['new','qual','solution','proposal','invoice'];
+async function finishDeal(id, to){
+  const src=S.leads.find(x=>x.id===id);
+  if(!src || src.stage===to) { toast(to==='won'?'Сделка уже закрыта успешно':'Сделка уже в отказе'); return; }
+  const l=clone(src);
+  await moveStage(l, to, 'Менеджер');
+  saveLead(l,{full:true});
+  toast(to==='won'?'Сделка закрыта: клиент запущен':'Сделка закрыта: отказ');
+}
+async function markDealPaid(id){
+  const src=S.leads.find(x=>x.id===id);
+  if(!src) return;
+  const l=clone(src);
+  l.sabyInvoice=Object.assign({}, l.sabyInvoice||{}, {paid:true, state: (l.sabyInvoice&&l.sabyInvoice.state)||'Оплата отмечена менеджером', paidAt:now()});
+  addMsg(l,'system','Оплата счёта отмечена в сделке');
+  addLog(l,'Оплата привязана вручную','Менеджер');
+  if(EARLY_STAGES.includes(l.stage)) await moveStage(l,'deploy','Менеджер');
+  saveLead(l,{full:true});
+  toast('Оплата привязана. Сделка на внедрении.');
+}
+function sabyStatePaid(state){
+  const s=String(state||'').toLowerCase().replace(/ё/g,'е');
+  if(/не\s*оплач|неопл|без оплат/.test(s)) return false;
+  return /оплач|оплат/.test(s);
+}
+async function checkSabyPayment(id){
+  const l=S.leads.find(x=>x.id===id);
+  const inn=String((l&&l.inn)||'').replace(/\D/g,'');
+  if(!l || (inn.length!==10 && inn.length!==12)){ toast('Укажите ИНН в сделке — без него СБИС не сверить'); return; }
+  const btn=document.getElementById('sabyPayCheck');
+  if(btn) btn.disabled=true;
+  toast('Сверяю оплату со СБИС…', 6000);
+  try{
+    const headers=sabyAuthHeaders();
+    if(!headers){ toast('Войдите в офис'); return; }
+    const r=await deskFetch('/api/v1/desk/saby/history/sync',{method:'POST',headers,body:JSON.stringify({inn, with_messages:false})});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){ toast(_sabyErr(data, r.status)); return; }
+    const inv=l.sabyInvoice||{};
+    const norm=s=>String(s||'').replace(/\D/g,'').replace(/^0+/,'');
+    const items=(data.items||[]).filter(it=>it && it.kind==='invoice');
+    const hit=items.find(it=>(inv.id && it.saby_id===inv.id) || (inv.number && norm(it.number) && norm(it.number)===norm(inv.number)));
+    if(hit && sabyStatePaid(hit.state)){
+      toast('СБИС подтвердил оплату. Сделка перейдёт на внедрение.');
+      if(window.__wcbPullLeads) await window.__wcbPullLeads();
+    }else if(hit){
+      toast('В СБИС счёт № '+(hit.number||inv.number||'—')+' сейчас: «'+(hit.state||'без состояния')+'». Если платёж уже привязан — нажмите «Оплата пришла».', 7000);
+    }else if(!inv.number && !inv.id){
+      toast('В сделке нет счёта из СБИС. Сначала «Создать в СБИС» или отметьте «Оплата пришла».', 6000);
+    }else{
+      toast('Счёт в истории СБИС не найден. Если оплата уже есть — «Оплата пришла».', 6000);
+    }
+  }catch(e){ toast('СБИС: '+(e.message||e)); }
+  finally{ if(btn) btn.disabled=false; }
+}
 function taskModal(id){
   const defDue=localInputValue(now()+2*3600000);
-  openModal(`<h2>Новая задача</h2>
-    <div class="fld"><label>Что сделать</label><input id="tT"></div>
+  openModal(`<h2>Запланировать событие</h2>
+    <div class="fld"><label>О чём напомнить</label><input id="tT" placeholder="Позвонить, встреча, отправить договор"></div>
     <div class="grid2">
-      <div class="fld"><label>Исполнитель</label><select id="tW">${[...team().filter(m=>m.active!==false&&m.routing!=='none').map(m=>m.name),'Склад'].map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
-      <div class="fld"><label>Срок</label><input type="datetime-local" id="tDue" value="${defDue}"></div>
-      <div class="fld"><label>Быстро: через, часов</label><input id="tH" type="number" min="0" step="0.5" placeholder="например 2"></div>
+      <div class="fld"><label>Кто</label><select id="tW">${[...team().filter(m=>m.active!==false&&m.routing!=='none').map(m=>m.name),'Склад'].map(x=>`<option>${esc(x)}</option>`).join('')}</select></div>
+      <div class="fld"><label>Дата и время</label><input type="datetime-local" id="tDue" value="${defDue}"></div>
+      <div class="fld"><label>Или через, часов</label><input id="tH" type="number" min="0" step="0.5" placeholder="например 2"></div>
     </div>
-    <div class="small muted" style="margin:6px 0 10px">Укажите дату и время напоминания. Поле «через, часов» только подставляет срок от текущего момента.</div>
-    <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mGo">Создать</button></div>`);
+    <div class="mrow"><button class="btn" id="mNo">Отмена</button><button class="btn pri" id="mGo">Запланировать</button></div>`);
   $('#mNo').onclick=closeModal;
   const syncFromHours=()=>{
     const h=parseFloat($('#tH').value);
@@ -2476,7 +2547,7 @@ function taskModal(id){
     const t=$('#tT').value.trim(); if(!t) return;
     const raw=$('#tDue').value;
     const dueTs=raw? new Date(raw).getTime() : NaN;
-    if(!Number.isFinite(dueTs)){ toast('Укажите срок задачи'); return; }
+    if(!Number.isFinite(dueTs)){ toast('Укажите дату и время'); return; }
     const mins=Math.max(1, Math.round((dueTs-now())/60000));
     const l=clone(S.leads.find(x=>x.id===id));
     addTask(l,t,mins,$('#tW').value,false);
@@ -4499,8 +4570,7 @@ function makePlatformDb(auth, initialLeads, initialSettings){
     if(!r.ok) throw {message: (await r.text()).slice(0,240)};
     return r.status===204 ? null : r.json().catch(()=>null);
   }
-  if(window.__wcbLeadPoll) clearInterval(window.__wcbLeadPoll);
-  window.__wcbLeadPoll = setInterval(async ()=>{
+  async function pullLeadSnapshot(){
     try{
       const r = await deskFetch('/api/v1/desk/crm/snapshot', {headers: headers()});
       if(!r.ok) return;
@@ -4510,20 +4580,31 @@ function makePlatformDb(auth, initialLeads, initialSettings){
       for(const [id, d] of Object.entries(incoming)){
         if(pending[id]) continue;
         const prev = leads.get(id);
-        const mark = d => {
-          const sig = (d && d.messages || []).map(m=>m && (m.id+':'+(m.from||'')+':'+(m.files?m.files.length:0))).join(',');
-          const real = d && d.sabyRealization && d.sabyRealization.id || '';
-          const paid = d && d.sabyInvoice && d.sabyInvoice.paid ? '1' : '0';
-          return sig+'|'+real+'|'+paid;
+        const becamePaid = !!(d && d.sabyInvoice && d.sabyInvoice.paid) && !(prev && prev.sabyInvoice && prev.sabyInvoice.paid);
+        const stageNow = (prev && prev.stage) || (d && d.stage);
+        if(becamePaid && EARLY_STAGES.includes(stageNow)){
+          const local = clone(d);
+          local.stage = stageNow;
+          leads.set(id, local);
+          changed = true;
+          moveStage(local, 'deploy', 'СБИС').then(()=>saveLead(local,{full:true}));
+          continue;
+        }
+        const mark = row => {
+          const sig = (row && row.messages || []).map(m=>m && (m.id+':'+(m.from||'')+':'+(m.files?m.files.length:0))).join(',');
+          const real = row && row.sabyRealization && row.sabyRealization.id || '';
+          const paid = row && row.sabyInvoice && row.sabyInvoice.paid ? '1' : '0';
+          return sig+'|'+real+'|'+paid+'|'+(row&&row.stage||'');
         };
-        const prevReal = prev && prev.sabyRealization && prev.sabyRealization.id || '';
-        const nextReal = d && d.sabyRealization && d.sabyRealization.id || '';
-        if(prev && nextReal && nextReal!==prevReal) deskNotifyRealization(d);
+        if(prev && d && d.sabyRealization && d.sabyRealization.id && d.sabyRealization.id!==(prev.sabyRealization&&prev.sabyRealization.id||'')) deskNotifyRealization(d);
         if(!prev || mark(prev) !== mark(d)){ leads.set(id, d); changed = true; }
       }
       if(changed) emitL();
     }catch(e){}
-  }, 20000);
+  }
+  window.__wcbPullLeads = pullLeadSnapshot;
+  if(window.__wcbLeadPoll) clearInterval(window.__wcbLeadPoll);
+  window.__wcbLeadPoll = setInterval(pullLeadSnapshot, 20000);
   return {
     collection(){ return {
       doc(id){ return {

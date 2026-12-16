@@ -59,8 +59,16 @@ def _invoice_day(fields: dict[str, Any]) -> datetime | None:
     return None
 
 
+def _doc_no(raw: Any) -> str:
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    return digits.lstrip("0") or digits
+
+
 def invoice_is_paid(item: dict[str, Any]) -> bool:
-    return "оплач" in _state(item)
+    state = _state(item)
+    if "не оплач" in state or "неопл" in state or "без оплат" in state:
+        return False
+    return "оплач" in state or "оплат" in state
 
 
 def same_person(left: str, right: str) -> bool:
@@ -142,7 +150,7 @@ def apply_invoice_payment(fields: dict[str, Any], invoices: list[dict[str, Any]]
         if wanted_id and str(item.get("saby_id") or "") == wanted_id:
             match = item
             break
-        if wanted_no and str(item.get("number") or "").strip() == wanted_no:
+        if wanted_no and _doc_no(item.get("number")) and _doc_no(item.get("number")) == _doc_no(wanted_no):
             match = item
             break
     if match is None:

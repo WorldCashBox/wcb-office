@@ -74,6 +74,18 @@ class SabyDealSyncTests(unittest.TestCase):
         assert patched is not None
         self.assertTrue(patched["sabyInvoice"]["paid"])
         self.assertIsNone(apply_invoice_payment(patched, [{"saby_id": "inv-1", "state": "Оплачен"}]))
+        padded = apply_invoice_payment(
+            {"sabyInvoice": {"id": "", "number": "0007"}, "messages": [], "log": []},
+            [{"kind": "invoice", "saby_id": "other", "number": "7", "state": "Оплата получена"}],
+        )
+        self.assertIsNotNone(padded)
+        assert padded is not None
+        self.assertTrue(padded["sabyInvoice"]["paid"])
+        unpaid = apply_invoice_payment(
+            {"sabyInvoice": {"id": "inv-2", "number": "8"}, "messages": [], "log": []},
+            [{"saby_id": "inv-2", "number": "8", "state": "Не оплачен"}],
+        )
+        self.assertIsNone(unpaid)
 
     def test_pick_prefers_the_deal_that_issued_the_invoice(self) -> None:
         older = _lead("2543082240")
