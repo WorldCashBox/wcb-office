@@ -4,14 +4,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 
 from app.desk.services.baobab import (
+    attachment_id_from,
     outbound_author,
     chat_id_from,
     messages_route_is_fallback,
+    offer_pdf_name,
     outbound_error,
     phone_key,
     pick_chat,
     route_missing,
     send_accepted,
+    send_payload,
 )
 from app.desk.services.baobab_sync import manager_echo
 
@@ -86,6 +89,29 @@ def test_outbound_author_reads_the_person_who_wrote():
     assert outbound_author({"authorName": "Анна"}) == "Анна"
     assert outbound_author({"from": "manager"}) == ""
     assert outbound_author({}) == ""
+
+
+def test_offer_pdf_name_accepts_only_our_file():
+    assert offer_pdf_name("/api/v1/desk/crm/files/schet-0004.pdf") == "schet-0004.pdf"
+    assert offer_pdf_name("/api/v1/desk/crm/files/kp-0012.pdf?x=1") == "kp-0012.pdf"
+    assert offer_pdf_name("/api/v1/desk/crm/files/../secret.pdf") == ""
+    assert offer_pdf_name("https://evil.example/schet-0004.pdf") == ""
+    assert offer_pdf_name("") == ""
+
+
+def test_send_payload_attaches_the_pdf_to_the_same_message():
+    body = send_payload("Счёт № 4", "m-1", "att-9")
+    assert body["text"] == "Счёт № 4"
+    assert body["requestId"] == "m1"
+    assert body["attachmentId"] == "att-9"
+    plain = send_payload("Привет", "m2", "")
+    assert "attachmentId" not in plain
+
+
+def test_attachment_id_from_upload_response():
+    assert attachment_id_from({"id": "att-1"}) == "att-1"
+    assert attachment_id_from({"attachment": {"attachmentId": "att-2"}}) == "att-2"
+    assert attachment_id_from({}) == ""
 
 
 def test_manager_echo_skips_only_the_copy():

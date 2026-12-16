@@ -407,6 +407,26 @@ def _out_fingerprint(chat_id: str, text: str) -> str:
     return "outtext:" + hashlib.sha1(raw).hexdigest()[:40]
 
 
+def _offer_upload(org_id: str, file_url: str, display_name: str) -> tuple[bytes, str]:
+    """Байты нашего PDF. Без файла подпись в мессенджер не уходит."""
+    stored = baobab.offer_pdf_name(file_url)
+    if not stored:
+        raise baobab.BaobabError(400, "К сообщению приложен не счёт")
+    from app.desk.services.documents import _docs_root
+
+    folder = (_docs_root() / str(org_id)).resolve()
+    path = (folder / stored).resolve()
+    if folder not in path.parents or not path.is_file():
+        raise baobab.BaobabError(404, "PDF не найден — в мессенджер ушёл бы только текст")
+    data = path.read_bytes()
+    if not data.startswith(b"%PDF"):
+        raise baobab.BaobabError(400, "Файл счёта повреждён")
+    shown = str(display_name or "").replace("\\", "/").split("/")[-1].strip()
+    if not shown.lower().endswith(".pdf"):
+        shown = stored
+    return data, shown[:180]
+
+
 def _relayable_manager_text(item: dict[str, Any]) -> str:
     """Текст, который реально набрали в CRM — не ярлык вложения и не эхо из Baobab."""
     text = str(item.get("text") or "").strip()
@@ -483,8 +503,19 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any], message_id
     if not key:
         await _release_outbound(db, org.id, message_id)
         raise baobab.BaobabError(400, "Мессенджер не подключён")
+    file_url = str(last.get("file") or "").strip()
     try:
-        await baobab.send_message(url, key, chat_id, text, request_id=message_id)
+        attachment_id = ""
+        if file_url:
+            data, shown = _offer_upload(str(org.id), file_url, str(last.get("fileName") or ""))
+            try:
+                attachment_id = await baobab.upload_file(url, key, chat_id, shown, data)
+            except Exception:
+                await _release_outbound(db, org.id, message_id)
+                raise
+        await baobab.send_message(
+            url, key, chat_id, text, request_id=message_id, attachment_id=attachment_id
+        )
     except baobab.BaobabError as exc:
         log.warning("baobab outbound failed")
         if 400 <= exc.status < 500 and exc.status != 409:

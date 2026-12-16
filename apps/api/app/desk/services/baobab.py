@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
@@ -540,12 +541,82 @@ async def _find_open_chat(
     return ""
 
 
-async def send_message(url: str, key: str, chat_id: str, text: str, request_id: str = "") -> None:
-    """Исходящее в уже открытый диалог. /send есть не у всех каналов — MAX пишет через /messages."""
+_OFFER_FILE = re.compile(r"/api/v1/desk/crm/files/((?:schet|kp)-\d{4}\.pdf)$")
+
+
+def offer_pdf_name(file_url: str) -> str:
+    """Имя нашего PDF счёта или КП. Чужой адрес не принимаем."""
+    text = str(file_url or "").strip().split("?", 1)[0]
+    match = _OFFER_FILE.search(text)
+    return match.group(1) if match else ""
+
+
+def attachment_id_from(payload: Any) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("id", "attachmentId", "attachment_id"):
+        value = payload.get(key)
+        if value and not isinstance(value, (dict, list)):
+            return str(value)[:80]
+    nested = payload.get("attachment")
+    if isinstance(nested, dict):
+        return attachment_id_from({k: nested.get(k) for k in ("id", "attachmentId")})
+    return ""
+
+
+def send_payload(text: str, request_id: str = "", attachment_id: str = "") -> dict[str, Any]:
+    """Текст и, если есть, уже загруженный файл — одним сообщением."""
     body: dict[str, Any] = {"text": text}
     token = "".join(ch for ch in str(request_id or "") if ch.isalnum())[:64]
     if token:
         body["requestId"] = token
+    file_id = str(attachment_id or "").strip()
+    if file_id:
+        body["attachmentId"] = file_id[:80]
+    return body
+
+
+async def upload_file(
+    url: str,
+    key: str,
+    chat_id: str,
+    filename: str,
+    data: bytes,
+    content_type: str = "application/pdf",
+) -> str:
+    """Залить PDF в диалог и вернуть id вложения для /send."""
+    if not data or len(data) > 20 * 1024 * 1024:
+        raise BaobabError(400, "Файл счёта пустой или слишком большой")
+    name = str(filename or "document.pdf").replace("\\", "/").split("/")[-1].strip() or "document.pdf"
+    if not name.lower().endswith(".pdf"):
+        name = f"{name}.pdf"
+    encoded = quote(str(chat_id), safe="")
+    headers = {
+        **_headers(key),
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": quote(name[:180], safe=""),
+        "X-File-Type": content_type or "application/pdf",
+    }
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.post(f"{url}/chats/{encoded}/upload", headers=headers, content=data)
+    if resp.status_code >= 400:
+        _raise_api(resp, "Не удалось приложить PDF")
+    found = attachment_id_from(_json_body(resp))
+    if not found:
+        raise BaobabError(502, "Мессенджер не принял файл")
+    return found
+
+
+async def send_message(
+    url: str,
+    key: str,
+    chat_id: str,
+    text: str,
+    request_id: str = "",
+    attachment_id: str = "",
+) -> None:
+    """Исходящее в уже открытый диалог. /send есть не у всех каналов — MAX пишет через /messages."""
+    body = send_payload(text, request_id, attachment_id)
     encoded = quote(str(chat_id), safe="")
     resp = await _post_json(url, key, f"/chats/{encoded}/send", body)
     payload = _json_body(resp)
