@@ -665,7 +665,10 @@ async def upload_file(
         if found:
             return found
         last = resp
-        if _upload_try_next(resp):
+        # JSON с base64 ещё тяжелее. После 413 он снова не пройдёт.
+        if resp.status_code == 413:
+            pass
+        elif _upload_try_next(resp):
             for body in (
                 {"fileName": name, "mimeType": mime, "content": encoded},
                 {"fileName": name, "mime": mime, "data": encoded},

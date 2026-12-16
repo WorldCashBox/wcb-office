@@ -73,9 +73,11 @@ def _fonts() -> None:
     pair = next((item for item in _font_pairs() if item[0].is_file() and item[1].is_file()), None)
     if pair is None:
         raise RuntimeError("Нет шрифта с кириллицей для PDF")
-    regular, bold = pair
+    regular, _bold = pair
+    # Один файл на оба начертания: два шрифта раздувают PDF, и Баобаб
+    # отвечает 413 BODY_TOO_LARGE.
     pdfmetrics.registerFont(TTFont("Arial", str(regular)))
-    pdfmetrics.registerFont(TTFont("Arial-Bold", str(bold)))
+    pdfmetrics.registerFont(TTFont("Arial-Bold", str(regular)))
     _FONTS = True
 
 
