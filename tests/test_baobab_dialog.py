@@ -3,7 +3,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 
-from app.desk.services.baobab import chat_id_from, outbound_error, phone_key, pick_chat, route_missing, send_accepted
+from app.desk.services.baobab import (
+    chat_id_from,
+    messages_route_is_fallback,
+    outbound_error,
+    phone_key,
+    pick_chat,
+    route_missing,
+    send_accepted,
+)
 from app.desk.services.baobab_sync import manager_echo
 
 
@@ -25,9 +33,21 @@ def test_pick_chat_matches_phone_and_transport():
     assert pick_chat(chats, phone="+7 900 000-00-00", transport="max") == ""
 
 
+def test_pick_chat_matches_max_dialog_by_name_when_phone_is_absent():
+    chats = [
+        {"id": "mx-name", "kind": "dialog", "channelId": "max-ch", "title": "Иванов Иван Иванович"},
+        {"id": "tg-name", "kind": "dialog", "transport": "telegram", "title": "Иванов Иван Иванович"},
+        {"id": "other", "kind": "dialog", "transport": "max", "title": "Петров Пётр"},
+    ]
+    assert pick_chat(chats, phone="89001234567", transport="max", title="Иванов Иван Иванович", channel_id="max-ch") == "mx-name"
+    doubled = chats + [{"id": "mx-2", "kind": "dialog", "transport": "max", "title": "Иванов Иван Иванович"}]
+    assert pick_chat(doubled, phone="89001234567", transport="max", title="Иванов Иван Иванович", channel_id="max-ch") == ""
+
+
 def test_chat_id_from_response_shapes():
     assert chat_id_from({"id": "abc"}) == "abc"
     assert chat_id_from({"chat": {"id": "nested"}}) == "nested"
+    assert chat_id_from({"dialog": {"chatId": "max-dialog"}}) == "max-dialog"
     assert chat_id_from({"ok": True}) == ""
     assert chat_id_from({"error": "CONTACT_AMBIGUOUS", "details": {"candidates": [{"id": "wa-2"}]}}) == "wa-2"
 
@@ -36,6 +56,15 @@ def test_outbound_error_is_readable():
     assert outbound_error({"error": "CONTACT_NOT_FOUND"}, "fail") == "В этом мессенджере нет человека с таким номером"
     assert outbound_error({"error": "SOMETHING"}, "fail") == "fail"
     assert outbound_error(None, "fail") == "fail"
+
+
+def test_message_is_not_posted_twice_after_a_real_send_response():
+    assert messages_route_is_fallback(404, {"detail": "Not Found"}) is True
+    assert messages_route_is_fallback(405, None) is True
+    assert messages_route_is_fallback(400, {"error": "ACTION_UNSUPPORTED"}) is False
+    assert messages_route_is_fallback(400, {"error": "INVALID_MESSAGE"}) is False
+    assert messages_route_is_fallback(200, {"id": "m1"}) is False
+    assert messages_route_is_fallback(500, None) is False
 
 
 def test_route_missing_does_not_retry_a_real_messenger_error():

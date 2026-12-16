@@ -59,8 +59,11 @@ async def list_channels(url: str, key: str) -> list[dict[str, Any]]:
     return [row for row in rows or [] if isinstance(row, dict)]
 
 
-async def list_chats(url: str, key: str) -> list[dict[str, Any]]:
-    data = await _get(url, key, "/chats")
+async def list_chats(url: str, key: str, query: str = "") -> list[dict[str, Any]]:
+    path = "/chats"
+    if query:
+        path += "?query=" + quote(query)
+    data = await _get(url, key, path)
     rows = data.get("chats") if isinstance(data, dict) else data
     return [row for row in rows or [] if isinstance(row, dict)]
 
@@ -255,22 +258,54 @@ def _chat_blob(chat: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def pick_chat(chats: list[dict[str, Any]], *, phone: str, transport: str) -> str:
-    """Уже открытый диалог Baobab с этим номером и транспортом."""
+def _fold_name(value: str) -> str:
+    cleaned = "".join(ch.lower() if ch.isalnum() or ch.isspace() else " " for ch in str(value or ""))
+    return " ".join(cleaned.split())
+
+
+def _same_channel(chat: dict[str, Any], transport: str, channel_id: str) -> bool:
+    """Чат того же мессенджера. У MAX transport иногда пустой — тогда сверяем канал."""
+    chat_transport = str(chat.get("transport") or "")
+    if chat_transport:
+        return not transport or chat_transport == transport
+    if channel_id:
+        return str(chat.get("channelId") or chat.get("channel_id") or "") == channel_id
+    return not transport
+
+
+def pick_chat(
+    chats: list[dict[str, Any]],
+    *,
+    phone: str,
+    transport: str,
+    title: str = "",
+    company: str = "",
+    channel_id: str = "",
+) -> str:
+    """Уже открытый диалог: по номеру, а если номера в чате нет — по точному имени."""
     needle = phone_key(phone)
-    if len(needle) < 11:
-        return ""
-    tail = needle[-10:]
-    found = ""
+    tail = needle[-10:] if len(needle) >= 11 else ""
+    wanted = [name for name in (_fold_name(title), _fold_name(company)) if len(name) >= 5]
+    phone_hit = ""
+    name_hits: list[str] = []
     for chat in chats:
         if not isinstance(chat, dict) or chat.get("kind") not in (None, "dialog"):
             continue
-        if transport and str(chat.get("transport") or "") != transport:
+        if not _same_channel(chat, transport, channel_id):
+            continue
+        chat_id = str(chat.get("id") or "")
+        if not chat_id:
             continue
         blob = "".join(ch for ch in _chat_blob(chat) if ch.isdigit())
         if tail and tail in blob:
-            found = str(chat.get("id") or "")
-    return found
+            phone_hit = chat_id
+        label = _fold_name(str(chat.get("title") or chat.get("name") or ""))
+        if label and label in wanted:
+            name_hits.append(chat_id)
+    if phone_hit:
+        return phone_hit
+    unique = list(dict.fromkeys(name_hits))
+    return unique[0] if len(unique) == 1 else ""
 
 
 _OUTBOUND_ERRORS = {
@@ -303,6 +338,11 @@ def route_missing(status: int, payload: Any) -> bool:
     return payload.get("detail") in (None, "", "Not Found", "Method Not Allowed")
 
 
+def messages_route_is_fallback(status: int, payload: Any) -> bool:
+    """Второй POST только если адреса /send нет. Любой другой ответ уже мог доставить текст."""
+    return route_missing(status, payload)
+
+
 def send_accepted(status: int, payload: Any) -> bool:
     if status < 400:
         return True
@@ -318,9 +358,12 @@ def chat_id_from(data: Any) -> str:
         value = data.get(key)
         if value and not isinstance(value, (dict, list)):
             return str(value)
-    chat = data.get("chat")
-    if isinstance(chat, dict) and chat.get("id"):
-        return str(chat["id"])
+    for key in ("chat", "dialog", "result", "data"):
+        nested = data.get(key)
+        if isinstance(nested, dict):
+            found = chat_id_from({k: nested.get(k) for k in ("id", "chatId", "chat_id")})
+            if found:
+                return found
     details = data.get("details") if isinstance(data.get("details"), dict) else {}
     candidates = details.get("candidates") if isinstance(details.get("candidates"), list) else data.get("candidates")
     if isinstance(candidates, list):
@@ -358,6 +401,7 @@ async def open_dialog(
     transport: str,
     phone: str,
     title: str,
+    company: str = "",
 ) -> str:
     """Найти диалог Baobab по телефону или открыть новый, не дожидаясь сообщения клиента."""
     number = phone_key(phone)
@@ -373,17 +417,29 @@ async def open_dialog(
             break
     if not channel_id:
         raise BaobabError(404, "Этот мессенджер не подключён")
-    chats = await list_chats(url, key)
-    existing = pick_chat(chats, phone=number, transport=transport)
+    existing = await _find_open_chat(
+        url, key, number=number, transport=transport, title=title, company=company, channel_id=channel_id
+    )
     if existing:
         return existing
     query = "+" + number
     encoded_channel = quote(channel_id, safe="")
-    resp = await _post_json(url, key, f"/channels/{encoded_channel}/chats", {"query": query})
-    if route_missing(resp.status_code, _json_body(resp)):
-        resp = await _post_json(url, key, f"/connections/{encoded_channel}/chats", {"query": query})
-    if route_missing(resp.status_code, _json_body(resp)):
-        resp = await _post_json(
+    opened = await _post_json(url, key, f"/channels/{encoded_channel}/chats", {"query": query})
+    opened_body = _json_body(opened)
+    # Тот же адрес: MAX часто ждёт phone, а не только query. Сообщение здесь ещё не уходит.
+    if opened.status_code in {400, 422} and not _known_messenger_error(opened_body):
+        alt = await _post_json(
+            url,
+            key,
+            f"/channels/{encoded_channel}/chats",
+            {"query": query, "phone": query, "name": (title or "")[:120]},
+        )
+        if alt.status_code < 400 or _known_messenger_error(_json_body(alt)):
+            opened = alt
+    if route_missing(opened.status_code, _json_body(opened)):
+        opened = await _post_json(url, key, f"/connections/{encoded_channel}/chats", {"query": query, "phone": query})
+    if route_missing(opened.status_code, _json_body(opened)):
+        opened = await _post_json(
             url,
             key,
             "/chats",
@@ -395,30 +451,68 @@ async def open_dialog(
                 "title": (title or query)[:120],
             },
         )
-    if resp.status_code >= 400:
-        payload = _json_body(resp)
+    if opened.status_code >= 400:
+        payload = _json_body(opened)
         if isinstance(payload, dict) and str(payload.get("error") or "") == "CONTACT_AMBIGUOUS":
             chat_id = chat_id_from(payload)
             if chat_id:
                 return chat_id
-        _raise_api(resp, "Не удалось открыть диалог в мессенджере")
-    chat_id = chat_id_from(_json_body(resp))
+        _raise_api(opened, "Не удалось открыть диалог в мессенджере")
+    chat_id = chat_id_from(_json_body(opened))
+    if not chat_id:
+        chat_id = await _find_open_chat(
+            url, key, number=number, transport=transport, title=title, company=company, channel_id=channel_id
+        )
     if not chat_id:
         raise BaobabError(502, "Мессенджер не вернул диалог")
     return chat_id
 
 
+def _known_messenger_error(payload: Any) -> bool:
+    return isinstance(payload, dict) and str(payload.get("error") or "") in _OUTBOUND_ERRORS
+
+
+async def _find_open_chat(
+    url: str,
+    key: str,
+    *,
+    number: str,
+    transport: str,
+    title: str,
+    company: str,
+    channel_id: str,
+) -> str:
+    chats = await list_chats(url, key)
+    found = pick_chat(
+        chats, phone=number, transport=transport, title=title, company=company, channel_id=channel_id
+    )
+    if found or not number:
+        return found
+    try:
+        narrowed = await list_chats(url, key, "+" + number)
+    except BaobabError:
+        return ""
+    return pick_chat(
+        narrowed, phone=number, transport=transport, title=title, company=company, channel_id=channel_id
+    )
+
+
 async def send_message(url: str, key: str, chat_id: str, text: str, request_id: str = "") -> None:
-    """Исходящее в уже открытый диалог. Сначала /send, затем прежний /messages."""
+    """Исходящее в уже открытый диалог. /send есть не у всех каналов — MAX пишет через /messages."""
     body: dict[str, Any] = {"text": text}
     token = "".join(ch for ch in str(request_id or "") if ch.isalnum())[:64]
     if token:
         body["requestId"] = token
     encoded = quote(str(chat_id), safe="")
     resp = await _post_json(url, key, f"/chats/{encoded}/send", body)
-    if route_missing(resp.status_code, _json_body(resp)):
-        resp = await _post_json(url, key, f"/chats/{encoded}/messages", body)
     payload = _json_body(resp)
     if send_accepted(resp.status_code, payload):
         return
+    if messages_route_is_fallback(resp.status_code, payload):
+        alt = await _post_json(url, key, f"/chats/{encoded}/messages", body)
+        alt_payload = _json_body(alt)
+        if send_accepted(alt.status_code, alt_payload):
+            return
+        if not route_missing(alt.status_code, alt_payload):
+            resp = alt
     _raise_api(resp, "Не удалось отправить сообщение")

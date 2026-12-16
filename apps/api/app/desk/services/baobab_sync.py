@@ -440,7 +440,8 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any], message_id
             key,
             transport=transport,
             phone=str(doc.get("phone") or ""),
-            title=str(doc.get("name") or doc.get("company") or ""),
+            title=str(doc.get("name") or ""),
+            company=str(doc.get("company") or ""),
         )
         handle = "bb:" + chat_id
     book[via] = handle

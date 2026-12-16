@@ -285,6 +285,25 @@ def _doc_from_lead(lead: Lead, slug: str) -> dict[str, Any]:
     return doc
 
 
+def _book_messenger_thread(doc: dict[str, Any], conv: Conversation) -> None:
+    """Чат Баобаба кладём в карман своего канала, чтобы MAX не уехал в Telegram."""
+    thread = str(conv.external_thread_id or "")
+    crm_ch = CHANNEL_TO_CRM.get(str(conv.channel_kind or ""), "")
+    if crm_ch in {"max", "tg", "wa"}:
+        book = dict(doc.get("replyHandles") or {}) if isinstance(doc.get("replyHandles"), dict) else {}
+        book.setdefault(crm_ch, thread)
+        doc["replyHandles"] = book
+    current = str(doc.get("handle") or "")
+    current_via = str(doc.get("handleVia") or "")
+    if not current.startswith("bb:"):
+        doc["handle"] = thread
+        if crm_ch in {"max", "tg", "wa"} and not current_via:
+            doc["handleVia"] = crm_ch
+    elif crm_ch and current_via == crm_ch:
+        doc["handle"] = thread
+    doc["conversationId"] = conv.id
+
+
 def _remember_outbound_handle(lead: Lead, doc: dict[str, Any]) -> None:
     fields = dict(lead.fields or {})
     changed = False
@@ -859,8 +878,7 @@ async def snapshot(
                 key=lambda row: row.get("ts") or 0,
             )
             if str(conv.external_thread_id or "").startswith("bb:"):
-                doc["handle"] = conv.external_thread_id
-                doc["conversationId"] = conv.id
+                _book_messenger_thread(doc, conv)
             continue
         if conv.id in seen_conversations or conv.id in foreign_convs or (conv.lead_id and conv.lead_id in out):
             continue
@@ -890,6 +908,14 @@ async def snapshot(
             "flags": {},
             "draft": "",
             "handle": conv.external_thread_id or "",
+            "handleVia": CHANNEL_TO_CRM.get(str(conv.channel_kind or ""), ""),
+            "replyVia": CHANNEL_TO_CRM.get(str(conv.channel_kind or ""), ""),
+            "replyHandles": (
+                {CHANNEL_TO_CRM[str(conv.channel_kind or "")]: conv.external_thread_id}
+                if str(conv.external_thread_id or "").startswith("bb:")
+                and CHANNEL_TO_CRM.get(str(conv.channel_kind or "")) in {"max", "tg", "wa"}
+                else {}
+            ),
             "conversationId": conv.id,
             "clientIdx": -1,
         }
