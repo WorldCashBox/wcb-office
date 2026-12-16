@@ -613,6 +613,9 @@ def _upload_try_next(resp: httpx.Response) -> bool:
         return False
     if resp.status_code < 400:
         return True
+    # 413 на /v1 — лимит тела внешнего API, не отказ мессенджера. Чат принимает до 64 МБ.
+    if resp.status_code == 413 or code == "BODY_TOO_LARGE":
+        return True
     return resp.status_code in _UPLOAD_RETRY or resp.status_code == 400
 
 
@@ -654,14 +657,15 @@ async def upload_file(
     targets = upload_urls(url, chat_id)
     session_url = targets[0]
     external_url = targets[-1]
-    # /v1 с application/octet-stream отвечает 415. Сначала тот же адрес с типом PDF.
+    # Чат Баобаба принимает файл до 64 МБ. Внешний /v1 на этот PDF ответил 413.
     plan: list[tuple[str, str]] = [
-        ("pdf", external_url),
         ("octet", session_url),
         ("pdf", session_url),
+        ("pdf", external_url),
         ("multi", external_url),
-        ("json", external_url),
     ]
+    if len(data) <= 48_000:
+        plan.append(("json", external_url))
     seen: set[tuple[str, str]] = set()
     last: httpx.Response | None = None
     encoded_name = quote(name, safe="")
