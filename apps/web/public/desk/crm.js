@@ -2065,7 +2065,7 @@ function mountWorkspace(id, container){
 function msgHtml(l,m){
   if(m.from==='system') return `<div class="m system">${esc(m.text)} · ${fmtT(m.ts)}</div>`;
   if(m.kind==='call') return `<div class="m callm"><b>${m.missed?'Пропущенный звонок':esc(m.summary||'Звонок')}</b>${m.missed?'':`<details><summary>Расшифровка разговора</summary><div style="margin-top:6px;font-size:12.5px">${esc(m.text)}</div></details>`}<div class="meta">${fmtT(m.ts)}</div></div>`;
-  const mgrName=m.who||m.by||l.takenBy||(PLATFORM_AUTH&&PLATFORM_AUTH.full_name)||'Менеджер';
+  const mgrName=m.who||m.by||'Менеджер';
   const who = m.from==='client'? esc(l.name||'Клиент') : m.from==='ai' ? esc(m.who||'Сотрудник')+(m.src==='rules'?' · правила':m.src==='auto'?' · авто':'') : esc(mgrName)+(m.sent?' · отправлено':'');
   const file = m.file ? `<a class="doc" href="#" data-doc="${esc(m.file)}" data-docname="${esc(m.fileName||'document.pdf')}">${esc(m.fileName||'PDF')}</a>` : '';
   const stub = (m.files||[]).length && (/^Вложение:/.test(m.text||'') || m.text==='Фото' || m.text==='Файл' || m.text==='Голосовое');

@@ -878,12 +878,14 @@ async def snapshot(
                 continue
             meta = m.meta if isinstance(m.meta, dict) else {}
             files = [row for row in meta.get("files") or [] if isinstance(row, dict) and row.get("url")]
+            who = str(meta.get("who") or "").strip()
             conv_msgs.append(
                 {
                     "id": m.id,
                     "from": ROLE_TO_CRM.get(m.role.value if hasattr(m.role, "value") else str(m.role), "system"),
                     "text": m.content or "",
                     "ts": _ms(m.created_at),
+                    **({"who": who} if who else {}),
                     "files": [
                         {"kind": str(row.get("kind") or ""), "mime": str(row.get("mime") or ""), "url": str(row.get("url") or "")}
                         for row in files[:6]

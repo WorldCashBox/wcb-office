@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 
 from app.desk.services.baobab import (
+    outbound_author,
     chat_id_from,
     messages_route_is_fallback,
     outbound_error,
@@ -78,6 +79,13 @@ def test_route_missing_does_not_retry_a_real_messenger_error():
     assert send_accepted(200, {"id": "m1"}) is True
     assert send_accepted(409, {"error": "IDEMPOTENCY_CONFLICT"}) is True
     assert send_accepted(400, {"error": "INVALID_MESSAGE"}) is False
+
+
+def test_outbound_author_reads_the_person_who_wrote():
+    assert outbound_author({"sender": {"name": "Марина"}}) == "Марина"
+    assert outbound_author({"authorName": "Анна"}) == "Анна"
+    assert outbound_author({"from": "manager"}) == ""
+    assert outbound_author({}) == ""
 
 
 def test_manager_echo_skips_only_the_copy():

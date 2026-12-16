@@ -90,6 +90,23 @@ async def _seen(db, org_id: str, message_id: str) -> bool:
     return row is not None
 
 
+async def _fill_who(db, conversation_id: str, message_id: str, who: str) -> None:
+    name = str(who or "").strip()
+    if not name:
+        return
+    rows = (await db.execute(select(Message).where(Message.conversation_id == conversation_id))).scalars().all()
+    for row in rows:
+        meta = row.meta if isinstance(row.meta, dict) else {}
+        if str(meta.get("baobabMessageId") or "") != message_id or str(meta.get("who") or "").strip():
+            continue
+        updated = dict(meta)
+        updated["who"] = name[:80]
+        row.meta = updated
+        flag_modified(row, "meta")
+        await db.commit()
+        return
+
+
 async def _fill_files(db, conversation_id: str, message_id: str, files: list[dict[str, str]]) -> None:
     if not files:
         return
@@ -299,8 +316,13 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
                 await db.refresh(conv)
             if await _seen(db, org.id, message_id):
                 await _fill_files(db, conv.id, message_id, files)
+                if item.get("direction") == "out":
+                    await _fill_who(db, conv.id, message_id, baobab.outbound_author(item))
                 continue
             meta = {"baobabMessageId": message_id, "chatId": chat_id, "files": files}
+            author = baobab.outbound_author(item) if item.get("direction") == "out" else ""
+            if author:
+                meta["who"] = author
             if item.get("direction") == "out":
                 if await _seen(db, org.id, _out_fingerprint(chat_id, text)):
                     await _mark(db, org.id, message_id, chat_id)

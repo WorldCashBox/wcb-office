@@ -19,6 +19,28 @@ class BaobabError(Exception):
         super().__init__(detail)
 
 
+def outbound_author(item: dict[str, Any] | None) -> str:
+    """Имя сотрудника в исходящем сообщении Баобаба. Пусто, если его нет."""
+    if not isinstance(item, dict):
+        return ""
+    for key in ("authorName", "senderName", "operatorName", "fromName", "userName"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:80]
+    for key in ("author", "sender", "operator", "user", "from"):
+        value = item.get(key)
+        if isinstance(value, str):
+            text = value.strip()
+            if text and text.casefold() not in {"out", "in", "manager", "operator", "client", "user"}:
+                return text[:80]
+        if isinstance(value, dict):
+            for name_key in ("name", "fullName", "full_name", "displayName", "display_name"):
+                name = value.get(name_key)
+                if isinstance(name, str) and name.strip():
+                    return name.strip()[:80]
+    return ""
+
+
 def credentials(org: Organization | None) -> tuple[str, str]:
     cfg = get_settings()
     url = (cfg.baobab_api_url or "").strip()
