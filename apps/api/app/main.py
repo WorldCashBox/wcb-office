@@ -99,9 +99,11 @@ async def lifespan(app: FastAPI):
             await stack.enter_async_context(mcp_transport.server.session_manager.run())
         await stack.enter_async_context(notify_client.lifespan())
         from app.desk.services.untaken import run_forever as untaken_forever
+        from app.desk.services.event_reminders import run_forever as reminders_forever
 
         outbox = asyncio.create_task(notify_outbox.run_forever())
         untaken = asyncio.create_task(untaken_forever())
+        reminders = asyncio.create_task(reminders_forever())
         from app.desk.services.baobab_sync import run_forever as baobab_forever
 
         baobab = asyncio.create_task(baobab_forever())
@@ -122,7 +124,7 @@ async def lifespan(app: FastAPI):
         finally:
             tasks = [
                 task
-                for task in (outbox, untaken, baobab, manager_study, saby_history, maintenance, products_directory)
+                for task in (outbox, untaken, reminders, baobab, manager_study, saby_history, maintenance, products_directory)
                 if task
             ]
             for task in tasks:

@@ -7,6 +7,11 @@ import { drawAttention } from "@/lib/attention";
 import type { NotificationPrefs, OfficeNotification, UnreadCount } from "@/lib/notifications";
 
 const POLL_MS = 30_000;
+const REMINDER_KIND = "office.crm.reminder";
+
+function isReminder(item: OfficeNotification): boolean {
+  return (item.tags || []).includes(REMINDER_KIND) || item.title === "Напоминание";
+}
 
 function formatWhen(iso: string | null): string {
   if (!iso) return "";
@@ -42,6 +47,7 @@ export function NotificationBell() {
   const [items, setItems] = useState<OfficeNotification[]>([]);
   const [loading, setLoading] = useState(false);
   const [liveMessage, setLiveMessage] = useState("");
+  const [reminders, setReminders] = useState<OfficeNotification[]>([]);
   const announcedCountRef = useRef<number | null>(null);
   const attentionRef = useRef<NotificationPrefs["attention"] | null>(null);
 
@@ -59,6 +65,39 @@ export function NotificationBell() {
           const fresh = await api<OfficeNotification[]>(
             "/api/v1/notifications?limit=3&unread_only=true",
           );
+          const pops = fresh.filter(isReminder);
+          if (pops.length) {
+            setReminders((prev) => {
+              const seen = new Set(prev.map((row) => row.id));
+              return [...pops.filter((row) => !seen.has(row.id)), ...prev].slice(0, 5);
+            });
+            const pageVisible = document.visibilityState === "visible" && document.hasFocus();
+            if (pageVisible && typeof Notification !== "undefined") {
+              const show = () => {
+                for (const row of pops) {
+                  try {
+                    const note = new Notification(row.title || "Напоминание", {
+                      body: row.body,
+                      tag: "crm-remind-" + row.id,
+                    });
+                    note.onclick = () => {
+                      window.focus();
+                      note.close();
+                      if (row.entity_url) router.push(row.entity_url);
+                    };
+                  } catch {
+                    /* browser blocked the popup */
+                  }
+                }
+              };
+              if (Notification.permission === "granted") show();
+              else if (Notification.permission === "default") {
+                void Notification.requestPermission().then((state) => {
+                  if (state === "granted") show();
+                });
+              }
+            }
+          }
           drawAttention(attentionRef.current, data.count, fresh);
         } catch {
           /* attention is best-effort */
@@ -74,7 +113,7 @@ export function NotificationBell() {
     } catch {
       /* ignore — may be logged out */
     }
-  }, []);
+  }, [router]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -209,6 +248,10 @@ export function NotificationBell() {
     }
   }
 
+  function dismissReminder(id: string) {
+    setReminders((prev) => prev.filter((row) => row.id !== id));
+  }
+
   const label = count > 0 ? `Уведомления, непрочитанных: ${count}` : "Уведомления";
 
   return (
@@ -317,6 +360,26 @@ export function NotificationBell() {
               })
             )}
           </div>
+        </div>
+      ) : null}
+      {reminders.length > 0 ? (
+        <div className="remind-pop" role="dialog" aria-label="Напоминание">
+          <div className="remind-pop__title">Напоминание</div>
+          {reminders.map((item) => (
+            <div className="remind-pop__item" key={item.id}>
+              <p>{item.body}</p>
+              <div className="remind-pop__actions">
+                {item.entity_url ? (
+                  <button type="button" className="btn btn-primary" onClick={() => void markRead(item).then(() => dismissReminder(item.id))}>
+                    Открыть сделку
+                  </button>
+                ) : null}
+                <button type="button" className="btn btn-ghost" onClick={() => dismissReminder(item.id)}>
+                  Позже
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       ) : null}
     </div>
