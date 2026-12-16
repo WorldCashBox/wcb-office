@@ -47,8 +47,12 @@
   align-items: stretch;
 }
 
+.desk-app{
+  --desk-nav-w: 241px;
+}
 .desk-nav{
-  width: 220px;
+  box-sizing: border-box;
+  width: var(--desk-nav-w);
   flex: none;
   background: var(--surface);
   border-right: 1px solid var(--border);
@@ -425,6 +429,43 @@
   top: 3.5rem;
   bottom: 0;
   max-height: calc(100dvh - 3.5rem);
+}
+/* Панель сделки только в колонке справа от меню офиса и меню CRM.
+   Иначе на узком экране она уходит под меню и закрывает выбор канала. */
+.desk-app:has(#desk-crm-root){
+  --crm-drawer-left: calc(var(--sidebar-w, 15.5rem) + var(--desk-nav-w, 220px));
+}
+html[data-sidebar="hover"] .desk-app:has(#desk-crm-root),
+html[data-sidebar="manual"] .desk-app:has(#desk-crm-root),
+.shell.is-sidebar-hover .desk-app:has(#desk-crm-root),
+.shell.is-sidebar-manual .desk-app:has(#desk-crm-root){
+  --crm-drawer-left: var(--desk-nav-w, 220px);
+}
+#desk-crm-root.embed .drawer{
+  left: max(var(--crm-drawer-left, 0px), calc(100vw - 1600px)) !important;
+  right: 0 !important;
+  width: auto !important;
+  max-width: none !important;
+}
+#desk-crm-root.embed .overlay{
+  left: var(--crm-drawer-left, 0px);
+  right: 0;
+}
+@media (max-width: 800px){
+  .desk-app:has(#desk-crm-root),
+  html[data-sidebar="hover"] .desk-app:has(#desk-crm-root),
+  html[data-sidebar="manual"] .desk-app:has(#desk-crm-root),
+  .shell.is-sidebar-hover .desk-app:has(#desk-crm-root),
+  .shell.is-sidebar-manual .desk-app:has(#desk-crm-root){
+    --crm-drawer-left: 0px;
+  }
+  #desk-crm-root.embed .drawer{
+    left: 0 !important;
+    width: 100% !important;
+  }
+  #desk-crm-root.embed .overlay{
+    left: 0;
+  }
 }
 #desk-crm-root .drawer .ws{
   flex: 1 1 0% !important;
@@ -1206,6 +1247,7 @@
 @media (max-width: 900px) {
   .desk-app{
     flex-direction: column;
+    --desk-nav-w: 0px;
   }
   .desk-nav{
     width: 100%;
