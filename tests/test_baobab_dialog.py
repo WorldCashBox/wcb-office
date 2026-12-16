@@ -8,10 +8,9 @@ from app.desk.services.baobab import (
     outbound_author,
     chat_id_from,
     messages_route_is_fallback,
-    newest_outgoing_has_file,
+    caption_without_file,
     offer_pdf_name,
     outbound_error,
-    pdf_inline_body,
     phone_key,
     pick_chat,
     route_missing,
@@ -111,27 +110,17 @@ def test_send_payload_attaches_the_pdf_to_the_same_message():
     assert "attachmentId" not in plain
 
 
-def test_pdf_inline_body_has_no_caption():
-    body = pdf_inline_body("m-1", "Счет.pdf", b"%PDF-1.4")
-    assert body["text"] == ""
-    assert body["requestId"] == "m1f"
-    assert body["attachments"][0]["fileName"] == "Счет.pdf"
-    assert body["attachments"][0]["content"].startswith("JVBERi0")
-
-
-def test_newest_outgoing_file_is_the_last_message():
-    older = {"direction": "out", "createdAt": "2026-12-16T08:00:00Z", "attachments": [{"mime": "application/pdf"}]}
-    fresh = {"direction": "out", "createdAt": "2026-12-16T09:00:00Z", "text": "Счёт", "attachments": []}
-    assert newest_outgoing_has_file([fresh, older]) is False
-    assert newest_outgoing_has_file([fresh, {**older, "createdAt": "2026-12-16T10:00:00Z"}]) is True
-    assert newest_outgoing_has_file([{"direction": "in", "attachments": [{"id": "a"}]}]) is False
+def test_caption_without_file_matches_only_the_newest_text():
+    plain = {"direction": "out", "createdAt": "2026-12-16T10:00:00Z", "text": "Счёт", "attachments": []}
+    with_file = {"direction": "out", "createdAt": "2026-12-16T09:00:00Z", "text": "Счёт", "attachments": [{"id": "a"}]}
+    assert caption_without_file([with_file, plain], "Счёт") is True
+    assert caption_without_file([plain, with_file], "Счёт") is False
+    assert caption_without_file([with_file], "Другой текст") is False
 
 
 def test_upload_url_is_the_chat_file_route():
     urls = upload_urls("https://baobab.worldcashbox.ru/v1", "chat 1")
-    assert urls[0] == "https://baobab.worldcashbox.ru/v1/chats/chat%201/attachments"
-    assert "https://baobab.worldcashbox.ru/v1/chats/chat%201/upload" not in urls
-    assert all("/api/" not in item for item in urls)
+    assert urls == ["https://baobab.worldcashbox.ru/api/chats/chat%201/upload"]
 
 
 def test_attachment_id_from_upload_response():

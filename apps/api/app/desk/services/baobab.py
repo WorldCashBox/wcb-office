@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import ipaddress
 import re
 from typing import Any
@@ -582,15 +581,11 @@ def send_payload(text: str, request_id: str = "", attachment_id: str = "") -> di
 
 
 def upload_urls(base_url: str, chat_id: str) -> list[str]:
-    """Адреса вложения на том же ключе, что и текст. /upload у внешнего API нет, /api пускает только браузер."""
+    """Тот адрес, которым файл прикладывает сам Баобаб. У /v1 загрузки нет."""
     encoded = quote(str(chat_id), safe="")
-    root = str(base_url or "").rstrip("/")
-    return [
-        f"{root}/chats/{encoded}/attachments",
-        f"{root}/attachments",
-        f"{root}/chats/{encoded}/files",
-        f"{root}/media",
-    ]
+    parsed = urlparse(str(base_url or "").rstrip("/"))
+    origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else str(base_url or "").rstrip("/")
+    return [f"{origin}/api/chats/{encoded}/upload"]
 
 
 def _upload_id(resp: httpx.Response) -> str:
@@ -614,13 +609,6 @@ def _upload_failure(resp: httpx.Response) -> str:
     return f"Не удалось приложить PDF ({resp.status_code})"
 
 
-def _upload_code(resp: httpx.Response) -> str:
-    payload = _json_body(resp)
-    if not isinstance(payload, dict):
-        return ""
-    return str(payload.get("error") or "")
-
-
 async def upload_file(
     url: str,
     key: str,
@@ -637,70 +625,39 @@ async def upload_file(
         name = f"{name}.pdf"
     name = name[:180]
     mime = content_type or "application/pdf"
-    encoded = base64.b64encode(data).decode("ascii")
-    notes: list[str] = []
+    target = upload_urls(url, chat_id)[0]
+    # Сайт Баобаба шлёт сырые байты. Bearer туда не кладём: /api считает его сессией и отвечает 401.
     async with httpx.AsyncClient(timeout=30.0) as client:
-        for target in upload_urls(url, chat_id):
-            label = urlparse(target).path.rstrip("/").rsplit("/", 1)[-1] or "file"
-            resp = await client.post(
-                target,
-                headers={
-                    **_headers(key),
-                    "Content-Type": "application/octet-stream",
-                    "X-File-Name": quote(name, safe=""),
-                    "X-File-Type": mime,
-                },
-                content=data,
-            )
-            found = _upload_id(resp)
-            if found:
-                return found
-            code = _upload_code(resp)
-            notes.append(f"{label} {resp.status_code}")
-            # 404 — адреса нет. 415 — этот адрес ждёт JSON. Остальное уже ответ про файл.
-            if resp.status_code not in {404, 405, 415, 422} and code != "JSON_REQUIRED":
-                _raise_api(resp, _upload_failure(resp))
-            if resp.status_code not in {415, 422} and code != "JSON_REQUIRED":
-                continue
-            resp = await client.post(
-                target,
-                headers={**_headers(key), "Content-Type": "application/json"},
-                json={"fileName": name, "mimeType": mime, "content": encoded},
-            )
-            found = _upload_id(resp)
-            if found:
-                return found
-            notes.append(f"{label} {resp.status_code}")
-            if resp.status_code not in {404, 405}:
-                _raise_api(resp, _upload_failure(resp))
-    detail = "Не удалось приложить PDF (" + ", ".join(notes) + ")"
-    raise BaobabError(404, detail[:170])
+        resp = await client.post(
+            target,
+            headers={
+                "X-Api-Key": key,
+                "Accept": "application/json",
+                "Content-Type": "application/octet-stream",
+                "X-File-Name": quote(name, safe=""),
+                "X-File-Type": mime,
+            },
+            content=data,
+        )
+    found = _upload_id(resp)
+    if found:
+        return found
+    if resp.status_code >= 400:
+        _raise_api(resp, _upload_failure(resp))
+    raise BaobabError(502, "Мессенджер не принял файл")
 
 
-def pdf_inline_body(request_id: str, filename: str, data: bytes) -> dict[str, Any]:
-    """Файл без подписи. Пустой текст Баобаб отклоняет, если вложения он не принял."""
-    token = "".join(ch for ch in str(request_id or "") if ch.isalnum())[:60]
-    return {
-        "text": "",
-        "requestId": f"{token}f",
-        "attachments": [
-            {
-                "fileName": filename,
-                "mime": "application/pdf",
-                "content": base64.b64encode(data).decode("ascii"),
-            }
-        ],
-    }
-
-
-def newest_outgoing_has_file(messages: list[Any]) -> bool:
+def caption_without_file(messages: list[Any], text: str) -> bool:
+    """Последнее исходящее совпало с подписью и пришло без вложения."""
     outs = [item for item in messages if isinstance(item, dict) and item.get("direction") == "out"]
     if not outs:
         return False
     stamped = [item for item in outs if item.get("createdAt") or item.get("timestamp")]
     item = max(stamped, key=lambda row: str(row.get("createdAt") or row.get("timestamp"))) if stamped else outs[-1]
+    if str(item.get("text") or "").strip() != str(text or "").strip():
+        return False
     rows = item.get("attachments")
-    return isinstance(rows, list) and any(isinstance(row, dict) for row in rows)
+    return not (isinstance(rows, list) and any(isinstance(row, dict) for row in rows))
 
 
 async def send_pdf(
@@ -712,32 +669,15 @@ async def send_pdf(
     filename: str,
     data: bytes,
 ) -> None:
-    """Сначала id вложения, иначе файл в том же /send, которым уже уходит текст. Подпись без файла не уходит."""
-    try:
-        attachment_id = await upload_file(url, key, chat_id, filename, data)
-    except BaobabError as exc:
-        if exc.status != 404:
-            raise
-        attachment_id = ""
-    if attachment_id:
-        await send_message(url, key, chat_id, text, request_id=request_id, attachment_id=attachment_id)
-        return
-    encoded = quote(str(chat_id), safe="")
-    body = pdf_inline_body(request_id, filename, data)
-    resp = await _post_json(url, key, f"/chats/{encoded}/send", body)
-    payload = _json_body(resp)
-    if not send_accepted(resp.status_code, payload):
-        code = str(payload.get("error") or "") if isinstance(payload, dict) else ""
-        if code == "INVALID_MESSAGE":
-            raise BaobabError(resp.status_code if 400 <= resp.status_code < 500 else 502, "Мессенджер не принял файл")
-        _raise_api(resp, "Мессенджер не принял файл")
+    """Сначала файл получает id, потом подпись уходит вместе с ним. Без id текст не отправляется."""
+    attachment_id = await upload_file(url, key, chat_id, filename, data)
+    await send_message(url, key, chat_id, text, request_id=request_id, attachment_id=attachment_id)
     try:
         messages = await list_messages(url, key, chat_id)
     except BaobabError:
-        messages = []
-    if not newest_outgoing_has_file(messages):
-        raise BaobabError(502, "Мессенджер не подтвердил файл")
-    await send_message(url, key, chat_id, text, request_id=request_id)
+        return
+    if caption_without_file(messages, text):
+        raise BaobabError(502, "Мессенджер отправил текст без файла")
 
 
 async def send_message(
