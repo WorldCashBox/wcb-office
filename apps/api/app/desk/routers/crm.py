@@ -33,11 +33,56 @@ from app.desk.models import (
     Stage,
 )
 from app.config import settings as office_settings
+from app.desk.services.deal_visibility import may_see_deal, person_match
 from app.desk.services.llm import LLMProvider
 from app.desk.services.saby_clients import apply_sync, build_sync_plan, parse_saby_xlsx
 from app.desk.services.saby_api import SabyApiError, SabyNotConfigured
 
 router = APIRouter(prefix="/desk/crm", tags=["crm"])
+
+
+def _role_value(auth: AuthContext) -> str:
+    role = auth.membership.role
+    return role.value if hasattr(role, "value") else str(role)
+
+
+def _viewer_scope(auth: AuthContext, settings_payload: dict[str, Any] | None) -> tuple[list[str], bool]:
+    """Имена текущего пользователя и признак «видит все сделки» (владелец, админ, руководство)."""
+    names = [str(auth.user.full_name or "").strip()]
+    names = [name for name in names if name]
+    sees_all = _role_value(auth) in {"owner", "admin"}
+    team = []
+    if isinstance(settings_payload, dict) and isinstance(settings_payload.get("team"), list):
+        team = settings_payload["team"]
+    uid = str(auth.user.id or "")
+    for row in team:
+        if not isinstance(row, dict):
+            continue
+        row_name = str(row.get("name") or "").strip()
+        same = str(row.get("id") or "") == uid or any(person_match(row_name, name) for name in names)
+        if not same:
+            continue
+        if row_name and row_name not in names:
+            names.append(row_name)
+        if str(row.get("routing") or "") == "head":
+            sees_all = True
+    return names, sees_all
+
+
+async def _reject_foreign_deal(db: AsyncSession, auth: AuthContext, lead: Lead | None) -> None:
+    """Чужую взятую сделку нельзя читать, править и писать в её диалог."""
+    if lead is None:
+        return
+    fields = lead.fields if isinstance(lead.fields, dict) else {}
+    if not str(fields.get("takenBy") or "").strip():
+        return
+    settings_payload = await _settings_with_office_team(db, auth.org.id, auth.org.slug)
+    names, sees_all = _viewer_scope(auth, settings_payload)
+    if may_see_deal(fields, names, sees_all):
+        return
+    raise HTTPException(403, "Сделка закреплена за другим менеджером")
+
+
 log = logging.getLogger(__name__)
 _catalog_tasks: set[asyncio.Task[Any]] = set()
 
@@ -921,6 +966,9 @@ async def snapshot(
         }
 
     settings_payload = await _settings_with_office_team(db, auth.org.id, auth.org.slug)
+    names, sees_all = _viewer_scope(auth, settings_payload)
+    if not sees_all:
+        out = {key: doc for key, doc in out.items() if may_see_deal(doc, names, False)}
     try:
         bulk = await snapshot_bulk(db, auth.org.id) if _wcb_base(auth) else {
             "meta": {},
@@ -973,6 +1021,7 @@ async def save_lead(
     lead = await db.get(Lead, lead_id)
     if lead and lead.org_id != auth.org.id:
         raise HTTPException(404, "Сделка не найдена")
+    await _reject_foreign_deal(db, auth, lead)
     keep_funnel = bool(lead and lead.pipeline_id and lead.pipeline_id != pipeline.id)
     if not lead:
         lead = Lead(
@@ -1041,6 +1090,7 @@ async def send_outbound(
     lead = await db.get(Lead, lead_id)
     if not lead or lead.org_id != auth.org.id:
         raise HTTPException(404, "Сделка не найдена")
+    await _reject_foreign_deal(db, auth, lead)
     pipeline = await _pipeline(db, auth.org.id)
     slug = "new"
     if lead.stage_id:
@@ -1107,6 +1157,7 @@ async def offer_pdf(
     lead = await db.get(Lead, lead_id)
     if not lead or lead.org_id != auth.org.id:
         raise HTTPException(404, "Сделка не найдена")
+    await _reject_foreign_deal(db, auth, lead)
     items = _priced_items({"items": body.items})
     if not items:
         raise HTTPException(400, "В подборе решения нет позиций с ценой")
@@ -1143,6 +1194,7 @@ async def remove_lead(
 ) -> dict[str, bool]:
     lead = await db.get(Lead, lead_id)
     if lead and lead.org_id == auth.org.id:
+        await _reject_foreign_deal(db, auth, lead)
         await db.delete(lead)
         await db.commit()
     return {"ok": True}

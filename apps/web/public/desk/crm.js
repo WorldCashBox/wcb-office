@@ -1078,6 +1078,14 @@ function softPatchPipeline(){
 function render(opts){
   const soft = !!(opts && opts.soft);
   const force = !!(opts && opts.force);
+  if(S.openId){
+    const open=S.leads.find(x=>x.id===S.openId);
+    if(open && !dealVisible(open)) closeDrawer();
+  }
+  if(S.inboxId){
+    const box=S.leads.find(x=>x.id===S.inboxId);
+    if(box && !dealVisible(box)) S.inboxId='';
+  }
   renderSide(); renderTop();
   ['clock','ffSel','ffBtn'].forEach(id=>{ const el=byId(id); if(el) el.removeAttribute('title'); });
   const v=S.view, c=$('#content'), keep=c&&c.scrollTop;
@@ -1341,9 +1349,9 @@ function renderTop(){
   $('#clock').textContent = fmtT(now())+(S.settings.clockOffset?` (+${S.settings.clockOffset} дн.)`:'');
 }
 function renderSide(){
-  const unread = S.leads.filter(l=>l.unread).length;
-  const tasksDue = S.leads.reduce((s,l)=>s+(l.tasks||[]).filter(t=>!t.done&&t.due<=now()+3600000).length,0);
-  const hand = S.leads.filter(l=>(l.handoff||l.stage==='ticket') && !['won','lost'].includes(l.stage) && (l.tasks||[]).some(t=>!t.done)).length;
+  const unread = S.leads.filter(l=>l.unread && dealVisible(l)).length;
+  const tasksDue = S.leads.reduce((s,l)=>s+(dealVisible(l)&&(l.tasks||[]).filter(t=>!t.done&&t.due<=now()+3600000).length),0);
+  const hand = S.leads.filter(l=>dealVisible(l)&&(l.handoff||l.stage==='ticket') && !['won','lost'].includes(l.stage) && (l.tasks||[]).some(t=>!t.done)).length;
   const ren = renewalRows().filter(r=>r.days<=30).length;
   $('#nav').innerHTML = navItems().map(n=>{
     let cnt='';
@@ -1825,8 +1833,9 @@ window.__deskCrmOpenLead = function(id){
   if(S.leads && S.leads.length) openPendingLead();
 };
 function openLead(id){
-  S.openId=id; S.mtab='chat';
   const l=S.leads.find(x=>x.id===id);
+  if(l && !dealVisible(l)){ toast('Сделка закреплена за другим менеджером'); return; }
+  S.openId=id; S.mtab='chat';
   // Не saveLead при открытии: на старом API любой save ретранслировал ответ в MAX.
   if(l&&l.unread){ l.unread=false; render(); }
   $('#overlay').classList.add('on'); $('#drawer').classList.add('on'); mountWorkspace(id,null);
@@ -2268,7 +2277,7 @@ function viewInbox(){
 }
 /* ---------- calls ---------- */
 function viewCalls(){
-  const rows0=[]; S.leads.forEach(l=>(l.calls||[]).forEach(c=>rows0.push({l,c})));
+  const rows0=[]; S.leads.forEach(l=>{ if(!dealVisible(l)) return; (l.calls||[]).forEach(c=>rows0.push({l,c})); });
   rows0.sort((a,b)=>b.c.ts-a.c.ts);
   const cq=fnorm(F.c_q||''), cd=(F.c_q||'').replace(/\D/g,'');
   const rows=rows0.filter(({l,c})=>(!F.c_type||(F.c_type==='missed'?c.missed:(!c.missed&&c.dir===F.c_type)))&&inPeriod(c.ts,F.c_period||'')&&(!F.c_owner||(F.c_owner==='none'?!l.owner:l.owner===F.c_owner))&&(!F.c_dir||l.direction===F.c_dir)&&(!F.c_sum||(F.c_sum==='yes'?!!c.summary:!c.summary))&&(!cq||fnorm((l.name||'')+' '+(l.company||'')+' '+(c.summary||'')+' '+(c.transcript||'')).includes(cq)||(cd.length>=4&&String(c.phone||l.phone||'').replace(/\D/g,'').includes(cd))));
@@ -2282,7 +2291,7 @@ function viewCalls(){
 }
 /* ---------- tasks ---------- */
 function viewTasks(){
-  const rows0=[]; S.leads.forEach(l=>(l.tasks||[]).forEach(t=>rows0.push({l,t})));
+  const rows0=[]; S.leads.forEach(l=>{ if(!dealVisible(l)) return; (l.tasks||[]).forEach(t=>rows0.push({l,t})); });
   const tq=fnorm(F.t_q||''); const endToday=(()=>{const d=new Date(now()); d.setHours(23,59,59,999); return d.getTime();})();
   const whoOpts=[...new Set(rows0.map(r=>r.t.who).filter(Boolean))].sort().map(w=>[w,w]);
   const rows=rows0.filter(({l,t})=>(!F.t_who||t.who===F.t_who)&&(!F.t_src||(F.t_src==='auto'?t.auto:!t.auto))&&(!F.t_dir||l.direction===F.t_dir)&&(!F.t_stage||l.stage===F.t_stage)&&(!tq||fnorm(t.title+' '+(l.name||'')+' '+(l.company||'')).includes(tq))&&(!F.t_due||(F.t_due==='late'?(!t.done&&t.due<now()):F.t_due==='today'?(t.due<=endToday):F.t_due==='week'?(t.due<=now()+7*DAY):F.t_due==='later'?(t.due>now()+7*DAY):true)));
@@ -2297,7 +2306,7 @@ function viewTasks(){
 /* ---------- renewals ---------- */
 function renewalRows(){
   const rows=[]; const t=now();
-  S.leads.forEach(l=>{ if(l.licUntil) rows.push({l,kind:'Лицензия СБИС (Saby)',until:l.licUntil,days:Math.round((l.licUntil-t)/DAY),sent:(l.flags||{}).licNotified}); if(l.ofdUntil) rows.push({l,kind:'Ключ ОФД',until:l.ofdUntil,days:Math.round((l.ofdUntil-t)/DAY),sent:(l.flags||{}).ofdNotified}); if(l.fnUntil) rows.push({l,kind:'Фискальный накопитель',until:l.fnUntil,days:Math.round((l.fnUntil-t)/DAY),sent:(l.flags||{}).fnNotified}); });
+  S.leads.forEach(l=>{ if(!dealVisible(l)) return; if(l.licUntil) rows.push({l,kind:'Лицензия СБИС (Saby)',until:l.licUntil,days:Math.round((l.licUntil-t)/DAY),sent:(l.flags||{}).licNotified}); if(l.ofdUntil) rows.push({l,kind:'Ключ ОФД',until:l.ofdUntil,days:Math.round((l.ofdUntil-t)/DAY),sent:(l.flags||{}).ofdNotified}); if(l.fnUntil) rows.push({l,kind:'Фискальный накопитель',until:l.fnUntil,days:Math.round((l.fnUntil-t)/DAY),sent:(l.flags||{}).fnNotified}); });
   return rows.sort((a,b)=>a.until-b.until);
 }
 function viewRenewals(){
@@ -3721,7 +3730,7 @@ function openClientCard(opts){
   if(!c){ toast('Клиент не найден в базе'); return; }
   const fromDb=idx>=0;
   const inn=String(c.inn||'').replace(/\D/g,'');
-  const leads=idx>=0?S.leads.filter(l=>l.clientIdx===idx||(inn&&String(l.inn||'').replace(/\D/g,'')===inn)):S.leads.filter(l=>inn&&String(l.inn||'').replace(/\D/g,'')===inn);
+  const leads=(idx>=0?S.leads.filter(l=>l.clientIdx===idx||(inn&&String(l.inn||'').replace(/\D/g,'')===inn)):S.leads.filter(l=>inn&&String(l.inn||'').replace(/\D/g,'')===inn)).filter(dealVisible);
   const fields=['inn','kpp','director','directorPos','phone','fax','email','messengers','site','social','webAt','webSource','edoOp','edoId','address','shopAddress','responsible','folder','tags','okved','kassa','software','devices','ofd','acquiring','supportContract','egais','last','comment'];
   if(!Array.isArray(c.branches)) c.branches=[];
   if(!Array.isArray(c.equipment)) c.equipment=[];
@@ -3808,7 +3817,7 @@ function openClientCard(opts){
         LOCALDATA.clients[idx]=c;
         const on=!!c.onContract;
         const innN=String(c.inn||'').replace(/\D/g,'');
-        S.leads.filter(l=>l.clientIdx===idx || (innN && String(l.inn||'').replace(/\D/g,'')===innN)).forEach(l=>{
+        S.leads.filter(l=>dealVisible(l)&&(l.clientIdx===idx || (innN && String(l.inn||'').replace(/\D/g,'')===innN))).forEach(l=>{
           const x=clone(l);
           x.onContract=on; x.skipInvoice=on;
           if(innN && x.clientIdx!==idx){ x.clientIdx=idx; x.clientKey=c.inn||c.name; }
@@ -3852,6 +3861,7 @@ function previousDealsForClient(c, idx){
   const inn=String(c&&c.inn||'').replace(/\D/g,'');
   const name=fnormClient(c&&c.name||'');
   return S.leads.filter(l=>{
+    if(!dealVisible(l)) return false;
     if(idx>=0 && l.clientIdx===idx) return true;
     if(inn && String(l.inn||'').replace(/\D/g,'')===inn) return true;
     if(name && fnormClient(l.company||'')===name) return true;
@@ -4477,7 +4487,28 @@ function stageOpts(){ return STAGES.map(s=>[s.id,s.name]); }
 const FLAG_OPTS=[['attention','Требуют внимания'],['hand','Ждут руководителя'],['unread','Непрочитанные'],['overdue','С просроченными задачами'],['ai','Автоответ'],['client','Клиенты из базы Saby'],['nobudget','Без бюджета'],['hot','Горячие (скоринг ≥ 70)']];
 const overdue = l=>(l.tasks||[]).some(t=>!t.done&&t.due<now());
 function leadText(l){ return fnorm([l.name,l.company,l.phone,l.inn,l.task,l.city,l.handle,l.businessType,l.requirements,l.aiSummary].join(' ')); }
+function normPerson(s){ return String(s||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' '); }
+function personMatch(a,b){
+  const x=normPerson(a), y=normPerson(b);
+  if(!x||!y) return false;
+  return x===y || x.startsWith(y+' ') || y.startsWith(x+' ');
+}
+function seesAllDeals(){
+  const auth=platformAuth()||{};
+  const role=String(auth.role||'');
+  if(role==='owner'||role==='admin') return true;
+  const me=String(auth.full_name||'').trim();
+  const row=team().find(m=>personMatch(m.name, me) || (auth.user_id && m.id===auth.user_id));
+  return !!(row && row.routing==='head');
+}
+function dealVisible(l){
+  if(!l || seesAllDeals()) return true;
+  const holder=String(l.takenBy||'').trim();
+  if(!holder) return true;
+  return personMatch(holder, (platformAuth()||{}).full_name||'');
+}
 function leadPass(l,pfx){
+  if(!dealVisible(l)) return false;
   const g=k=>F[pfx+k]||'';
   const dir=g('dir'); if(dir && (dir==='none' ? !!l.direction : l.direction!==dir)) return false;
   const ow=g('owner'); if(ow && (ow==='none' ? !!l.owner : l.owner!==ow)) return false;
@@ -4570,7 +4601,7 @@ async function loadPlatformAuth(){
     const r = await deskFetch('/api/v1/desk/session');
     if(!r.ok){ PLATFORM_AUTH = null; return null; }
     const s = await r.json();
-    PLATFORM_AUTH = {access_token:'office', org_id:s.org_id||'', org_slug:s.org_slug||'', full_name:s.full_name||''};
+    PLATFORM_AUTH = {access_token:'office', org_id:s.org_id||'', org_slug:s.org_slug||'', full_name:s.full_name||'', role:s.role||'', user_id:s.user_id||''};
     return PLATFORM_AUTH;
   }catch(e){ PLATFORM_AUTH = null; return null; }
 }
