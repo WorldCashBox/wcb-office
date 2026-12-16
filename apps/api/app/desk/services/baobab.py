@@ -582,35 +582,21 @@ def send_payload(text: str, request_id: str = "", attachment_id: str = "") -> di
 
 
 def upload_urls(base_url: str, chat_id: str) -> list[str]:
-    """Тот же ключ и тот же /v1, которыми уже уходит текст. /api пускает только браузер."""
+    """Адреса вложения на том же ключе, что и текст. /upload у внешнего API нет, /api пускает только браузер."""
     encoded = quote(str(chat_id), safe="")
     root = str(base_url or "").rstrip("/")
-    return [f"{root}/chats/{encoded}/upload"]
-
-
-_UPLOAD_RETRY = frozenset({401, 403, 404, 405, 415, 422, 501})
+    return [
+        f"{root}/chats/{encoded}/attachments",
+        f"{root}/attachments",
+        f"{root}/chats/{encoded}/files",
+        f"{root}/media",
+    ]
 
 
 def _upload_id(resp: httpx.Response) -> str:
     if resp.status_code >= 400:
         return ""
     return attachment_id_from(_json_body(resp))
-
-
-def _upload_try_next(resp: httpx.Response) -> bool:
-    """Этот адрес не принял файл. Следующий формат ещё можно пробовать."""
-    if _upload_id(resp):
-        return False
-    payload = _json_body(resp)
-    code = str(payload.get("error") or "") if isinstance(payload, dict) else ""
-    if code in {"INVALID_ATTACHMENT", "ATTACHMENT_TOO_LARGE", "FORBIDDEN"}:
-        return False
-    if resp.status_code < 400:
-        return True
-    # 413 на /v1 — лимит тела внешнего API, не отказ мессенджера. Чат принимает до 64 МБ.
-    if resp.status_code == 413 or code == "BODY_TOO_LARGE":
-        return True
-    return resp.status_code in _UPLOAD_RETRY or resp.status_code == 400
 
 
 def _upload_failure(resp: httpx.Response) -> str:
@@ -628,6 +614,13 @@ def _upload_failure(resp: httpx.Response) -> str:
     return f"Не удалось приложить PDF ({resp.status_code})"
 
 
+def _upload_code(resp: httpx.Response) -> str:
+    payload = _json_body(resp)
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("error") or "")
+
+
 async def upload_file(
     url: str,
     key: str,
@@ -636,7 +629,7 @@ async def upload_file(
     data: bytes,
     content_type: str = "application/pdf",
 ) -> str:
-    """Залить PDF в диалог и вернуть id вложения для /send."""
+    """Залить PDF и вернуть id вложения. Без id текст счёта не отправляется."""
     if not data or len(data) > 20 * 1024 * 1024:
         raise BaobabError(400, "Файл счёта пустой или слишком большой")
     name = str(filename or "document.pdf").replace("\\", "/").split("/")[-1].strip() or "document.pdf"
@@ -644,52 +637,107 @@ async def upload_file(
         name = f"{name}.pdf"
     name = name[:180]
     mime = content_type or "application/pdf"
-    target = upload_urls(url, chat_id)[0]
-    # application/pdf этот адрес уже принимал: 413 был из-за веса старого файла.
-    # /api сюда не зовём — туда пускает только сессия браузера, ключ получает 401.
     encoded = base64.b64encode(data).decode("ascii")
-    encoded_name = quote(name, safe="")
-    last: httpx.Response | None = None
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.post(
-            target,
-            headers={
-                **_headers(key),
-                "Content-Type": mime,
-                "X-File-Name": encoded_name,
-                "X-File-Type": mime,
-            },
-            content=data,
-        )
-        found = _upload_id(resp)
-        if found:
-            return found
-        last = resp
-        # JSON с base64 ещё тяжелее. После 413 он снова не пройдёт.
-        if resp.status_code == 413:
-            pass
-        elif _upload_try_next(resp):
-            for body in (
-                {"fileName": name, "mimeType": mime, "content": encoded},
-                {"fileName": name, "mime": mime, "data": encoded},
-                {"name": name, "contentType": mime, "content": encoded},
-            ):
-                resp = await client.post(
-                    target,
-                    headers={**_headers(key), "Content-Type": "application/json"},
-                    json=body,
-                )
-                found = _upload_id(resp)
-                if found:
-                    return found
-                last = resp
-                if not _upload_try_next(resp):
-                    break
-    if last is None:
-        raise BaobabError(502, "Не удалось приложить PDF")
-    if last.status_code >= 400:
-        _raise_api(last, _upload_failure(last))
-    raise BaobabError(502, "Мессенджер не принял файл")
+    notes: list[str] = []
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        for target in upload_urls(url, chat_id):
+            label = urlparse(target).path.rstrip("/").rsplit("/", 1)[-1] or "file"
+            resp = await client.post(
+                target,
+                headers={
+                    **_headers(key),
+                    "Content-Type": "application/octet-stream",
+                    "X-File-Name": quote(name, safe=""),
+                    "X-File-Type": mime,
+                },
+                content=data,
+            )
+            found = _upload_id(resp)
+            if found:
+                return found
+            code = _upload_code(resp)
+            notes.append(f"{label} {resp.status_code}")
+            # 404 — адреса нет. 415 — этот адрес ждёт JSON. Остальное уже ответ про файл.
+            if resp.status_code not in {404, 405, 415, 422} and code != "JSON_REQUIRED":
+                _raise_api(resp, _upload_failure(resp))
+            if resp.status_code not in {415, 422} and code != "JSON_REQUIRED":
+                continue
+            resp = await client.post(
+                target,
+                headers={**_headers(key), "Content-Type": "application/json"},
+                json={"fileName": name, "mimeType": mime, "content": encoded},
+            )
+            found = _upload_id(resp)
+            if found:
+                return found
+            notes.append(f"{label} {resp.status_code}")
+            if resp.status_code not in {404, 405}:
+                _raise_api(resp, _upload_failure(resp))
+    detail = "Не удалось приложить PDF (" + ", ".join(notes) + ")"
+    raise BaobabError(404, detail[:170])
+
+
+def pdf_inline_body(request_id: str, filename: str, data: bytes) -> dict[str, Any]:
+    """Файл без подписи. Пустой текст Баобаб отклоняет, если вложения он не принял."""
+    token = "".join(ch for ch in str(request_id or "") if ch.isalnum())[:60]
+    return {
+        "text": "",
+        "requestId": f"{token}f",
+        "attachments": [
+            {
+                "fileName": filename,
+                "mime": "application/pdf",
+                "content": base64.b64encode(data).decode("ascii"),
+            }
+        ],
+    }
+
+
+def newest_outgoing_has_file(messages: list[Any]) -> bool:
+    outs = [item for item in messages if isinstance(item, dict) and item.get("direction") == "out"]
+    if not outs:
+        return False
+    stamped = [item for item in outs if item.get("createdAt") or item.get("timestamp")]
+    item = max(stamped, key=lambda row: str(row.get("createdAt") or row.get("timestamp"))) if stamped else outs[-1]
+    rows = item.get("attachments")
+    return isinstance(rows, list) and any(isinstance(row, dict) for row in rows)
+
+
+async def send_pdf(
+    url: str,
+    key: str,
+    chat_id: str,
+    text: str,
+    request_id: str,
+    filename: str,
+    data: bytes,
+) -> None:
+    """Сначала id вложения, иначе файл в том же /send, которым уже уходит текст. Подпись без файла не уходит."""
+    try:
+        attachment_id = await upload_file(url, key, chat_id, filename, data)
+    except BaobabError as exc:
+        if exc.status != 404:
+            raise
+        attachment_id = ""
+    if attachment_id:
+        await send_message(url, key, chat_id, text, request_id=request_id, attachment_id=attachment_id)
+        return
+    encoded = quote(str(chat_id), safe="")
+    body = pdf_inline_body(request_id, filename, data)
+    resp = await _post_json(url, key, f"/chats/{encoded}/send", body)
+    payload = _json_body(resp)
+    if not send_accepted(resp.status_code, payload):
+        code = str(payload.get("error") or "") if isinstance(payload, dict) else ""
+        if code == "INVALID_MESSAGE":
+            raise BaobabError(resp.status_code if 400 <= resp.status_code < 500 else 502, "Мессенджер не принял файл")
+        _raise_api(resp, "Мессенджер не принял файл")
+    try:
+        messages = await list_messages(url, key, chat_id)
+    except BaobabError:
+        messages = []
+    if not newest_outgoing_has_file(messages):
+        raise BaobabError(502, "Мессенджер не подтвердил файл")
+    await send_message(url, key, chat_id, text, request_id=request_id)
 
 
 async def send_message(

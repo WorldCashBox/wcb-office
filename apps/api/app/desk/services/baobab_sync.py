@@ -505,17 +505,13 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any], message_id
         raise baobab.BaobabError(400, "Мессенджер не подключён")
     file_url = str(last.get("file") or "").strip()
     try:
-        attachment_id = ""
         if file_url:
             data, shown = _offer_upload(str(org.id), file_url, str(last.get("fileName") or ""))
-            try:
-                attachment_id = await baobab.upload_file(url, key, chat_id, shown, data)
-            except Exception:
-                await _release_outbound(db, org.id, message_id)
-                raise
-        await baobab.send_message(
-            url, key, chat_id, text, request_id=message_id, attachment_id=attachment_id
-        )
+            await baobab.send_pdf(
+                url, key, chat_id, text, message_id, shown, data
+            )
+        else:
+            await baobab.send_message(url, key, chat_id, text, request_id=message_id)
     except baobab.BaobabError as exc:
         log.warning("baobab outbound failed")
         if 400 <= exc.status < 500 and exc.status != 409:
