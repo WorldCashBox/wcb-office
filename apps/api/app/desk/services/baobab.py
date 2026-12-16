@@ -555,13 +555,17 @@ def offer_pdf_name(file_url: str) -> str:
 def attachment_id_from(payload: Any) -> str:
     if not isinstance(payload, dict):
         return ""
-    for key in ("id", "attachmentId", "attachment_id"):
+    for key in ("id", "attachmentId", "attachment_id", "uploadId"):
         value = payload.get(key)
         if value and not isinstance(value, (dict, list)):
             return str(value)[:80]
-    nested = payload.get("attachment")
-    if isinstance(nested, dict):
-        return attachment_id_from({k: nested.get(k) for k in ("id", "attachmentId")})
+    for key in ("attachment", "file", "upload", "data", "result"):
+        nested = payload.get(key)
+        if isinstance(nested, dict):
+            for name in ("id", "attachmentId", "uploadId"):
+                value = nested.get(name)
+                if value and not isinstance(value, (dict, list)):
+                    return str(value)[:80]
     return ""
 
 
@@ -603,9 +607,25 @@ def _upload_try_next(resp: httpx.Response) -> bool:
     """Этот адрес не принял файл. Следующий формат ещё можно пробовать."""
     if _upload_id(resp):
         return False
+    payload = _json_body(resp)
+    code = str(payload.get("error") or "") if isinstance(payload, dict) else ""
+    if code in {"INVALID_ATTACHMENT", "ATTACHMENT_TOO_LARGE", "FORBIDDEN"}:
+        return False
     if resp.status_code < 400:
         return True
-    return resp.status_code in _UPLOAD_RETRY
+    return resp.status_code in _UPLOAD_RETRY or resp.status_code == 400
+
+
+def _upload_failure(resp: httpx.Response) -> str:
+    payload = _json_body(resp)
+    hint = ""
+    if isinstance(payload, dict):
+        raw = payload.get("error") or payload.get("detail") or ""
+        if isinstance(raw, str):
+            hint = " ".join(raw.split())[:80]
+    if hint:
+        return f"Не удалось приложить PDF ({resp.status_code}, {hint})"
+    return f"Не удалось приложить PDF ({resp.status_code})"
 
 
 async def upload_file(
@@ -631,37 +651,55 @@ async def upload_file(
         "X-File-Type": mime,
     }
     wire_name = name if name.isascii() else "document.pdf"
+    targets = upload_urls(url, chat_id)
+    session_url = targets[0]
+    external_url = targets[-1]
+    # /v1 с application/octet-stream отвечает 415. Сначала тот же адрес с типом PDF.
+    plan: list[tuple[str, str]] = [
+        ("pdf", external_url),
+        ("octet", session_url),
+        ("pdf", session_url),
+        ("multi", external_url),
+        ("json", external_url),
+    ]
+    seen: set[tuple[str, str]] = set()
     last: httpx.Response | None = None
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        for target in upload_urls(url, chat_id):
-            resp = await client.post(target, headers=octet_headers, content=data)
-            found = _upload_id(resp)
-            if found:
-                return found
-            last = resp
-            if not _upload_try_next(resp):
-                break
-            resp = await client.post(
-                target,
-                headers=_headers(key),
-                files={"file": (wire_name, data, mime)},
-            )
-            found = _upload_id(resp)
-            if found:
-                return found
-            last = resp
-            if not _upload_try_next(resp):
-                break
-            resp = await client.post(
-                target,
-                headers={**_headers(key), "Content-Type": "application/json"},
-                json={
-                    "fileName": name,
-                    "mime": mime,
-                    "contentType": mime,
-                    "data": base64.b64encode(data).decode("ascii"),
-                },
-            )
+    encoded_name = quote(name, safe="")
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        for mode, target in plan:
+            if (mode, target) in seen:
+                continue
+            seen.add((mode, target))
+            if mode == "octet":
+                resp = await client.post(target, headers=octet_headers, content=data)
+            elif mode == "pdf":
+                resp = await client.post(
+                    target,
+                    headers={
+                        **_headers(key),
+                        "Content-Type": mime,
+                        "X-File-Name": encoded_name,
+                        "X-File-Type": mime,
+                    },
+                    content=data,
+                )
+            elif mode == "multi":
+                resp = await client.post(
+                    target,
+                    headers=_headers(key),
+                    files={"file": (wire_name, data, mime)},
+                )
+            else:
+                resp = await client.post(
+                    target,
+                    headers={**_headers(key), "Content-Type": "application/json"},
+                    json={
+                        "fileName": name,
+                        "mime": mime,
+                        "contentType": mime,
+                        "data": base64.b64encode(data).decode("ascii"),
+                    },
+                )
             found = _upload_id(resp)
             if found:
                 return found
@@ -671,7 +709,7 @@ async def upload_file(
     if last is None:
         raise BaobabError(502, "Не удалось приложить PDF")
     if last.status_code >= 400:
-        _raise_api(last, "Не удалось приложить PDF")
+        _raise_api(last, _upload_failure(last))
     raise BaobabError(502, "Мессенджер не принял файл")
 
 
