@@ -48,20 +48,32 @@ _HUND = " ноль сто двести триста четыреста пять�
 _FONTS = False
 
 
+def _font_pairs() -> tuple[tuple[Path, Path], ...]:
+    bundled = Path(__file__).resolve().parent.parent / "fonts"
+    return (
+        (bundled / "DejaVuSans.ttf", bundled / "DejaVuSans-Bold.ttf"),
+        (Path(r"C:\Windows\Fonts\arial.ttf"), Path(r"C:\Windows\Fonts\arialbd.ttf")),
+        (
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        ),
+        (
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        ),
+    )
+
+
 def _fonts() -> None:
     global _FONTS
     if _FONTS:
         return
-    pairs = (
-        (r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\arialbd.ttf"),
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-        ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
-    )
-    from pathlib import Path
-
-    regular, bold = next((a, b) for a, b in pairs if Path(a).is_file() and Path(b).is_file())
-    pdfmetrics.registerFont(TTFont("Arial", regular))
-    pdfmetrics.registerFont(TTFont("Arial-Bold", bold))
+    pair = next((item for item in _font_pairs() if item[0].is_file() and item[1].is_file()), None)
+    if pair is None:
+        raise RuntimeError("Нет шрифта с кириллицей для PDF")
+    regular, bold = pair
+    pdfmetrics.registerFont(TTFont("Arial", str(regular)))
+    pdfmetrics.registerFont(TTFont("Arial-Bold", str(bold)))
     _FONTS = True
 
 
