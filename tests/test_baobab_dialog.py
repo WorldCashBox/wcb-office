@@ -109,10 +109,9 @@ def test_send_payload_attaches_the_pdf_to_the_same_message():
     assert "attachmentId" not in plain
 
 
-def test_upload_urls_try_the_chat_ui_before_the_external_api():
+def test_upload_url_uses_the_same_api_as_text():
     urls = upload_urls("https://baobab.worldcashbox.ru/v1", "chat 1")
-    assert urls[0] == "https://baobab.worldcashbox.ru/api/chats/chat%201/upload"
-    assert urls[1] == "https://baobab.worldcashbox.ru/v1/chats/chat%201/upload"
+    assert urls == ["https://baobab.worldcashbox.ru/v1/chats/chat%201/upload"]
 
 
 def test_attachment_id_from_upload_response():

@@ -582,16 +582,10 @@ def send_payload(text: str, request_id: str = "", attachment_id: str = "") -> di
 
 
 def upload_urls(base_url: str, chat_id: str) -> list[str]:
-    """Сначала адрес, которым пользуется сам Баобаб, затем внешний /v1."""
+    """Тот же ключ и тот же /v1, которыми уже уходит текст. /api пускает только браузер."""
     encoded = quote(str(chat_id), safe="")
     root = str(base_url or "").rstrip("/")
-    parsed = urlparse(root)
-    origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else root
-    urls = [f"{origin}/api/chats/{encoded}/upload"]
-    configured = f"{root}/chats/{encoded}/upload"
-    if configured not in urls:
-        urls.append(configured)
-    return urls
+    return [f"{root}/chats/{encoded}/upload"]
 
 
 _UPLOAD_RETRY = frozenset({401, 403, 404, 405, 415, 422, 501})
@@ -650,22 +644,33 @@ async def upload_file(
         name = f"{name}.pdf"
     name = name[:180]
     mime = content_type or "application/pdf"
-    targets = upload_urls(url, chat_id)
-    session_url = targets[0]
-    external_url = targets[-1]
-    # Ключ API принимает только JSON. Сырые байты он отклоняет кодом JSON_REQUIRED.
+    target = upload_urls(url, chat_id)[0]
+    # application/pdf этот адрес уже принимал: 413 был из-за веса старого файла.
+    # /api сюда не зовём — туда пускает только сессия браузера, ключ получает 401.
     encoded = base64.b64encode(data).decode("ascii")
-    bodies = (
-        {"fileName": name, "mimeType": mime, "content": encoded},
-        {"fileName": name, "mime": mime, "data": encoded},
-        {"name": name, "contentType": mime, "content": encoded},
-    )
-    urls = [external_url] if session_url == external_url else [external_url, session_url]
-    last: httpx.Response | None = None
     encoded_name = quote(name, safe="")
+    last: httpx.Response | None = None
     async with httpx.AsyncClient(timeout=20.0) as client:
-        for target in urls:
-            for body in bodies:
+        resp = await client.post(
+            target,
+            headers={
+                **_headers(key),
+                "Content-Type": mime,
+                "X-File-Name": encoded_name,
+                "X-File-Type": mime,
+            },
+            content=data,
+        )
+        found = _upload_id(resp)
+        if found:
+            return found
+        last = resp
+        if _upload_try_next(resp):
+            for body in (
+                {"fileName": name, "mimeType": mime, "content": encoded},
+                {"fileName": name, "mime": mime, "data": encoded},
+                {"name": name, "contentType": mime, "content": encoded},
+            ):
                 resp = await client.post(
                     target,
                     headers={**_headers(key), "Content-Type": "application/json"},
@@ -677,25 +682,6 @@ async def upload_file(
                 last = resp
                 if not _upload_try_next(resp):
                     break
-            else:
-                resp = await client.post(
-                    target,
-                    headers={
-                        **_headers(key),
-                        "Content-Type": mime,
-                        "X-File-Name": encoded_name,
-                        "X-File-Type": mime,
-                    },
-                    content=data,
-                )
-                found = _upload_id(resp)
-                if found:
-                    return found
-                last = resp
-                if not _upload_try_next(resp):
-                    break
-                continue
-            break
     if last is None:
         raise BaobabError(502, "Не удалось приложить PDF")
     if last.status_code >= 400:
