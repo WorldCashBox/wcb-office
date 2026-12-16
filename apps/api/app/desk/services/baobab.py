@@ -624,6 +624,9 @@ def _upload_failure(resp: httpx.Response) -> str:
     hint = ""
     if isinstance(payload, dict):
         raw = payload.get("error") or payload.get("detail") or ""
+        if isinstance(raw, list) and raw and isinstance(raw[0], dict):
+            loc = raw[0].get("loc") or []
+            raw = str(loc[-1] if loc else raw[0].get("msg") or "")
         if isinstance(raw, str):
             hint = " ".join(raw.split())[:80]
     if hint:
@@ -647,36 +650,34 @@ async def upload_file(
         name = f"{name}.pdf"
     name = name[:180]
     mime = content_type or "application/pdf"
-    octet_headers = {
-        **_headers(key),
-        "Content-Type": "application/octet-stream",
-        "X-File-Name": quote(name, safe=""),
-        "X-File-Type": mime,
-    }
-    wire_name = name if name.isascii() else "document.pdf"
     targets = upload_urls(url, chat_id)
     session_url = targets[0]
     external_url = targets[-1]
-    # Чат Баобаба принимает файл до 64 МБ. Внешний /v1 на этот PDF ответил 413.
-    plan: list[tuple[str, str]] = [
-        ("octet", session_url),
-        ("pdf", session_url),
-        ("pdf", external_url),
-        ("multi", external_url),
-    ]
-    if len(data) <= 48_000:
-        plan.append(("json", external_url))
-    seen: set[tuple[str, str]] = set()
+    # Ключ API принимает только JSON. Сырые байты он отклоняет кодом JSON_REQUIRED.
+    encoded = base64.b64encode(data).decode("ascii")
+    bodies = (
+        {"fileName": name, "mimeType": mime, "content": encoded},
+        {"fileName": name, "mime": mime, "data": encoded},
+        {"name": name, "contentType": mime, "content": encoded},
+    )
+    urls = [external_url] if session_url == external_url else [external_url, session_url]
     last: httpx.Response | None = None
     encoded_name = quote(name, safe="")
     async with httpx.AsyncClient(timeout=20.0) as client:
-        for mode, target in plan:
-            if (mode, target) in seen:
-                continue
-            seen.add((mode, target))
-            if mode == "octet":
-                resp = await client.post(target, headers=octet_headers, content=data)
-            elif mode == "pdf":
+        for target in urls:
+            for body in bodies:
+                resp = await client.post(
+                    target,
+                    headers={**_headers(key), "Content-Type": "application/json"},
+                    json=body,
+                )
+                found = _upload_id(resp)
+                if found:
+                    return found
+                last = resp
+                if not _upload_try_next(resp):
+                    break
+            else:
                 resp = await client.post(
                     target,
                     headers={
@@ -687,29 +688,14 @@ async def upload_file(
                     },
                     content=data,
                 )
-            elif mode == "multi":
-                resp = await client.post(
-                    target,
-                    headers=_headers(key),
-                    files={"file": (wire_name, data, mime)},
-                )
-            else:
-                resp = await client.post(
-                    target,
-                    headers={**_headers(key), "Content-Type": "application/json"},
-                    json={
-                        "fileName": name,
-                        "mime": mime,
-                        "contentType": mime,
-                        "data": base64.b64encode(data).decode("ascii"),
-                    },
-                )
-            found = _upload_id(resp)
-            if found:
-                return found
-            last = resp
-            if not _upload_try_next(resp):
-                break
+                found = _upload_id(resp)
+                if found:
+                    return found
+                last = resp
+                if not _upload_try_next(resp):
+                    break
+                continue
+            break
     if last is None:
         raise BaobabError(502, "Не удалось приложить PDF")
     if last.status_code >= 400:

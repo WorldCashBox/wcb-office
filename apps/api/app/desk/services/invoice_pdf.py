@@ -52,6 +52,7 @@ _FONTS = False
 def _font_pairs() -> tuple[tuple[Path, Path], ...]:
     bundled = Path(__file__).resolve().parent.parent / "fonts"
     return (
+        (bundled / "DejaVuSans-invoice.ttf", bundled / "DejaVuSans-Bold-invoice.ttf"),
         (bundled / "DejaVuSans.ttf", bundled / "DejaVuSans-Bold.ttf"),
         (Path(r"C:\Windows\Fonts\arial.ttf"), Path(r"C:\Windows\Fonts\arialbd.ttf")),
         (
