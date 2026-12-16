@@ -310,7 +310,7 @@ def pick_chat(
 
 _OUTBOUND_ERRORS = {
     "CONTACT_NOT_FOUND": "В этом мессенджере нет человека с таким номером",
-    "CONTACT_LOOKUP_FAILED": "Мессенджер не ответил. Проверьте, что канал подключён в Баобабе",
+    "CONTACT_LOOKUP_FAILED": "Канал подключён. MAX не нашёл этот номер — проверьте телефон в сделке",
     "CHANNEL_OFFLINE": "Канал не подключён в Баобабе",
     "INVALID_MESSAGE": "Сообщение пустое или длиннее 4096 символов",
     "ACTION_UNSUPPORTED": "Этот канал не умеет начать переписку по номеру",
@@ -338,9 +338,16 @@ def route_missing(status: int, payload: Any) -> bool:
     return payload.get("detail") in (None, "", "Not Found", "Method Not Allowed")
 
 
+_UNDELIVERED_SEND = frozenset({"CONTACT_LOOKUP_FAILED", "ACTION_UNSUPPORTED"})
+
+
 def messages_route_is_fallback(status: int, payload: Any) -> bool:
-    """Второй POST только если адреса /send нет. Любой другой ответ уже мог доставить текст."""
-    return route_missing(status, payload)
+    """Второй POST только если /send текст не принял: адреса нет или поиск контакта сорвался."""
+    if route_missing(status, payload):
+        return True
+    if status not in {400, 422, 501} or not isinstance(payload, dict):
+        return False
+    return str(payload.get("error") or "") in _UNDELIVERED_SEND
 
 
 def send_accepted(status: int, payload: Any) -> bool:
@@ -426,13 +433,18 @@ async def open_dialog(
     encoded_channel = quote(channel_id, safe="")
     opened = await _post_json(url, key, f"/channels/{encoded_channel}/chats", {"query": query})
     opened_body = _json_body(opened)
-    # Тот же адрес: MAX часто ждёт phone, а не только query. Сообщение здесь ещё не уходит.
-    if opened.status_code in {400, 422} and not _known_messenger_error(opened_body):
+    opened_code = str(opened_body.get("error") or "") if isinstance(opened_body, dict) else ""
+    # Тот же адрес, без текста сообщения. Поиск по «+7…» у MAX часто падает,
+    # хотя канал подключён — тогда номер уходит цифрами.
+    if opened.status_code in {400, 422} and (
+        opened_code == "CONTACT_LOOKUP_FAILED" or not _known_messenger_error(opened_body)
+    ):
+        retry_as = number if opened_code == "CONTACT_LOOKUP_FAILED" else query
         alt = await _post_json(
             url,
             key,
             f"/channels/{encoded_channel}/chats",
-            {"query": query, "phone": query, "name": (title or "")[:120]},
+            {"query": retry_as, "phone": retry_as, "name": (title or "")[:120]},
         )
         if alt.status_code < 400 or _known_messenger_error(_json_body(alt)):
             opened = alt
@@ -486,15 +498,24 @@ async def _find_open_chat(
     found = pick_chat(
         chats, phone=number, transport=transport, title=title, company=company, channel_id=channel_id
     )
-    if found or not number:
+    if found:
         return found
-    try:
-        narrowed = await list_chats(url, key, "+" + number)
-    except BaobabError:
-        return ""
-    return pick_chat(
-        narrowed, phone=number, transport=transport, title=title, company=company, channel_id=channel_id
-    )
+    queries = ["+" + number, number] if number else []
+    for raw in (title, company):
+        folded = _fold_name(raw)
+        if len(folded) >= 5:
+            queries.append(raw.strip())
+    for query in queries:
+        try:
+            narrowed = await list_chats(url, key, query)
+        except BaobabError:
+            continue
+        found = pick_chat(
+            narrowed, phone=number, transport=transport, title=title, company=company, channel_id=channel_id
+        )
+        if found:
+            return found
+    return ""
 
 
 async def send_message(url: str, key: str, chat_id: str, text: str, request_id: str = "") -> None:

@@ -54,6 +54,8 @@ def test_chat_id_from_response_shapes():
 
 def test_outbound_error_is_readable():
     assert outbound_error({"error": "CONTACT_NOT_FOUND"}, "fail") == "В этом мессенджере нет человека с таким номером"
+    assert "подключён" in outbound_error({"error": "CONTACT_LOOKUP_FAILED"}, "fail")
+    assert "не нашёл" in outbound_error({"error": "CONTACT_LOOKUP_FAILED"}, "fail")
     assert outbound_error({"error": "SOMETHING"}, "fail") == "fail"
     assert outbound_error(None, "fail") == "fail"
 
@@ -61,7 +63,8 @@ def test_outbound_error_is_readable():
 def test_message_is_not_posted_twice_after_a_real_send_response():
     assert messages_route_is_fallback(404, {"detail": "Not Found"}) is True
     assert messages_route_is_fallback(405, None) is True
-    assert messages_route_is_fallback(400, {"error": "ACTION_UNSUPPORTED"}) is False
+    assert messages_route_is_fallback(400, {"error": "CONTACT_LOOKUP_FAILED"}) is True
+    assert messages_route_is_fallback(400, {"error": "ACTION_UNSUPPORTED"}) is True
     assert messages_route_is_fallback(400, {"error": "INVALID_MESSAGE"}) is False
     assert messages_route_is_fallback(200, {"id": "m1"}) is False
     assert messages_route_is_fallback(500, None) is False
