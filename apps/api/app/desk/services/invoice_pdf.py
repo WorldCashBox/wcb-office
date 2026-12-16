@@ -13,18 +13,19 @@ from reportlab.pdfgen import canvas
 
 from app.desk.services.documents import _docs_root
 
-# Публичные реквизиты ООО «Ворлдкэшбокс». Расчётный счёт в открытых источниках не указан.
+# Реквизиты ООО «Ворлдкэшбокс» для бланка счёта.
 SELLER = {
     "name": 'ООО "ВОРЛДКЭШБОКС"',
+    "legal": 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "ВОРЛДКЭШБОКС"',
     "inn": "2543082240",
     "kpp": "253601001",
     "address": "690014, Приморский край, г. Владивосток, ул. Толстого, д. 32А, офис 308",
     "phone": "+7 (423) 2-799-759",
     "director": "Мацкова А. С.",
-    "bank": "",
-    "bik": "",
-    "corr": "",
-    "account": "",
+    "bank": 'Филиал "Центральный" Банка ВТБ (ПАО), г. Москва',
+    "bik": "044525411",
+    "corr": "30101810145250000411",
+    "account": "40702810711020000799",
 }
 
 _MONTHS = (
@@ -245,7 +246,10 @@ def write_document_pdf(
         box(left + col_main + col_lab, top - 17, col_val, 17)
         box(left + col_main, top - h_bank, col_lab, h_bank - 17)
         box(left + col_main + col_lab, top - h_bank, col_val, h_bank - 17)
-        text(left + 4, top - 14, bank, size=9)
+        bank_lines = _wrap(bank, "Arial", 8, col_main - 8)[:2]
+        text(left + 4, top - 12, bank_lines[0], size=8)
+        if len(bank_lines) > 1:
+            text(left + 4, top - 22, bank_lines[1], size=8)
         caption(left + 4, top - h_bank + 3, "Банк получателя")
         text(left + col_main + 3, top - 12, "БИК", size=8)
         text(left + col_main + col_lab + 3, top - 12, bik, size=8)
@@ -262,16 +266,17 @@ def write_document_pdf(
         text(left + col_main + 3, y - 14, "Сч. №", size=8)
         text(left + col_main + col_lab + 3, y - 14, account, size=8)
         y -= h_inn
+        receiver = SELLER.get("legal") or SELLER["name"]
+        recv_lines = _wrap(receiver, "Arial-Bold", 8, col_main - 8)[:2]
+        h_recv = 16 + 11 * len(recv_lines)
         box(left, y - h_recv, col_main, h_recv)
         box(left + col_main, y - h_recv, col_lab + col_val, h_recv)
-        text(left + 4, y - 13, SELLER["name"], font="Arial-Bold", size=9)
+        line_y = y - 12
+        for line in recv_lines:
+            text(left + 4, line_y, line, font="Arial-Bold", size=8)
+            line_y -= 11
         caption(left + 4, y - h_recv + 3, "Получатель")
         y -= h_recv + 10
-        if account == "—":
-            c.setFillColorRGB(0.35, 0.35, 0.35)
-            text(left, y, "Расчётный счёт и БИК в открытых реквизитах не опубликованы — строку заполнит бухгалтерия.", size=7)
-            c.setFillColorRGB(0, 0, 0)
-            y -= 14
 
     head = f"{title} № {number} от {_date_long(today)}"
     text(left, y, head, font="Arial-Bold", size=13)
