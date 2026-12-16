@@ -24,7 +24,14 @@ _KIND_TITLE = {
 def _docs_root() -> Path:
     settings = get_settings()
     raw = (settings.docs_dir or "").strip()
-    root = Path(raw) if raw else Path(__file__).resolve().parents[5] / "data" / "desk-docs"
+    if raw:
+        root = Path(raw)
+    else:
+        # Каталог загрузок уже принадлежит пользователю приложения. Соседний
+        # data/desk-docs на сервере создаёт root, и запись туда даёт 502.
+        from app.config import settings as office_settings
+
+        root = Path(office_settings.files_upload_dir) / "desk-docs"
     root.mkdir(parents=True, exist_ok=True)
     return root
 
