@@ -38,6 +38,10 @@ class Edit(Site):
     price: int | None = Field(default=None, ge=0)
 
 
+class Publish(Site):
+    expected_observed_release_id: UUID | None = None
+
+
 class Result(BaseModel):
     data: dict
 
@@ -71,6 +75,21 @@ async def leads(db, user, args):
 
 async def chats(db, user, args):
     return Result(data=await request(user, args, f"conversations?offset={args.offset}"))
+
+
+async def publish_catalog(db, user, args):
+    release = await request(user, args, "catalog/releases", "POST", {
+        "expected_observed_release_id": (
+            str(args.expected_observed_release_id)
+            if args.expected_observed_release_id is not None
+            else None
+        ),
+    })
+    return Result(data=release)
+
+
+async def catalog_status(db, user, args):
+    return Result(data=await request(user, args, "catalog/deployment"))
 
 
 async def change(db, user, args):
