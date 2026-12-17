@@ -15,8 +15,8 @@ from app.desk.services.baobab import (
     pick_chat,
     route_missing,
     send_accepted,
+    file_message_payload,
     send_payload,
-    upload_urls,
 )
 from app.desk.services.baobab_sync import manager_echo
 
@@ -118,9 +118,14 @@ def test_caption_without_file_matches_only_the_newest_text():
     assert caption_without_file([with_file], "Другой текст") is False
 
 
-def test_upload_url_is_the_chat_file_route():
-    urls = upload_urls("https://baobab.worldcashbox.ru/v1", "chat 1")
-    assert urls == ["https://baobab.worldcashbox.ru/api/chats/chat%201/upload"]
+def test_file_message_is_the_same_send_with_the_pdf():
+    body = file_message_payload("Счёт № 4", "m-1", "Счет.pdf", b"%PDF-1.4")
+    assert body["text"] == "Счёт № 4"
+    assert body["requestId"] == "m1"
+    assert body["fileName"] == "Счет.pdf"
+    assert body["mimeType"] == "application/pdf"
+    assert body["content"].startswith("JVBERi0")
+    assert "attachmentId" not in body
 
 
 def test_attachment_id_from_upload_response():
