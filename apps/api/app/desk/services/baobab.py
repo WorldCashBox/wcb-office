@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import ipaddress
 import re
 from typing import Any
@@ -559,6 +558,13 @@ def attachment_id_from(payload: Any) -> str:
         value = payload.get(key)
         if value and not isinstance(value, (dict, list)):
             return str(value)[:80]
+    message = payload.get("message")
+    if isinstance(message, dict):
+        rows = message.get("attachments")
+        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+            found = attachment_id_from(rows[0])
+            if found:
+                return found
     for key in ("attachment", "file", "upload", "data", "result"):
         nested = payload.get(key)
         if isinstance(nested, dict):
@@ -568,46 +574,31 @@ def attachment_id_from(payload: Any) -> str:
     return ""
 
 
+def request_token(request_id: str) -> str:
+    """requestId / X-Request-Id: 8–76 символов, буквы, цифры, дефис или подчёркивание."""
+    token = "".join(ch for ch in str(request_id or "") if ch.isalnum() or ch in "-_")[:76]
+    if len(token) >= 8:
+        return token
+    return (token + "-outbound")[:76]
+
+
 def send_payload(text: str, request_id: str = "", attachment_id: str = "") -> dict[str, Any]:
-    """Текст и, если есть, уже загруженный файл — одним сообщением."""
+    """Текст. Вложение — только массивом attachmentIds; одиночный attachmentId Баобаб игнорирует."""
     body: dict[str, Any] = {"text": text}
-    token = "".join(ch for ch in str(request_id or "") if ch.isalnum())[:64]
+    token = request_token(request_id)
     if token:
         body["requestId"] = token
     file_id = str(attachment_id or "").strip()
     if file_id:
-        body["attachmentId"] = file_id[:80]
+        body["attachmentIds"] = [file_id[:80]]
     return body
 
 
-def upload_paths(chat_id: str) -> list[str]:
-    """Адреса загрузки на том же /v1, что и текст. /upload может не быть — пробуем соседние."""
+def files_url(base_url: str, chat_id: str) -> str:
+    """Один запрос: PDF и подпись. JSON сюда не принимают."""
     encoded = quote(str(chat_id), safe="")
-    return [
-        f"/chats/{encoded}/files",
-        f"/chats/{encoded}/upload",
-        f"/chats/{encoded}/attachments",
-        "/attachments",
-    ]
-
-
-def upload_url(base_url: str, chat_id: str) -> str:
-    """Первый адрес загрузки на /v1."""
     root = str(base_url or "").rstrip("/")
-    return f"{root}{upload_paths(chat_id)[0]}"
-
-
-def caption_without_file(messages: list[Any], text: str) -> bool:
-    """Последнее исходящее совпало с подписью и пришло без вложения."""
-    outs = [item for item in messages if isinstance(item, dict) and item.get("direction") == "out"]
-    if not outs:
-        return False
-    stamped = [item for item in outs if item.get("createdAt") or item.get("timestamp")]
-    item = max(stamped, key=lambda row: str(row.get("createdAt") or row.get("timestamp"))) if stamped else outs[-1]
-    if str(item.get("text") or "").strip() != str(text or "").strip():
-        return False
-    rows = item.get("attachments")
-    return not (isinstance(rows, list) and any(isinstance(row, dict) for row in rows))
+    return f"{root}/chats/{encoded}/files"
 
 
 def _pdf_name(filename: str) -> str:
@@ -615,21 +606,6 @@ def _pdf_name(filename: str) -> str:
     if not name.lower().endswith(".pdf"):
         name = f"{name}.pdf"
     return name[:180]
-
-
-async def _file_arrived(url: str, key: str, chat_id: str, text: str) -> None:
-    try:
-        messages = await list_messages(url, key, chat_id)
-    except BaobabError:
-        return
-    if caption_without_file(messages, text):
-        raise BaobabError(502, "Мессенджер отправил текст без файла")
-
-
-def _upload_id(resp: httpx.Response) -> str:
-    if resp.status_code >= 400:
-        return ""
-    return attachment_id_from(_json_body(resp))
 
 
 def _upload_failure(resp: httpx.Response) -> str:
@@ -644,76 +620,6 @@ def _upload_failure(resp: httpx.Response) -> str:
     return f"Не удалось приложить PDF ({resp.status_code})"
 
 
-def upload_payload(filename: str, data: bytes) -> dict[str, Any]:
-    """Основная JSON-форма: camelCase, как у остального /v1."""
-    return {
-        "fileName": _pdf_name(filename),
-        "mimeType": "application/pdf",
-        "content": base64.b64encode(data).decode("ascii"),
-    }
-
-
-def upload_bodies(filename: str, data: bytes) -> list[dict[str, Any]]:
-    name = _pdf_name(filename)
-    encoded = base64.b64encode(data).decode("ascii")
-    return [
-        {"fileName": name, "mimeType": "application/pdf", "content": encoded},
-        {"filename": name, "content": encoded},
-        {"filename": name, "mimeType": "application/pdf", "content": encoded},
-        {"name": name, "contentType": "application/pdf", "content": encoded},
-        {"fileName": name, "mime": "application/pdf", "data": encoded},
-    ]
-
-
-def _upload_try_next(resp: httpx.Response) -> bool:
-    """Адрес или форма тела не подошли — можно пробовать следующий вариант."""
-    if _upload_id(resp):
-        return False
-    payload = _json_body(resp)
-    code = str(payload.get("error") or "") if isinstance(payload, dict) else ""
-    if code in {"INVALID_ATTACHMENT", "ATTACHMENT_TOO_LARGE", "FORBIDDEN", "BODY_TOO_LARGE"}:
-        return False
-    if resp.status_code in {401, 403, 413}:
-        return False
-    if resp.status_code in {404, 405, 415, 422}:
-        return True
-    if code in {"NOT_FOUND", "JSON_REQUIRED", "INVALID_PARAMS"}:
-        return True
-    return resp.status_code == 400
-
-
-async def upload_file(
-    url: str,
-    key: str,
-    chat_id: str,
-    filename: str,
-    data: bytes,
-) -> str:
-    """Залить PDF JSON-ом на /v1 и вернуть id для обычного /send."""
-    if not data or len(data) > 20 * 1024 * 1024:
-        raise BaobabError(400, "Файл счёта пустой или слишком большой")
-    notes: list[str] = []
-    last: httpx.Response | None = None
-    for path in upload_paths(chat_id):
-        label = path.rstrip("/").rsplit("/", 1)[-1] or "file"
-        for body in upload_bodies(filename, data):
-            resp = await _post_json(url, key, path, body)
-            found = _upload_id(resp)
-            if found:
-                return found
-            last = resp
-            notes.append(f"{label} {resp.status_code}")
-            if not _upload_try_next(resp):
-                _raise_api(resp, _upload_failure(resp))
-            # Один 404 на адрес — остальные формы тела туда же не пойдут.
-            if resp.status_code in {404, 405}:
-                break
-    if last is not None and last.status_code >= 400:
-        detail = "Не удалось приложить PDF (" + ", ".join(notes[-4:]) + ")"
-        raise BaobabError(last.status_code if 400 <= last.status_code < 500 else 502, detail[:170])
-    raise BaobabError(502, "Мессенджер не принял файл")
-
-
 async def send_pdf(
     url: str,
     key: str,
@@ -723,10 +629,32 @@ async def send_pdf(
     filename: str,
     data: bytes,
 ) -> None:
-    """Сначала id файла на /v1, затем то же сообщение, что и обычный текст."""
-    attachment_id = await upload_file(url, key, chat_id, filename, data)
-    await send_message(url, key, chat_id, text, request_id=request_id, attachment_id=attachment_id)
-    await _file_arrived(url, key, chat_id, text)
+    """Вариант 1 из контракта Баобаба: POST /files — PDF и подпись одним запросом, без второго /send."""
+    if not data or len(data) > 64 * 1024 * 1024:
+        raise BaobabError(400, "Файл счёта пустой или слишком большой")
+    name = _pdf_name(filename)
+    caption = str(text or "").strip()[:1024]
+    token = request_token(request_id)
+    # Только Bearer. JSON и X-Api-Key этому адресу не нужны.
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.post(
+            files_url(url, chat_id),
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Accept": "application/json",
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(len(data)),
+                "X-File-Name": quote(name, safe=""),
+                "X-File-Type": "application/pdf",
+                "X-Request-Id": token,
+                "X-Caption": quote(caption, safe=""),
+            },
+            content=data,
+        )
+    payload = _json_body(resp)
+    if send_accepted(resp.status_code, payload):
+        return
+    _raise_api(resp, _upload_failure(resp))
 
 
 async def send_message(

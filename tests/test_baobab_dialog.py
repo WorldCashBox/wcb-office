@@ -7,17 +7,16 @@ from app.desk.services.baobab import (
     attachment_id_from,
     outbound_author,
     chat_id_from,
+    files_url,
     messages_route_is_fallback,
-    caption_without_file,
     offer_pdf_name,
     outbound_error,
     phone_key,
     pick_chat,
+    request_token,
     route_missing,
     send_accepted,
     send_payload,
-    upload_payload,
-    upload_url,
 )
 from app.desk.services.baobab_sync import manager_echo
 
@@ -83,6 +82,7 @@ def test_route_missing_does_not_retry_a_real_messenger_error():
     assert route_missing(405, None) is True
     assert route_missing(200, None) is False
     assert send_accepted(200, {"id": "m1"}) is True
+    assert send_accepted(201, {"id": "m1"}) is True
     assert send_accepted(409, {"error": "IDEMPOTENCY_CONFLICT"}) is True
     assert send_accepted(400, {"error": "INVALID_MESSAGE"}) is False
 
@@ -102,40 +102,32 @@ def test_offer_pdf_name_accepts_only_our_file():
     assert offer_pdf_name("") == ""
 
 
-def test_send_payload_attaches_the_pdf_to_the_same_message():
-    body = send_payload("Счёт № 4", "m-1", "att-9")
+def test_request_token_keeps_hyphen_and_min_length():
+    assert request_token("office-4201-pdf-01") == "office-4201-pdf-01"
+    assert len(request_token("m-1")) >= 8
+    assert "-" in request_token("m-1")
+
+
+def test_send_payload_uses_attachment_ids_array():
+    body = send_payload("Счёт № 4", "office-4201-pdf-01", "dfbb7014-0eb4-436b-af50-242b68dc68d4")
     assert body["text"] == "Счёт № 4"
-    assert body["requestId"] == "m1"
-    assert body["attachmentId"] == "att-9"
-    plain = send_payload("Привет", "m2", "")
-    assert "attachmentId" not in plain
+    assert body["requestId"] == "office-4201-pdf-01"
+    assert body["attachmentIds"] == ["dfbb7014-0eb4-436b-af50-242b68dc68d4"]
+    assert "attachmentId" not in body
+    plain = send_payload("Привет", "m2outbound", "")
+    assert "attachmentIds" not in plain
 
 
-def test_caption_without_file_matches_only_the_newest_text():
-    plain = {"direction": "out", "createdAt": "2026-12-16T10:00:00Z", "text": "Счёт", "attachments": []}
-    with_file = {"direction": "out", "createdAt": "2026-12-16T09:00:00Z", "text": "Счёт", "attachments": [{"id": "a"}]}
-    assert caption_without_file([with_file, plain], "Счёт") is True
-    assert caption_without_file([plain, with_file], "Счёт") is False
-    assert caption_without_file([with_file], "Другой текст") is False
-
-
-def test_upload_url_is_the_api_key_file_route():
-    assert upload_url("https://baobab.worldcashbox.ru/v1", "chat 1") == (
+def test_files_url_is_the_one_shot_invoice_route():
+    assert files_url("https://baobab.worldcashbox.ru/v1", "chat 1") == (
         "https://baobab.worldcashbox.ru/v1/chats/chat%201/files"
     )
 
 
-def test_upload_payload_is_json_with_the_pdf():
-    body = upload_payload("Счет.pdf", b"%PDF-1.4")
-    assert body["fileName"] == "Счет.pdf"
-    assert body["mimeType"] == "application/pdf"
-    assert body["content"].startswith("JVBERi0")
-
-
 def test_attachment_id_from_upload_response():
     assert attachment_id_from({"id": "att-1"}) == "att-1"
-    assert attachment_id_from({"attachment": {"attachmentId": "att-2"}}) == "att-2"
-    assert attachment_id_from({"data": {"fileId": 77}}) == "77"
+    assert attachment_id_from({"attachment": {"id": "att-2"}}) == "att-2"
+    assert attachment_id_from({"data": {"message": {"attachments": [{"id": "att-3"}]}}}) == "att-3"
     assert attachment_id_from({}) == ""
 
 
