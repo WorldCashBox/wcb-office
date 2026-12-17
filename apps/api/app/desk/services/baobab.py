@@ -555,17 +555,16 @@ def offer_pdf_name(file_url: str) -> str:
 def attachment_id_from(payload: Any) -> str:
     if not isinstance(payload, dict):
         return ""
-    for key in ("id", "attachmentId", "attachment_id", "uploadId"):
+    for key in ("id", "attachmentId", "attachment_id", "uploadId", "fileId", "file_id"):
         value = payload.get(key)
         if value and not isinstance(value, (dict, list)):
             return str(value)[:80]
     for key in ("attachment", "file", "upload", "data", "result"):
         nested = payload.get(key)
         if isinstance(nested, dict):
-            for name in ("id", "attachmentId", "uploadId"):
-                value = nested.get(name)
-                if value and not isinstance(value, (dict, list)):
-                    return str(value)[:80]
+            found = attachment_id_from(nested)
+            if found:
+                return found
     return ""
 
 
@@ -581,11 +580,21 @@ def send_payload(text: str, request_id: str = "", attachment_id: str = "") -> di
     return body
 
 
-def upload_url(base_url: str, chat_id: str) -> str:
-    """Тот же /v1 и тот же ключ, которыми уже уходит текст."""
+def upload_paths(chat_id: str) -> list[str]:
+    """Адреса загрузки на том же /v1, что и текст. /upload может не быть — пробуем соседние."""
     encoded = quote(str(chat_id), safe="")
+    return [
+        f"/chats/{encoded}/files",
+        f"/chats/{encoded}/upload",
+        f"/chats/{encoded}/attachments",
+        "/attachments",
+    ]
+
+
+def upload_url(base_url: str, chat_id: str) -> str:
+    """Первый адрес загрузки на /v1."""
     root = str(base_url or "").rstrip("/")
-    return f"{root}/chats/{encoded}/upload"
+    return f"{root}{upload_paths(chat_id)[0]}"
 
 
 def caption_without_file(messages: list[Any], text: str) -> bool:
@@ -636,12 +645,41 @@ def _upload_failure(resp: httpx.Response) -> str:
 
 
 def upload_payload(filename: str, data: bytes) -> dict[str, Any]:
-    """JSON, который ждёт /v1/.../upload: имя, тип и содержимое файла."""
+    """Основная JSON-форма: camelCase, как у остального /v1."""
     return {
         "fileName": _pdf_name(filename),
         "mimeType": "application/pdf",
         "content": base64.b64encode(data).decode("ascii"),
     }
+
+
+def upload_bodies(filename: str, data: bytes) -> list[dict[str, Any]]:
+    name = _pdf_name(filename)
+    encoded = base64.b64encode(data).decode("ascii")
+    return [
+        {"fileName": name, "mimeType": "application/pdf", "content": encoded},
+        {"filename": name, "content": encoded},
+        {"filename": name, "mimeType": "application/pdf", "content": encoded},
+        {"name": name, "contentType": "application/pdf", "content": encoded},
+        {"fileName": name, "mime": "application/pdf", "data": encoded},
+    ]
+
+
+def _upload_try_next(resp: httpx.Response) -> bool:
+    """Адрес или форма тела не подошли — можно пробовать следующий вариант."""
+    if _upload_id(resp):
+        return False
+    payload = _json_body(resp)
+    code = str(payload.get("error") or "") if isinstance(payload, dict) else ""
+    if code in {"INVALID_ATTACHMENT", "ATTACHMENT_TOO_LARGE", "FORBIDDEN", "BODY_TOO_LARGE"}:
+        return False
+    if resp.status_code in {401, 403, 413}:
+        return False
+    if resp.status_code in {404, 405, 415, 422}:
+        return True
+    if code in {"NOT_FOUND", "JSON_REQUIRED", "INVALID_PARAMS"}:
+        return True
+    return resp.status_code == 400
 
 
 async def upload_file(
@@ -651,17 +689,28 @@ async def upload_file(
     filename: str,
     data: bytes,
 ) -> str:
-    """Залить PDF на /v1 JSON-ом и вернуть id для обычного /send."""
+    """Залить PDF JSON-ом на /v1 и вернуть id для обычного /send."""
     if not data or len(data) > 20 * 1024 * 1024:
         raise BaobabError(400, "Файл счёта пустой или слишком большой")
-    body = upload_payload(filename, data)
-    # Внешний API отвечает JSON_REQUIRED на сырые байты.
-    resp = await _post_json(url, key, f"/chats/{quote(str(chat_id), safe='')}/upload", body)
-    found = _upload_id(resp)
-    if found:
-        return found
-    if resp.status_code >= 400:
-        _raise_api(resp, _upload_failure(resp))
+    notes: list[str] = []
+    last: httpx.Response | None = None
+    for path in upload_paths(chat_id):
+        label = path.rstrip("/").rsplit("/", 1)[-1] or "file"
+        for body in upload_bodies(filename, data):
+            resp = await _post_json(url, key, path, body)
+            found = _upload_id(resp)
+            if found:
+                return found
+            last = resp
+            notes.append(f"{label} {resp.status_code}")
+            if not _upload_try_next(resp):
+                _raise_api(resp, _upload_failure(resp))
+            # Один 404 на адрес — остальные формы тела туда же не пойдут.
+            if resp.status_code in {404, 405}:
+                break
+    if last is not None and last.status_code >= 400:
+        detail = "Не удалось приложить PDF (" + ", ".join(notes[-4:]) + ")"
+        raise BaobabError(last.status_code if 400 <= last.status_code < 500 else 502, detail[:170])
     raise BaobabError(502, "Мессенджер не принял файл")
 
 

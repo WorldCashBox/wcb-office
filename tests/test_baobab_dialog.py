@@ -121,7 +121,7 @@ def test_caption_without_file_matches_only_the_newest_text():
 
 def test_upload_url_is_the_api_key_file_route():
     assert upload_url("https://baobab.worldcashbox.ru/v1", "chat 1") == (
-        "https://baobab.worldcashbox.ru/v1/chats/chat%201/upload"
+        "https://baobab.worldcashbox.ru/v1/chats/chat%201/files"
     )
 
 
@@ -135,6 +135,7 @@ def test_upload_payload_is_json_with_the_pdf():
 def test_attachment_id_from_upload_response():
     assert attachment_id_from({"id": "att-1"}) == "att-1"
     assert attachment_id_from({"attachment": {"attachmentId": "att-2"}}) == "att-2"
+    assert attachment_id_from({"data": {"fileId": 77}}) == "77"
     assert attachment_id_from({}) == ""
 
 
