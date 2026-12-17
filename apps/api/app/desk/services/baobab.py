@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import re
 from typing import Any
@@ -634,6 +635,15 @@ def _upload_failure(resp: httpx.Response) -> str:
     return f"Не удалось приложить PDF ({resp.status_code})"
 
 
+def upload_payload(filename: str, data: bytes) -> dict[str, Any]:
+    """JSON, который ждёт /v1/.../upload: имя, тип и содержимое файла."""
+    return {
+        "fileName": _pdf_name(filename),
+        "mimeType": "application/pdf",
+        "content": base64.b64encode(data).decode("ascii"),
+    }
+
+
 async def upload_file(
     url: str,
     key: str,
@@ -641,21 +651,12 @@ async def upload_file(
     filename: str,
     data: bytes,
 ) -> str:
-    """Залить PDF на /v1 и вернуть id для обычного /send."""
+    """Залить PDF на /v1 JSON-ом и вернуть id для обычного /send."""
     if not data or len(data) > 20 * 1024 * 1024:
         raise BaobabError(400, "Файл счёта пустой или слишком большой")
-    name = _pdf_name(filename)
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(
-            upload_url(url, chat_id),
-            headers={
-                **_headers(key),
-                "Content-Type": "application/octet-stream",
-                "X-File-Name": quote(name, safe=""),
-                "X-File-Type": "application/pdf",
-            },
-            content=data,
-        )
+    body = upload_payload(filename, data)
+    # Внешний API отвечает JSON_REQUIRED на сырые байты.
+    resp = await _post_json(url, key, f"/chats/{quote(str(chat_id), safe='')}/upload", body)
     found = _upload_id(resp)
     if found:
         return found

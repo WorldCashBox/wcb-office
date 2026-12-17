@@ -16,6 +16,7 @@ from app.desk.services.baobab import (
     route_missing,
     send_accepted,
     send_payload,
+    upload_payload,
     upload_url,
 )
 from app.desk.services.baobab_sync import manager_echo
@@ -122,6 +123,13 @@ def test_upload_url_is_the_api_key_file_route():
     assert upload_url("https://baobab.worldcashbox.ru/v1", "chat 1") == (
         "https://baobab.worldcashbox.ru/v1/chats/chat%201/upload"
     )
+
+
+def test_upload_payload_is_json_with_the_pdf():
+    body = upload_payload("Счет.pdf", b"%PDF-1.4")
+    assert body["fileName"] == "Счет.pdf"
+    assert body["mimeType"] == "application/pdf"
+    assert body["content"].startswith("JVBERi0")
 
 
 def test_attachment_id_from_upload_response():
