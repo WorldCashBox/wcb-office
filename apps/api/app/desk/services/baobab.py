@@ -581,11 +581,10 @@ def send_payload(text: str, request_id: str = "", attachment_id: str = "") -> di
 
 
 def upload_url(base_url: str, chat_id: str) -> str:
-    """Адрес, которым сам Баобаб прикладывает файл к сообщению."""
+    """Тот же /v1 и тот же ключ, которыми уже уходит текст."""
     encoded = quote(str(chat_id), safe="")
-    parsed = urlparse(str(base_url or "").rstrip("/"))
-    origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.netloc else str(base_url or "").rstrip("/")
-    return f"{origin}/api/chats/{encoded}/upload"
+    root = str(base_url or "").rstrip("/")
+    return f"{root}/chats/{encoded}/upload"
 
 
 def caption_without_file(messages: list[Any], text: str) -> bool:
@@ -635,18 +634,34 @@ def _upload_failure(resp: httpx.Response) -> str:
     return f"Не удалось приложить PDF ({resp.status_code})"
 
 
-async def _upload_bytes(url: str, key: str, chat_id: str, name: str, data: bytes, headers: dict[str, str]) -> httpx.Response:
+async def upload_file(
+    url: str,
+    key: str,
+    chat_id: str,
+    filename: str,
+    data: bytes,
+) -> str:
+    """Залить PDF на /v1 и вернуть id для обычного /send."""
+    if not data or len(data) > 20 * 1024 * 1024:
+        raise BaobabError(400, "Файл счёта пустой или слишком большой")
+    name = _pdf_name(filename)
     async with httpx.AsyncClient(timeout=30.0) as client:
-        return await client.post(
+        resp = await client.post(
             upload_url(url, chat_id),
             headers={
-                **headers,
+                **_headers(key),
                 "Content-Type": "application/octet-stream",
                 "X-File-Name": quote(name, safe=""),
                 "X-File-Type": "application/pdf",
             },
             content=data,
         )
+    found = _upload_id(resp)
+    if found:
+        return found
+    if resp.status_code >= 400:
+        _raise_api(resp, _upload_failure(resp))
+    raise BaobabError(502, "Мессенджер не принял файл")
 
 
 async def send_pdf(
@@ -658,23 +673,9 @@ async def send_pdf(
     filename: str,
     data: bytes,
 ) -> None:
-    """Файл прикладывается как в чате Баобаба, затем уходит обычным сообщением."""
-    if not data or len(data) > 20 * 1024 * 1024:
-        raise BaobabError(400, "Файл счёта пустой или слишком большой")
-    name = _pdf_name(filename)
-    # Тот же ключ, что и у текста. Если сайт принимает ключ только без Bearer — второй запрос.
-    resp = await _upload_bytes(url, key, chat_id, name, data, _headers(key))
-    found = _upload_id(resp)
-    if not found and resp.status_code == 401:
-        resp = await _upload_bytes(
-            url, key, chat_id, name, data, {"X-Api-Key": key, "Accept": "application/json"}
-        )
-        found = _upload_id(resp)
-    if not found:
-        if resp.status_code >= 400:
-            _raise_api(resp, _upload_failure(resp))
-        raise BaobabError(502, "Мессенджер не принял файл")
-    await send_message(url, key, chat_id, text, request_id=request_id, attachment_id=found)
+    """Сначала id файла на /v1, затем то же сообщение, что и обычный текст."""
+    attachment_id = await upload_file(url, key, chat_id, filename, data)
+    await send_message(url, key, chat_id, text, request_id=request_id, attachment_id=attachment_id)
     await _file_arrived(url, key, chat_id, text)
 
 

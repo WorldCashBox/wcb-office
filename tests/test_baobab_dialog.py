@@ -118,9 +118,9 @@ def test_caption_without_file_matches_only_the_newest_text():
     assert caption_without_file([with_file], "Другой текст") is False
 
 
-def test_upload_url_is_the_chat_file_route():
+def test_upload_url_is_the_api_key_file_route():
     assert upload_url("https://baobab.worldcashbox.ru/v1", "chat 1") == (
-        "https://baobab.worldcashbox.ru/api/chats/chat%201/upload"
+        "https://baobab.worldcashbox.ru/v1/chats/chat%201/upload"
     )
 
 
