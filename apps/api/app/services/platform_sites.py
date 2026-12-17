@@ -190,24 +190,53 @@ WORLDCASHBOX_SEED = {
     "registry_version": 1,
 }
 
+# EVOBOX is a first-class Sites CMS target. Keeping it in the Office registry
+# makes it appear in Sites after the normal registry reconcile, without asking
+# an operator to recreate the row by hand after every database bootstrap.
+EVOBOX_SEED = {
+    "org_id": "wcb",
+    "site_key": "evobox",
+    "name": "evoboxvl.ru",
+    "origins": {
+        "production": "https://evoboxvl.ru",
+        "preview": "https://evoboxvl.ru",
+    },
+    "active": True,
+    "registry_version": 1,
+}
 
-async def ensure_worldcashbox_seed(db: AsyncSession) -> PlatformSite:
-    """Insert canonical worldcashbox row if missing; never overwrite manual edits."""
+CANONICAL_SITE_SEEDS = (WORLDCASHBOX_SEED, EVOBOX_SEED)
+
+
+async def ensure_site_seed(db: AsyncSession, seed: dict[str, Any]) -> PlatformSite:
+    """Insert a canonical site if missing; never overwrite manual edits."""
     existing = await get_site_for_org(
         db,
-        org_id=WORLDCASHBOX_SEED["org_id"],
-        site_key=WORLDCASHBOX_SEED["site_key"],
+        org_id=seed["org_id"],
+        site_key=seed["site_key"],
     )
     if existing:
         return existing
     row = PlatformSite(
-        org_id=WORLDCASHBOX_SEED["org_id"],
-        site_key=WORLDCASHBOX_SEED["site_key"],
-        name=WORLDCASHBOX_SEED["name"],
-        origins=dict(WORLDCASHBOX_SEED["origins"]),
-        active=bool(WORLDCASHBOX_SEED["active"]),
-        registry_version=int(WORLDCASHBOX_SEED["registry_version"]),
+        org_id=seed["org_id"],
+        site_key=seed["site_key"],
+        name=seed["name"],
+        origins=dict(seed["origins"]),
+        active=bool(seed["active"]),
+        registry_version=int(seed["registry_version"]),
     )
     db.add(row)
     await db.flush()
     return row
+
+
+async def ensure_worldcashbox_seed(db: AsyncSession) -> PlatformSite:
+    return await ensure_site_seed(db, WORLDCASHBOX_SEED)
+
+
+async def ensure_evobox_seed(db: AsyncSession) -> PlatformSite:
+    return await ensure_site_seed(db, EVOBOX_SEED)
+
+
+async def ensure_canonical_sites(db: AsyncSession) -> list[PlatformSite]:
+    return [await ensure_site_seed(db, seed) for seed in CANONICAL_SITE_SEEDS]

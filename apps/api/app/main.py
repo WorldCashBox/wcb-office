@@ -81,15 +81,17 @@ async def lifespan(app: FastAPI):
     try:
         from app.database import SessionLocal
         from app.services.identity.offering import ensure_default_signup_offering
+        from app.services.platform_sites import ensure_canonical_sites
 
         async with SessionLocal() as db:
             await ensure_default_signup_offering(db)
+            await ensure_canonical_sites(db)
             await db.commit()
     except Exception:
         # Boot must not die if DB is mid-migrate; next signup/create also reconciles.
         import logging
 
-        logging.getLogger("office.startup").exception("signup offering scrub failed")
+        logging.getLogger("office.startup").exception("startup seed reconciliation failed")
     import asyncio
 
     from app.services import maintenance_worker, notify_client, notify_outbox, products_directory_worker
