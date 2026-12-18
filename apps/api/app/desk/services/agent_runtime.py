@@ -36,6 +36,20 @@ from app.desk.services.webhooks_out import fire_handoff_webhook
 logger = logging.getLogger(__name__)
 _card_wake: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("card_wake", default=None)
 
+# Detached LLM turns retain a DB session and conversation history until they
+# finish. Keep bursts bounded and coalesce duplicate wakes for one conversation.
+_DETACHED_TURN_LIMIT = 4
+_detached_turns: dict[str, asyncio.Task] = {}
+_detached_turn_slots: asyncio.Semaphore | None = None
+
+
+def _turn_slots() -> asyncio.Semaphore:
+    global _detached_turn_slots
+    if _detached_turn_slots is None:
+        _detached_turn_slots = asyncio.Semaphore(_DETACHED_TURN_LIMIT)
+    return _detached_turn_slots
+
+
 TOOLS = [
     {
         "type": "function",
@@ -858,24 +872,30 @@ async def run_turn_detached(conversation_id: str, *, deliver: bool = False) -> N
     from app.desk.services.outbound import deliver_to_channel
 
     try:
-        async with SessionLocal() as db:
-            reply = await process_conversation_turn(db, conversation_id)
-            if deliver and reply:
-                conv = await db.get(Conversation, conversation_id)
-                if not conv:
-                    return
-                org = await db.get(Organization, conv.org_id)
-                settings = org.settings if org and isinstance(org.settings, dict) else {}
-                # Без явного разрешения агент не пишет людям в мессенджеры.
-                if not settings.get("agents_messenger_write"):
-                    return
-                await deliver_to_channel(db, conv, reply.content)
+        async with _turn_slots():
+            async with SessionLocal() as db:
+                reply = await process_conversation_turn(db, conversation_id)
+                if deliver and reply:
+                    conv = await db.get(Conversation, conversation_id)
+                    if not conv:
+                        return
+                    org = await db.get(Organization, conv.org_id)
+                    settings = org.settings if org and isinstance(org.settings, dict) else {}
+                    # Без явного разрешения агент не пишет людям в мессенджеры.
+                    if not settings.get("agents_messenger_write"):
+                        return
+                    await deliver_to_channel(db, conv, reply.content)
     except Exception:
         logger.exception("background turn failed conversation_id=%s", conversation_id)
 
 
 def schedule_conversation_turn(conversation_id: str, *, deliver: bool = False) -> None:
-    asyncio.create_task(run_turn_detached(conversation_id, deliver=deliver))
+    existing = _detached_turns.get(conversation_id)
+    if existing and not existing.done():
+        return
+    task = asyncio.create_task(run_turn_detached(conversation_id, deliver=deliver))
+    _detached_turns[conversation_id] = task
+    task.add_done_callback(lambda done: _detached_turns.pop(conversation_id, None))
 
 
 async def ingest_user_message(
