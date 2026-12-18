@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -418,9 +420,27 @@ async def _ensure_auth(client: httpx.AsyncClient, *, force: bool = False) -> dic
         return _auth_headers()
 
 
+_rpc_client: ContextVar[httpx.AsyncClient | None] = ContextVar("saby_rpc_client", default=None)
+
+
+@asynccontextmanager
+async def rpc_session():
+    """Share connections only inside this import. Standalone calls still own their client."""
+    current = _rpc_client.get()
+    if current is not None and not current.is_closed:
+        yield current
+        return
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        token = _rpc_client.set(client)
+        try:
+            yield client
+        finally:
+            _rpc_client.reset(token)
+
+
 async def rpc(method: str, params: dict[str, Any] | None = None, *, retry_auth: bool = True) -> Any:
     body = {"jsonrpc": "2.0", "method": method, "params": params or {}, "id": 1}
-    async with httpx.AsyncClient(timeout=45.0) as client:
+    async with rpc_session() as client:
         headers = {
             "Content-Type": "application/json-rpc; charset=utf-8",
             "User-Agent": "WCB-Office-CRM/1.0",

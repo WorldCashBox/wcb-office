@@ -9,12 +9,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
-from sqlalchemy import select
+import httpx
+from sqlalchemy import select, text as sql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.desk.models import Channel, ChannelKind, Conversation, CrmRecord, Message, MessageRole, Organization
 from app.desk.services import baobab
+from app.services.sync_metrics import log_memory
 from app.desk.services.agent_runtime import ingest_user_message
 
 log = logging.getLogger(__name__)
@@ -90,42 +92,27 @@ async def _seen(db, org_id: str, message_id: str) -> bool:
     return row is not None
 
 
-async def _fill_who(db, conversation_id: str, message_id: str, who: str) -> None:
-    name = str(who or "").strip()
-    if not name:
+async def _fill_metadata(
+    db, conversation_id: str, message_id: str, files: list[dict[str, str]], who: str,
+) -> None:
+    if not files and not who:
         return
-    rows = (await db.execute(select(Message).where(Message.conversation_id == conversation_id))).scalars().all()
-    for row in rows:
-        meta = row.meta if isinstance(row.meta, dict) else {}
-        if str(meta.get("baobabMessageId") or "") != message_id or str(meta.get("who") or "").strip():
-            continue
-        updated = dict(meta)
-        updated["who"] = name[:80]
-        row.meta = updated
-        flag_modified(row, "meta")
-        await db.commit()
+    row = await db.scalar(select(Message).where(
+        Message.conversation_id == conversation_id,
+        Message.meta["baobabMessageId"].as_string() == message_id,
+    ).limit(1))
+    if row is None:
         return
-
-
-async def _fill_files(db, conversation_id: str, message_id: str, files: list[dict[str, str]]) -> None:
-    if not files:
-        return
-    rows = (await db.execute(select(Message).where(Message.conversation_id == conversation_id))).scalars().all()
-    for row in rows:
-        meta = row.meta if isinstance(row.meta, dict) else {}
-        if str(meta.get("baobabMessageId") or "") != message_id:
-            continue
-        old = meta.get("files") if isinstance(meta.get("files"), list) else []
-        if old == files:
-            return
-        updated = dict(meta)
-        updated["files"] = files
-        row.meta = updated
-        flag_modified(row, "meta")
+    meta = dict(row.meta)
+    if who and not str(meta.get("who") or "").strip():
+        meta["who"] = who.strip()[:80]
+    if files and meta.get("files") != files:
+        meta["files"] = files
         if str(row.content or "").startswith("Вложение:") or str(row.content or "") in {"Фото", "Файл", "Голосовое"}:
             row.content = _label(files)
+    if meta != row.meta:
+        row.meta = meta
         await db.commit()
-        return
 
 
 async def _mark(db, org_id: str, message_id: str, chat_id: str) -> None:
@@ -247,14 +234,17 @@ async def upsert_channels(db, org: Organization, remote: list[dict[str, Any]]) -
     return linked
 
 
-async def import_new_messages(db, org: Organization, url: str, key: str, channels: dict[str, Channel]) -> int:
+async def import_new_messages(
+    db, org: Organization, url: str, key: str, channels: dict[str, Channel],
+    *, client: httpx.AsyncClient | None = None,
+) -> int:
     settings = dict(org.settings or {})
     stored = dict(settings.get("baobab") or {})
     now = datetime.now(timezone.utc)
     cursor = _parse_dt(stored.get("cursor")) or (now - timedelta(hours=24))
     backfill = stored.get("mediaFix") != "4"
     floor = now - timedelta(days=7) if backfill else cursor
-    chats = await baobab.list_chats(url, key)
+    chats = await baobab.list_chats(url, key, client=client)
     dialogs = []
     for chat in chats:
         if chat.get("kind") != "dialog":
@@ -273,11 +263,13 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
         channel = channels.get(str(chat.get("channelId") or ""))
         if not chat_id or channel is None:
             continue
+        # A partial sweep must never move the cursor past an unavailable chat.
         try:
-            messages = await baobab.list_messages(url, key, chat_id)
-        except baobab.BaobabError:
-            log.warning("baobab messages failed chat")
-            continue
+            messages = await baobab.list_messages(url, key, chat_id, client=client)
+        except baobab.BaobabError as exc:
+            if exc.status == 404:  # Dialog deleted after the list request.
+                continue
+            raise
         fresh = []
         for item in messages:
             if item.get("direction") not in ("in", "out"):
@@ -293,6 +285,9 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
             created = _parse_dt(item.get("createdAt"))
             if not message_id or not text:
                 continue
+            # A previous attempt may have committed the receipt before the sweep failed.
+            if created and created > newest:
+                newest = created
             thread = f"bb:{chat_id}"
             conv = (
                 await db.execute(
@@ -314,18 +309,17 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
                 db.add(conv)
                 await db.commit()
                 await db.refresh(conv)
-            if await _seen(db, org.id, message_id):
-                await _fill_files(db, conv.id, message_id, files)
-                if item.get("direction") == "out":
-                    await _fill_who(db, conv.id, message_id, baobab.outbound_author(item))
-                continue
-            meta = {"baobabMessageId": message_id, "chatId": chat_id, "files": files}
             author = baobab.outbound_author(item) if item.get("direction") == "out" else ""
+            if await _seen(db, org.id, message_id):
+                await _fill_metadata(db, conv.id, message_id, files, author)
+                continue
+            # ingest_user_message commits internally. Stage the receipt in that same transaction.
+            await _mark(db, org.id, message_id, chat_id)
+            meta = {"baobabMessageId": message_id, "chatId": chat_id, "files": files}
             if author:
                 meta["who"] = author
             if item.get("direction") == "out":
                 if await _seen(db, org.id, _out_fingerprint(chat_id, text)):
-                    await _mark(db, org.id, message_id, chat_id)
                     await db.commit()
                     continue
                 db.add(
@@ -358,34 +352,55 @@ async def import_new_messages(db, org: Organization, url: str, key: str, channel
                     wait_for_agent=False,
                     deliver_outbound=not backfill,
                 )
-            await _mark(db, org.id, message_id, chat_id)
-            await db.commit()
             imported += 1
-            if created and created > newest:
-                newest = created
+    # Merge with settings changed by other Office features during the remote calls.
+    await db.refresh(org, ["settings"], with_for_update=True)
+    if baobab.credentials(org) != (url, key):
+        raise baobab.BaobabError(503, "Baobab settings changed during import")
+    stored = dict((org.settings or {}).get("baobab") or {})
+    newest = max(newest, _parse_dt(stored.get("cursor")) or cursor)
     stored["cursor"] = newest.isoformat()
     stored["mediaAt"] = datetime.now(timezone.utc).isoformat()
     stored["mediaFix"] = "4"
     # Берём актуальные settings (могли обновиться dirty-флагом обучения).
     final_settings = dict(org.settings or {})
-    final_settings["baobab"] = {**stored, "url": url}
-    if "api_key" not in stored and key:
-        # Ключ из окружения не копируем в базу.
-        pass
+    stored.setdefault("url", url)
+    final_settings["baobab"] = stored
     org.settings = final_settings
     flag_modified(org, "settings")
     await db.commit()
     return imported
 
 
-async def sync_org(db, org: Organization) -> dict[str, Any]:
+async def sync_org(db, org: Organization, *, wait: bool = False) -> dict[str, Any]:
+    # Separate transaction holds the lock across all per-message commits.
+    # Closing the connection (even after a crash) releases it in PostgreSQL.
+    org_id = org.id
+    # Release the read connection before waiting so manual callers cannot starve the pool.
+    await db.commit()
+    deadline = asyncio.get_running_loop().time() + (20 if wait else 0)
+    while True:
+        async with db.bind.begin() as guard:
+            if await guard.scalar(
+                sql("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"office:baobab:{org_id}"},
+            ):
+                await db.refresh(org)
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    return await _sync_locked(db, org, client)
+        if asyncio.get_running_loop().time() >= deadline:
+            raise baobab.BaobabError(503, "Синхронизация уже выполняется")
+        await asyncio.sleep(0.5)
+
+
+async def _sync_locked(db, org: Organization, client: httpx.AsyncClient) -> dict[str, Any]:
     url, key = baobab.credentials(org)
     if not key:
         return {"configured": False, "channels": [], "linked": 0, "imported": 0}
-    remote = await baobab.list_channels(url, key)
+    remote = await baobab.list_channels(url, key, client=client)
     linked = await upsert_channels(db, org, remote)
     await db.commit()
-    imported = await import_new_messages(db, org, url, key, linked)
+    imported = await import_new_messages(db, org, url, key, linked, client=client)
     public = [
         {
             "id": str(item.get("id") or ""),
@@ -529,22 +544,40 @@ async def relay_crm_reply(db, org: Organization, doc: dict[str, Any], message_id
     return handle
 
 
+_POLL = 20
+_ORG_BATCH = 25
+
+
 async def run_forever() -> None:
     from app.desk.db import SessionLocal
 
+    loop = asyncio.get_running_loop()
+    retry: dict[str, tuple[float, int]] = {}
+    last_id = ""
     while True:
         try:
             async with SessionLocal() as db:
-                orgs = (await db.execute(select(Organization))).scalars().all()
-                for org in orgs:
-                    url, key = baobab.credentials(org)
-                    if not key:
-                        continue
-                    try:
-                        await sync_org(db, org)
-                    except Exception:
-                        log.exception("baobab sync failed")
-                        await db.rollback()
-        except Exception:
-            log.exception("baobab loop failed")
-        await asyncio.sleep(20)
+                ids = (await db.scalars(
+                    select(Organization.id).where(Organization.id > last_id)
+                    .order_by(Organization.id).limit(_ORG_BATCH)
+                )).all()
+            for org_id in ids:
+                due, delay = retry.get(org_id, (0, _POLL))
+                if loop.time() < due:
+                    continue
+                try:
+                    async with SessionLocal() as db:
+                        org = await db.get(Organization, org_id)
+                        if org is not None and baobab.credentials(org)[1]:
+                            result = await sync_org(db, org)
+                            log_memory(log, "baobab", result["imported"])
+                    retry.pop(org_id, None)
+                except Exception as exc:
+                    delay = min(delay * 2, 300)
+                    retry[org_id] = (loop.time() + delay, delay)
+                    log.warning("baobab sync error=%s retry_seconds=%d", type(exc).__name__, delay)
+            last_id = ids[-1] if len(ids) == _ORG_BATCH else ""
+        except Exception as exc:
+            log.error("baobab poll error=%s", type(exc).__name__)
+            last_id = ""
+        await asyncio.sleep(0 if last_id else _POLL)

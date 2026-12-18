@@ -33,7 +33,7 @@ async def sweep() -> None:
     # Без ленты сообщений — быстрее; для задач из реализаций хватает документов.
     for org_id in org_ids:
         try:
-            await await_sync_all(org_id, with_messages=False)
+            await await_sync_all(org_id, with_messages=False, automatic=True)
         except asyncio.CancelledError:
             raise
         except Exception:

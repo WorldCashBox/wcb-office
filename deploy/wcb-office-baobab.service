@@ -1,0 +1,25 @@
+[Unit]
+Description=Office Baobab sync
+After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=/opt/wcb-office/apps/api/app/baobab_worker.py
+
+[Service]
+Type=simple
+User=wcb-office
+Group=wcb-office
+WorkingDirectory=/opt/wcb-office
+Environment=PYTHONPATH=apps/api PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/wcb-office/.venv/bin/python -m app.baobab_worker
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=45s
+MemoryHigh=256M
+MemoryMax=384M
+MemorySwapMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

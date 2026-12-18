@@ -106,9 +106,6 @@ async def lifespan(app: FastAPI):
         outbox = asyncio.create_task(notify_outbox.run_forever())
         untaken = asyncio.create_task(untaken_forever())
         reminders = asyncio.create_task(reminders_forever())
-        from app.desk.services.baobab_sync import run_forever as baobab_forever
-
-        baobab = asyncio.create_task(baobab_forever())
         from app.desk.services.manager_study import run_forever as manager_study_forever
 
         manager_study = asyncio.create_task(manager_study_forever())
@@ -126,7 +123,7 @@ async def lifespan(app: FastAPI):
         finally:
             tasks = [
                 task
-                for task in (outbox, untaken, reminders, baobab, manager_study, saby_history, maintenance, products_directory)
+                for task in (outbox, untaken, reminders, manager_study, saby_history, maintenance, products_directory)
                 if task
             ]
             for task in tasks:

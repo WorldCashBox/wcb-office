@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from bisect import bisect_right
 from datetime import datetime, timezone
 from typing import Any
 
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.database import SessionLocal
+from app.services.sync_metrics import log_memory
 from app.desk.access import require_admin
 from app.desk.deps import AuthContext, get_current_auth
 from app.desk.db import get_db
@@ -23,6 +25,7 @@ from app.desk.routers.crm import load_bulk_list
 from app.desk.services import saby_api
 
 log = logging.getLogger("office.desk.saby_history")
+log.setLevel(logging.INFO)
 
 router = APIRouter(prefix="/desk/saby", tags=["saby"])
 
@@ -286,7 +289,69 @@ async def _write_progress(org_id: str, payload: dict[str, Any]) -> None:
         await db.commit()
 
 
-async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | None) -> None:
+_BATCH_SIZE = 25
+
+
+async def _sync_batch(org_id: str, inns: list[str], progress: dict, with_messages: bool) -> None:
+    for inn in inns:
+        progress["current_inn"] = inn
+        progress["updated_at"] = _now()
+        await _write_progress(org_id, progress)
+        try:
+            fresh = await saby_api.fetch_client_history(inn, with_messages=with_messages)
+            async with SessionLocal() as db:
+                existing = await _get_record(db, org_id, inn)
+                prev = existing.payload if existing and isinstance(existing.payload, dict) else None
+                merged = saby_api.merge_history(prev, list(fresh.get("items") or []), inn=inn)
+                merged["warnings"] = list(fresh.get("warnings") or [])
+                merged["auth_mode"] = fresh.get("auth_mode") or saby_api.auth_mode()
+                merged["configured"] = True
+                merged["synced_by"] = "sync-all"
+                await _put_payload(db, org_id, inn, merged)
+                try:
+                    from app.services.engineering_saby import spawn_jobs_from_history_diff
+
+                    await spawn_jobs_from_history_diff(
+                        db,
+                        desk_org_id=org_id,
+                        inn=inn,
+                        prev=prev if isinstance(prev, dict) else None,
+                        merged=merged,
+                    )
+                except Exception as spawn_exc:  # noqa: BLE001
+                    log.warning("engineering saby spawn failed for %s: %s", inn, spawn_exc)
+                try:
+                    from app.services.saby_deal_sync import attach_posted_documents
+
+                    await attach_posted_documents(db, org_id, inn, merged)
+                except Exception as deal_exc:  # noqa: BLE001
+                    log.warning("saby deal sync failed for %s: %s", inn, deal_exc)
+                if progress.get("auto"):
+                    # Persist the checkpoint atomically with the imported history.
+                    checkpoint = dict(progress, last_completed=inn, ok=progress["ok"] + 1,
+                                      done=progress["done"] + 1, updated_at=_now())
+                    await _put_payload(db, org_id, _PROGRESS_KEY, checkpoint)
+                await db.commit()
+            progress["ok"] += 1
+        except Exception as exc:  # noqa: BLE001
+            progress["failed"] += 1
+            errs = list(progress.get("errors") or [])
+            if len(errs) < 40:
+                errs.append({"inn": inn, "error": str(exc)[:300]})
+            progress["errors"] = errs
+            log.warning("sync-all %s failed: %s", inn, exc)
+        progress["done"] += 1
+        progress["updated_at"] = _now()
+        if progress.get("auto"):
+            progress["last_completed"] = inn
+        if not progress.get("auto") and (progress["done"] % 5 == 0 or inn == inns[-1]):
+            await _write_progress(org_id, progress)
+        await asyncio.sleep(0.35)
+
+
+async def _sync_all_worker(
+    org_id: str, *, with_messages: bool, limit: int | None, automatic: bool = False,
+) -> None:
     started = _now()
     progress: dict[str, Any] = {
         "status": "running",
@@ -303,6 +368,8 @@ async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | Non
     try:
         async with SessionLocal() as db:
             clients = await load_bulk_list(db, org_id, "clients")
+            previous = await _get_record(db, org_id, _PROGRESS_KEY) if automatic else None
+            saved = previous.payload if previous and isinstance(previous.payload, dict) else {}
         inns: list[str] = []
         seen: set[str] = set()
         for row in clients:
@@ -313,6 +380,17 @@ async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | Non
             inns.append(inn)
         if limit is not None:
             inns = inns[: max(0, limit)]
+        del clients, seen
+        start = 0
+        if automatic:
+            # Stable order even when the CRM list is reordered during a restart.
+            inns.sort()
+            progress["auto"] = True
+            if saved.get("auto") and saved.get("status") == "running":
+                last = saved.get("last_completed") or ""
+                start = bisect_right(inns, last)
+                progress.update(last_completed=last, done=start, ok=saved.get("ok", 0),
+                                failed=saved.get("failed", 0), errors=saved.get("errors", []))
         progress["total"] = len(inns)
         await _write_progress(org_id, progress)
 
@@ -323,53 +401,12 @@ async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | Non
             await _write_progress(org_id, progress)
             return
 
-        for inn in inns:
-            progress["current_inn"] = inn
-            progress["updated_at"] = _now()
-            await _write_progress(org_id, progress)
-            try:
-                fresh = await saby_api.fetch_client_history(inn, with_messages=with_messages)
-                async with SessionLocal() as db:
-                    existing = await _get_record(db, org_id, inn)
-                    prev = existing.payload if existing and isinstance(existing.payload, dict) else None
-                    merged = saby_api.merge_history(prev, list(fresh.get("items") or []), inn=inn)
-                    merged["warnings"] = list(fresh.get("warnings") or [])
-                    merged["auth_mode"] = fresh.get("auth_mode") or saby_api.auth_mode()
-                    merged["configured"] = True
-                    merged["synced_by"] = "sync-all"
-                    await _put_payload(db, org_id, inn, merged)
-                    try:
-                        from app.services.engineering_saby import spawn_jobs_from_history_diff
-
-                        await spawn_jobs_from_history_diff(
-                            db,
-                            desk_org_id=org_id,
-                            inn=inn,
-                            prev=prev if isinstance(prev, dict) else None,
-                            merged=merged,
-                        )
-                    except Exception as spawn_exc:  # noqa: BLE001
-                        log.warning("engineering saby spawn failed for %s: %s", inn, spawn_exc)
-                    try:
-                        from app.services.saby_deal_sync import attach_posted_documents
-
-                        await attach_posted_documents(db, org_id, inn, merged)
-                    except Exception as deal_exc:  # noqa: BLE001
-                        log.warning("saby deal sync failed for %s: %s", inn, deal_exc)
-                    await db.commit()
-                progress["ok"] += 1
-            except Exception as exc:  # noqa: BLE001
-                progress["failed"] += 1
-                errs = list(progress.get("errors") or [])
-                if len(errs) < 40:
-                    errs.append({"inn": inn, "error": str(exc)[:300]})
-                progress["errors"] = errs
-                log.warning("sync-all %s failed: %s", inn, exc)
-            progress["done"] += 1
-            progress["updated_at"] = _now()
-            if progress["done"] % 5 == 0 or progress["done"] == progress["total"]:
-                await _write_progress(org_id, progress)
-            await asyncio.sleep(0.35)
+        for offset in range(start, len(inns), _BATCH_SIZE):
+            async with saby_api.rpc_session():
+                await _sync_batch(org_id, inns[offset:offset + _BATCH_SIZE], progress, with_messages)
+            log_memory(log, "saby", progress["done"])
+            if automatic and offset + _BATCH_SIZE < len(inns):
+                await asyncio.sleep(5)
 
         progress["status"] = "done"
         progress["current_inn"] = None
@@ -392,6 +429,7 @@ async def await_sync_all(
     *,
     with_messages: bool = False,
     limit: int | None = None,
+    automatic: bool = False,
 ) -> None:
     """Дождаться полного sync-all по org (для фонового воркера и ручного запуска)."""
     global _sync_task
@@ -402,7 +440,7 @@ async def await_sync_all(
                 ours = pending.get_name() == f"saby-sync-all-{org_id}"
             else:
                 pending = asyncio.create_task(
-                    _sync_all_worker(org_id, with_messages=with_messages, limit=limit),
+                    _sync_all_worker(org_id, with_messages=with_messages, limit=limit, automatic=automatic),
                     name=f"saby-sync-all-{org_id}",
                 )
                 _sync_task = pending

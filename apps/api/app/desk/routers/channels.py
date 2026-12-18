@@ -1,3 +1,4 @@
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
@@ -91,7 +92,9 @@ async def baobab_sync(
     if org is None:
         raise HTTPException(404, "Организация не найдена")
     try:
-        return await sync_org(db, org)
+        return await sync_org(db, org, wait=True)
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "Baobab недоступен") from exc
     except BaobabError as exc:
         raise HTTPException(502, f"Baobab ответил {exc.status}") from exc
 

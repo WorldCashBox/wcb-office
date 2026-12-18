@@ -121,6 +121,11 @@ for pair in "deploy/server-install.sh:$0" "deploy/server-deploy-gate.sh:/usr/loc
   fi
 done
 
+# Units are installed by the administrator, never by executing code from the release as root.
+if (( ! TRIAL )) && [[ -f "$STAGING/apps/api/app/baobab_worker.py" ]]; then
+  systemctl is-enabled --quiet wcb-office-baobab.service || die "enable the Office Baobab unit first"
+fi
+
 echo "==> Database"
 ready=0
 for _ in $(seq 1 30); do
@@ -136,6 +141,12 @@ dump="$BACKUPS/wcb_office-$(date +%Y%m%dT%H%M%S).dump"
 [[ -s "$dump" ]] || die "database dump is empty"
 echo "    $dump"
 find "$BACKUPS" -name '*.dump' -type f | sort | head -n -14 | xargs -r rm -f
+
+# rsync retains files removed from Git. Stop the worker before a rollback can
+# reintroduce the old API loop, including after a subsequent host reboot.
+if [[ ! -f "$STAGING/apps/api/app/baobab_worker.py" ]] && systemctl is-enabled --quiet wcb-office-baobab.service; then
+  systemctl disable --now wcb-office-baobab.service
+fi
 
 echo "==> Copy release into $APP"
 # Never taken from a release: secrets, dependencies (owned by the build user), runtime-writable directories.
@@ -190,12 +201,17 @@ app_pm2 describe wcb-office-web >/dev/null 2>&1 && app_pm2 delete wcb-office-web
 app_pm2 start "$APP/apps/web/node_modules/.bin/next" --name wcb-office-web --cwd "$APP/apps/web" --interpreter none -- \
   start -p 3030 -H 127.0.0.1 >/dev/null
 app_pm2 save >/dev/null
+if [[ -f "$STAGING/apps/api/app/baobab_worker.py" ]]; then
+  systemctl restart wcb-office-baobab.service
+fi
 systemctl is-enabled "pm2-$RUN_USER" >/dev/null 2>&1 \
   || echo "WARNING: systemd unit pm2-$RUN_USER is not enabled; Office will not start after a reboot" >&2
 
 echo "==> Health"
 for _ in $(seq 1 30); do
-  if curl -fsS http://127.0.0.1:8020/api/v1/health >/dev/null 2>&1 \
+  if { [[ ! -f "$STAGING/apps/api/app/baobab_worker.py" ]] || systemctl is-active --quiet wcb-office-baobab.service; } \
+     && curl -fsS http://127.0.0.1:8020/api/v1/health >/dev/null 2>&1 \
+     && curl -fsS -o /dev/null http://127.0.0.1:3030/api/v1/health 2>/dev/null \
      && curl -fsS -o /dev/null http://127.0.0.1:3030/login 2>/dev/null; then
     rm -rf "$STAGING" "$RELEASE"
     echo "Office deployed: api :8020, web :3030"

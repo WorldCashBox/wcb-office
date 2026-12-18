@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse, urlunparse
@@ -68,31 +69,49 @@ def _headers(key: str) -> dict[str, str]:
     }
 
 
-async def _get(url: str, key: str, path: str) -> Any:
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.get(f"{url}{path}", headers=_headers(key))
-    if resp.status_code >= 400:
-        raise BaobabError(resp.status_code, resp.text[:180])
-    return resp.json()
+_MAX_SYNC_BYTES = 8 * 1024 * 1024
 
 
-async def list_channels(url: str, key: str) -> list[dict[str, Any]]:
-    data = await _get(url, key, "/channels")
+async def _get(url: str, key: str, path: str, client: httpx.AsyncClient | None = None) -> Any:
+    if client is None:
+        # Keep the existing behavior for interactive queries and outbound relay.
+        async with httpx.AsyncClient(timeout=30.0) as owned:
+            resp = await owned.get(f"{url}{path}", headers=_headers(key))
+        if resp.status_code >= 400:
+            raise BaobabError(resp.status_code, resp.text[:180])
+        return resp.json()
+    headers = {**_headers(key), "Accept-Encoding": "identity"}
+    async with client.stream("GET", f"{url}{path}", headers=headers) as resp:
+        if resp.status_code >= 400:
+            raise BaobabError(resp.status_code, "Baobab GET failed")
+        body = bytearray()
+        async for part in resp.aiter_bytes(chunk_size=65536):
+            if len(body) + len(part) > _MAX_SYNC_BYTES:
+                raise BaobabError(502, "Baobab JSON response too large")
+            body.extend(part)
+        try:
+            return json.loads(body)
+        except ValueError as exc:
+            raise BaobabError(502, "Invalid Baobab response") from exc
+
+
+async def list_channels(url: str, key: str, *, client: httpx.AsyncClient | None = None) -> list[dict[str, Any]]:
+    data = await _get(url, key, "/channels", client)
     rows = data.get("channels") if isinstance(data, dict) else data
     return [row for row in rows or [] if isinstance(row, dict)]
 
 
-async def list_chats(url: str, key: str, query: str = "") -> list[dict[str, Any]]:
+async def list_chats(url: str, key: str, query: str = "", *, client: httpx.AsyncClient | None = None) -> list[dict[str, Any]]:
     path = "/chats"
     if query:
         path += "?query=" + quote(query)
-    data = await _get(url, key, path)
+    data = await _get(url, key, path, client)
     rows = data.get("chats") if isinstance(data, dict) else data
     return [row for row in rows or [] if isinstance(row, dict)]
 
 
-async def list_messages(url: str, key: str, chat_id: str) -> list[dict[str, Any]]:
-    data = await _get(url, key, f"/chats/{chat_id}/messages")
+async def list_messages(url: str, key: str, chat_id: str, *, client: httpx.AsyncClient | None = None) -> list[dict[str, Any]]:
+    data = await _get(url, key, f"/chats/{chat_id}/messages", client)
     rows = data.get("messages") if isinstance(data, dict) else data
     return [row for row in rows or [] if isinstance(row, dict)]
 
