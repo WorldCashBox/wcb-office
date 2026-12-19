@@ -1,3 +1,4 @@
+import logging
 import os
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -94,6 +95,24 @@ async def lifespan(app: FastAPI):
         logging.getLogger("office.startup").exception("startup seed reconciliation failed")
     import asyncio
 
+    memory_log = logging.getLogger("office.memory")
+
+    def current_rss_mb() -> float:
+        try:
+            with open("/proc/self/status", encoding="ascii") as status:
+                for line in status:
+                    if line.startswith("VmRSS:"):
+                        return int(line.split()[1]) / 1024
+        except (FileNotFoundError, OSError, ValueError):
+            return -1
+        return -1
+
+    async def memory_monitor() -> None:
+        while True:
+            live_tasks = sum(1 for task in asyncio.all_tasks() if not task.done())
+            memory_log.info("rss_mb=%.1f live_tasks=%d", current_rss_mb(), live_tasks)
+            await asyncio.sleep(60)
+
     from app.services import maintenance_worker, notify_client, notify_outbox, products_directory_worker
 
     async with AsyncExitStack() as stack:
@@ -103,30 +122,37 @@ async def lifespan(app: FastAPI):
         from app.desk.services.untaken import run_forever as untaken_forever
         from app.desk.services.event_reminders import run_forever as reminders_forever
 
-        outbox = asyncio.create_task(notify_outbox.run_forever())
-        untaken = asyncio.create_task(untaken_forever())
-        reminders = asyncio.create_task(reminders_forever())
+        memory = asyncio.create_task(memory_monitor(), name="office-memory-monitor")
+        outbox = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")
+        untaken = asyncio.create_task(untaken_forever(), name="untaken-worker")
+        reminders = asyncio.create_task(reminders_forever(), name="event-reminders")
         from app.desk.services.baobab_sync import run_forever as baobab_forever
 
-        baobab = asyncio.create_task(baobab_forever())
+        baobab = asyncio.create_task(baobab_forever(), name="baobab-sync")
         from app.desk.services.manager_study import run_forever as manager_study_forever
 
-        manager_study = asyncio.create_task(manager_study_forever())
+        manager_study = asyncio.create_task(manager_study_forever(), name="manager-study")
         from app.desk.services.saby_history_worker import run_forever as saby_history_forever
 
         saby_history = (
-            asyncio.create_task(saby_history_forever()) if settings.saby_history_worker_enabled else None
+            asyncio.create_task(saby_history_forever(), name="saby-history") if settings.saby_history_worker_enabled else None
         )
-        maintenance = asyncio.create_task(maintenance_worker.run_forever()) if settings.maintenance_worker_enabled else None
+        maintenance = (
+            asyncio.create_task(maintenance_worker.run_forever(), name="maintenance")
+            if settings.maintenance_worker_enabled
+            else None
+        )
         products_directory = (
-            asyncio.create_task(products_directory_worker.run_forever()) if settings.catalog_directory_url else None
+            asyncio.create_task(products_directory_worker.run_forever(), name="products-directory")
+            if settings.catalog_directory_url
+            else None
         )
         try:
             yield
         finally:
             tasks = [
                 task
-                for task in (outbox, untaken, reminders, baobab, manager_study, saby_history, maintenance, products_directory)
+                for task in (memory, outbox, untaken, reminders, baobab, manager_study, saby_history, maintenance, products_directory)
                 if task
             ]
             for task in tasks:
