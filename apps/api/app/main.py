@@ -90,8 +90,6 @@ async def lifespan(app: FastAPI):
             await db.commit()
     except Exception:
         # Boot must not die if DB is mid-migrate; next signup/create also reconciles.
-        import logging
-
         logging.getLogger("office.startup").exception("startup seed reconciliation failed")
     import asyncio
 
