@@ -37,6 +37,7 @@ from app.routers import (
     clients,
     client_maintenance,
     task_schedules,
+    tasks_proxy,
     engineering,
     deals,
     files,
@@ -202,6 +203,7 @@ app.include_router(clients.router, prefix="/api/v1")
 app.include_router(products.router, prefix="/api/v1")
 app.include_router(client_maintenance.router, prefix="/api/v1")
 app.include_router(task_schedules.router, prefix="/api/v1")
+app.include_router(tasks_proxy.router, prefix="/api/tasks")
 app.include_router(engineering.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(partner_leads.router, prefix="/api/v1")
