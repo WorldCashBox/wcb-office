@@ -107,8 +107,12 @@ async def lifespan(app: FastAPI):
 
     async def memory_monitor() -> None:
         while True:
-            live_tasks = sum(1 for task in asyncio.all_tasks() if not task.done())
-            memory_log.info("rss_mb=%.1f live_tasks=%d", current_rss_mb(), live_tasks)
+            live_tasks = sorted(
+                task.get_name()
+                for task in asyncio.all_tasks()
+                if not task.done() and task is not asyncio.current_task()
+            )
+            memory_log.warning("rss_mb=%.1f live_tasks=%s", current_rss_mb(), ",".join(live_tasks) or "none")
             await asyncio.sleep(60)
 
     from app.services import maintenance_worker, notify_client, notify_outbox, products_directory_worker
