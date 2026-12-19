@@ -60,6 +60,10 @@ KIND_LABELS: dict[str, str] = {
 _MESSAGE_KINDS = {"task"}
 _PAGE = 100
 _MAX_PAGES = 50
+# A single customer can have a very large Saby history. Keep one sync bounded
+# so a response burst cannot occupy the whole Office process.
+_MAX_HISTORY_ITEMS_PER_SOURCE = 500
+_MAX_HISTORY_ITEMS = 2000
 _MAX_MESSAGES_PER_DOC = 40
 # Во время sync только свежие наряды (иначе таймаут шлюза и откат к старому кэшу).
 _MAX_MESSAGE_DOCS = 20
@@ -502,6 +506,8 @@ async def list_documents_by_inn(inn: str, doc_type: str) -> list[dict[str, Any]]
         if not docs:
             break
         out.extend(docs)
+        if len(out) >= _MAX_HISTORY_ITEMS_PER_SOURCE:
+            return out[:_MAX_HISTORY_ITEMS_PER_SOURCE]
         if len(docs) < _PAGE:
             break
         await asyncio.sleep(0.15)
@@ -550,6 +556,8 @@ async def list_tasks_by_inn(inn: str) -> list[dict[str, Any]]:
                     if not doc.get("Тип"):
                         doc = {**doc, "Тип": "СлужЗап"}
                     out.append(doc)
+                    if len(out) >= _MAX_HISTORY_ITEMS_PER_SOURCE:
+                        return out[:_MAX_HISTORY_ITEMS_PER_SOURCE]
                 nav = result.get("Навигация") if isinstance(result, dict) else None
                 more = False
                 if isinstance(nav, dict):
@@ -606,6 +614,8 @@ async def list_event_docs_by_inn(inn: str) -> list[tuple[str, dict[str, Any]]]:
                     else:
                         kind = "other"
                     out.append((kind, doc))
+                    if len(out) >= _MAX_HISTORY_ITEMS_PER_SOURCE:
+                        return out[:_MAX_HISTORY_ITEMS_PER_SOURCE]
                 if len(docs) < _PAGE:
                     break
                 await asyncio.sleep(0.12)
@@ -742,6 +752,14 @@ async def fetch_client_history(inn: str, *, with_messages: bool = True) -> dict[
 
     if with_messages:
         await attach_messages(items, limit=_MAX_MESSAGE_DOCS, warnings=warnings)
+
+    if len(items) > _MAX_HISTORY_ITEMS:
+        warnings.append(f"history capped at {_MAX_HISTORY_ITEMS} items")
+        items = sorted(
+            items,
+            key=lambda item: (str(item.get("date") or ""), str(item.get("number") or "")),
+            reverse=True,
+        )[:_MAX_HISTORY_ITEMS]
 
     payload = merge_history(None, items, inn=inn)
     payload["warnings"] = warnings

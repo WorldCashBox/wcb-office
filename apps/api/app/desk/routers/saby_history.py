@@ -311,8 +311,11 @@ async def _sync_all_worker(org_id: str, *, with_messages: bool, limit: int | Non
                 continue
             seen.add(inn)
             inns.append(inn)
-        if limit is not None:
-            inns = inns[: max(0, limit)]
+        # Never let an automatic sweep load an unbounded tenant in one turn.
+        effective_limit = max(1, min(int(limit), 500)) if limit is not None else 500
+        if len(inns) > effective_limit:
+            progress["capped"] = True
+        inns = inns[:effective_limit]
         progress["total"] = len(inns)
         await _write_progress(org_id, progress)
 
