@@ -26,6 +26,7 @@ class CredentialCreate(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     scopes: set[McpScope] = Field(min_length=1)
     expires_in_days: int = Field(default=30, ge=1, le=90)
+    until_revoked: bool = Field(default=False, strict=True)
     organization_id: UUID | None = None
     account_id: UUID | None = None
 
@@ -37,7 +38,7 @@ class CredentialOut(BaseModel):
     name: str
     scopes: list[McpScope]
     created_at: datetime
-    expires_at: datetime
+    expires_at: datetime | None
     revoked_at: datetime | None
 
     @field_validator("scopes", mode="before")
@@ -102,12 +103,14 @@ async def create_credential(
     )
     if not body.scopes <= await mcp_access.available_scopes(db, user):
         raise HTTPException(403, "Запрошенные права недоступны")
-    credential, token = mcp_access.new_credential(membership, body.name, body.scopes, body.expires_in_days)
+    credential, token = mcp_access.new_credential(
+        membership, body.name, body.scopes, body.expires_in_days, until_revoked=body.until_revoked,
+    )
     db.add(credential)
     await db.flush()
     await audit.record(
         db, actor=user, action="mcp.credential_created", entity_type="mcp_credential",
-        entity_id=credential.id, meta={"scopes": credential.scopes}, request=request,
+        entity_id=credential.id, meta={"scopes": credential.scopes, "until_revoked": body.until_revoked}, request=request,
     )
     result = CredentialCreated(**CredentialOut.model_validate(credential).model_dump(), token=token)
     await db.commit()

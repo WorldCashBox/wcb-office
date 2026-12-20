@@ -146,10 +146,23 @@
 }
 
 .consentActions {
+  position: sticky;
+  bottom: 0;
+  background: var(--login-panel);
+  border-top: 1px solid var(--login-panel-edge);
+  padding-block: 0.75rem max(0.75rem, env(safe-area-inset-bottom));
   display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 0.5rem;
+}
+
+.consentActions p {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .consentActions button {
   min-height: 2.75rem;
+  margin: 0;
+  padding-inline: 0.35rem;
 }

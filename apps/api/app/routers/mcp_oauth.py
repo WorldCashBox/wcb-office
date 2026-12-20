@@ -49,6 +49,7 @@ class Decision(BaseModel):
 
     account_id: UUID
     action: Literal["allow", "deny"]
+    until_revoked: bool = Field(default=False, strict=True)
     organization_id: UUID | None = None
     scopes: set[McpScope] = Field(default_factory=set, max_length=len(SCOPES))
 
@@ -284,6 +285,7 @@ async def decide(
         code = secrets.token_urlsafe(32)
         change = update(McpOAuthRequest).where(*_pending(request_id)).values(
             code_hash=_digest(code), granted_scopes=sorted(body.scopes), membership_id=membership.id,
+            until_revoked=body.until_revoked,
             expires_at=datetime.now(UTC) + timedelta(minutes=2),
         )
         destination = _callback(pending.redirect_uri, pending.state, code=code)
@@ -338,15 +340,19 @@ async def token(request: Request, db: AsyncSession = Depends(get_db)):
     if not scopes or not scopes <= await mcp_access.available_scopes(db, user):
         return _oauth_error("invalid_grant", "Office permissions have changed")
     client = await db.get(McpOAuthClient, client_id)
-    credential, access_token = mcp_access.new_credential(membership, client.name, scopes, ACCESS_DAYS)
+    credential, access_token = mcp_access.new_credential(
+        membership, client.name, scopes, ACCESS_DAYS, until_revoked=pending.until_revoked,
+    )
     db.add(credential)
     await db.flush()
     await audit.record(
         db, actor=user, action="mcp.credential_created", entity_type="mcp_credential",
-        entity_id=credential.id, meta={"scopes": credential.scopes, "method": "oauth"}, request=request,
+        entity_id=credential.id, meta={"scopes": credential.scopes, "method": "oauth",
+                                       "until_revoked": pending.until_revoked}, request=request,
     )
     await db.commit()
     return JSONResponse({
-        "access_token": access_token, "token_type": "Bearer", "expires_in": ACCESS_DAYS * 86400,
+        "access_token": access_token, "token_type": "Bearer",
+        **({} if pending.until_revoked else {"expires_in": ACCESS_DAYS * 86400}),
         "scope": " ".join(sorted(scopes)),
     }, headers={**PRIVATE, "Pragma": "no-cache"})
