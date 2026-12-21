@@ -13,6 +13,31 @@ from app.services.engineering_saby import (
 )
 
 
+def test_posted_realization_does_not_create_job():
+    import asyncio
+
+    from app.services.engineering_saby import ensure_job_from_realization, spawn_jobs_from_history_diff
+
+    created = asyncio.run(
+        spawn_jobs_from_history_diff(
+            None,
+            desk_org_id="worldcashbox",
+            inn="253605220117",
+            prev=None,
+            merged={"items": [{"kind": "realization", "saby_id": "real-1", "state": "Проведен"}]},
+        )
+    )
+    assert created == 0
+    assert asyncio.run(
+        ensure_job_from_realization(
+            None,
+            org_slug="worldcashbox",
+            inn="253605220117",
+            item={"kind": "realization", "saby_id": "real-1"},
+        )
+    ) is None
+
+
 def test_parse_sum_variants():
     assert parse_sum(None) == 0.0
     assert parse_sum("") == 0.0

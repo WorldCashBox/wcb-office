@@ -63,6 +63,10 @@ KIND_LABELS: dict[str, str] = {
 _MESSAGE_KINDS = {"task"}
 _PAGE = 100
 _MAX_PAGES = 50
+# Stored card history is loaded back on every later sync. Keep the newest slice.
+_MAX_STORED_HISTORY = 400
+# Deal watch only needs recent invoices and outgoing realizations.
+_DEAL_DOC_PAGES = 5
 _MAX_MESSAGES_PER_DOC = 40
 # Во время sync только свежие наряды (иначе таймаут шлюза и откат к старому кэшу).
 _MAX_MESSAGE_DOCS = 20
@@ -503,12 +507,13 @@ def _party_filters(inn: str) -> list[dict[str, Any]]:
     return out
 
 
-async def list_documents_by_inn(inn: str, doc_type: str) -> list[dict[str, Any]]:
+async def list_documents_by_inn(inn: str, doc_type: str, *, max_pages: int | None = None) -> list[dict[str, Any]]:
     inn = normalize_inn(inn)
     if len(inn) not in (10, 12):
         return []
     out: list[dict[str, Any]] = []
-    for page in range(_MAX_PAGES):
+    pages = _MAX_PAGES if max_pages is None else max(1, min(int(max_pages), _MAX_PAGES))
+    for page in range(pages):
         result = await rpc(
             "СБИС.СписокДокументов",
             {
@@ -698,6 +703,8 @@ def merge_history(existing: dict[str, Any] | None, fresh_items: list[dict[str, A
         return (str(row.get("date") or ""), str(row.get("number") or ""), str(row.get("saby_id") or ""))
 
     items = sorted(by_id.values(), key=sort_key, reverse=True)
+    if len(items) > _MAX_STORED_HISTORY:
+        items = items[:_MAX_STORED_HISTORY]
     counts: dict[str, int] = {}
     for item in items:
         kind = str(item.get("kind") or "other")
@@ -768,6 +775,31 @@ async def fetch_client_history(inn: str, *, with_messages: bool = True) -> dict[
     payload["warnings"] = warnings
     payload["auth_mode"] = auth_mode()
     return payload
+
+
+async def fetch_deal_documents(inn: str) -> dict[str, Any]:
+    """Счета и исходящие реализации для записи в сделку. Без нарядов, писем и задач."""
+    inn = normalize_inn(inn)
+    if len(inn) not in (10, 12):
+        raise ValueError("ИНН должен содержать 10 или 12 цифр")
+    if not is_configured():
+        raise SabyNotConfigured("Saby API не настроен")
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for doc_type, kind in (("СчетИсх", "invoice"), ("ДокОтгрИсх", "realization")):
+        docs = await list_documents_by_inn(inn, doc_type, max_pages=_DEAL_DOC_PAGES)
+        for doc in docs:
+            sid = _text(doc.get("Идентификатор") or doc.get("ИдСБИС") or doc.get("ИдСбис"))
+            if not sid or sid in seen:
+                continue
+            party_inn = _doc_inn(doc)
+            if party_inn and party_inn != inn:
+                continue
+            seen.add(sid)
+            items.append(normalize_document(doc, kind=kind, doc_type=doc_type))
+        docs.clear()
+        await asyncio.sleep(0.12)
+    return {"inn": inn, "items": items}
 
 
 async def attach_messages(

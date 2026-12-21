@@ -1,4 +1,8 @@
-"""СБИС реализация → инженерная задача в пуле (идемпотентно по saby_id)."""
+"""Поля клиента и суммы для уже существующих заявок, связанных со СБИС.
+
+Проведённая реализация больше не создаёт задачу инженерии.
+Задача появляется при создании сделки, когда отвечены обязательные вопросы.
+"""
 
 from __future__ import annotations
 
@@ -6,14 +10,11 @@ import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from uuid import uuid4
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.desk.models import CrmRecord, Organization as DeskOrg
-from app.models import Client, EngineeringFns, EngineeringJob
-from app.services.engineering_desk import checklist_from_texts, match_checklist
+from app.models import Client, EngineeringJob
 
 log = logging.getLogger("office.engineering.saby")
 
@@ -375,76 +376,8 @@ async def ensure_job_from_realization(
     inn: str,
     item: dict[str, Any],
 ) -> EngineeringJob | None:
-    saby_id = str(item.get("saby_id") or "").strip()
-    if not saby_id:
-        return None
-    existing = (
-        await db.execute(
-            select(EngineeringJob).where(EngineeringJob.org_id == org_slug, EngineeringJob.saby_id == saby_id)
-        )
-    ).scalar_one_or_none()
-    inn_n = re.sub(r"\D", "", str(item.get("counterparty_inn") or inn or ""))
-    profile = await resolve_client_profile(db, org_slug, inn_n, item=item)
-    client_name = profile.get("client_name") or ""
-    title = realization_title(item, client_name=client_name)
-    if existing:
-        apply_client_profile(existing, profile, item=item)
-        if existing.title != title and client_name:
-            existing.title = title
-            existing.saby_title = title
-        elif existing.title != title and not (existing.client_name or "").strip():
-            existing.title = title
-            existing.saby_title = title
-        else:
-            existing.saby_title = existing.saby_title or title
-        if inn_n and not (existing.saby_inn or "").strip():
-            existing.saby_inn = inn_n[:12]
-        source_at = parse_doc_datetime(item.get("date") or item.get("created_at"))
-        if source_at and existing.source_at is None:
-            existing.source_at = source_at
-        return existing
-
-    kind = infer_kind_from_item(item)
-    amount = parse_sum(item.get("sum"))
-    card_id = synthetic_card_id(saby_id)
-
-    # card_id collision with a manual job: keep uniqueness, still store saby_id on a fresh synthetic id.
-    card_hit = (
-        await db.execute(select(EngineeringJob).where(EngineeringJob.org_id == org_slug, EngineeringJob.card_id == card_id))
-    ).scalar_one_or_none()
-    if card_hit and card_hit.saby_id != saby_id:
-        card_id = f"{_CARD_PREFIX}{uuid4().hex[:16]}"[:64]
-
-    fns = (await db.execute(select(EngineeringFns).where(EngineeringFns.org_id == org_slug))).scalar_one_or_none()
-    fns_down = bool(fns and not fns.ok and kind in {"registration", "reregistration"})
-    checklist = checklist_from_texts(await match_checklist(db, org_slug, kind, False))
-
-    source_at = parse_doc_datetime(item.get("date") or item.get("created_at"))
-    row = EngineeringJob(
-        id=str(uuid4()),
-        org_id=org_slug,
-        card_id=card_id,
-        title=title,
-        kind=kind,
-        client_in_office=False,
-        status="waiting" if fns_down else "pool",
-        amount=amount,
-        checklist=checklist,
-        waiting_comment="ФНС не отвечает" if fns_down else "",
-        waiting_since=datetime.now(UTC) if fns_down else None,
-        saby_id=saby_id,
-        saby_inn=inn_n[:12],
-        saby_title=title,
-        client_id=profile.get("client_id") or None,
-        client_name=client_name,
-        address=profile.get("address") or "",
-        object_name=profile.get("object_name") or "",
-        source_at=source_at,
-        delivery_note="",
-    )
-    db.add(row)
-    await db.flush()
-    return row
+    """Реализация СБИС задачу инженерии не создаёт."""
+    return None
 
 
 async def spawn_jobs_from_history_diff(
@@ -455,20 +388,8 @@ async def spawn_jobs_from_history_diff(
     prev: dict[str, Any] | None,
     merged: dict[str, Any],
 ) -> int:
-    """Создать пул-задачи по новым реализациям. Ошибки одной строки не валят sync."""
-    items = new_realization_ids(prev, merged)
-    if not items:
-        return 0
-    org_slug = await office_slug_for_desk_org(db, desk_org_id)
-    created = 0
-    for item in items:
-        try:
-            row = await ensure_job_from_realization(db, org_slug=org_slug, inn=inn, item=item)
-            if row is not None:
-                created += 1
-        except Exception as exc:  # noqa: BLE001
-            log.warning("ensure job from realization failed %s: %s", item.get("saby_id"), exc)
-    return created
+    """Проведённая реализация задачу инженерии не создаёт."""
+    return 0
 
 
 async def backfill_jobs_client_fields(db: AsyncSession, org_slug: str, jobs: list[EngineeringJob]) -> int:

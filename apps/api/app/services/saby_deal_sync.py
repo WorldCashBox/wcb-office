@@ -85,6 +85,21 @@ def lead_inn(fields: dict[str, Any] | None) -> str:
     return _digits(fields.get("inn"))
 
 
+def lead_watches_saby(fields: dict[str, Any] | None) -> bool:
+    """Сделка ждёт оплату счёта или проведённую реализацию."""
+    if not isinstance(fields, dict):
+        return False
+    invoice = fields.get("sabyInvoice")
+    if not isinstance(invoice, dict):
+        return False
+    if not (str(invoice.get("id") or "").strip() or str(invoice.get("number") or "").strip()):
+        return False
+    if not invoice.get("paid"):
+        return True
+    realization = fields.get("sabyRealization")
+    return not (isinstance(realization, dict) and str(realization.get("id") or "").strip())
+
+
 def _now_ms() -> int:
     return int(datetime.now(UTC).timestamp() * 1000)
 

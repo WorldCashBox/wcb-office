@@ -173,18 +173,6 @@ async def sync_history(
     merged["synced_by"] = auth.user.email if auth.user else None
     await _put_payload(db, auth.org.id, inn_n, merged)
     try:
-        from app.services.engineering_saby import spawn_jobs_from_history_diff
-
-        await spawn_jobs_from_history_diff(
-            db,
-            desk_org_id=auth.org.id,
-            inn=inn_n,
-            prev=prev if isinstance(prev, dict) else None,
-            merged=merged,
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.warning("engineering saby spawn failed for %s: %s", inn_n, exc)
-    try:
         from app.services.saby_deal_sync import attach_posted_documents
 
         await attach_posted_documents(db, auth.org.id, inn_n, merged)
@@ -309,18 +297,6 @@ async def _sync_batch(org_id: str, inns: list[str], progress: dict, with_message
                 merged["synced_by"] = "sync-all"
                 await _put_payload(db, org_id, inn, merged)
                 try:
-                    from app.services.engineering_saby import spawn_jobs_from_history_diff
-
-                    await spawn_jobs_from_history_diff(
-                        db,
-                        desk_org_id=org_id,
-                        inn=inn,
-                        prev=prev if isinstance(prev, dict) else None,
-                        merged=merged,
-                    )
-                except Exception as spawn_exc:  # noqa: BLE001
-                    log.warning("engineering saby spawn failed for %s: %s", inn, spawn_exc)
-                try:
                     from app.services.saby_deal_sync import attach_posted_documents
 
                     await attach_posted_documents(db, org_id, inn, merged)
@@ -346,6 +322,9 @@ async def _sync_batch(org_id: str, inns: list[str], progress: dict, with_message
             progress["last_completed"] = inn
         if not progress.get("auto") and (progress["done"] % 5 == 0 or inn == inns[-1]):
             await _write_progress(org_id, progress)
+        from app.desk.services.saby_history_worker import release_memory
+
+        release_memory()
         await asyncio.sleep(0.35)
 
 
@@ -431,7 +410,7 @@ async def await_sync_all(
     limit: int | None = None,
     automatic: bool = False,
 ) -> None:
-    """Дождаться полного sync-all по org (для фонового воркера и ручного запуска)."""
+    """Дождаться полного sync-all по org. Фоновый воркер этот обход больше не запускает."""
     global _sync_task
     while True:
         async with _sync_lock:

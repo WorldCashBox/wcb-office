@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 from app.services.saby_deal_sync import (
     apply_invoice_payment,
     apply_realization_fields,
+    lead_watches_saby,
     pick_lead,
     realization_posted,
     same_person,
@@ -24,6 +25,28 @@ def _lead(inn: str, **fields):
 
 
 class SabyDealSyncTests(unittest.TestCase):
+    def test_watch_only_open_invoice_deals(self) -> None:
+        self.assertFalse(lead_watches_saby({"inn": "253605220117"}))
+        self.assertTrue(
+            lead_watches_saby(
+                {"inn": "253605220117", "sabyInvoice": {"id": "inv-1", "number": "7", "paid": False}}
+            )
+        )
+        self.assertTrue(
+            lead_watches_saby(
+                {"inn": "253605220117", "sabyInvoice": {"number": "7", "paid": True}}
+            )
+        )
+        self.assertFalse(
+            lead_watches_saby(
+                {
+                    "inn": "253605220117",
+                    "sabyInvoice": {"id": "inv-1", "paid": True},
+                    "sabyRealization": {"id": "real-1"},
+                }
+            )
+        )
+
     def test_draft_is_not_posted(self) -> None:
         self.assertFalse(realization_posted({"kind": "realization", "saby_id": "1", "state": "Черновик"}))
         self.assertFalse(realization_posted({"kind": "realization", "saby_id": "1", "state": ""}))
