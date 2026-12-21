@@ -22,6 +22,7 @@ from app.models import (
     EngineeringJob,
     EngineeringSkill,
     EngineeringSpecLine,
+    FileLink,
     User,
 )
 from app.services import notifications as notif_svc
@@ -331,6 +332,65 @@ async def linked_deal_id(db: AsyncSession, org_slug: str, row: EngineeringJob) -
             inn_count += 1
             inn_hit = lead.id
     return inn_hit if inn_count == 1 else ""
+
+
+async def _unlink_job_from_deals(db: AsyncSession, org_slug: str, job_id: str) -> None:
+    """Снимает ссылку на удалённую заявку со сделок CRM."""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from app.desk.models import Lead
+    from app.services.engineering_saby import desk_org_id_for_slug
+
+    desk_org_id = await desk_org_id_for_slug(db, org_slug)
+    if not desk_org_id:
+        return
+    leads = (await db.execute(select(Lead).where(Lead.org_id == desk_org_id))).scalars().all()
+    for lead in leads:
+        fields = dict(lead.fields) if isinstance(lead.fields, dict) else {}
+        jobs = fields.get("engJobs") if isinstance(fields.get("engJobs"), list) else []
+        linked = str(fields.get("engJobId") or "") == job_id or any(
+            isinstance(item, dict) and str(item.get("id") or "") == job_id for item in jobs
+        )
+        if not linked:
+            continue
+        next_jobs = [
+            item
+            for item in jobs
+            if not (isinstance(item, dict) and str(item.get("id") or "") == job_id)
+        ]
+        fields["engJobs"] = next_jobs
+        if str(fields.get("engJobId") or "") == job_id:
+            replacement = next(
+                (str(item.get("id")) for item in reversed(next_jobs) if isinstance(item, dict) and item.get("id")),
+                "",
+            )
+            if replacement:
+                fields["engJobId"] = replacement
+            else:
+                fields.pop("engJobId", None)
+                fields.pop("engTitle", None)
+        lead.fields = fields
+        flag_modified(lead, "fields")
+
+
+async def _delete_job(db: AsyncSession, org_id: str, row: EngineeringJob) -> str:
+    card_id = row.card_id
+    now = datetime.now(UTC)
+    links = (
+        await db.execute(
+            select(FileLink).where(
+                FileLink.entity_type == "engineering_job",
+                FileLink.entity_id == row.id,
+                FileLink.deleted_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    for link in links:
+        link.deleted_at = now
+    await _unlink_job_from_deals(db, org_id, row.id)
+    await db.delete(row)
+    await db.commit()
+    return card_id
 
 
 def crm_lead_id(card_id: str) -> str:
@@ -706,6 +766,38 @@ async def get_job(job_id: str, user: User = Depends(get_current_user), db: Async
             "dealLeadId": await linked_deal_id(db, org_id, row),
         },
     )
+
+
+@router.delete("/jobs/by-card/{card_id}")
+async def delete_job_by_card(
+    card_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    org_id = require_org_slug(user)
+    _manage(user)
+    row = (
+        await db.execute(
+            select(EngineeringJob).where(EngineeringJob.org_id == org_id, EngineeringJob.card_id == card_id)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(404, "Задача не найдена")
+    deleted_card = await _delete_job(db, org_id, row)
+    return {"ok": True, "cardId": deleted_card}
+
+
+@router.delete("/jobs/{job_id}")
+async def delete_job(
+    job_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    org_id = require_org_slug(user)
+    _manage(user)
+    row = await _own_job(db, org_id, job_id)
+    deleted_card = await _delete_job(db, org_id, row)
+    return {"ok": True, "cardId": deleted_card}
 
 
 @router.patch("/jobs/{job_id}")

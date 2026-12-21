@@ -372,10 +372,22 @@
   color: var(--muted);
 }
 
+.detailHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .detailHead h3 {
   margin: 4px 0;
   font-size: 20px;
   font-weight: 650;
+}
+
+.deleteBtn {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
 }
 
 .card {

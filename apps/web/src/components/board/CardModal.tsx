@@ -16,6 +16,7 @@ import { VoiceTextarea } from "./VoiceTextarea";
 import { ClientSelect, EngineerClientCard, useClientOptions } from "./ClientLink";
 import { TaskCatalogField } from "./TaskCatalogField";
 import { Anchored } from "./InlineCells";
+import { api } from "@/lib/api";
 import { tasksFetch } from "@/lib/tasks/api";
 import { ChecklistTemplates } from "./ChecklistTemplates";
 import { WorkBlockEditor } from "./WorkBlockEditor";
@@ -475,7 +476,12 @@ export function CardModal() {
                   }}>Клонировать</button> : null}
                   {!card.foreign ? <button type="button" role="menuitem" className="ic-option ic-option--danger" onClick={() => {
                     if (!confirmDelete) { setConfirmDelete(true); return; }
-                    void deleteCard(card.id);
+                    void deleteCard(card.id).then((removed) => {
+                      if (!removed) return;
+                      void api(`/api/v1/engineering/jobs/by-card/${encodeURIComponent(card.id)}`, { method: "DELETE" })
+                        .then(() => window.dispatchEvent(new Event("engineering:jobs-changed")))
+                        .catch(() => undefined);
+                    });
                     closeMenu();
                     close();
                   }}>

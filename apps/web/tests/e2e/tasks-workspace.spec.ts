@@ -649,3 +649,56 @@ test("toolbar and shared menus", async ({ page }) => {
   const menu = page.getByRole("group",{name:"Фильтры задач"});
   await expect(menu).toBeInViewport({ratio:.95});
 });
+
+test("engineering manager can delete a job from the list", async ({ page }) => {
+  await stubServices(page);
+  const job = {
+    id: "job-delete-1",
+    shortId: "jobdel01",
+    cardId: "eng-job-delete-1",
+    title: "Лишняя заявка из пула",
+    kind: "repair",
+    kindLabel: "Ремонт",
+    clientInOffice: false,
+    status: "pool",
+    assigneeName: "",
+    startsAt: null,
+    endsAt: null,
+    waitingComment: "",
+    checklist: [],
+    amount: 0,
+    kpi: 0,
+    recommendations: "",
+    clientName: "ООО Проверка",
+    objectName: "Касса",
+    createdAt: "2026-12-21T00:00:00Z",
+  };
+  let jobs = [job];
+  await page.route("**/api/tasks/boards/departments", (route) => route.fulfill({
+    json: { canSwitch: false, canSeeDigest: true, current: "engineering", departments: [], submitTo: [] },
+  }));
+  await page.route("**/api/v1/engineering/state", (route) => route.fulfill({
+    json: {
+      canManage: true,
+      mySkills: [],
+      fns: { ok: true, detail: "ok" },
+      jobs,
+      prompts: [],
+      stats: [],
+      skills: [],
+      checklists: [],
+    },
+  }));
+  await page.route("**/api/v1/engineering/jobs/job-delete-1", (route) => {
+    if (route.request().method() !== "DELETE") return route.fulfill({ status: 405, json: { detail: "method" } });
+    jobs = [];
+    return route.fulfill({ json: { ok: true, cardId: job.cardId } });
+  });
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/tasks?department=engineering");
+  const desk = page.locator("[data-engineering]");
+  await expect(desk.getByText("Лишняя заявка из пула")).toBeVisible();
+  await desk.getByRole("button", { name: "Удалить", exact: true }).click();
+  await expect(desk.getByText("Лишняя заявка из пула")).toHaveCount(0);
+  await expect(desk.getByText("Заявок пока нет")).toBeVisible();
+});

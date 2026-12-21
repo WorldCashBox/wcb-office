@@ -477,8 +477,14 @@ function crmLeadFromCard(cardId: string) {
   return (cut > 0 ? rest.slice(0, cut) : rest).trim();
 }
 
+function boardCardId(cardId: string) {
+  const id = (cardId || "").trim();
+  if (!id || id.startsWith("eng-") || id.startsWith("crm-") || id.startsWith("saby-")) return "";
+  return id;
+}
+
 export function EngineeringPanel() {
-  const { board } = useBoard();
+  const { board, deleteCard } = useBoard();
   const deepJob = useSearchParams().get("job");
   const openedDeep = useRef("");
   const [data, setData] = useState<State | null>(null);
@@ -586,6 +592,14 @@ export function EngineeringPanel() {
     api<{ ok: boolean; detail: string }>("/api/v1/engineering/fns/refresh", { method: "POST" })
       .then(() => load())
       .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const reload = () => {
+      load().catch((e) => setError(fail(e)));
+    };
+    window.addEventListener("engineering:jobs-changed", reload);
+    return () => window.removeEventListener("engineering:jobs-changed", reload);
   }, []);
 
   useEffect(() => {
@@ -967,6 +981,25 @@ export function EngineeringPanel() {
     void run(path, body).catch((err) => setError(fail(err)));
   }
 
+  async function removeJob(row: Job) {
+    if (!data?.canManage) return;
+    const title = row.title || row.kindLabel || "заявку";
+    if (!window.confirm(`Удалить заявку «${title}»?`)) return;
+    setError("");
+    try {
+      const removed = await api<{ cardId?: string }>(`/api/v1/engineering/jobs/${row.id}`, { method: "DELETE" });
+      const cardId = boardCardId(removed.cardId || row.cardId);
+      if (cardId) await deleteCard(cardId);
+      if (selectedId === row.id) {
+        setSelectedId(null);
+        setView("list");
+      }
+      await load();
+    } catch (err) {
+      setError(fail(err));
+    }
+  }
+
   function openJob(id: string) {
     setSelectedId(id);
     setView("detail");
@@ -1129,12 +1162,13 @@ export function EngineeringPanel() {
                   <th>Ответственный</th>
                   <th>Объект</th>
                   <th>Статус</th>
+                  {data?.canManage ? <th></th> : null}
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className={styles.emptyCell}>Заявок пока нет</td>
+                    <td colSpan={data?.canManage ? 8 : 7} className={styles.emptyCell}>Заявок пока нет</td>
                   </tr>
                 ) : filtered.map((row) => (
                   <tr
@@ -1176,6 +1210,20 @@ export function EngineeringPanel() {
                         {STATUS[row.status] || row.status}
                       </span>
                     </td>
+                    {data?.canManage ? (
+                      <td>
+                        <button
+                          className={`btn ${styles.deleteBtn}`}
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void removeJob(row);
+                          }}
+                        >
+                          Удалить
+                        </button>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
@@ -1203,6 +1251,11 @@ export function EngineeringPanel() {
                   <p className={styles.contractFlag}>На договоре — задача без счёта</p>
                 ) : null}
               </div>
+              {data?.canManage ? (
+                <button className={`btn ${styles.deleteBtn}`} type="button" onClick={() => void removeJob(job)}>
+                  Удалить
+                </button>
+              ) : null}
             </header>
 
             <section className={styles.card}>

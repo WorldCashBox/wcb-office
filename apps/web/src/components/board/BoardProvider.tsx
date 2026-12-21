@@ -208,7 +208,7 @@ type BoardContextValue = {
   /** Подать задачу в другой отдел: она живёт на его доске, здесь не появляется. */
   submitToDepartment: (input: SubmitToDepartmentInput) => Promise<string | null>;
   updateCard: (id: string, patch: CardPatch) => Promise<boolean>;
-  deleteCard: (id: string) => Promise<void>;
+  deleteCard: (id: string) => Promise<boolean>;
   moveCard: (cardId: string, toColumnId: string, toIndex: number) => Promise<void>;
 
   // Assignees
@@ -1014,7 +1014,9 @@ export function BoardProvider({
     if (!res.ok) {
       restoreBoard(snapshot);
       apiError("Не удалось удалить задачу");
+      return false;
     }
+    return true;
   }, [replaceBoard, restoreBoard, apiError, selectCard]);
 
   const moveCard = useCallback(
