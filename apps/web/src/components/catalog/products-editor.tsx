@@ -12,6 +12,7 @@ import {
   type TaxonomyPayload,
 } from '@/lib/catalog-taxonomy'
 import styles from './ProductsEditor.module.css'
+import { catalogQuality } from '@/lib/catalog-quality'
 
 type ProductPayload = {
   id: string
@@ -255,11 +256,16 @@ export function ProductsEditor({ canEdit }: { canEdit: boolean }) {
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline)
   const validationMessage = dirty ? productValidationMessage(form) : ''
 
+  const [issue, setIssue] = useState('')
+  const quality = useMemo(() => catalogQuality(entries.flatMap(item =>
+    item.current_revision ? [item.current_revision.payload] : []
+  )), [entries])
   const filtered = useMemo(() => {
     const query = filter.trim().toLocaleLowerCase('ru')
     const result = entries.filter((item) => {
       const payload = item.current_revision?.payload
       if (!payload) return false
+      if (issue && !quality.get(issue)?.has(payload.id)) return false
       if (categoryFilter && payload.category !== categoryFilter) return false
       if (!query) return true
       const catName = names.get(payload.category) || payload.category || ''
@@ -292,7 +298,7 @@ export function ProductsEditor({ canEdit }: { canEdit: boolean }) {
       }
       return (left.name || left.id).localeCompare(right.name || right.id, 'ru')
     })
-  }, [entries, filter, categoryFilter, sortOrder, names, categories])
+  }, [entries, filter, categoryFilter, sortOrder, names, categories, issue, quality])
 
   const selectInUrl = useCallback(
     (productId: string | null) => {
@@ -883,7 +889,7 @@ export function ProductsEditor({ canEdit }: { canEdit: boolean }) {
   )
   useEffect(() => {
     setCurrentPage(0)
-  }, [filter, categoryFilter, sortOrder, viewMode])
+  }, [filter, categoryFilter, sortOrder, viewMode, issue])
 
   useEffect(() => {
     setCurrentPage((page) => Math.min(page, pageCount - 1))
@@ -904,6 +910,22 @@ export function ProductsEditor({ canEdit }: { canEdit: boolean }) {
 
   return (
     <Panel>
+      {catalogLoadState === 'ready' && (
+        <div role="group" aria-label="Контроль качества" style={{ marginBottom: '1rem' }}>
+          <strong>Контроль качества</strong> · включая скрытые карточки
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBlock: 8 }}>
+            {[['', entries.length] as const, ...Array.from(quality, ([key, ids]) => [key, ids.size] as const)]
+              .map(([key, count]) => (
+                <button key={key} type="button" aria-pressed={issue === key}
+                  className={issue === key ? 'btn btn-primary' : 'btn btn-ghost'}
+                  onClick={() => setIssue(issue === key ? '' : key)}>
+                  {key || 'Все'} · {count}
+                </button>
+              ))}
+          </div>
+          {issue && <small role="status">Найдено с учётом поиска и категории — {filtered.length}. Счётчики относятся ко всему каталогу. Это подсказки для проверки, данные не меняются.</small>}
+        </div>
+      )}
       <div className={styles.toolbar}>
         <input
           className="input"
