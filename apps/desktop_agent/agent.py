@@ -24,6 +24,8 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
+from loop_guard import conclusion_ready, gesture_fingerprint, is_loop, normalize_open_target, recovery_hint
+
 def _agent_root() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
@@ -46,7 +48,9 @@ STATE_PATH = Path(
     or (Path(os.environ.get("APPDATA") or str(Path.home())) / "WCB" / "office-desktop-agent.json")
 )
 SAFE_MODE = (os.getenv("SAFE_MODE") or "1").strip() not in ("0", "false", "False")
-MAX_STEPS = int(os.getenv("MAX_STEPS") or "50")
+# 0 = работать до цели, отмены или зацикливания. Положительное число — необязательный потолок.
+MAX_STEPS = int(os.getenv("MAX_STEPS") or "0")
+LOOP_RECOVERIES = int(os.getenv("LOOP_RECOVERIES") or "2")
 # 0 = не уменьшать. Каждый агент шлёт монитор как есть.
 SHOT_MAX_W = int(os.getenv("SHOT_MAX_W") or "1920")
 SHOT_QUALITY = int(os.getenv("SHOT_QUALITY") or "75")
@@ -1136,14 +1140,16 @@ def _advice_key(advice: dict[str, Any]) -> tuple[str, str, str]:
     action = str(advice.get("action") or "").lower()
     text = str(advice.get("text") or "").strip().lower()
     keys = str(advice.get("keys") or "").strip().lower()
-    if len(text) > 80:
+    if action == "open":
+        sig = normalize_open_target(text)
+    elif len(text) > 80:
         sig = f"{text[:40]}|{len(text)}|{text[-40:]}"
     else:
         sig = text
     return (action, f"{keys}|{sig}", f"{advice.get('x')},{advice.get('y')}")
 
 
-def _done_block_reason(ws: dict[str, Any], advice: dict[str, Any]) -> str:
+def _done_block_reason(ws: dict[str, Any], advice: dict[str, Any], goal: str = "") -> str:
     if ws.get("text_cut") or advice.get("truncated"):
         return "текст обрезан лимитом, его нужно дописать"
     title = _foreground_title().strip().lower()
@@ -1151,6 +1157,8 @@ def _done_block_reason(ws: dict[str, Any], advice: dict[str, Any]) -> str:
         return "на экране меню Windows, цель ещё не открыта"
     if _is_task_panel():
         return "на экране всё ещё вкладка журнала, цель не открыта"
+    if not conclusion_ready(goal, str(advice.get("detail") or ""), str(advice.get("observe") or "")):
+        return "для разбора нужен вывод по цели, а не только открытый экран"
     return ""
 
 
@@ -1346,13 +1354,29 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
     ws = workspace_from_goal(str(task.get("title") or ""), str(task.get("instruction") or ""))
     print(f"  workspace url={ws.get('url')!r} needles={ws.get('needles')[:6]}")
 
+    goal = f"{task.get('title') or ''}\n{task.get('instruction') or ''}".strip()
     last_result = ""
-    banned: set[tuple[str, str, str]] = set()
+    banned_sig: dict[tuple[str, str, str], str] = {}
     advise_fails = 0
     stall_hint = ""
     miss_note = "жест не дошёл, не повторяй его, кликни по тому месту на скрине, куда должен попасть ввод"
+    loop_sigs: list[str] = []
+    loop_fps: list[str] = []
+    recoveries = 0
+    n = 0
 
-    for n in range(MAX_STEPS):
+    while True:
+        n += 1
+        if MAX_STEPS > 0 and n > MAX_STEPS:
+            api.report(
+                task_id,
+                kind="error",
+                title="Лимит шагов",
+                detail=f"Превышен MAX_STEPS={MAX_STEPS}",
+                failed=True,
+                error="max steps",
+            )
+            return
         task = api.get(task_id)
         status = task.get("status")
         if _halted(task):
@@ -1378,12 +1402,56 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
             if shot_sig == ws.get("pending_sig"):
                 stall_hint = miss_note
                 if ws.get("pending_key"):
-                    banned.add(tuple(ws["pending_key"]))
+                    banned_sig[tuple(ws["pending_key"])] = shot_sig
             else:
                 stall_hint = ""
             ws["pending_sig"] = ""
             ws["pending_key"] = None
         ws["shot_sig"] = shot_sig
+        loop_sigs.append(shot_sig)
+        if is_loop(loop_sigs, loop_fps):
+            recoveries += 1
+            stall_hint = recovery_hint(goal)
+            print(f"  loop recoveries={recoveries}")
+            if recoveries > LOOP_RECOVERIES:
+                try:
+                    advice = api.advise(
+                        task_id,
+                        f"{note}; {stall_hint}; напиши итоговый ответ сотруднику в detail и mark_done, новый клик не нужен",
+                        img_w,
+                        img_h,
+                        jpeg_b64,
+                    )
+                except Exception as exc:
+                    advice = {"detail": str(exc)}
+                detail = str((advice or {}).get("detail") or "")
+                observe = str((advice or {}).get("observe") or "")
+                if (
+                    advice
+                    and (advice.get("mark_done") or str(advice.get("action") or "") == "done")
+                    and conclusion_ready(goal, detail, observe)
+                    and not _done_block_reason(ws, advice, goal)
+                ):
+                    api.report(
+                        task_id,
+                        kind="result",
+                        title="Готово",
+                        detail=detail or observe or "Цель достигнута",
+                        mark_done=True,
+                    )
+                    print("Готово.")
+                    return
+                api.report(
+                    task_id,
+                    kind="error",
+                    title="Зацикливание",
+                    detail="Экран и жесты перестали меняться. Уточните цель или нажмите «Отменить».",
+                    failed=True,
+                    error="loop",
+                )
+                return
+        elif len(loop_fps) >= 2 and loop_fps[-1] != loop_fps[-2]:
+            recoveries = 0
         note = (
             f"{note}; last={last_result}; fg={_foreground_title()!r}; "
             f"ws={focus_note}"
@@ -1392,7 +1460,7 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
             note += "; предыдущий ввод обрезан лимитом и не дописан"
         if stall_hint:
             note += f"; {stall_hint}"
-        print(f"[{n + 1}] shot {img_w}x{img_h} ({len(jpeg_b64) // 1024}KB) · {note}")
+        print(f"[{n}] shot {img_w}x{img_h} ({len(jpeg_b64) // 1024}KB) · {note}")
 
         advice: dict[str, Any] | None = None
         gestures: list[dict[str, Any]] = []
@@ -1426,7 +1494,11 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
             for g in parsed:
                 g_act = str(g.get("action") or "").lower()
                 g_key = _advice_key(g)
-                if g_key in banned and g_act not in ("wait", "wait_human", "done", "fail"):
+                if (
+                    g_key in banned_sig
+                    and banned_sig[g_key] == shot_sig
+                    and g_act not in ("wait", "wait_human", "done", "fail")
+                ):
                     repeated_key = f"{g_act} text={g_key[1]!r} @{g_key[2]}"
                     continue
                 fresh.append(g)
@@ -1467,7 +1539,7 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
             ws["text_cut"] = False
         work = [a for a in act_names if a not in ("done", "fail", "wait", "wait_human")]
         want_done = bool(advice.get("mark_done") or act_names[:1] == ["done"])
-        done_block = _done_block_reason(ws, advice) if want_done else ""
+        done_block = _done_block_reason(ws, advice, goal) if want_done else ""
         if want_done and not work:
             if done_block:
                 print(f"  done отклонён: {done_block}")
@@ -1512,7 +1584,7 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
             editor = _hands_off_title() and not _is_task_panel()
             if editor and act in ("click", "type", "hotkey"):
                 print(f"  skip {act} on editor {_foreground_title()!r}")
-                banned.add(_advice_key(g))
+                banned_sig[_advice_key(g)] = shot_sig
                 results.append("skipped:protected-window")
                 continue
             if _is_task_panel() and act == "click":
@@ -1520,12 +1592,12 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
                 outside = pt is not None and not _inside_foreground(*pt)
                 if not outside:
                     print(f"  skip {act} inside task journal {_foreground_title()!r}")
-                    banned.add(_advice_key(g))
+                    banned_sig[_advice_key(g)] = shot_sig
                     results.append("skipped:protected-window")
                     continue
             if _is_task_panel() and act == "type" and not (act == "type" and typed_after_hotkey):
                 print(f"  skip {act} on task journal {_foreground_title()!r}")
-                banned.add(_advice_key(g))
+                banned_sig[_advice_key(g)] = shot_sig
                 results.append("skipped:protected-window")
                 continue
             if act in ("click", "type", "hotkey") and _foreground_title() != shot_fg:
@@ -1555,7 +1627,8 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
                 typed_after_hotkey = True
             if act not in ("wait", "done", "fail", "wait_human") and not str(result).startswith("FAIL"):
                 key = _advice_key(g)
-                banned.add(key)
+                banned_sig[key] = shot_sig
+                loop_fps.append(gesture_fingerprint(act, g.get("text"), g.get("keys"), g.get("x"), g.get("y")))
                 ws["pending_sig"] = ws.get("shot_sig") or ""
                 ws["pending_key"] = key
             if str(result).startswith("startfile "):
@@ -1581,7 +1654,7 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
             return
         if want_done and executed:
             print("  done отложен: жест выполнен, решение по следующему скрину")
-        elif want_done and not _done_block_reason(ws, advice):
+        elif want_done and not _done_block_reason(ws, advice, goal):
             api.report(
                 task_id,
                 kind="result",
@@ -1592,21 +1665,13 @@ def run_task(api: Api, task: dict[str, Any]) -> None:
             print("Готово.")
             return
         elif want_done:
-            stall_hint = _done_block_reason(ws, advice)
-
-    api.report(
-        task_id,
-        kind="error",
-        title="Лимит шагов",
-        detail=f"Превышен MAX_STEPS={MAX_STEPS}",
-        failed=True,
-        error="max steps",
-    )
+            stall_hint = _done_block_reason(ws, advice, goal)
 
 
 def main() -> None:
     print("Desktop Agent · vision computer-use (no UI templates)")
-    print(f"API={API_URL} SAFE_MODE={int(SAFE_MODE)} shot≤{SHOT_MAX_W}px q={SHOT_QUALITY}")
+    step_cap = "∞" if MAX_STEPS <= 0 else str(MAX_STEPS)
+    print(f"API={API_URL} SAFE_MODE={int(SAFE_MODE)} steps={step_cap} shot≤{SHOT_MAX_W}px q={SHOT_QUALITY}")
     if SAFE_MODE:
         print("SAFE_MODE=1 — жесты только в лог. Для боя: SAFE_MODE=0")
 

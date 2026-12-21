@@ -3,7 +3,7 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = []
 binaries = []
-hiddenimports = ["PIL._tkinter_finder"]
+hiddenimports = ["PIL._tkinter_finder", "loop_guard"]
 for pkg in ("httpx", "mss", "pyautogui", "PIL"):
     tmp = collect_all(pkg)
     datas += tmp[0]

@@ -215,7 +215,84 @@ def _close_json(text: str) -> str:
     return text
 
 
-def _done_is_real(data: dict[str, Any], first: dict[str, Any]) -> bool:
+_ANALYSIS_MARKERS = (
+    "почему",
+    "диагност",
+    "разбер",
+    "проанализ",
+    "что не так",
+    "причин",
+    "не делают",
+    "не заказ",
+)
+
+_THIN_DONE = (
+    "сайт открыт",
+    "страница открыта",
+    "браузер открыт",
+    "цель достигнута",
+)
+
+
+def goal_needs_conclusion(goal: str) -> bool:
+    text = (goal or "").lower()
+    return any(marker in text for marker in _ANALYSIS_MARKERS)
+
+
+def recent_history(steps: list[Any] | None, limit: int = 20) -> list[str]:
+    """Недавние шаги для модели: не один последний жест, а ход задачи."""
+    rows: list[str] = []
+    for step in steps or []:
+        kind = str(getattr(step, "kind", "") or "")
+        if kind == "plan":
+            continue
+        title = str(getattr(step, "title", "") or "").strip()
+        detail = re.sub(r"\s+", " ", str(getattr(step, "detail", "") or "").strip())[:240]
+        index = getattr(step, "step_index", "")
+        rows.append(f"{index}. {kind} | {title} | {detail}")
+    return rows[-limit:]
+
+
+def loop_hint(steps: list[Any] | None) -> str:
+    """Если агент снова открывает тот же адрес, сказать модели сменить жест."""
+    actions = [step for step in (steps or []) if str(getattr(step, "kind", "") or "") == "action"][-8:]
+    if len(actions) < 3:
+        return ""
+    urls: list[str] = []
+    for step in actions:
+        blob = f"{getattr(step, 'title', '')} {getattr(step, 'detail', '')}".lower()
+        for raw in re.findall(r"https?://[^\s\"'<>]+", blob):
+            urls.append(raw.rstrip(".,;)").split("?")[0].rstrip("/"))
+    if urls:
+        counts: dict[str, int] = {}
+        for url in urls:
+            counts[url] = counts.get(url, 0) + 1
+        url, seen = max(counts.items(), key=lambda item: item[1])
+        if seen >= 3:
+            return (
+                f"Зацикливание: {url} уже открывали {seen} раз. "
+                "Не открывай этот адрес снова. Иди по странице: меню, каталог, карточка, корзина, форма заказа. "
+                "Если путь уже осмотрен, напиши вывод по цели и поставь mark_done."
+            )
+    titles = [str(getattr(step, "title", "") or "") for step in actions[-4:]]
+    if len(titles) == 4 and len(set(titles)) == 1:
+        return "Последние жесты одинаковые. Смени действие. Если цель уже видна — напиши вывод и mark_done."
+    return ""
+
+
+def _conclusion_text(data: dict[str, Any], first: dict[str, Any]) -> str:
+    return " ".join(
+        part
+        for part in (
+            str(data.get("observe") or "").strip(),
+            str(first.get("detail") or "").strip(),
+            str(data.get("detail") or "").strip(),
+        )
+        if part
+    )
+
+
+def _done_is_real(data: dict[str, Any], first: dict[str, Any], goal: str = "") -> bool:
     """«Готово» при пустом документе и фразе «нужно ввести» — это ещё не результат."""
     claimed = bool(data.get("mark_done")) or str(first.get("action") or "") == "done"
     if not claimed:
@@ -245,7 +322,16 @@ def _done_is_real(data: dict[str, Any], first: dict[str, Any]) -> bool:
         "должно было",
         "должны были",
     )
-    return not any(w in blob for w in unfinished)
+    if any(w in blob for w in unfinished):
+        return False
+    if goal_needs_conclusion(goal):
+        conclusion = _conclusion_text(data, first)
+        low = conclusion.lower()
+        if len(conclusion) < 120:
+            return False
+        if any(phrase in low for phrase in _THIN_DONE) and len(conclusion) < 180:
+            return False
+    return True
 
 
 def _parse_advice(raw: str) -> dict[str, Any]:
@@ -314,10 +400,9 @@ async def advise_next_action(
     dept = task.department or "general"
     ctx = DEPT_CONTEXT.get(dept, DEPT_CONTEXT["general"])
 
-    recent = [
-        f"{s.kind}:{s.title}:{(s.detail or '')[:160]}"
-        for s in (task.steps or [])[-1:]
-    ]
+    goal = f"{task.title}\n{task.instruction}".strip()
+    recent = recent_history(task.steps)
+    stuck = loop_hint(task.steps)
     # Снимок и цель уже прочитаны. Закрываем транзакцию до запроса к модели,
     # иначе SQLite держит запись всё время ответа (десятки секунд) и стол получает database is locked.
     await db.commit()
@@ -338,21 +423,27 @@ async def advise_next_action(
         f"x,y — пиксели этого скриншота {screen_width}x{screen_height}. В пачке один жест.\n"
         "Если прошлый жест не изменил экран, не повторяй его. "
         "Следующий жест — клик по контролу, который должен принять ввод.\n"
-        "Сайт открывай action=open и text=полный https URL. "
+        "Сайт открывай action=open и text=полный https URL только если его ещё нет на экране. "
+        "Уже открытый сайт не открывай снова: кликай меню, каталог, карточку, корзину и форму.\n"
         "Программу открывай action=open и text=имя программы, как его запускает Windows.\n"
         "Окно с localhost:3011, «Ход выполнения» или WorldCashbox Desk — журнал этой задачи. "
         "Клики и ввод внутри него отбрасываются. "
         "Панель задач, Пуск, рабочий стол и другие программы кликать можно.\n"
         "Длинный текст клади целиком в один жест type.\n"
-        "mark_done=true только если цель уже видна на этом скриншоте. "
+        "История шагов уже передана. Не начинай задачу заново.\n"
+        "Если цель — разбор или диагностика, пройди нужный путь на экране и напиши ответ сотруднику. "
+        "mark_done=true для такой цели только вместе с этим ответом в detail, не с фразой «сайт открыт».\n"
+        "mark_done=true только если результат уже виден на этом скриншоте или ответ уже можно дать. "
         "Жест из этого ответа ещё не выполнен, вместе с ним done не ставь."
     )
+    history = "\n".join(recent) if recent else "нет"
     text_user = (
         f"ЦЕЛЬ:\n{task.title}\n{task.instruction}\n\n"
         f"Размер скриншота: {screen_width}x{screen_height}\n"
         f"Прошлый жест: {screenshot_note or 'нет'}\n"
-        f"Недавние действия: {recent or '[]'}\n"
-        "Следующие жесты к этой цели."
+        f"История шагов:\n{history}\n"
+        f"{stuck}\n"
+        "Следующий жест к этой цели."
     )
 
     # Текст до картинки — выше точность кликов у vision-моделей
@@ -460,7 +551,7 @@ async def advise_next_action(
         "wait_ms": _cap_wait(first.get("wait_ms"), 200),
         "needs_human": needs_human or action == "wait_human",
         "human_prompt": human_prompt if (needs_human or action == "wait_human") else "",
-        "mark_done": False if truncated else _done_is_real(data, first),
+        "mark_done": False if truncated else _done_is_real(data, first, goal),
         "failed": bool(data.get("failed")) or action == "fail",
         "error": str(data.get("error") or ""),
         "observe": str(data.get("observe") or ""),
@@ -469,6 +560,10 @@ async def advise_next_action(
     }
     if truncated and out["detail"]:
         out["detail"] = f"{out['detail']} · текст обрезан лимитом, продолжи с места обрыва"
+    if out["mark_done"] and goal_needs_conclusion(goal):
+        conclusion = str(data.get("observe") or "").strip()
+        if len(conclusion) > len(str(out["detail"] or "")):
+            out["detail"] = conclusion[:2000]
 
     if out["mark_done"]:
         task.current_step = max(len(plan) - 1, 0)
