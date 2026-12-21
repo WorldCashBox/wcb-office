@@ -18,6 +18,7 @@ log = logging.getLogger("office.desk.saby_catalog")
 RETAIL_BASE = "https://api.sbis.ru/retail"
 # У Saby на большой странице с остатками часто HTTP 500. 50 стабильнее лимита 1000.
 _PAGE_SIZE = 50
+_MAX_FOLDER_DEPTH = 12
 _SKIP_GROUP_RE = re.compile(r"^(архив|тест)", re.IGNORECASE)
 _AUTO_POINT_HINTS = ("worldcashbox",)
 # СБИС блокирует метод на 120 с, если вызывать его пачкой.
@@ -108,6 +109,7 @@ def _map_product(row: dict[str, Any], group: str, *, skip_archive: bool) -> dict
             barcode = str(first).strip()
     cost = row.get("cost")
     price = _parse_num(cost)
+    kind = str(row.get("nomenclatureType") or row.get("nomType") or row.get("type") or "").strip()
     sbis_id = row.get("id")
     try:
         sbis_id_int = int(sbis_id) if sbis_id is not None else None
@@ -120,6 +122,7 @@ def _map_product(row: dict[str, Any], group: str, *, skip_archive: bool) -> dict
         "unit": unit,
         "stock": _parse_num(row.get("balance")),
         "group": group,
+        "type": kind,
         "barcode": barcode,
         "sbisId": sbis_id_int,
     }
@@ -413,7 +416,7 @@ async def _fetch_folder(
     depth: int = 0,
     seen: set[int] | None = None,
 ) -> list[dict[str, Any]]:
-    if depth > 3:
+    if depth > _MAX_FOLDER_DEPTH:
         return []
     seen = seen if seen is not None else set()
     products: list[dict[str, Any]] = []
@@ -429,7 +432,7 @@ async def _fetch_folder(
         if folder_id is not None:
             params["folder"] = folder_id
         page = await _retail_get(client, "v2/nomenclature/list", params)
-        rows, _has_more = _parse_nomenclature_page(page)
+        rows, has_more = _parse_nomenclature_page(page)
         if not rows:
             break
         for row in rows:
@@ -446,7 +449,7 @@ async def _fetch_folder(
             mapped = _map_product(row, group_prefix, skip_archive=skip_archive)
             if mapped:
                 products.append(mapped)
-        if len(rows) < _PAGE_SIZE:
+        if not has_more and len(rows) < _PAGE_SIZE:
             break
         if isinstance(page, dict) and "outcome" in page and not page.get("outcome"):
             break

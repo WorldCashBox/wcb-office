@@ -260,6 +260,7 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
   /* До 760px список/чат переключаются; здесь не режем список на 35vh — иначе на узком десктопе пустая панель съедает экран. */
   #desk-crm-root .arch{grid-template-columns:1fr}#desk-crm-root .arrow{transform:rotate(90deg)}
 }
+#desk-crm-root #clContacts input, #desk-crm-root #clContacts select{width:100%}
 #desk-crm-root .fbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}#desk-crm-root .fbar .fq{flex:1;min-width:220px;text-align:left}#desk-crm-root .fbar select{max-width:230px;text-overflow:ellipsis}#desk-crm-root .fbar select.fon{border-color:var(--accent);background-color:var(--accentSoft);color:var(--ink)}#desk-crm-root .fbar .fn{width:110px}#desk-crm-root .ilist .fbar{margin-bottom:6px}#desk-crm-root .ilist .fbar .fq{min-width:0;width:100%}#desk-crm-root .ilist .fbar select{max-width:100%;flex:1}
 /* ===== mobile ===== */
 #desk-crm-root .mob-only, #desk-crm-root .ftoggle, #desk-crm-root .mtabs{display:none}
