@@ -10,7 +10,7 @@ import { TaxonomyEditor } from './taxonomy-editor'
 import { StatusBanner } from './fields'
 import './workspace.css'
 
-export function CatalogWorkspace({ categories = false }: { categories?: boolean }) {
+export function CatalogWorkspace({ categories = false, directory = false }: { categories?: boolean; directory?: boolean }) {
   const [user, setUser] = useState<User | null>(null)
   const [error, setError] = useState('')
 
@@ -30,14 +30,16 @@ export function CatalogWorkspace({ categories = false }: { categories?: boolean 
       <div className="catalog-workspace">
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {!user && !error ? <p role="status">Загрузка каталога…</p> : null}
-        {user && !hasCatalog ? <ProductDirectory /> : null}
+        {user && !hasCatalog ? <ProductDirectory details={user.modules.includes('products')} canEdit={canEdit && user.modules.includes('products')} /> : null}
         {hasCatalog ? (
           <>
             <nav className="catalog-tabs" aria-label="Разделы каталога">
-              <Link href="/products" aria-current={categories ? undefined : 'page'}>Товары</Link>
+              <Link href="/products" aria-current={!categories && !directory ? 'page' : undefined}>Товары</Link>
               <Link href="/products/categories" aria-current={categories ? 'page' : undefined}>Категории</Link>
+              <Link href="/products/directory" aria-current={directory ? 'page' : undefined}>Справочник</Link>
             </nav>
-            {categories ? <TaxonomyEditor canEdit={canEdit} /> : (
+            {directory ? <ProductDirectory details canEdit={canEdit}
+              canMigrate={user?.role === 'admin' && user.modules.includes('sites')} /> : categories ? <TaxonomyEditor canEdit={canEdit} /> : (
               <Suspense fallback={<p role="status">Загрузка товаров…</p>}>
                 <ProductsEditor canEdit={canEdit} />
               </Suspense>

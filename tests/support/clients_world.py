@@ -50,6 +50,9 @@ TABLES = [
     models.ClientDeal,
     models.ClientInteraction,
     models.Product,
+    models.PlatformSite,
+    models.ProductPlacement,
+    models.ClientBranch,
     models.ClientEquipment,
     models.ClientFieldDef,
     models.ClientAccessGrant,
@@ -71,7 +74,8 @@ class World:
         # SQLite lower() is ASCII-only; Postgres lowercases Cyrillic, so mimic it.
         @sa.event.listens_for(self.engine.sync_engine, "connect")
         def _lower(dbapi_conn, _record):
-            dbapi_conn.create_function("lower", 1, lambda v: v.lower() if isinstance(v, str) else v)
+            dbapi_conn.create_function("lower", 1, lambda v: v.lower() if isinstance(v, str) else v,
+                                       deterministic=True)
 
         self.sessions = async_sessionmaker(self.engine, class_=AsyncSession, expire_on_commit=False)
         self.users: dict[str, models.User] = {}

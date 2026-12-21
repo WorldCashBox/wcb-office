@@ -10,6 +10,138 @@ from app.services.products_inventory import load_inventory, reconcile_inventory
 
 
 class ProductLinksTests(ClientsCase):
+    async def test_retail_rows_keep_missing_values_and_skip_sites(self):
+        await self.w.add_user("owner", workspace=None, modules=["products"])
+        call = self.w.call
+        imported = await self.product()
+        async with self.w.sessions.begin() as db:
+            (await db.get(Product, imported)).sbis_id = "77"
+        created = await call("owner", "POST", "/products", json=dict(
+            name="Сканер", code="SCAN", stock="5.125", sbis_id="42", exchange_mode="price_stock"))
+        route = "/products/exchange/sbis"
+        preview = route + "/retail-preview"
+        data = {"items": [{"id": 42, "cost": "1 234,50", "name": "Другое", "balance": ""},
+                          {"id": 77, "balance": 0}]}
+        self.assertEqual((await call("owner", "POST", preview, json=data | {"apply": True})).status_code, 422)
+        result = await call("owner", "POST", preview, json=data)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["items"][1]["status"], "unmatched")
+        changes = result.json()["proposed_items"]
+        self.assertEqual(changes, [dict(product_id=created.json()["id"], sbis_id="42",
+                                        expected_revision=1, price="1234.50")])
+        applied = await call("owner", "POST", route, json=dict(apply=True, items=changes))
+        self.assertEqual(applied.json()["updated"], 1)
+        item = (await call("owner", "GET", "/products/directory?q=SCAN")).json()["items"][0]
+        self.assertEqual((item["name"], item["stock"], item["price"]), ("Сканер", "5.125", "1234.50"))
+        for cost in ("bad", "", "-1"):
+            bad = {"items": [{"id": 42, "cost": cost}]}
+            self.assertEqual((await call("owner", "POST", preview, json=bad)).status_code, 422)
+
+    async def test_exchange_preview_and_atomic_apply(self):
+        call = self.w.call
+        await self.w.add_user("owner", workspace=None, modules=["products"])
+        await self.w.add_user("foreign", org="other", workspace=None, modules=["products"])
+        await self.w.add_user("viewer", workspace=None, modules=["products"], role="viewer")
+        route = "/products/exchange/sbis"
+        common = dict(name="Касса", price="10.25", stock="1.125", specifications={"Цвет": "Белый"})
+
+        async def create(key, mode, user="owner"):
+            result = await call(user, "POST", "/products", json=dict(
+                **common, code=key, sbis_id=key, exchange_mode=mode))
+            self.assertEqual(result.status_code, 201, result.text)
+            return result.json()
+
+        first = await create("1", "stock")
+        second = await create("2", "price_stock")
+        await create("3", "off")
+        await create("1", "price_stock", "foreign")
+        duplicate = await call("owner", "POST", "/products", json=dict(**common, code="4", sbis_id="1"))
+        self.assertEqual(duplicate.status_code, 409)
+        batch = [dict(sbis_id=k, stock=0, price="23.45") for k in ("1", "2", "3", "4")]
+        for user in ("anna", "viewer"):
+            self.assertEqual((await call(user, "POST", route, json={"items": batch})).status_code, 403)
+        self.assertEqual((await call("anna", "GET", "/products/directory")).status_code, 403)
+        self.assertNotIn("price", (await call("anna", "GET", "/products/" + first["id"])).json())
+        preview = await call("owner", "POST", route, json={"items": batch})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        rows = preview.json()["items"]
+        self.assertEqual([x["status"] for x in rows], ["changed", "changed", "disabled", "unmatched"])
+        self.assertEqual(rows[0]["changes"], {"stock": "0"})
+        self.assertEqual(rows[1]["before"], {"stock": "1.125", "price": "10.25"})
+        items = [dict(item, product_id=p["id"], expected_revision=1) for item, p in zip(batch, [first, second])]
+        for invalid in [batch, items * 2, [dict(items[0], price="-1")]]:
+            self.assertEqual((await call("owner", "POST", route, json=dict(apply=True, items=invalid))).status_code, 422)
+        stale = [items[0], dict(items[1], expected_revision=2)]
+        self.assertEqual((await call("owner", "POST", route, json=dict(apply=True, items=stale))).status_code, 409)
+        applied = await call("owner", "POST", route, json=dict(apply=True, items=items))
+        self.assertEqual(applied.json()["updated"], 2)
+        self.assertEqual((await call("owner", "POST", route, json=dict(apply=True, items=items))).status_code, 409)
+        page = (await call("viewer", "GET", "/products/directory")).json()
+        by_code = {p["code"]: p for p in page["items"]}
+        self.assertEqual(by_code["1"]["price"], "10.25")
+        self.assertEqual(by_code["2"]["price"], "23.45")
+        self.assertEqual(by_code["2"]["stock"], "0.000")
+        self.assertEqual(by_code["2"]["specifications"], common["specifications"])
+        self.assertEqual(by_code["3"]["local_revision"], 1)
+        other = (await call("foreign", "GET", "/products/directory")).json()["items"][0]
+        self.assertEqual(other["stock"], "1.125")
+
+    async def test_product_details_validation_and_legacy_edit(self):
+        await self.w.add_user("owner", workspace=None, modules=["products"])
+        call = self.w.call
+        base = dict(code="a", name="A")
+        for invalid in [dict(stock="0.1234"), dict(price="0.001"), dict(exchange_mode="stock"),
+                        dict(specifications={" ": "test"}), dict(price="-20")]:
+            response = await call("owner", "POST", "/products", json=base | invalid)
+            self.assertEqual(response.status_code, 422, response.text)
+        created = (await call("owner", "POST", "/products", json=dict(**base, price="0", stock=None))).json()
+        path = "/products/" + created["id"]
+        saved = await call("owner", "PUT", path, json=dict(**base, expected_revision=1))
+        self.assertEqual(saved.json()["price"], "0.00")
+        self.assertIsNone(saved.json()["stock"])
+
+    async def test_standalone_catalog(self):
+        await self.w.add_user("owner", org="other", workspace=None, modules=["products"])
+        await self.w.add_user("read", org="other", workspace=None, modules=["products"], role="viewer")
+        await self.w.add_user("editor", workspace=None, modules=["products"])
+        call = self.w.call
+        fields = {"code": " R-1 ", "name": "Кресло", "variant": "Синий"}
+        for user in ("anna", "read"):
+            self.assertEqual((await call(user, "POST", "/products", json=fields)).status_code, 403)
+        for extra in ({"org_id": "wcb"}, {"source_site": "test"}, {"code": " "}):
+            self.assertEqual((await call("owner", "POST", "/products", json=fields | extra)).status_code, 422)
+        created = await call("owner", "POST", "/products", json=fields)
+        self.assertEqual(created.status_code, 201, created.text)
+        row = created.json()
+        self.assertEqual((row["code"], row["local_revision"]), ("R-1", 1))
+        path = "/products/" + row["id"]
+        client = await self.make(user="zoe")
+        equipment = f"/clients/{client['id']}/equipment"
+        attached = await call("zoe", "POST", equipment, json={"name": "Кресло", "product_id": row["id"]})
+        self.assertEqual(attached.status_code, 201, attached.text)
+        self.assertEqual((await call("owner", "POST", "/products", json=fields | {"code": "r-1"})).status_code, 409)
+        self.assertEqual((await call("editor", "POST", "/products", json=fields)).status_code, 201)
+        async with self.w.sessions.begin() as db:
+            await reconcile_inventory(db, "other", "shop", {}, apply=True, archive_missing=True)
+        edit = fields | {"expected_revision": 1, "name": "Стул"}
+        self.assertEqual((await call("editor", "PUT", path, json=edit)).status_code, 404)
+        self.assertEqual((await call("read", "PUT", path, json=edit)).status_code, 403)
+        saved = await call("owner", "PUT", path, json=edit)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["id"], row["id"])
+        self.assertEqual((await call("owner", "PUT", path, json=edit)).status_code, 409)
+        result = await call("zoe", "POST", "/products/task-link-check", json={"productId": row["id"]})
+        self.assertEqual(result.json()["label"], "Стул / Синий")
+        archive = path + "/archive"
+        self.assertEqual((await call("owner", "POST", archive, json={"expected_revision": 1})).status_code, 409)
+        self.assertEqual((await call("owner", "POST", archive, json={"expected_revision": 2})).status_code, 200)
+        self.assertEqual((await call("owner", "GET", path)).status_code, 404)
+        linked = (await call("zoe", "GET", equipment)).json()[0]
+        self.assertEqual((linked["product_id"], linked["product_name"]), (row["id"], "Стул / Синий"))
+        imported = "/products/" + await self.product()
+        self.assertEqual((await call("editor", "PUT", imported, json=edit)).status_code, 409)
+        self.assertEqual((await call("editor", "POST", imported + "/archive", json={"expected_revision": 1})).status_code, 409)
+
     async def product(self, org="wcb", archived=False):
         async with self.w.sessions.begin() as db:
             row = Product(

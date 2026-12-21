@@ -12,9 +12,31 @@
 
 .catalog-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: .25rem;
   border-bottom: 1px solid var(--border);
 }
+
+.directory-editor {
+  display: grid;
+  gap: .75rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+}
+
+.directory-editor fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .75rem;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.directory-editor .field, .directory-editor input { min-width: 0; }
+.directory-editor .clients-toolbar { flex-wrap: wrap; }
 
 .catalog-tabs a {
   padding: .65rem .85rem;

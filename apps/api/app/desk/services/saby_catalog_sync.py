@@ -144,8 +144,10 @@ def _parse_nomenclature_page(payload: Any) -> tuple[list[dict[str, Any]], bool]:
     if not isinstance(items, list):
         items = []
     rows = [r for r in items if isinstance(r, dict)]
-    outcome = bool(payload.get("outcome"))
-    return rows, outcome
+    outcome = payload.get("outcome")
+    if isinstance(outcome, dict):
+        outcome = outcome.get("hasMore")
+    return rows, bool(outcome)
 
 
 def _norm_key(item: dict[str, Any]) -> str:
@@ -415,12 +417,16 @@ async def _fetch_folder(
     skip_archive: bool,
     depth: int = 0,
     seen: set[int] | None = None,
+    raw_products: bool = False,
 ) -> list[dict[str, Any]]:
-    if depth > _MAX_FOLDER_DEPTH:
+    if raw_products and depth > 32:
+        raise SabyApiError("Слишком глубокий каталог СБИС")
+    if depth > _MAX_FOLDER_DEPTH and not raw_products:
         return []
     seen = seen if seen is not None else set()
     products: list[dict[str, Any]] = []
     folder_queue: list[tuple[int, str]] = []
+    seen_pages = set()
     page_no = 0
     while page_no < 200:
         params: dict[str, Any] = {
@@ -433,35 +439,68 @@ async def _fetch_folder(
             params["folder"] = folder_id
         page = await _retail_get(client, "v2/nomenclature/list", params)
         rows, has_more = _parse_nomenclature_page(page)
+        if raw_products:
+            data = page
+            if isinstance(page, dict):
+                data = page.get("nomenclatures", page.get("items"))
+            if not isinstance(data, list) or len(data) != len(rows) or (not rows and has_more):
+                raise SabyApiError("Некорректная страница каталога СБИС")
+            signature = tuple((str(r.get("id")), str(r.get("hierarchicalId"))) for r in rows)
+            if signature in seen_pages:
+                raise SabyApiError("СБИС повторил страницу каталога")
+            seen_pages.add(signature)
         if not rows:
             break
         for row in rows:
+            if raw_products and (row.get("isArchived") or row.get("archived") or row.get("isDeleted")):
+                continue
             if _is_folder(row):
                 fid = _folder_id(row)
                 fname = str(row.get("name") or "").strip()
                 child_group = f"{group_prefix} / {fname}".strip(" /") if group_prefix and fname else fname or group_prefix
                 if skip_archive and fname and _SKIP_GROUP_RE.match(fname):
                     continue
+                if raw_products and fid is None:
+                    raise SabyApiError("Нет ID раздела СБИС")
                 if fid is not None and fid not in seen:
                     seen.add(fid)
                     folder_queue.append((fid, child_group))
                 continue
+            if raw_products:
+                if not _SKIP_GROUP_RE.match(str(row.get("name") or "").strip()):
+                    products.append(row)
+                continue
             mapped = _map_product(row, group_prefix, skip_archive=skip_archive)
             if mapped:
                 products.append(mapped)
-        if not has_more and len(rows) < _PAGE_SIZE:
+        if len(rows) < _PAGE_SIZE and not has_more:
             break
-        if isinstance(page, dict) and "outcome" in page and not page.get("outcome"):
+        if isinstance(page, dict) and "outcome" in page and not has_more:
             break
         page_no += 1
+    else:
+        if raw_products:
+            raise SabyApiError("Превышен лимит страниц СБИС")
 
     for fid, gprefix in folder_queue:
         products.extend(
             await _fetch_folder(
-                client, point_id, fid, gprefix, skip_archive=skip_archive, depth=depth + 1, seen=seen
+                client, point_id, fid, gprefix, skip_archive=skip_archive, depth=depth + 1, seen=seen,
+                raw_products=raw_products,
             )
         )
     return products
+
+
+async def fetch_product_rows(point_id: int) -> list[dict[str, Any]]:
+    """Keep absent values distinct from explicit zeroes for Office products."""
+    if point_id <= 0 or not is_configured():
+        raise SabyNotConfigured("Проверьте настройки Saby Retail")
+    async with _sync_lock, httpx.AsyncClient(timeout=120.0) as client:
+        points, _ = _parse_nomenclature_page(await _retail_get(client, "point/list"))
+        if sum(_point_id(p) == point_id for p in points) != 1:
+            raise SabyApiError("Не удалось подтвердить точку СБИС")
+        return await _fetch_folder(client, point_id, None, "", skip_archive=True, raw_products=True)
 
 
 async def fetch_catalog_from_sbis(

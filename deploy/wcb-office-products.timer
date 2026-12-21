@@ -1,0 +1,9 @@
+[Unit]
+Description=Periodic WCB product reconciliation
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=1h
+
+[Install]
+WantedBy=timers.target

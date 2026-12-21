@@ -1,9 +1,11 @@
 import enum
 from datetime import date, datetime
+from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Float,
@@ -11,6 +13,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -1150,20 +1153,53 @@ class Product(Base):
     __table_args__ = (
         UniqueConstraint("org_id", "id", name="uq_products_org_id"),
         UniqueConstraint("org_id", "source_site", "source_id", name="uq_products_source"),
+        CheckConstraint("(source_site IS NULL) = (source_id IS NULL)", name="ck_products_source_pair"),
+        Index("uq_products_local_code", "org_id", text("lower(code)"), unique=True,
+              postgresql_where=text("source_site IS NULL AND archived_at IS NULL"),
+              sqlite_where=text("source_site IS NULL AND archived_at IS NULL")),
         Index("ix_products_org_name", "org_id", "name", "id"),
+        Index("uq_products_local_sbis", "org_id", "sbis_id", unique=True,
+              postgresql_where=text("source_site IS NULL AND archived_at IS NULL"),
+              sqlite_where=text("source_site IS NULL AND archived_at IS NULL")),
+        CheckConstraint("price >= 0 AND stock >= 0", name="ck_products_nonnegative"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     org_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    source_site: Mapped[str] = mapped_column(String(128), nullable=False)
-    source_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    source_site: Mapped[str | None] = mapped_column(String(128))
+    source_id: Mapped[str | None] = mapped_column(String(36))
     source_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
+    stock: Mapped[Decimal | None] = mapped_column(Numeric(16, 3))
+    specifications: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'"))
+    exchange_mode: Mapped[str] = mapped_column(String(16), default="off", server_default="off")
     code: Mapped[str] = mapped_column(String(255), nullable=False)
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     sbis_id: Mapped[str | None] = mapped_column(String(128))
     variant: Mapped[str | None] = mapped_column(String(120))
     image_url: Mapped[str | None] = mapped_column(String(2048))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def local_revision(self) -> int | None:
+        return self.source_revision if self.source_site is None else None
+
+
+class ProductPlacement(Base):
+    __tablename__ = "product_placements"
+    __table_args__ = (
+        ForeignKeyConstraint(["org_id", "product_id"], ["products.org_id", "products.id"]),
+        ForeignKeyConstraint(["org_id", "site_key"], ["platform_sites.org_id", "platform_sites.site_key"]),
+        UniqueConstraint("org_id", "site_key", "entry_id", name="uq_placement_entry"),
+        UniqueConstraint("org_id", "site_key", "card_key", name="uq_placement_key"),
+    )
+    org_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    site_key: Mapped[str] = mapped_column(String(63), primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    card_key: Mapped[str] = mapped_column(String(128))
+    entry_id: Mapped[str] = mapped_column(String(36))
+    site_revision: Mapped[str] = mapped_column(String(36))
+    office_revision: Mapped[int] = mapped_column(Integer)
 
 
 class ClientBranch(Base):

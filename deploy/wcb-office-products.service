@@ -1,0 +1,15 @@
+[Unit]
+Description=WCB Office Retail product reconciliation
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=wcb-office
+Group=wcb-office
+WorkingDirectory=/opt/wcb-office
+Environment=PYTHONPATH=apps/api PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/wcb-office/.venv/bin/python -m app.product_sync
+TimeoutStartSec=45min
+NoNewPrivileges=true
+PrivateTmp=true
