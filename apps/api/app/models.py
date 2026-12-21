@@ -904,7 +904,7 @@ class McpCredential(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     scopes: Mapped[list[str]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -933,6 +933,7 @@ class McpOAuthRequest(Base):
         UUID(as_uuid=False), ForeignKey("organization_memberships.id", ondelete="CASCADE")
     )
     granted_scopes: Mapped[list[str] | None] = mapped_column(JSONB)
+    until_revoked: Mapped[bool] = mapped_column(Boolean, server_default=text("false"), default=False)
 
 
 class SignupRequest(Base):

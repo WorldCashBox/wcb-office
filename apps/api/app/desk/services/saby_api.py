@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 
 from app.desk.config import get_settings
+from app.services.sync_http import sync_tls_context
 
 log = logging.getLogger("office.desk.saby_api")
 
@@ -430,7 +431,7 @@ async def rpc_session():
     if current is not None and not current.is_closed:
         yield current
         return
-    async with httpx.AsyncClient(timeout=45.0) as client:
+    async with httpx.AsyncClient(timeout=45.0, verify=sync_tls_context()) as client:
         token = _rpc_client.set(client)
         try:
             yield client

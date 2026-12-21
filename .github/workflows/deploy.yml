@@ -39,6 +39,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify Office uses the standalone Baobab worker
+        run: |
+          test -f apps/api/app/baobab_worker.py
+          test -f deploy/wcb-office-baobab.service
+          if grep -Eq 'baobab_sync|baobab-sync|baobab_forever' apps/api/app/main.py; then
+            echo "::error::Office API must not start Baobab polling"
+            exit 1
+          fi
+
       - uses: actions/download-artifact@v4
         with:
           name: desktop-agent-setup

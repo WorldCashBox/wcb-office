@@ -16,6 +16,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.desk.models import Channel, ChannelKind, Conversation, CrmRecord, Message, MessageRole, Organization
 from app.desk.services import baobab
+from app.services.sync_http import sync_tls_context
 from app.services.sync_metrics import log_memory
 from app.desk.services.agent_runtime import ingest_user_message
 
@@ -386,7 +387,7 @@ async def sync_org(db, org: Organization, *, wait: bool = False) -> dict[str, An
                 {"key": f"office:baobab:{org_id}"},
             ):
                 await db.refresh(org)
-                async with httpx.AsyncClient(timeout=30.0) as client:
+                async with httpx.AsyncClient(timeout=30.0, verify=sync_tls_context()) as client:
                     return await _sync_locked(db, org, client)
         if asyncio.get_running_loop().time() >= deadline:
             raise baobab.BaobabError(503, "Синхронизация уже выполняется")

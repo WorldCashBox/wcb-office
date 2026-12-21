@@ -18,6 +18,7 @@ function credentialUrl(organizationId: string, credentialId?: string) {
 
 function deadline(row: McpCredential) {
   if (row.revoked_at) return { label: "Доступ отозван", date: row.revoked_at, active: false };
+  if (row.expires_at === null) return { label: "До отзыва", date: null, active: true };
   if (Date.parse(row.expires_at) <= Date.now()) {
     return { label: "Срок истёк", date: row.expires_at, active: false };
   }
@@ -33,6 +34,7 @@ function TokenForm({ organizationId, busy, setBusy, onCreated }: {
   const [permissions, setPermissions] = useState<{ account_id: string; scopes: McpScope[] }>();
   const [selected, setSelected] = useState<McpScope[]>([]);
   const [token, setToken] = useState("");
+  const [untilRevoked, setUntilRevoked] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -60,7 +62,8 @@ function TokenForm({ organizationId, busy, setBusy, onCreated }: {
         method: "POST",
         body: JSON.stringify({
           account_id: permissions.account_id, organization_id: organizationId,
-          name: form.get("name"), expires_in_days: Number(form.get("days")), scopes: selected,
+          name: form.get("name"), scopes: selected,
+          ...(untilRevoked ? { until_revoked: true } : { expires_in_days: Number(form.get("days")) }),
         }),
       });
       setToken(result.token);
@@ -104,7 +107,12 @@ function TokenForm({ organizationId, busy, setBusy, onCreated }: {
           placeholder="Например, Claude" disabled={busy} />
       </label>
       <label className="field">Срок действия в днях (1–90)
-        <input className="input" name="days" type="number" defaultValue={30} required min={1} max={90} disabled={busy} />
+        <input className="input" name="days" type="number" defaultValue={30} required min={1} max={90} disabled={busy || untilRevoked} />
+      </label>
+      <label className={styles.choice}>
+        <input type="checkbox" checked={untilRevoked} disabled={busy}
+          onChange={event => setUntilRevoked(event.target.checked)} />
+        До отзыва доступа
       </label>
       {scopeGroups.map(group => {
         const choices = group.scopes.filter(s => permissions?.scopes.includes(s));
@@ -278,7 +286,7 @@ export default function McpConnectionsPage() {
                       <div className={styles.entryHeader}>
                         <h3 className={styles.entryTitle}>{row.name}</h3>
                         <span className={`${styles.status} ${status.active ? styles.active : ""}`}>
-                          {status.label} <time dateTime={status.date}>{dateFormat.format(new Date(status.date))}</time>
+                          {status.label} {status.date && <time dateTime={status.date}>{dateFormat.format(new Date(status.date))}</time>}
                         </span>
                       </div>
                       <ul className={styles.scopeList}>

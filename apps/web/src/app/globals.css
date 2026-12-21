@@ -1967,6 +1967,41 @@ html[data-theme="dark"] .auth-shell__mark {
   min-height: 0;
 }
 
+/* Long consent screens need one scroll container, including the form title. */
+.auth-shell--scrollable .auth-shell__bar {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin-bottom: 0.8rem;
+}
+
+.auth-shell--scrollable .auth-shell__stage {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  scroll-padding-bottom: 5rem;
+}
+
+.auth-shell--scrollable .auth-shell__anchor {
+  flex: none;
+  margin: auto;
+  height: auto;
+  max-height: none;
+  max-width: 32rem;
+  width: 100%;
+}
+
+.auth-shell--scrollable .auth-shell__panel {
+  max-height: none;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  padding-bottom: 0;
+}
+
+.auth-shell--scrollable .auth-shell__marks { display: none; }
+.auth-shell--scrollable .auth-shell__panel > form { flex: none; }
+
 .auth-shell__panel-head {
   display: grid;
   gap: 0.3rem;

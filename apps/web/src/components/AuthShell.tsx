@@ -3,6 +3,7 @@ import { BrandLockup } from "@/components/BrandLockup";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 type AuthShellProps = {
+  scrollable?: boolean;
   /** Background product mark (same treatment as wordmark) */
   product?: string;
   /** Optional strip above the stage (e.g. demo banner) */
@@ -15,6 +16,7 @@ type AuthShellProps = {
 };
 
 export function AuthShell({
+  scrollable = false,
   product = "Office",
   banner,
   barExtra,
@@ -22,7 +24,7 @@ export function AuthShell({
   children,
 }: AuthShellProps) {
   return (
-    <div className="auth-shell">
+    <div className={scrollable ? "auth-shell auth-shell--scrollable" : "auth-shell"}>
       <a href="#auth-content" className="skip-link">
         Перейти к форме
       </a>

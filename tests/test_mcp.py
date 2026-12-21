@@ -177,6 +177,12 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         return f"{OAUTH_PATH}/consent/{request_id}", params, verifier
 
     async def test_oauth_discover_consent_exchange_and_revoke_for_selected_org(self):
+        await self.check_oauth_lifetime(False)
+
+    async def test_oauth_until_revoked(self):
+        await self.check_oauth_lifetime(True)
+
+    async def check_oauth_lifetime(self, permanent):
         challenge = await self.http.post(MCP_PATH)
         self.assertIn(RESOURCE_METADATA_PATH, challenge.headers["www-authenticate"])
         self.assertEqual((await self.http.get(RESOURCE_METADATA_PATH)).json()["authorization_servers"], [oauth_issuer()])
@@ -199,6 +205,8 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         decision = {
             "account_id": self.person.id, "action": "allow", "organization_id": org_id, "scopes": ["clients:read"],
         }
+        if permanent:
+            decision["until_revoked"] = True
         self.assertEqual((await self.http.post(endpoint, headers=employee, json=decision)).status_code, 403)
         escalated = await self.http.post(endpoint, headers=origin, json={**decision, "scopes": ["clients:delete"]})
         self.assertEqual(escalated.status_code, 422)
@@ -221,6 +229,10 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(exchange.status_code, 200, exchange.text)
         self.assertEqual(exchange.headers["cache-control"], "no-store")
         self.assertEqual(exchange.json()["scope"], "clients:read")
+        if permanent:
+            self.assertNotIn("expires_in", exchange.json())
+        else:
+            self.assertEqual(exchange.json()["expires_in"], 30 * 86400)
         self.assertEqual((await self.http.post(f"{OAUTH_PATH}/token", data=data)).json()["error"], "invalid_grant")
         access_token = exchange.json()["access_token"]
         found = await self.call(access_token, "clients_search", query="7700123456")
@@ -230,6 +242,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
         selected_org = {"organization_id": org_id}
         rows = (await self.http.get(CREDENTIALS, params=selected_org, headers=employee)).json()
         self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["expires_at"] is None, permanent)
         self.assertNotIn("token", rows[0])
         path = f"{CREDENTIALS}/{rows[0]['id']}"
         refused = await self.http.delete(path, params=selected_org, headers=self.bearer(self.teammate_token))

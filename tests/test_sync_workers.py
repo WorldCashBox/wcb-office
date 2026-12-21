@@ -7,6 +7,7 @@ import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ from app.desk.base import Base
 from app.desk.models import CrmRecord, Message, Organization
 from app.desk.routers import saby_history
 from app.desk.services import agent_runtime, baobab, baobab_sync as sync, saby_api
+from app.services.sync_http import sync_tls_context
 from tests.support.disposable_db import assert_disposable_database_url
 
 
@@ -186,6 +188,27 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
             async with self.sessions() as db:
                 row = await saby_history._get_record(db, "org", "_sync_all")
                 self.assertEqual((row.payload["status"], row.payload["ok"]), ("done", 2))
+
+    async def test_interrupted_saby_status_preserves_checkpoint(self):
+        auth = SimpleNamespace(org=SimpleNamespace(id="org"))
+        row = SimpleNamespace(payload={"status": "running", "done": 8, "total": 8891, "auto": True})
+        with patch.object(saby_history, "_get_record", return_value=row), patch.object(saby_history, "_sync_task", None):
+            status = await saby_history.sync_all_status(auth, None)
+        self.assertFalse(status["running"])
+        self.assertEqual(status["progress"]["status"], "error")
+        self.assertIn("8 из 8891", status["progress"]["error"])
+        self.assertEqual(row.payload["status"], "running")
+
+    async def test_polls_share_tls_but_close_separate_clients(self):
+        with patch.object(httpx, "AsyncClient", wraps=httpx.AsyncClient) as clients:
+            await self.pull()
+            await self.pull()
+        self.assertEqual(clients.call_count, 2)
+        for call in clients.call_args_list:
+            self.assertIs(call.kwargs["verify"], sync_tls_context())
+        first, second = [call.kwargs["client"] for call in self.chats.await_args_list]
+        self.assertIsNot(first, second)
+        self.assertTrue(first.is_closed and second.is_closed)
 
     async def test_organization_batch_is_bounded(self):
         self.chats.return_value = [dict(self.chat, id=str(i)) for i in range(45)]

@@ -454,9 +454,16 @@ async def await_sync_all(
 async def sync_all_status(auth: AuthContext = Depends(get_current_auth), db: AsyncSession = Depends(get_db)) -> dict:
     row = await _get_record(db, auth.org.id, _PROGRESS_KEY)
     payload = row.payload if row and isinstance(row.payload, dict) else {}
+    running = bool(_sync_task and not _sync_task.done())
+    # A restart can leave a checkpoint behind. Keep it intact for automatic resume.
+    if payload.get("status") == "running" and (
+        not running or _sync_task.get_name() != f"saby-sync-all-{auth.org.id}"
+    ):
+        payload = {**payload, "status": "error", "error": "Выгрузка прервана. Обработано "
+                   f"{payload.get('done', 0)} из {payload.get('total', 0)} клиентов."}
     return {
         "configured": saby_api.is_configured(),
-        "running": bool(_sync_task and not _sync_task.done()),
+        "running": running,
         "progress": payload,
     }
 

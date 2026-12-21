@@ -1,3 +1,4 @@
+import logging
 import os
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -36,6 +37,7 @@ from app.routers import (
     clients,
     client_maintenance,
     task_schedules,
+    tasks_proxy,
     engineering,
     deals,
     files,
@@ -89,10 +91,30 @@ async def lifespan(app: FastAPI):
             await db.commit()
     except Exception:
         # Boot must not die if DB is mid-migrate; next signup/create also reconciles.
-        import logging
-
         logging.getLogger("office.startup").exception("startup seed reconciliation failed")
     import asyncio
+
+    memory_log = logging.getLogger("office.memory")
+
+    def current_rss_mb() -> float:
+        try:
+            with open("/proc/self/status", encoding="ascii") as status:
+                for line in status:
+                    if line.startswith("VmRSS:"):
+                        return int(line.split()[1]) / 1024
+        except (FileNotFoundError, OSError, ValueError):
+            return -1
+        return -1
+
+    async def memory_monitor() -> None:
+        while True:
+            live_tasks = sorted(
+                task.get_name()
+                for task in asyncio.all_tasks()
+                if not task.done() and task is not asyncio.current_task()
+            )
+            memory_log.warning("rss_mb=%.1f live_tasks=%s", current_rss_mb(), ",".join(live_tasks) or "none")
+            await asyncio.sleep(60)
 
     from app.services import maintenance_worker, notify_client, notify_outbox, products_directory_worker
 
@@ -103,27 +125,34 @@ async def lifespan(app: FastAPI):
         from app.desk.services.untaken import run_forever as untaken_forever
         from app.desk.services.event_reminders import run_forever as reminders_forever
 
-        outbox = asyncio.create_task(notify_outbox.run_forever())
-        untaken = asyncio.create_task(untaken_forever())
-        reminders = asyncio.create_task(reminders_forever())
+        memory = asyncio.create_task(memory_monitor(), name="office-memory-monitor")
+        outbox = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")
+        untaken = asyncio.create_task(untaken_forever(), name="untaken-worker")
+        reminders = asyncio.create_task(reminders_forever(), name="event-reminders")
         from app.desk.services.manager_study import run_forever as manager_study_forever
 
-        manager_study = asyncio.create_task(manager_study_forever())
+        manager_study = asyncio.create_task(manager_study_forever(), name="manager-study")
         from app.desk.services.saby_history_worker import run_forever as saby_history_forever
 
         saby_history = (
-            asyncio.create_task(saby_history_forever()) if settings.saby_history_worker_enabled else None
+            asyncio.create_task(saby_history_forever(), name="saby-history") if settings.saby_history_worker_enabled else None
         )
-        maintenance = asyncio.create_task(maintenance_worker.run_forever()) if settings.maintenance_worker_enabled else None
+        maintenance = (
+            asyncio.create_task(maintenance_worker.run_forever(), name="maintenance")
+            if settings.maintenance_worker_enabled
+            else None
+        )
         products_directory = (
-            asyncio.create_task(products_directory_worker.run_forever()) if settings.catalog_directory_url else None
+            asyncio.create_task(products_directory_worker.run_forever(), name="products-directory")
+            if settings.catalog_directory_url
+            else None
         )
         try:
             yield
         finally:
             tasks = [
                 task
-                for task in (outbox, untaken, reminders, manager_study, saby_history, maintenance, products_directory)
+                for task in (memory, outbox, untaken, reminders, manager_study, saby_history, maintenance, products_directory)
                 if task
             ]
             for task in tasks:
@@ -171,6 +200,7 @@ app.include_router(clients.router, prefix="/api/v1")
 app.include_router(products.router, prefix="/api/v1")
 app.include_router(client_maintenance.router, prefix="/api/v1")
 app.include_router(task_schedules.router, prefix="/api/v1")
+app.include_router(tasks_proxy.router, prefix="/api/tasks")
 app.include_router(engineering.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(partner_leads.router, prefix="/api/v1")

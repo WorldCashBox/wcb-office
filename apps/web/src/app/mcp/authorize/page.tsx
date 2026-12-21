@@ -18,6 +18,7 @@ function ConsentForm() {
   const [consent, setConsent] = useState<McpConsent | null>(null);
   const [organizationId, setOrganizationId] = useState("");
   const [scopes, setScopes] = useState<McpScope[]>([]);
+  const [untilRevoked, setUntilRevoked] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [error, setError] = useState("");
   const organization = consent?.organizations.find((org) => org.id === organizationId);
@@ -27,6 +28,7 @@ function ConsentForm() {
     if (!endpoint) return;
     let active = true;
     setConsent(null);
+    setUntilRevoked(false);
     setError("");
     api("/api/v1/auth/me")
       .then(() => api<McpConsent>(endpoint))
@@ -54,6 +56,7 @@ function ConsentForm() {
         method: "POST",
         body: JSON.stringify(action === "allow" ? {
           action, account_id: consent.account_id, organization_id: organizationId, scopes,
+          until_revoked: untilRevoked,
         } : { action, account_id: consent.account_id }),
       });
       window.location.replace(redirect_to);
@@ -78,7 +81,7 @@ function ConsentForm() {
 
       {!endpoint && <p className="auth-shell__error" role="alert">Запустите вход в Office из приложения.</p>}
       {endpoint && !consent && !error && <p role="status">Загружаем запрос…</p>}
-      {error && <p className="auth-shell__error" role="alert">{error}</p>}
+      {!consent && error && <p className="auth-shell__error" role="alert">{error}</p>}
       {!consent && (!endpoint || error) && <Link href="/profile/mcp">Подключения MCP</Link>}
 
       {consent && (
@@ -86,7 +89,6 @@ function ConsentForm() {
           <dl className={styles.facts}>
             <div><dt>Аккаунт</dt><dd>{consent.account_email}</dd></div>
             <div><dt>Адрес возврата</dt><dd><bdi>{consent.callback_host}</bdi></dd></div>
-            <div><dt>Срок доступа</dt><dd>{consent.access_days} дней</dd></div>
           </dl>
           {consent.organizations.length > 0 && (
             <label className="auth-shell__field">
@@ -98,6 +100,7 @@ function ConsentForm() {
                 onChange={(event) => {
                   const id = event.target.value;
                   setOrganizationId(id);
+                  setUntilRevoked(false);
                   setScopes(defaultScopes(consent.organizations.find((org) => org.id === id)?.scopes));
                   setError("");
                 }}
@@ -106,6 +109,18 @@ function ConsentForm() {
               </select>
             </label>
           )}
+          <label className="auth-shell__field">
+            Срок доступа
+            <select className={`input ${styles.select}`} disabled={!!busy}
+              value={untilRevoked ? "until_revoked" : "limited"}
+              onChange={event => setUntilRevoked(event.target.value === "until_revoked")}>
+              <option value="limited">{consent.access_days} дней</option>
+              <option value="until_revoked">До отзыва</option>
+            </select>
+          </label>
+          {untilRevoked && <p className={styles.help}>
+            Доступ не истечёт автоматически. Отключить приложение можно в профиле в разделе «Подключения MCP».
+          </p>}
           {organization?.scopes.length ? (
             scopeGroups.map((group) => {
               const choices = group.scopes.filter((scope) => organization.scopes.includes(scope));
@@ -128,6 +143,7 @@ function ConsentForm() {
             })
           ) : <p className={styles.help}>Для этой организации нет разрешений, которые можно выдать приложению.</p>}
           <div className={styles.consentActions}>
+            {error && <p className="auth-shell__error" role="alert">{error}</p>}
             <button type="submit" className="auth-shell__submit" disabled={!!busy || !scopes.length}>
               {busy === "allow" ? "Подключаем…" : "Подключить"}
             </button>
@@ -143,7 +159,7 @@ function ConsentForm() {
 
 export default function McpConsentPage() {
   return (
-    <AuthShell>
+    <AuthShell scrollable>
       <Suspense fallback={<p role="status">Загружаем запрос…</p>}>
         <ConsentForm />
       </Suspense>

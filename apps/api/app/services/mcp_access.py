@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal, get_args
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import McpCredential, Organization, OrganizationMembership, User
@@ -86,7 +86,8 @@ def _token_hash(token: str) -> str:
 
 
 def new_credential(
-    membership: OrganizationMembership, name: str, scopes: set[McpScope], expires_in_days: int
+    membership: OrganizationMembership, name: str, scopes: set[McpScope], expires_in_days: int,
+    *, until_revoked: bool = False,
 ) -> tuple[McpCredential, str]:
     token = f"wcb_mcp_{secrets.token_urlsafe(32)}"
     credential = McpCredential(
@@ -94,7 +95,7 @@ def new_credential(
         name=name,
         token_hash=_token_hash(token),
         scopes=sorted(scopes),
-        expires_at=datetime.now(UTC) + timedelta(days=expires_in_days),
+        expires_at=None if until_revoked else datetime.now(UTC) + timedelta(days=expires_in_days),
     )
     return credential, token
 
@@ -112,7 +113,7 @@ async def authenticate(db: AsyncSession, authorization: str) -> McpIdentity:
             .where(
                 McpCredential.token_hash == _token_hash(token),
                 McpCredential.revoked_at.is_(None),
-                McpCredential.expires_at > datetime.now(UTC),
+                or_(McpCredential.expires_at.is_(None), McpCredential.expires_at > datetime.now(UTC)),
                 OrganizationMembership.status == "active",
                 User.deleted_at.is_(None),
             )
