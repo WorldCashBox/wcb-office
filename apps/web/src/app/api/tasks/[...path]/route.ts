@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { accessTokenFromCookieHeader } from "@/lib/demo";
+import { accessCookieNameFromRequest, accessTokenFromCookieHeader } from "@/lib/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,12 +30,15 @@ function upstreamBase() {
   return DEFAULT_TASKS.replace(/\/$/, "");
 }
 
-/** undici fetch forbids setting Cookie — lift access JWT into Authorization. */
+/** Cookie сессии офиса. Браузер уже прислал её на /api/tasks; Tasks на соседнем хосте читает ту же cookie. */
 function authFromRequest(req: NextRequest): string | null {
   const existing = req.headers.get("authorization");
   if (existing) return existing;
   const cookie = req.headers.get("cookie") || "";
-  const token = accessTokenFromCookieHeader(cookie, req.headers);
+  const token =
+    accessTokenFromCookieHeader(cookie, req.headers) ||
+    req.cookies.get(accessCookieNameFromRequest(req.headers))?.value ||
+    null;
   if (!token) return null;
   return `Bearer ${token}`;
 }
@@ -58,6 +61,9 @@ async function proxy(req: NextRequest, pathParts: string[]) {
   }
   headers.set("authorization", `Bearer ${context.accessToken}`);
   headers.set("x-workspace-context", context.token);
+  // Серверный fetch сам cookie браузера не подставляет. Без неё Tasks отвечает «Требуется авторизация», хотя офис уже принял сессию.
+  const cookie = req.headers.get("cookie");
+  if (cookie) headers.set("cookie", cookie);
   const contentType = req.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
   const accept = req.headers.get("accept");

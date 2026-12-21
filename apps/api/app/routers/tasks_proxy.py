@@ -63,6 +63,10 @@ async def _proxy(
         "authorization": f"Bearer {access}",
         "x-workspace-context": workspace,
     }
+    # Tasks принимает сессию офиса и по cookie. Серверный вызов сам её не несёт.
+    cookie = request.headers.get("cookie")
+    if cookie:
+        headers["cookie"] = cookie
     for name in _PASS_REQUEST:
         value = request.headers.get(name)
         if value:

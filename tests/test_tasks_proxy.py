@@ -40,6 +40,7 @@ class TasksProxyTests(unittest.TestCase):
             seen["url"] = str(request.url)
             seen["auth"] = request.headers.get("authorization", "")
             seen["workspace"] = request.headers.get("x-workspace-context", "")
+            seen["cookie"] = request.headers.get("cookie", "")
             return httpx.Response(200, json={"id": "board-fit", "columns": []})
 
         transport = httpx.MockTransport(handler)
@@ -55,10 +56,14 @@ class TasksProxyTests(unittest.TestCase):
             tasks_proxy.httpx, "AsyncClient", side_effect=client_factory
         ):
             with TestClient(app) as client:
-                response = client.get("/api/tasks/boards/current", headers={"x-tasks-department": "all"})
+                response = client.get(
+                    "/api/tasks/boards/current",
+                    headers={"x-tasks-department": "all", "cookie": "wcb_access=caller-token"},
+                )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["id"], "board-fit")
         self.assertTrue(seen["url"].endswith("/api/boards/current"))
         self.assertEqual(seen["auth"], "Bearer tasks-access")
         self.assertEqual(seen["workspace"], "workspace-token")
+        self.assertEqual(seen["cookie"], "wcb_access=caller-token")

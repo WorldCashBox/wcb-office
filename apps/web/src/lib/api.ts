@@ -213,7 +213,7 @@ async function reconfirmOfficeSession(): Promise<boolean> {
   return false;
 }
 
-async function refreshSessionOnce(): Promise<boolean> {
+export async function refreshSessionOnce(): Promise<boolean> {
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     try {
