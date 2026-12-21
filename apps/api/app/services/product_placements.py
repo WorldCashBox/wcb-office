@@ -71,7 +71,8 @@ def draft_payload(product, current, body):
         elif isinstance(value, Decimal):
             if Decimal(str(float(value))) != value:
                 raise HTTPException(422, "Значение потеряет точность при передаче в Sites.")
-            result[field] = float(value)
+            # Sites signs canonical JSON. JS serializes whole amounts without ".0".
+            result[field] = int(value) if value == value.to_integral_value() else float(value)
         else:
             result[field] = value
     if product.stock is not None:

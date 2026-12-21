@@ -10,6 +10,17 @@ from app.routers import products
 
 
 class PlacementTests(ClientsCase):
+    def test_integer_amounts_round_trip_as_canonical_json(self):
+        from decimal import Decimal
+        from app.services.product_placements import draft_payload, DraftRequest
+        product = Product(name="Test", price=Decimal("278.00"), stock=Decimal("2.000"))
+        body = DraftRequest(expected_revision=1)
+        draft = draft_payload(product, {"id": "test"}, body)
+        self.assertIs(type(draft["price"]), int)
+        self.assertIs(type(draft["stock"]), int)
+        product.price = Decimal("278.25")
+        self.assertEqual(draft_payload(product, draft, body)["price"], 278.25)
+
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.actor = await self.w.add_user("author", workspace=None, modules=["products", "sites"])
