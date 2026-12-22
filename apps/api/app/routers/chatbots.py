@@ -81,7 +81,7 @@ def profile(row):
 @router.get("")
 async def sites(user=Depends(admin), db=Depends(get_db)):
     return [
-        {"key": s.site_key, "name": s.name}
+        {"key": s.site_key, "name": s.name, "origin": (s.origins or {}).get("production")}
         for s in await db.scalars(active(user.org_id).order_by(S.name))
     ]
 

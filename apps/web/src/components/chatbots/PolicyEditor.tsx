@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
-import { api } from "@/lib/api";
-import styles from "../requests/inbox.module.css";
-import css from "./bots.module.css";
+import type { RequestBot } from "./BotWorkspace";
+import css from "./chat.module.css";
 
 type Rule = {
   id: string;
@@ -52,9 +51,11 @@ function Words({
 export default function PolicyEditor({
   site,
   url,
+  api,
 }: {
   site: string;
   url: string;
+  api: RequestBot;
 }) {
   const [policy, set] = useState<Policy>();
   const [notice, tell] = useState("");
@@ -68,7 +69,7 @@ export default function PolicyEditor({
     api<Policy>(url + "/policy")
       .then(set)
       .catch(() => tell("Не удалось загрузить правила"));
-  }, [url]);
+  }, [api, url]);
   if (!policy) return <p>{notice || "Загрузка…"}</p>;
   const p = policy;
   const rule = p.entries[selected];
@@ -145,24 +146,24 @@ export default function PolicyEditor({
   }
   return (
     <fieldset disabled={busy} className={css.editor}>
-      <div className={styles.bar}>
+      <div className={css.toolbar}>
         <h2>База знаний и ответы</h2>
         <span role="status">
           {notice ||
             (dirty ? "Есть несохранённые изменения" : "Версия " + p.version)}
         </span>
         <button
-          className={styles.primary}
+          className="btn btn-primary"
           onClick={() => submit(false)}
           disabled={!dirty}
         >
           Сохранить правила
         </button>
       </div>
-      <div className={css.layout}>
-        <section>
+      <div className={css.settings}>
+        <section className={css.form}>
           {Object.keys(p.products).length > 0 && (
-            <details className={css.card}>
+            <details>
               <summary>Подбор оборудования</summary>
               <p>
                 Укажите идентификаторы товаров из каталога сайта через запятую.
@@ -196,7 +197,7 @@ export default function PolicyEditor({
               })}
             </details>
           )}
-          <div className={css.card}>
+          <div>
             <label>
               Как отвечать
               <select
@@ -244,10 +245,11 @@ export default function PolicyEditor({
               />
             </label>
           </div>
-          <div className={css.card}>
-            <div className={styles.bar}>
+          <div>
+            <div className={css.toolbar}>
               <h2>Правила · {p.entries.length}</h2>
               <button
+                className="btn"
                 disabled={p.entries.length >= 200}
                 onClick={() => {
                   pick(p.entries.length);
@@ -336,6 +338,7 @@ export default function PolicyEditor({
                   />
                 </label>
                 <button
+                  className="btn"
                   onClick={() => {
                     update({
                       entries: p.entries.filter((_, i) => i !== selected),
@@ -349,7 +352,7 @@ export default function PolicyEditor({
             )}
           </div>
         </section>
-        <aside className={css.card}>
+        <aside className={css.preview}>
           <h2>Проверить до сохранения</h2>
           <label>
             Предыдущая реплика бота
@@ -375,7 +378,11 @@ export default function PolicyEditor({
               }}
             />
           </label>
-          <button disabled={!message.trim()} onClick={() => submit(true)}>
+          <button
+            className="btn"
+            disabled={!message.trim()}
+            onClick={() => submit(true)}
+          >
             Проверить
           </button>
           <p>Без вызова модели, цен из каталога и записи в историю.</p>
