@@ -178,6 +178,15 @@ const NAV: NavItem[] = [
     match: (p) => p.startsWith("/clients"),
   },
   {
+    id: "requests",
+    moduleId: "requests",
+    href: "/requests",
+    label: "Заявки",
+    icon: IconLeads,
+    external: false,
+    match: (p) => p.startsWith("/requests"),
+  },
+  {
     id: "products",
     moduleId: "products",
     href: "/products",
@@ -232,7 +241,7 @@ const NAV: NavItem[] = [
   {
     id: "partner-leads",
     href: "/partner-leads",
-    label: "Заявки",
+    label: "Партнёрские заявки",
     icon: IconLeads,
     external: false,
     adminOnly: true,

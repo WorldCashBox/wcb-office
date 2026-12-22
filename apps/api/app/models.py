@@ -1456,3 +1456,26 @@ class EngineeringFns(Base):
     ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     detail: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Inquiry(Base):
+    """Organization-owned request. The source identifies the channel, never a remote record."""
+    __tablename__ = "inquiries"
+    __table_args__ = (
+        UniqueConstraint("org_id", "source", "external_id", name="uq_inquiry_delivery"),
+        Index("ix_inquiry_recent", "org_id", "created_at", "source", "id"),
+        CheckConstraint("status IN ('new','working','done','spam')", name="ck_inquiry_status"),
+    )
+    org_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    source: Mapped[str] = mapped_column(String(70), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    payload: Mapped[dict] = mapped_column(JSONB)
+    external_id: Mapped[str | None] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(12))
+    client_id: Mapped[str | None] = mapped_column(String(36))
+    product_id: Mapped[str | None] = mapped_column(String(36))
+    task_id: Mapped[str | None] = mapped_column(String(100))
+    department: Mapped[str | None] = mapped_column(String(32))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    __mapper_args__ = {"version_id_col": revision}

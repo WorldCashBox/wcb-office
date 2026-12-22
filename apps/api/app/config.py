@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
@@ -73,6 +74,7 @@ class Settings(BaseSettings):
     saby_history_worker_interval_sec: int = 900
     # Trusted Sites origin for the WCB catalog projection. Empty disables polling.
     catalog_directory_url: str = ""
+    request_ingest_tokens: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
     hub_events_secret: str = ""
     # Server monitoring (wcb-alert deliverer) -> POST /infra/events|report. Empty = intake off.
     infra_events_secret: str = ""

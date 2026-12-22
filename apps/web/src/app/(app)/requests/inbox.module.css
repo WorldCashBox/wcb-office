@@ -1,0 +1,132 @@
+.inbox {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: clamp(12px, 3vw, 32px);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.bar h1 {
+  margin: 0 auto 0 0;
+  font-size: 26px;
+}
+.bar .search {
+  flex: 1 1 260px;
+}
+.inbox :is(button, input, textarea, select) {
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  background: var(--surface);
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  max-width: 100%;
+  min-width: 0;
+}
+.inbox button {
+  cursor: pointer;
+}
+.inbox button:hover {
+  border-color: var(--brand-500);
+  background: var(--surface-muted);
+}
+.inbox button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.inbox .primary {
+  background: var(--brand-500);
+  color: white;
+  border-color: transparent;
+}
+.inbox .primary:hover {
+  background: var(--brand-600, #234cba);
+}
+.inbox small {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  margin-top: 4px;
+}
+.card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.inbox .summary {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 110px 16px;
+  gap: 12px;
+  text-align: left;
+  align-items: center;
+  border-color: transparent;
+  padding: 16px;
+}
+.summary [data-state="new"] {
+  color: var(--brand-500);
+  font-weight: 600;
+}
+.summary [data-state="done"] {
+  color: var(--ink-secondary);
+}
+.inbox fieldset {
+  border: none;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  padding: 18px;
+  font-size: 14px;
+}
+.details p {
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.inbox section,
+.inbox form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.inbox section {
+  align-self: start;
+}
+.inbox form.card {
+  padding: 18px;
+}
+.inbox textarea {
+  min-height: 96px;
+}
+@media (max-width: 640px) {
+  .inbox .summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 12px;
+  }
+  .summary span:first-child {
+    grid-column: 1/-1;
+  }
+  .summary span:last-child {
+    display: none;
+  }
+  .details {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+}
