@@ -178,6 +178,16 @@ const NAV: NavItem[] = [
     match: (p) => p.startsWith("/clients"),
   },
   {
+    id: "chatbots",
+    moduleId: "sites",
+    adminOnly: true,
+    href: "/chatbots",
+    label: "Чат-боты",
+    icon: IconChat,
+    external: false,
+    match: (p) => p.startsWith("/chatbots"),
+  },
+  {
     id: "requests",
     moduleId: "requests",
     href: "/requests",

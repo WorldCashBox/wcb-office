@@ -32,6 +32,7 @@ type Entry = {
     email?: string;
     comment?: string;
     city?: string;
+    conversationId?: string;
     formType?: string;
     productName?: string;
     productSlug?: string;
@@ -142,6 +143,20 @@ function Details({
         <strong>{p.name}</strong>
         <div>{[p.phone, p.email, p.city].filter(Boolean).join(" · ")}</div>
         <p>{p.comment}</p>
+        {modules.includes("sites") &&
+          row.source.id.startsWith("site-") &&
+          p.conversationId && (
+            <Link
+              href={
+                "/chatbots?site=" +
+                encodeURIComponent(row.source.id.slice(5)) +
+                "&conversation=" +
+                encodeURIComponent(p.conversationId)
+              }
+            >
+              Открыть диалог
+            </Link>
+          )}
         {p.sourcePage && <small>{p.sourcePage}</small>}
         {p.crmOk != null && (
           <small>CRM · {p.crmOk ? "Доставлено" : "Ошибка"}</small>
@@ -231,6 +246,7 @@ export default function Inbox() {
   const next = useRef<ReturnType<typeof requestFeed<Entry>> | null>(null);
   const [source, setSource] = useState("sites");
   const [status, setStatus] = useState("");
+  const [focused, focusInquiry] = useState(false);
   const [open, setOpen] = useState("");
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");
@@ -254,6 +270,8 @@ export default function Inbox() {
         source === "sites" && !cfg.sources.some((s) => s.id.startsWith("site-"))
           ? "manual"
           : source || "all";
+      const inquiry = new URLSearchParams(location.search).get("inquiry");
+      focusInquiry(!!inquiry);
       const digits = search.replace(/\D/g, "");
       const feed = requestFeed<Entry>(
         cfg.sources,
@@ -264,6 +282,7 @@ export default function Inbox() {
               selected +
               "?offset=" +
               offset +
+              (inquiry ? "&inquiry=" + encodeURIComponent(inquiry) : "") +
               (status ? "&status=" + status : ""),
             { signal },
           ),
@@ -295,6 +314,8 @@ export default function Inbox() {
       next.current = feed;
       setConfig(cfg);
       setRows(result.items);
+      if (inquiry && result.items.length)
+        setOpen(result.items[0].source.id + "/" + inquiry);
 
       setMore(result.more);
     }
@@ -373,6 +394,7 @@ export default function Inbox() {
     source === "sites" && !sites.length ? "manual" : source;
   return (
     <div className={styles.inbox}>
+      {focused && <a href="/requests">← Все заявки</a>}
       <div className={styles.bar}>
         <h1>Заявки</h1>
         <button

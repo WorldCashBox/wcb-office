@@ -12,7 +12,7 @@ import asyncpg
 from sqlalchemy import select
 
 from app.database import SessionLocal
-from app.models import AuditEvent, Inquiry, PlatformSite
+from app.models import AuditEvent, BotProfile, BotTurn, Inquiry, PlatformSite
 
 
 def timestamp(value):
@@ -102,6 +102,39 @@ async def reconcile(db, org, site, registry_id, leads, events, apply=False):
     return counts
 
 
+async def reconcile_bots(db, org, site, registry_id, profile, turns, apply=False):
+    office_id = await db.scalar(
+        select(PlatformSite.id).where(PlatformSite.org_id == org, PlatformSite.site_key == site)
+    )
+    if not office_id or str(office_id) != str(registry_id):
+        raise ValueError("Site registry mismatch")
+    counts = Counter()
+
+    async def compare(model, key, values):
+        counts["checked"] += 1
+        row = await db.get(model, key)
+        if row is None:
+            counts["missing"] += 1
+            if apply:
+                db.add(model(org_id=org, site=site, **values))
+            return
+        for field, value in values.items():
+            current = getattr(row, field)
+            if field == "created_at":
+                current, value = timestamp(current), timestamp(value)
+            if current != value:
+                raise ValueError("Bot snapshot conflict")
+
+    if profile:
+        await compare(BotProfile, (org, site), dict(profile))
+    async for turn in turns:
+        values = dict(turn)
+        for field in ("external_id", "conversation_id"):
+            values[field] = str(values[field])
+        await compare(BotTurn, (org, site, values["external_id"]), values)
+    return counts
+
+
 async def run(args):
     legacy = await asyncpg.connect(os.environ["SITES_READONLY_DSN"])
     try:
@@ -113,6 +146,16 @@ async def run(args):
                 raise ValueError("Unknown source")
 
             async def scan(apply):
+                if args.chatbots_only:
+                    profile = await legacy.fetchrow(
+                        "SELECT name,welcome,version,history_enabled FROM site_chatbots WHERE org_id=$1 AND site_id=$2",
+                        args.org, ref["id"],
+                    )
+                    turns = legacy.cursor(
+                        "SELECT external_id,conversation_id,message,answer,created_at FROM assistant_turns WHERE org_id=$1 AND site_id=$2",
+                        args.org, ref["id"],
+                    )
+                    return await reconcile_bots(db, args.org, args.site, ref["registry_id"], profile, turns, apply)
                 leads = legacy.cursor(
                     "SELECT id, external_id, payload, status, created_at FROM site_leads WHERE org_id=$1 AND site_id=$2",
                     args.org,
@@ -144,6 +187,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--org", required=True)
     parser.add_argument("--site", required=True)
+    parser.add_argument("--chatbots-only", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true")
     mode.add_argument("--verify", action="store_true")

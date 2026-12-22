@@ -1479,3 +1479,35 @@ class Inquiry(Base):
     department: Mapped[str | None] = mapped_column(String(32))
     revision: Mapped[int] = mapped_column(Integer, default=1)
     __mapper_args__ = {"version_id_col": revision}
+
+
+class BotProfile(Base):
+    __tablename__ = "bot_profiles"
+    org_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    site: Mapped[str] = mapped_column(String(63), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    welcome: Mapped[str] = mapped_column(Text)
+    history_enabled: Mapped[bool] = mapped_column(Boolean)
+    version: Mapped[int] = mapped_column(Integer)
+    __mapper_args__ = {"version_id_col": version, "version_id_generator": False}
+
+
+class BotTurn(Base):
+    __tablename__ = "bot_turns"
+    __table_args__ = (Index("ix_bot_history","org_id","site","conversation_id","created_at"),)
+    org_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    site: Mapped[str] = mapped_column(String(63), primary_key=True)
+    external_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(String(36))
+    message: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),server_default=func.now())
+
+
+class BotPolicy(Base):
+    __tablename__ = "bot_policies"
+    org_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    site: Mapped[str] = mapped_column(String(63), primary_key=True)
+    config: Mapped[dict] = mapped_column(JSONB)
+    version: Mapped[int] = mapped_column(Integer)
+    __mapper_args__ = {"version_id_col": version, "version_id_generator": False}

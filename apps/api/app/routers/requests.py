@@ -152,7 +152,7 @@ async def sources(user=Depends(actor), db=Depends(get_db)):
         select(PlatformSite).where(PlatformSite.org_id == user.org_id).order_by(PlatformSite.name)
     )
     sources.extend({"id": "site-" + s.site_key, "name": s.name} for s in sites)
-    return {"sources": sources, "modules": sorted(set(user.modules) & {"board", "clients", "products"})}
+    return {"sources": sources, "modules": sorted(set(user.modules) & ({"board", "clients", "products"} | ({"sites"} if user.role == "admin" else set())))}
 
 
 @router.post("", status_code=201)
@@ -185,10 +185,13 @@ async def page(
     source: str,
     offset: int = Query(0, ge=0),
     status: Status | None = None,
+    inquiry: UUID | None = None,
     user=Depends(actor),
     db=Depends(get_db),
 ):
     scope = select(Inquiry).where(Inquiry.org_id == user.org_id)
+    if inquiry:
+        scope = scope.where(Inquiry.id == str(inquiry))
     if source == "sites":
         scope = scope.where(Inquiry.source.startswith("site-"))
     elif source != "all":

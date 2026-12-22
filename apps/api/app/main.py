@@ -55,6 +55,7 @@ from app.routers import (
     platform_entitlements,
     platform_sites,
     requests,
+    chatbots,
     products,
     signup,
     sbis_msa,
@@ -198,6 +199,7 @@ app.include_router(speech.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(deals.router, prefix="/api/v1")
 app.include_router(clients.router, prefix="/api/v1")
+app.include_router(chatbots.router, prefix="/api/v1")
 app.include_router(requests.router, prefix="/api/v1")
 app.include_router(products.router, prefix="/api/v1")
 app.include_router(client_maintenance.router, prefix="/api/v1")
