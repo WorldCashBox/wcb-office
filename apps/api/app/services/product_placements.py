@@ -24,6 +24,7 @@ class DraftRequest(BaseModel):
     apply: bool = Field(default=False, strict=True)
     site_revision: UUID | None = None
     recover_entry: UUID | None = None
+    image: str | None = Field(default=None, max_length=512, pattern=r"^/images/[a-zA-Z0-9_./-]+$")
 
 
 async def sites_api(client, path, body=None, *, missing=False):
@@ -54,12 +55,23 @@ def identity(card, site):
         raise HTTPException(502, "Неверная карточка в ответе Sites.") from None
 
 
-def draft_payload(product, current, body):
+def draft_payload(product, current, body, site=None):
+    if body.image and (site != "evobox" or current is not None or ".." in body.image):
+        raise HTTPException(422, "Фото задаётся при создании карточки EvoBox. Проверьте путь.")
     if current is None:
         if not body.category or not body.description:
             raise HTTPException(422, "Для новой карточки нужны категория и описание.")
         result = dict(id="office-" + product.id, category=body.category, description=body.description,
                       features=[], gallery=[])
+        if site == "evobox":
+            if not body.image or not body.description.strip():
+                raise HTTPException(422, "Для EvoBox нужны описание и фотография.")
+            result["image"] = body.image
+            result["storefront"] = {
+                "specOrder": list(product.specifications or {}), "hasGallery": False,
+                "evobox": {"slug": result["id"], "status": "current", "sourceUrl": "",
+                           "shortDescription": body.description[:240].strip()},
+            }
     else:
         if body.category or body.description:
             raise HTTPException(422, "Описание и категорию существующей карточки изменяйте в Sites.")
@@ -119,7 +131,7 @@ async def prepare_draft(db: AsyncSession, client, org, site, pid, actor, body: D
         if not link:
             head = card["current_revision"]
             if (card.get("website_visible") is not False or head["number"] != 1
-                    or head.get("created_by") != actor or draft_payload(product, None, body) != current):
+                    or head.get("created_by") != actor or draft_payload(product, None, body, site) != current):
                 raise HTTPException(409, "Код уже занят другой карточкой.")
             if not body.apply:
                 return dict(product_id=pid, site_key=site, card_key=key, expected_revision=product.source_revision,
@@ -130,7 +142,7 @@ async def prepare_draft(db: AsyncSession, client, org, site, pid, actor, body: D
         raise HTTPException(409, "Связанная карточка недоступна. Проверьте архив Sites.")
     if body.recover_entry and (link or not card):
         raise HTTPException(409, "Состояние черновика изменилось.")
-    payload = draft_payload(product, current if link else None, body)
+    payload = draft_payload(product, current if link else None, body, site)
     changed = {k: {"before": (current or {}).get(k), "after": payload.get(k)}
                for k in sorted(set(current or {}) | set(payload)) if (current or {}).get(k) != payload.get(k)}
     result = dict(product_id=pid, site_key=site, card_key=key, expected_revision=product.source_revision,

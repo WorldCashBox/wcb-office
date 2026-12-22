@@ -910,30 +910,40 @@ export function ProductsEditor({ canEdit }: { canEdit: boolean }) {
 
   return (
     <Panel>
-      {catalogLoadState === 'ready' && (
-        <div role="group" aria-label="Контроль качества" style={{ marginBottom: '1rem' }}>
-          <strong>Контроль качества</strong> · включая скрытые карточки
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBlock: 8 }}>
-            {[['', entries.length] as const, ...Array.from(quality, ([key, ids]) => [key, ids.size] as const)]
-              .map(([key, count]) => (
-                <button key={key} type="button" aria-pressed={issue === key}
-                  className={issue === key ? 'btn btn-primary' : 'btn btn-ghost'}
-                  onClick={() => setIssue(issue === key ? '' : key)}>
-                  {key || 'Все'} · {count}
-                </button>
-              ))}
-          </div>
-          {issue && <small role="status">Найдено с учётом поиска и категории — {filtered.length}. Счётчики относятся ко всему каталогу. Это подсказки для проверки, данные не меняются.</small>}
-        </div>
-      )}
       <div className={styles.toolbar}>
-        <input
-          className="input"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder="Поиск по товарам"
-          aria-label="Поиск по товарам"
-        />
+        <div className={styles.searchBox}>
+          <input className="input" value={filter} onChange={event => setFilter(event.target.value)}
+            placeholder="Поиск по товарам" aria-label="Поиск по товарам" />
+          <details className={styles.quality} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+          }} onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.currentTarget.open = false
+              event.currentTarget.querySelector('summary')?.focus()
+            }
+          }}>
+            <summary title={issue || 'Контроль качества'} aria-label={'Контроль качества' + (issue ? ' · ' + issue : '')}
+              data-active={!!issue}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <path d="M3 5h18l-7 8v6l-4 2v-8z" strokeLinejoin="round" />
+              </svg>
+              {issue && <span>{quality.get(issue)?.size}</span>}
+            </summary>
+            <div className={styles.qualityMenu}>
+              <strong>Контроль качества</strong>
+              <small>Весь каталог, включая скрытые карточки</small>
+              {[['', entries.length] as const, ...Array.from(quality, ([key, ids]) => [key, ids.size] as const)]
+                .map(([key, count]) => (
+                  <button type="button" key={key} aria-pressed={issue === key} onClick={event => {
+                    setIssue(key)
+                    const box = event.currentTarget.closest('details')!
+                    box.open = false
+                    box.querySelector('summary')?.focus()
+                  }}>{key || 'Все товары'}<b>{count}</b></button>
+                ))}
+            </div>
+          </details>
+        </div>
         <Select
           value={categoryFilter}
           onChange={setCategoryFilter}
@@ -985,6 +995,8 @@ export function ProductsEditor({ canEdit }: { canEdit: boolean }) {
       {message && !drawerOpen ? <StatusBanner tone={tone}>{message}</StatusBanner> : null}
 
       <div className={styles.resultsHead}>
+        {issue && <button className="btn btn-ghost" type="button" onClick={() => setIssue('')}
+          aria-label={'Снять фильтр ' + issue}>{issue} ×</button>}
         <span>
           {catalogLoadState === 'loading'
             ? 'Загружаем товары…'

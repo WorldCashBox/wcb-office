@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { type Product, productLabel, useProducts } from "@/lib/products";
 
@@ -9,8 +9,40 @@ import { ProductMigration } from "./ProductMigration";
 
 const PAGE_SIZE = 50;
 
-export function ProductDirectory({ canEdit = false, details = false, canMigrate = false }: {
-  canEdit?: boolean; details?: boolean; canMigrate?: boolean;
+type Site = { site_key: string; name: string; active: boolean };
+type Placement = { site_key: string; card_key: string };
+
+function SitePlacements({ product }: { product: Product }) {
+  const [data, setData] = useState<{ sites: Site[]; links: Placement[] }>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api<Site[]>("/api/v1/platform/sites"),
+      api<Placement[]>("/api/v1/products/" + product.id + "/placements"),
+    ]).then(([sites, links]) => {
+      if (active) setData({ sites: sites.filter(site => site.active), links });
+    }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [product.id]);
+  return <section>
+    <strong>Размещение на сайтах</strong>
+    <p>Откроется каталог Sites в новой вкладке. Перед переходом сохраните изменения товара.</p>
+    {error ? <span role="alert">Не удалось загрузить размещения.</span> : !data ?
+      <span role="status">Загружаем сайты…</span> : !data.sites.length ? "Нет активных сайтов" :
+      <div className="clients-toolbar">{data.sites.map(site => {
+        const link = data.links.find(item => item.site_key === site.site_key);
+        const query = link ? "id=" + encodeURIComponent(link.card_key) : "fromOffice=" + encodeURIComponent(product.id);
+        return <a key={site.site_key} className="btn btn-ghost" target="_blank" rel="noopener"
+          href={"https://sites.worldcashbox.ru/" + encodeURIComponent(site.site_key) + "/products?" + query}>
+          {site.name} · {link ? "Открыть карточку" : "Выбрать для сайта"}
+        </a>;
+      })}</div>}
+  </section>;
+}
+
+export function ProductDirectory({ canEdit = false, details = false, canMigrate = false, canPlace = false }: {
+  canEdit?: boolean; details?: boolean; canMigrate?: boolean; canPlace?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
@@ -69,6 +101,7 @@ export function ProductDirectory({ canEdit = false, details = false, canMigrate 
         }}>
           <strong>{current ? "Карточка товара" : "Новый товар организации"}</strong>
           <span>Товар доступен в Office. На сайтах он не появится автоматически.</span>
+          {canPlace && current?.local_revision ? <SitePlacements key={current.id} product={current} /> : null}
           <ProductFields key={current?.id ?? "new"} current={current} busy={busy} />
           {error && <span role="alert">{error}</span>}
           <div className="clients-toolbar">

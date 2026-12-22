@@ -38,7 +38,7 @@ export function CatalogWorkspace({ categories = false, directory = false }: { ca
               <Link href="/products/categories" aria-current={categories ? 'page' : undefined}>Категории</Link>
               <Link href="/products/directory" aria-current={directory ? 'page' : undefined}>Справочник</Link>
             </nav>
-            {directory ? <ProductDirectory details canEdit={canEdit}
+            {directory ? <ProductDirectory details canEdit={canEdit} canPlace={user.modules.includes('sites')}
               canMigrate={user?.role === 'admin' && user.modules.includes('sites')} /> : categories ? <TaxonomyEditor canEdit={canEdit} /> : (
               <Suspense fallback={<p role="status">Загрузка товаров…</p>}>
                 <ProductsEditor canEdit={canEdit} />
