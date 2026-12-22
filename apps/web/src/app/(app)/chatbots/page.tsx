@@ -9,6 +9,7 @@ const endpoint = "/api/v1/chatbots";
 type Site = { key: string; name: string; origin?: string };
 export default function Bots() {
   const [sites, setSites] = useState<Site[]>();
+  const [history, setHistory] = useState(false);
   const [selected, select] = useState("");
   const [filter, filterBy] = useState("");
   const [error, fail] = useState(false);
@@ -24,6 +25,7 @@ export default function Bots() {
         }
         select(site?.key || rows[0]?.key || "");
         filterBy(query.get("conversation") || "");
+        setHistory(query.get("view") === "history");
         setSites(rows);
       })
       .catch(() => fail(true));
@@ -32,31 +34,6 @@ export default function Bots() {
   const base = endpoint + "/" + encodeURIComponent(selected);
   return (
     <div className={styles.office}>
-      <header className={styles.toolbar}>
-        <h1>Чат-боты</h1>
-        {sites?.length ? (
-          <select
-            className="input"
-            aria-label="Сайт"
-            value={selected}
-            onChange={(e) => {
-              select(e.target.value);
-              filterBy("");
-              window.history.replaceState(
-                null,
-                "",
-                "/chatbots?site=" + e.target.value,
-              );
-            }}
-          >
-            {sites.map((s) => (
-              <option key={s.key} value={s.key}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        ) : null}
-      </header>
       {error ? (
         "Сайт недоступен. Проверьте права администратора."
       ) : !sites ? (
@@ -68,6 +45,30 @@ export default function Bots() {
           key={selected}
           site={site}
           siteKey={selected}
+          showHistory={history}
+          selector={
+            <select
+              className="input"
+              aria-label="Сайт"
+              value={selected}
+              onChange={(e) => {
+                select(e.target.value);
+                filterBy("");
+                setHistory(false);
+                window.history.replaceState(
+                  null,
+                  "",
+                  "/chatbots?site=" + encodeURIComponent(e.target.value),
+                );
+              }}
+            >
+              {sites?.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          }
           conversation={filter}
           request={api}
           profilePath={base}

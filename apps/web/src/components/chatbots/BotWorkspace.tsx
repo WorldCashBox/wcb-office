@@ -17,6 +17,7 @@ type Props = {
   site: { name: string };
   siteUrl?: string;
   showHistory?: boolean;
+  selector: React.ReactNode;
   conversation?: string;
   request: RequestBot;
   profilePath: string;
@@ -96,6 +97,7 @@ export default function BotWorkspace({
   site,
   siteKey,
   siteUrl,
+  selector,
   showHistory,
   conversation,
   request,
@@ -191,11 +193,19 @@ export default function BotWorkspace({
             База знаний и ответы
           </button>
         </div>
-        {siteUrl && /^https?:\/\//.test(siteUrl) && (
-          <a className={s.link} href={siteUrl} target="_blank" rel="noreferrer">
-            Открыть сайт ↗
-          </a>
-        )}
+        <div className={s.siteTools}>
+          {selector}
+          {siteUrl && /^https?:\/\//.test(siteUrl) && (
+            <a
+              className={s.link}
+              href={siteUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Открыть сайт ↗
+            </a>
+          )}
+        </div>
       </div>
       {opened && (
         <div hidden={tab !== "policy"}>

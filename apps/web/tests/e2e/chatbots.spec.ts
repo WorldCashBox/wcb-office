@@ -60,7 +60,18 @@ test("chatbot settings, knowledge and history share the active site", async ({
     };
     return route.fulfill({ json: routes[path] ?? {} });
   });
-  await page.goto("/chatbots");
+  await page.goto("/chatbots?site=evobox&view=history");
+  await expect(page.getByText("Подберём кассу")).toBeVisible();
+  await expect(
+    page.locator("main h1").filter({ hasText: "Чат-боты" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Сайт" })).toHaveValue(
+    "evobox",
+  );
+  await page
+    .getByRole("button", { name: "Настройки", exact: true })
+    .last()
+    .click();
   const greeting = page.getByLabel(/Приветствие/);
   await greeting.fill("Добрый день!");
   await expect(
