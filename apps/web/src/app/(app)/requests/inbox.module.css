@@ -1,66 +1,275 @@
 .inbox {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: clamp(12px, 3vw, 32px);
+  width: 100%;
+  max-width: 1104px;
+  margin: auto;
+  padding: 8px 0 40px;
   color: var(--ink);
+  font-size: 14px;
   overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.inbox a {
+  color: var(--ok);
+  cursor: pointer;
+  font-weight: 500;
+}
+.inbox a {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+.inbox a:hover {
+  text-decoration: underline;
+}
+.bar,
+.delivery,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 .bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.bar h1 {
-  margin: 0 auto 0 0;
-  font-size: 26px;
+  margin: 0 0 12px;
 }
 .bar .search {
-  flex: 1 1 260px;
+  flex: 1 1 200px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-sm);
+}
+.inbox .search input {
+  width: 100%;
+  border: 0;
+  min-height: 38px;
+}
+.search span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-muted);
+  color: var(--ink-secondary);
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-right: 9px;
 }
 .inbox :is(button, input, textarea, select) {
   font: inherit;
-  font-size: 14px;
   color: inherit;
   background: var(--surface);
   padding: 9px 12px;
-  border: 1px solid var(--border);
+  min-height: 40px;
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
   max-width: 100%;
   min-width: 0;
 }
 .inbox button {
   cursor: pointer;
+  font-weight: 500;
 }
 .inbox button:hover {
-  border-color: var(--brand-500);
   background: var(--surface-muted);
+  border-color: var(--brand-600);
 }
 .inbox button:disabled {
   opacity: 0.55;
   cursor: wait;
 }
+.inbox .icon {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 40px;
+}
 .inbox .primary {
-  background: var(--brand-500);
-  color: white;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
   border-color: transparent;
 }
 .inbox .primary:hover {
-  background: var(--brand-600, #234cba);
+  background: var(--btn-primary-bg-hover);
 }
-.inbox small {
+.inbox small,
+.grid time {
   display: block;
   font-size: 13px;
-  color: var(--ink-secondary);
-  margin-top: 4px;
+  color: var(--muted);
 }
 .card {
   border: 1px solid var(--border);
   border-radius: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 16px;
   background: var(--surface);
   overflow: hidden;
+}
+.inbox fieldset {
+  border: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 26%);
+  gap: 20px;
+  padding: 20px;
+  align-items: start;
+}
+.grid + .grid,
+.delivery,
+.actions,
+.summary + fieldset {
+  border-top: 1px solid var(--border);
+}
+.grid h2 {
+  margin: 6px 0;
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.grid label,
+.contact,
+.links,
+.inbox section,
+.inbox form {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.grid label {
+  font-weight: 500;
+}
+.grid select {
+  width: 100%;
+  font-weight: 400;
+}
+.grid a {
+  margin-left: 5px;
+}
+.contact a {
+  margin: 0;
+  justify-self: start;
+  max-width: 100%;
+  font-size: 16px;
+}
+.contact strong {
+  font-size: 16px;
+}
+.message {
+  margin: 10px 0 0;
+  padding: 12px 16px;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  border-left: 3px solid var(--brand-500);
+  background: var(--surface-muted);
+  border-radius: 0 8px 8px 0;
+  font-size: 16px;
+}
+.message b {
+  font-weight: 600;
+}
+.message div + div {
+  margin-top: 4px;
+}
+.delivery,
+.actions {
+  padding: 12px 20px;
+  gap: 10px 24px;
+  font-size: 13px;
+}
+.delivery {
+  color: var(--ok);
+}
+.delivery [data-failed="true"] {
+  color: var(--danger);
+}
+.actions {
+  font-size: 14px;
+  align-items: start;
+}
+.inbox .action {
+  color: var(--ok);
+  padding: 3px 0;
+  min-height: 28px;
+  background: none;
+  border: none;
+  text-align: left;
+}
+.inbox .action:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(440px, 100%);
+  height: 100%;
+  max-height: 100%;
+  max-width: 100%;
+  border: none;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+.panel::backdrop {
+  background: rgb(15 23 42 / 30%);
+}
+:global(html):has(.panel[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+.sheet {
+  min-height: 100%;
+  padding: 24px;
+}
+.sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sheet h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.sheet p {
+  margin: 8px 0 24px;
+  color: var(--muted);
+}
+.sheet p[role="alert"] {
+  color: var(--danger);
+  margin-top: 16px;
+}
+.sheet form,
+.sheet .links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+.sheet label {
+  display: grid;
+  gap: 6px;
+  font-weight: 500;
+  min-width: 0;
+}
+.sheet label :is(input, select) {
+  font-weight: 400;
+  width: 100%;
+}
+.sheet .bar {
+  margin: 0;
+}
+.inbox form.card {
+  padding: 18px;
+}
+.inbox textarea {
+  min-height: 96px;
 }
 .inbox .summary {
   width: 100%;
@@ -72,48 +281,45 @@
   border-color: transparent;
   padding: 16px;
 }
+.summary small {
+  margin-top: 4px;
+}
 .summary [data-state="new"] {
-  color: var(--brand-500);
+  color: var(--ok);
   font-weight: 600;
 }
 .summary [data-state="done"] {
-  color: var(--ink-secondary);
+  color: var(--muted);
 }
-.inbox fieldset {
-  border: none;
-  border-top: 1px solid var(--border);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
+@container (max-width:805px) {
+  .bar .search {
+    flex-basis: 100%;
+  }
+  .bar select {
+    flex: 1 1 120px;
+  }
+  .bar .primary {
+    flex: 1;
+  }
 }
-.details {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px;
-  padding: 18px;
-  font-size: 14px;
-}
-.details p {
-  white-space: pre-wrap;
-  line-height: 1.55;
-}
-.inbox section,
-.inbox form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-.inbox section {
-  align-self: start;
-}
-.inbox form.card {
-  padding: 18px;
-}
-.inbox textarea {
-  min-height: 96px;
-}
-@media (max-width: 640px) {
+@container (max-width:600px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .grid,
+  .actions,
+  .delivery {
+    padding: 14px;
+  }
+  .grid label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .grid select {
+    width: auto;
+  }
   .inbox .summary {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
@@ -125,8 +331,8 @@
   .summary span:last-child {
     display: none;
   }
-  .details {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 12px;
+  .message {
+    font-size: 15px;
+    padding: 10px 12px;
   }
 }

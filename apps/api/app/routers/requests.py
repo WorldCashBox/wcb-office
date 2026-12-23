@@ -19,6 +19,7 @@ from app.services.clients import access
 from app.services.mcp_crud import Department, TaskRecord, TaskTitle
 from app.services.mcp_tools import call_tasks
 from app.services.platform_sites import SITE_KEY_RE
+from app.services.request_display import display_payload
 from app.services.products import require_active_product
 
 router = APIRouter(prefix="/requests", tags=["requests"])
@@ -151,7 +152,10 @@ async def sources(user=Depends(actor), db=Depends(get_db)):
     sites = await db.scalars(
         select(PlatformSite).where(PlatformSite.org_id == user.org_id).order_by(PlatformSite.name)
     )
-    sources.extend({"id": "site-" + s.site_key, "name": s.name} for s in sites)
+    sources.extend(
+        {"id": "site-" + s.site_key, "name": s.name, "origin": (s.origins or {}).get("production")}
+        for s in sites
+    )
     return {"sources": sources, "modules": sorted(set(user.modules) & ({"board", "clients", "products"} | ({"sites"} if user.role == "admin" else set())))}
 
 
@@ -240,7 +244,7 @@ async def page(
             source=row.source,
             created_at=row.created_at,
             status=row.status,
-            payload=row.payload,
+            payload=display_payload(row.source, row.payload),
             revision=row.revision,
         )
         data["items"].append(item)
@@ -314,13 +318,13 @@ async def edit(source: str, key: UUID, body: Change, user=Depends(actor), db=Dep
 @router.post("/{source}/{key}/task", dependencies=[Depends(require_modules("board"))])
 async def handoff(source: str, key: UUID, body: Transfer, user=Depends(actor), db=Depends(get_db)):
     row = await current(db, user, source, key, body)
-    payload = row.payload
+    payload = display_payload(row.source, row.payload)
     if row.task_id or body.previous in {"spam", "done"}:
         raise HTTPException(409, "Заявка уже передана или закрыта")
     # Same task identity even after a timeout or a retry by another manager.
     task_id = str(uuid5(NAMESPACE_URL, f"office/requests/{user.org_id}/{source}/{key}"))
     fields = {"task_id": task_id, "title": body.title, "department": body.department}
-    lines = [f"Заявка {source} · {key}"]
+    lines = [f"Заявка {source} — {key}"]
     lines.extend(
         payload.get(k) for k in ("name", "phone", "email", "city", "comment", "serviceTopic", "productName")
     )

@@ -1,4 +1,4 @@
-export type Source = { id: string; name: string };
+export type Source = { id: string; name: string; origin?: string };
 export type Entry = { id: string; created_at: string };
 export type Batch<T> = { items: (T & { source: string })[]; more: boolean };
 export type Located<T> = T & { source: Source };
