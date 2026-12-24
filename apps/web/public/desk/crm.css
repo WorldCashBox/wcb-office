@@ -102,6 +102,13 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .ws.card-off .side-pane{display:none}
 #desk-crm-root .ws.card-off .chat{border-right:0}
 #desk-crm-root .chat{display:flex;flex-direction:column;min-height:0;overflow:hidden;border-right:1px solid var(--line);background:var(--soft)}
+#desk-crm-root .talk-tabs{display:flex;gap:6px;align-items:center;padding:8px 12px 0;flex:none}
+#desk-crm-root .talk-tabs button.on{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}
+#desk-crm-root .chat-direct,#desk-crm-root .chat-group{display:flex;flex-direction:column;flex:1;min-height:0}
+#desk-crm-root .ws.talk-group .chat-direct,#desk-crm-root .ws:not(.talk-group) .chat-group{display:none}
+#desk-crm-root .group-head{padding:8px 14px 0;color:var(--muted)}
+#desk-crm-root .grp-pick{max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--input-bg)}
+#desk-crm-root .grp-row{display:flex;gap:8px;align-items:flex-start;margin:4px 0;font-size:13px}
 #desk-crm-root .msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
 #desk-crm-root .m{max-width:min(520px,88%);padding:8px 11px;border-radius:12px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word;font-size:13.5px}
 #desk-crm-root .m .meta{font-size:10.5px;color:var(--muted);margin-top:4px;white-space:normal}
@@ -303,10 +310,11 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
   #desk-crm-root .dhead h2{font-size:14px;flex:1 1 auto}
   #desk-crm-root .dhead-tools,#desk-crm-root .desk-hide-mob,#desk-crm-root .composer-tools{display:none!important}
   #desk-crm-root .mob-only-block{display:block}
+  #desk-crm-root .talk-tabs [data-talk]{display:none}
   #desk-crm-root .dhead .mtabs{display:flex;order:0;flex:none;margin-left:auto;gap:4px}
   #desk-crm-root .mtabs button{flex:none;padding:6px 10px;min-height:34px}#desk-crm-root .mtabs button.on{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}
   #desk-crm-root .ws{grid-template-columns:1fr;overflow:hidden}
-  #desk-crm-root .ws.mt-chat .side-pane{display:none}#desk-crm-root .ws.mt-card .chat{display:none}
+  #desk-crm-root .ws.mt-chat .side-pane,#desk-crm-root .ws.mt-group .side-pane{display:none}#desk-crm-root .ws.mt-card .chat{display:none}
   #desk-crm-root .chat{border-right:0;min-height:0}
   #desk-crm-root .composer{padding:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
   #desk-crm-root .composer-line{gap:6px}
@@ -398,8 +406,9 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
   #desk-crm-root .inbox{grid-template-columns:minmax(200px,240px) minmax(0,1fr)}
   #desk-crm-root .inbox .ws{grid-template-columns:1fr !important;overflow:hidden}
   #desk-crm-root .inbox .chat{min-height:0 !important}
+  #desk-crm-root .inbox .talk-tabs [data-talk]{display:none}
   #desk-crm-root .inbox .dhead .mtabs,#desk-crm-root .inbox .dhead .mob-only{display:inline-flex}
-  #desk-crm-root .inbox .ws.mt-chat .side-pane{display:none}
+  #desk-crm-root .inbox .ws.mt-chat .side-pane,#desk-crm-root .inbox .ws.mt-group .side-pane{display:none}
   #desk-crm-root .inbox .ws.mt-card .chat{display:none}
   #desk-crm-root .inbox .m{max-width:min(680px,94%)}
 }

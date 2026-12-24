@@ -5,19 +5,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 
 from app.desk.services.baobab import (
     attachment_id_from,
+    channel_can_group,
     outbound_author,
     chat_id_from,
     files_url,
+    group_error,
     messages_route_is_fallback,
     offer_pdf_name,
     outbound_error,
     phone_key,
     pick_chat,
+    pick_group_member,
     request_token,
     route_missing,
     send_accepted,
     send_payload,
 )
+from app.desk.services.baobab_groups import client_phones, phones_of
 from app.desk.services.baobab_sync import manager_echo
 
 
@@ -129,6 +133,30 @@ def test_attachment_id_from_upload_response():
     assert attachment_id_from({"attachment": {"id": "att-2"}}) == "att-2"
     assert attachment_id_from({"data": {"message": {"attachments": [{"id": "att-3"}]}}}) == "att-3"
     assert attachment_id_from({}) == ""
+
+
+def test_group_member_matches_phone_and_whatsapp_peer():
+    members = [
+        {"peer": "111@lid", "id": "a", "title": "Другой", "phone": "79001112233"},
+        {"peer": "79243104418@s.whatsapp.net", "id": "b", "title": "Анна"},
+    ]
+    picked = pick_group_member(members, "8 924 310-44-18")
+    assert picked is not None
+    assert picked["peer"] == "79243104418@s.whatsapp.net"
+    assert picked["id"] == "b"
+    assert pick_group_member(members, "79000000000") is None
+
+
+def test_group_channel_and_client_phones():
+    assert channel_can_group({"transport": "max", "status": "connected"}) is True
+    assert channel_can_group({"transport": "max", "status": "connected", "canCreateGroups": False}) is False
+    assert channel_can_group({"transport": "email", "status": "connected"}) is False
+    assert phones_of("+7 924 310-44-18, 8 900 111-22-33") == ["79243104418", "79001112233"]
+    assert client_phones({"phone": "89001112233", "contacts": [{"phone": "+7 924 310-44-18"}]}) == [
+        "79001112233",
+        "79243104418",
+    ]
+    assert "группы" in group_error({"error": "FORBIDDEN"}, "fail")
 
 
 def test_manager_echo_skips_only_the_copy():

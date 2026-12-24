@@ -483,7 +483,7 @@ function boardCardId(cardId: string) {
   return id;
 }
 
-export function EngineeringPanel() {
+export function EngineeringPanel({ readOnly = false }: { readOnly?: boolean }) {
   const { board, deleteCard } = useBoard();
   const deepJob = useSearchParams().get("job");
   const openedDeep = useRef("");
@@ -589,10 +589,11 @@ export function EngineeringPanel() {
 
   useEffect(() => {
     load().catch((e) => setError(fail(e)));
+    if (readOnly) return;
     api<{ ok: boolean; detail: string }>("/api/v1/engineering/fns/refresh", { method: "POST" })
       .then(() => load())
       .catch(() => undefined);
-  }, []);
+  }, [readOnly]);
 
   useEffect(() => {
     const reload = () => {
@@ -1100,8 +1101,8 @@ export function EngineeringPanel() {
     <section className={styles.desk} data-engineering="">
       <header className={styles.head}>
         <div>
-          <h2>Инженерный отдел</h2>
-          <p>Список заявок, карточка, чек-лист и ручная отправка в мессенджер.</p>
+          <h2>{readOnly ? "Задачи инженеров" : "Инженерный отдел"}</h2>
+          <p>{readOnly ? "Статус, ответственный и ход работы. Менять заявку может инженерный отдел." : "Список заявок, карточка, чек-лист и ручная отправка в мессенджер."}</p>
         </div>
         <div className={styles.headActions}>
           {view !== "list" ? (
@@ -1109,10 +1110,12 @@ export function EngineeringPanel() {
               К списку
             </button>
           ) : null}
-          {data?.canManage ? (
+          {!readOnly && data?.canManage ? (
             <button className="btn" type="button" onClick={() => setView("settings")}>Настройки</button>
           ) : null}
-          <button className="btn btn-primary" type="button" onClick={() => setCreating(true)}>Новая заявка</button>
+          {readOnly ? null : (
+            <button className="btn btn-primary" type="button" onClick={() => setCreating(true)}>Новая заявка</button>
+          )}
         </div>
       </header>
 
@@ -1162,13 +1165,13 @@ export function EngineeringPanel() {
                   <th>Ответственный</th>
                   <th>Объект</th>
                   <th>Статус</th>
-                  {data?.canManage ? <th></th> : null}
+                  {!readOnly && data?.canManage ? <th></th> : null}
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={data?.canManage ? 8 : 7} className={styles.emptyCell}>Заявок пока нет</td>
+                    <td colSpan={!readOnly && data?.canManage ? 8 : 7} className={styles.emptyCell}>Заявок пока нет</td>
                   </tr>
                 ) : filtered.map((row) => (
                   <tr
@@ -1210,7 +1213,7 @@ export function EngineeringPanel() {
                         {STATUS[row.status] || row.status}
                       </span>
                     </td>
-                    {data?.canManage ? (
+                    {!readOnly && data?.canManage ? (
                       <td>
                         <button
                           className={`btn ${styles.deleteBtn}`}
@@ -1251,7 +1254,7 @@ export function EngineeringPanel() {
                   <p className={styles.contractFlag}>На договоре — задача без счёта</p>
                 ) : null}
               </div>
-              {data?.canManage ? (
+              {!readOnly && data?.canManage ? (
                 <button className={`btn ${styles.deleteBtn}`} type="button" onClick={() => void removeJob(job)}>
                   Удалить
                 </button>
@@ -1270,12 +1273,12 @@ export function EngineeringPanel() {
                       <input
                         type="checkbox"
                         checked={item.done}
-                        disabled={job.status === "done"}
+                        disabled={readOnly || job.status === "done"}
                         onChange={() => void patchChecklist("toggle", { item_id: item.id, done: !item.done }).catch((err) => setError(fail(err)))}
                       />
                       <span className={item.done ? styles.checkDone : undefined}>{item.text}</span>
                     </label>
-                    {job.status !== "done" ? (
+                    {!readOnly && job.status !== "done" ? (
                       <button
                         className={styles.iconBtn}
                         type="button"
@@ -1288,7 +1291,7 @@ export function EngineeringPanel() {
                   </li>
                 ))}
               </ul>
-              {job.status !== "done" ? (
+              {!readOnly && job.status !== "done" ? (
                 <div className={styles.inlineForm}>
                   <input
                     value={checkItem}
@@ -1349,10 +1352,12 @@ export function EngineeringPanel() {
                     </li>
                   ))}
                 </ul>
+                {readOnly ? null : (
                 <form className={styles.inlineForm} onSubmit={(e) => void addComment(e).catch((err) => setError(fail(err)))}>
                   <input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Написать комментарий" />
                   <button className="btn btn-primary" type="submit">Отправить</button>
                 </form>
+                )}
               </section>
             ) : null}
 
@@ -1370,6 +1375,7 @@ export function EngineeringPanel() {
                     </li>
                   ))}
                 </ul>
+                {readOnly ? null : (
                 <form className={styles.inlineForm} onSubmit={(e) => void addChild(e).catch((err) => setError(fail(err)))}>
                   <input value={childTitle} onChange={(e) => setChildTitle(e.target.value)} placeholder="Тема вложенной заявки" />
                   <select value={childKind} onChange={(e) => setChildKind(e.target.value)}>
@@ -1377,6 +1383,7 @@ export function EngineeringPanel() {
                   </select>
                   <button className="btn btn-primary" type="submit">Создать</button>
                 </form>
+                )}
               </section>
             ) : null}
 
@@ -1390,16 +1397,18 @@ export function EngineeringPanel() {
                         <b>{line.name}</b>
                         <small>{line.qty} {line.unit}{line.note ? ` · ${line.note}` : ""}</small>
                       </div>
-                      <button className="btn" type="button" onClick={() => void removeSpec(line.id).catch((err) => setError(fail(err)))}>Удалить</button>
+                      {readOnly ? null : <button className="btn" type="button" onClick={() => void removeSpec(line.id).catch((err) => setError(fail(err)))}>Удалить</button>}
                     </li>
                   ))}
                 </ul>
+                {readOnly ? null : (
                 <form className={styles.inlineForm} onSubmit={(e) => void addSpec(e).catch((err) => setError(fail(err)))}>
                   <input value={specName} onChange={(e) => setSpecName(e.target.value)} placeholder="Наименование" />
                   <input value={specQty} onChange={(e) => setSpecQty(e.target.value)} inputMode="decimal" placeholder="Кол-во" />
                   <input value={specUnit} onChange={(e) => setSpecUnit(e.target.value)} placeholder="Ед." />
                   <button className="btn btn-primary" type="submit">Добавить</button>
                 </form>
+                )}
               </section>
             ) : null}
 
@@ -1410,10 +1419,11 @@ export function EngineeringPanel() {
                   {docs.map((file) => (
                     <li className={styles.row} key={file.link_id}>
                       <a href={`/api/v1/files/${file.id}/content`} target="_blank" rel="noreferrer">{file.original_name}</a>
-                      <button className="btn" type="button" onClick={() => void unlinkDoc(file.link_id).catch((err) => setError(fail(err)))}>Отвязать</button>
+                      {readOnly ? null : <button className="btn" type="button" onClick={() => void unlinkDoc(file.link_id).catch((err) => setError(fail(err)))}>Отвязать</button>}
                     </li>
                   ))}
                 </ul>
+                {readOnly ? null : (
                 <label className={styles.fileBtn}>
                   <span className="btn">{docsBusy ? "Загрузка…" : "Загрузить файл"}</span>
                   <input
@@ -1426,6 +1436,7 @@ export function EngineeringPanel() {
                     }}
                   />
                 </label>
+                )}
               </section>
             ) : null}
           </div>
@@ -1443,7 +1454,7 @@ export function EngineeringPanel() {
                 <span>Приоритет</span>
                 <select
                   value={priority}
-                  disabled={job.status === "done"}
+                  disabled={readOnly || job.status === "done"}
                   onChange={(e) => setPriority(e.target.value)}
                 >
                   {Object.entries(PRIORITY).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -1455,6 +1466,7 @@ export function EngineeringPanel() {
                 {(job.status === "active" || job.status === "waiting") && job.endsAt ? ` · ${remainLabel(job.endsAt)}` : ""}
               </p>
               {job.status === "done" ? <p className={styles.hint}>KPI {money(job.kpi)} ₽ · {job.recommendations}</p> : null}
+              {readOnly ? null : (
               <div className={styles.actions}>
                 {job.status === "pool" ? (
                   <button className="btn btn-primary" type="button" onClick={() => act(`/api/v1/engineering/jobs/${job.id}/take`)}>Взять</button>
@@ -1475,6 +1487,7 @@ export function EngineeringPanel() {
                   </button>
                 ) : null}
               </div>
+              )}
             </section>
 
             <div className={styles.tabs}>
@@ -1501,30 +1514,30 @@ export function EngineeringPanel() {
                 ) : null}
                 <label className={styles.field}>
                   <span>Клиент</span>
-                  <input value={clientName} disabled={job.status === "done"} onChange={(e) => setClientName(e.target.value)} />
+                  <input value={clientName} disabled={readOnly || job.status === "done"} onChange={(e) => setClientName(e.target.value)} />
                 </label>
                 <label className={styles.field}>
                   <span>Объект</span>
-                  <input value={objectName} disabled={job.status === "done"} onChange={(e) => setObjectName(e.target.value)} />
+                  <input value={objectName} disabled={readOnly || job.status === "done"} onChange={(e) => setObjectName(e.target.value)} />
                 </label>
                 <label className={styles.field}>
                   <span>Адрес</span>
-                  <input value={address} disabled={job.status === "done"} onChange={(e) => setAddress(e.target.value)} />
+                  <input value={address} disabled={readOnly || job.status === "done"} onChange={(e) => setAddress(e.target.value)} />
                 </label>
                 <label className={styles.field}>
                   <span>Сумма, ₽</span>
-                  <input value={amount} disabled={job.status === "done"} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
+                  <input value={amount} disabled={readOnly || job.status === "done"} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
                 </label>
                 <label className={styles.check}>
                   <input
                     type="checkbox"
                     checked={skipInvoice}
-                    disabled={job.status === "done"}
+                    disabled={readOnly || job.status === "done"}
                     onChange={(e) => setSkipInvoice(e.target.checked)}
                   />
                   <span>На договоре — без счёта</span>
                 </label>
-                {job.status !== "done" ? (
+                {!readOnly && job.status !== "done" ? (
                   <button className="btn" type="button" onClick={() => void saveMeta().catch((err) => setError(fail(err)))}>
                     Сохранить поля
                   </button>
@@ -1532,7 +1545,7 @@ export function EngineeringPanel() {
               </section>
             ) : null}
 
-            {sideTab === "time" && job.status !== "done" ? (
+            {sideTab === "time" && !readOnly && job.status !== "done" ? (
               <section className={styles.card}>
                 <h4>Время</h4>
                 {slotGrid}
@@ -1561,6 +1574,7 @@ export function EngineeringPanel() {
             {sideTab === "link" ? (
             <section className={styles.card}>
               <h4>Мессенджер</h4>
+              {readOnly ? <p className={styles.hint}>Отправку клиенту делает инженерный отдел.</p> : (
               <div className={styles.actions}>
                 {channels.map((ch) => (
                   <button
@@ -1588,6 +1602,7 @@ export function EngineeringPanel() {
                   ))
                   : null}
               </div>
+              )}
               {!channels.length ? <p className={styles.hint}>{channelsHint || "Чатов клиента не найдено"}</p> : null}
               {job.deliveryNote ? <p className={styles.hint}>Доставка: {job.deliveryNote}</p> : null}
             </section>
@@ -1596,7 +1611,7 @@ export function EngineeringPanel() {
         </div>
       ) : null}
 
-      {view === "settings" && data?.canManage ? (
+      {view === "settings" && !readOnly && data?.canManage ? (
         <div className={styles.setup}>
           <form className={styles.card} onSubmit={(e) => {
             e.preventDefault();

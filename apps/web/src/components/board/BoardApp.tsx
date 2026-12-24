@@ -33,6 +33,7 @@ export function BoardApp({
   const { board, filters, selectedCardId, selectCard, selectProject, toast, clearToast, setFilters, myBoardUserId } = useBoard();
   const searchParams = useSearchParams();
   const access = useTasksAccess();
+  const engineeringObserve = searchParams.get("view") === "engjobs" && access?.current !== "engineering";
   const requestedView = parseTasksView(searchParams.get("view"));
   // «Итог» — только руководителю (Tasks всё равно не отдаст ленту доски остальным).
   const rawView = ["digest", "analytics", "rules"].includes(requestedView) && !access?.canSeeDigest ? "plan" : requestedView;
@@ -66,8 +67,8 @@ export function BoardApp({
 
   return (
     <div className="board" {...(access?.current === "engineering" ? { "data-engineering-board": "" } : {})}>
-      {navigationHost && createPortal(<TasksNavigation view={view} access={access} />, navigationHost)}
-      {hasWorkspace ? <BoardToolbar view={view} showLayouts={!isSection} dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
+      {navigationHost && createPortal(<TasksNavigation view={view} access={access} engineeringObserve={engineeringObserve} />, navigationHost)}
+      {hasWorkspace && !engineeringObserve ? <BoardToolbar view={view} showLayouts={!isSection} dueDate={view === "calendar" ? calendarDate : undefined} hasColumnFilters={view === "table" && Object.keys(colFilters).length > 0} clearColumnFilters={() => setColFilters({})} /> : null}
       {hasWorkspace && project ? (
         <div className={styles.projectContext}>
           <div className={styles.listName}>
@@ -85,7 +86,9 @@ export function BoardApp({
       ) : null}
 
       {access?.current === "engineering" ? <EngineeringPanel /> : null}
+      {engineeringObserve ? <EngineeringPanel readOnly /> : null}
       {access?.current === "engineering" ? <h2 className={styles.engTasksTitle}>Задачи отдела</h2> : null}
+      {engineeringObserve ? null : (
       <div className={styles.workspace} {...(access?.current === "engineering" ? { "data-eng": "" } : {})}>
         <div
           className={"board-canvas " + styles.canvas + ((view === "analytics" || view === "rules") ? " " + analyticsStyles.analyticsCanvas : "")}
@@ -103,6 +106,7 @@ export function BoardApp({
           {view === "rules" ? <ProcessSettings /> : null}
         </div>
       </div>
+      )}
       <CardModal />
 
       <CreateCardModal />

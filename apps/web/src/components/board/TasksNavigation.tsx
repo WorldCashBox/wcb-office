@@ -13,15 +13,16 @@ export function openTaskLayout(url: URL) {
   url.searchParams.set("view", ["table", "board", "calendar"].includes(layout) ? layout : "table");
 }
 
-export function TasksNavigation({ view, access }: { view: TasksView; access: TasksAccess | null }) {
+export function TasksNavigation({ view, access, engineeringObserve = false }: { view: TasksView; access: TasksAccess | null; engineeringObserve?: boolean }) {
   const { selectProject } = useBoard();
   const sections = [
     { id: "tasks", label: "Задачи" },
     { id: "plan", label: "План" },
     { id: "recurring", label: "Повторяющиеся" },
+    ...(access?.current !== "engineering" ? [{ id: "engjobs", label: "Задачи инженеров" }] : []),
     ...(access?.canSeeDigest ? [{ id: "digest", label: "Итог" }, { id: "analytics", label: "Аналитика" }, { id: "rules", label: "Правила" }] : []),
   ];
-  const active = ["table", "board", "calendar"].includes(view) ? "tasks" : view;
+  const active = engineeringObserve ? "engjobs" : ["table", "board", "calendar"].includes(view) ? "tasks" : view;
   const trackRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const track = trackRef.current;
@@ -48,9 +49,18 @@ export function TasksNavigation({ view, access }: { view: TasksView; access: Tas
             aria-current={active === id ? "page" : undefined}
             onClick={() => {
               const url = new URL(window.location.href);
-              if (id === "tasks") openTaskLayout(url);
+              if (id === "engjobs") {
+                if (access?.canSwitch) {
+                  window.sessionStorage.setItem("tasks.department", "engineering");
+                  window.location.href = "/tasks?department=engineering";
+                  return;
+                }
+                window.location.href = "/tasks?view=engjobs";
+                return;
+              } else if (id === "tasks") openTaskLayout(url);
               else if (id === "plan") url.searchParams.delete("view");
               else url.searchParams.set("view", id);
+              if (id !== "engjobs") url.searchParams.delete("job");
               if (url.href !== window.location.href) window.history.pushState(null, "", url);
             }}>{label}</button>
         ))}

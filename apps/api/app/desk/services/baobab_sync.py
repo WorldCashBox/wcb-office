@@ -402,6 +402,12 @@ async def _sync_locked(db, org: Organization, client: httpx.AsyncClient) -> dict
     linked = await upsert_channels(db, org, remote)
     await db.commit()
     imported = await import_new_messages(db, org, url, key, linked, client=client)
+    try:
+        from app.desk.services.baobab_groups import import_group_messages
+
+        imported += await import_group_messages(db, org)
+    except Exception:
+        log.exception("baobab group import")
     public = [
         {
             "id": str(item.get("id") or ""),

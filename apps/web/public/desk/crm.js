@@ -213,7 +213,7 @@ const S = {
   leads:[], settings:JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   db:null, sample:null, aiState:'pending',
   openId:null, inboxId:null, inboxFilter:'all', busy:{}, view:'pipeline',
-  role:'manager', mtab:'chat', sideTab:'work',
+  role:'manager', mtab:'chat', talk:'chat', sideTab:'work',
   cardPane:(()=>{ try{ return localStorage.getItem('crm_card_pane')==='1'; }catch(e){ return false; } })(),
   selected:{},
   loadTimer:null, firstData:false, readOnly:false, platform:false, bbProviders:[], agentsAutoreply:false, agentsMessengerWrite:false,
@@ -502,6 +502,43 @@ function newLead(channel, contact){
 function addMsg(l, from, text, extra){ l.messages = l.messages||[]; const msg={id:uid('m'),from,text,ts:now(),...(extra||{})}; l.messages.push(msg); return msg; }
 function addLog(l, text, who){ l.log=l.log||[]; l.log.push({ts:now(), text, who:who||'auto'}); }
 function addTask(l, title, dueInMin, who, auto){ l.tasks=l.tasks||[]; l.tasks.push({id:uid('t'),title,due:now()+dueInMin*60000,who:who||'Менеджер',done:false,auto:auto!==false,createdAt:now()}); }
+const ENG_STATUS={pool:'Пул', active:'В работе', waiting:'Ожидание', done:'Готово'};
+const ENG_JOB_LIVE={};
+let TASKS_ACCESS=null;
+function engJobsListHref(){
+  const full=TASKS_ACCESS && (TASKS_ACCESS.canSwitch || TASKS_ACCESS.current==='engineering');
+  return full ? '/tasks?department=engineering' : '/tasks?view=engjobs';
+}
+function engJobHref(id){
+  const full=TASKS_ACCESS && (TASKS_ACCESS.canSwitch || TASKS_ACCESS.current==='engineering');
+  if(full) return '/tasks?department=engineering&job='+encodeURIComponent(id);
+  return '/tasks?view=engjobs&job='+encodeURIComponent(id);
+}
+async function loadTasksAccess(){
+  if(TASKS_ACCESS) return TASKS_ACCESS;
+  try{
+    const r=await deskFetch('/api/tasks/boards/departments');
+    if(r.ok) TASKS_ACCESS=await r.json();
+  }catch(e){ TASKS_ACCESS=TASKS_ACCESS||null; }
+  return TASKS_ACCESS;
+}
+async function refreshEngJobLive(l){
+  const jobs=engJobsOf(l);
+  if(!jobs.length || !l) return;
+  await loadTasksAccess();
+  let changed=false;
+  await Promise.all(jobs.map(async j=>{
+    try{
+      const r=await deskFetch('/api/v1/engineering/jobs/'+encodeURIComponent(j.id));
+      if(!r.ok) return;
+      const data=await r.json();
+      const next={status:data.status||'', assignee:data.assigneeName||''};
+      const prev=ENG_JOB_LIVE[j.id];
+      if(!prev || prev.status!==next.status || prev.assignee!==next.assignee){ ENG_JOB_LIVE[j.id]=next; changed=true; }
+    }catch(e){}
+  }));
+  if(changed && S.openId===l.id) mountWorkspace(l.id, null);
+}
 function engJobsOf(l){
   const rows=(Array.isArray(l.engJobs)?l.engJobs:[]).filter(j=>j&&j.id).map(j=>({id:String(j.id),title:String(j.title||'')}));
   if(l.engJobId && !rows.some(j=>j.id===l.engJobId)) rows.push({id:String(l.engJobId), title:String(l.engTitle||'')});
@@ -1413,7 +1450,8 @@ document.addEventListener('click',e=>{
     return;
   }
   if(e.target.id==='sideOverlay'||e.target.closest('.side .nav a')){ openSide(false); }
-  const mt=e.target.closest('[data-mtab]'); if(mt){ S.mtab=mt.dataset.mtab; crmRoot().querySelectorAll('.ws').forEach(w=>{ w.classList.remove('mt-chat','mt-card'); w.classList.add('mt-'+S.mtab); }); crmRoot().querySelectorAll('[data-mtab]').forEach(b=>b.classList.toggle('on',b.dataset.mtab===S.mtab)); if(S.mtab==='chat'){ const m=crmRoot().querySelector('.ws .msgs'); if(m) m.scrollTop=m.scrollHeight; } return; }
+  const mt=e.target.closest('[data-mtab]'); if(mt){ S.mtab=mt.dataset.mtab; if(S.mtab==='chat'||S.mtab==='group') S.talk=S.mtab; crmRoot().querySelectorAll('.ws').forEach(w=>{ w.classList.remove('mt-chat','mt-card','mt-group','talk-group'); w.classList.add('mt-'+S.mtab); if(S.talk==='group') w.classList.add('talk-group'); }); crmRoot().querySelectorAll('[data-mtab]').forEach(b=>b.classList.toggle('on',b.dataset.mtab===S.mtab)); crmRoot().querySelectorAll('[data-talk]').forEach(b=>b.classList.toggle('on',b.dataset.talk===S.talk)); const pane=crmRoot().querySelector(S.talk==='group'?'.ws .chat-group .msgs':'.ws .chat-direct .msgs'); if(pane && S.mtab!=='card') pane.scrollTop=pane.scrollHeight; if(S.mtab==='group'){ const leadId=S.openId||S.inboxId; if(leadId) refreshLeadGroup(leadId); } return; }
+  const talkBtn=e.target.closest('[data-talk]'); if(talkBtn){ S.talk=talkBtn.dataset.talk==='group'?'group':'chat'; if(S.mtab!=='card') S.mtab=S.talk; crmRoot().querySelectorAll('.ws').forEach(w=>{ w.classList.toggle('talk-group', S.talk==='group'); w.classList.remove('mt-chat','mt-group'); w.classList.add('mt-'+(S.mtab==='card'?'card':S.talk)); }); crmRoot().querySelectorAll('[data-talk]').forEach(b=>b.classList.toggle('on',b.dataset.talk===S.talk)); crmRoot().querySelectorAll('[data-mtab]').forEach(b=>b.classList.toggle('on', b.dataset.mtab===(S.mtab==='card'?'card':S.talk))); const pane=crmRoot().querySelector(S.talk==='group'?'.ws .chat-group .msgs':'.ws .chat-direct .msgs'); if(pane) pane.scrollTop=pane.scrollHeight; if(S.talk==='group'){ const leadId=S.openId||S.inboxId; if(leadId) refreshLeadGroup(leadId); } return; }
   const cardBtn=e.target.closest('#cardPaneBtn'); if(cardBtn){ S.cardPane=!S.cardPane; try{ localStorage.setItem('crm_card_pane', S.cardPane?'1':'0'); }catch(err){} crmRoot().querySelectorAll('.ws').forEach(w=>w.classList.toggle('card-off', !S.cardPane)); cardBtn.textContent=S.cardPane?'Скрыть карточку':'Карточка'; fitInbox(); return; }
   if(e.target.closest('[data-inbox-back]')){ S.inboxId=null; render(); return; }
   const ft=e.target.closest('[data-ftoggle]'); if(ft){ OPEN_F[ft.dataset.ftoggle]=!OPEN_F[ft.dataset.ftoggle]; render(); return; }
@@ -1510,13 +1548,10 @@ function viewPipeline(){
   }).join('')}</div>`;
 }
 function clientIdxForLeadFast(l){
-  // ИНН — главный ключ. Телефон чужой карточки не подменяет клиента, если в чате своё имя.
+  // ИНН — главный ключ, если он есть в базе. Иначе название, ФИО и компания, даже когда телефон другой.
   if(!l) return -1;
   const innLead=innDigits(l.inn);
-  if(innLead){
-    if(CLIENT_BY_INN.has(innLead)) return CLIENT_BY_INN.get(innLead);
-    return -1;
-  }
+  if(innLead && CLIENT_BY_INN.has(innLead)) return CLIENT_BY_INN.get(innLead);
   if(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx] && clientLinkOk(l, l.clientIdx)) return l.clientIdx;
   const phoneHits=[];
   for(const p of leadPhones(l)){
@@ -1526,9 +1561,16 @@ function clientIdxForLeadFast(l){
   if(phoneOk.length===1) return phoneOk[0];
   if(phoneOk.length>1) return pickRichest(phoneOk);
   const q=leadSearchParts(l);
-  if((q.distinct||[]).length) return -1;
-  for(const t of fnormClient(l.name||'').split(' ')){
-    if(isDistinctToken(t) && CLIENT_BY_NAME.has(t)) return CLIENT_BY_NAME.get(t);
+  const keys=[q.name, q.company, q.blob].map(fnormClient).filter(Boolean);
+  for(const key of keys){
+    const compact=key.replace(/\s+/g,'');
+    const hit=CLIENT_BY_NAME.has(key)?CLIENT_BY_NAME.get(key):(compact.length>=6 && CLIENT_BY_NAME.has(compact)?CLIENT_BY_NAME.get(compact):-1);
+    if(hit>=0 && clientLinkOk(l, hit)) return hit;
+  }
+  for(const t of (q.distinct||[])){
+    if(!CLIENT_BY_NAME.has(t)) continue;
+    const hit=CLIENT_BY_NAME.get(t);
+    if(clientLinkOk(l, hit)) return hit;
   }
   return -1;
 }
@@ -1902,7 +1944,7 @@ window.__deskCrmOpenLead = function(id){
 function openLead(id){
   const l=S.leads.find(x=>x.id===id);
   if(l && !dealVisible(l)){ toast('Сделка закреплена за другим менеджером'); return; }
-  S.openId=id; S.mtab='chat';
+  S.openId=id; S.mtab='chat'; S.talk='chat';
   // Не saveLead при открытии: на старом API любой save ретранслировал ответ в MAX.
   if(l&&l.unread){ l.unread=false; render(); }
   $('#overlay').classList.add('on'); $('#drawer').classList.add('on'); mountWorkspace(id,null);
@@ -1947,6 +1989,118 @@ function bindStaticChrome(){
 }
 
 const draftsTyped = {};
+const draftsGroup = {};
+const groupCache = {};
+function groupPhones(c){
+  const out=[];
+  const add=raw=>String(raw||'').split(/[,;\n]/).map(s=>s.trim()).filter(s=>s.replace(/\D/g,'').length>=10).forEach(s=>{ if(!out.includes(s)) out.push(s); });
+  if(c){ add(c.phone); (c.contacts||[]).forEach(p=>add(p&&p.phone)); }
+  return out;
+}
+function groupMsgHtml(m){
+  if(!m) return '';
+  const mine=m.from==='manager';
+  const who=m.who||(mine?'Менеджер':'Участник');
+  return `<div class="m ${mine?'manager':'client'}">${esc(m.text||'')}${mediaHtml(m)}<div class="meta">${esc(who)} · ${fmtT(m.ts)}</div></div>`;
+}
+const groupRefreshAt = {};
+async function refreshLeadGroup(leadId){
+  const auth=platformAuth();
+  if(!auth || !leadId) return;
+  if(groupRefreshAt[leadId] && Date.now()-groupRefreshAt[leadId]<2000) return;
+  groupRefreshAt[leadId]=Date.now();
+  try{
+    const r=await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/group',{headers:platformHeaders(auth)});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok) return;
+    groupCache[leadId]={group:data.group||null, messages:data.messages||[]};
+    const lead=S.leads.find(x=>x.id===leadId);
+    if(lead) lead.baobabGroup=data.group||null;
+    const host=S.openId===leadId?$('#drawer'):(S.inboxId===leadId?$('#ipane'):null);
+    if(host && (S.talk==='group' || S.mtab==='group')) mountWorkspace(leadId, host.id==='drawer'?null:host);
+  }catch(e){}
+}
+function openGroupModal(leadId){
+  const l=S.leads.find(x=>x.id===leadId);
+  if(!l) return;
+  if(l.baobabGroup && l.baobabGroup.chatId){
+    S.talk='group'; S.mtab='group';
+    const host=S.openId===leadId?$('#drawer'):$('#ipane');
+    mountWorkspace(leadId, host && host.id==='ipane'?host:null);
+    refreshLeadGroup(leadId);
+    return;
+  }
+  const linked=clientIdxForLead(l);
+  const people=team().filter(m=>m && m.active!==false);
+  const via=outboundVia(l) || (CH[l.channel] && ['max','tg','wa'].includes(l.channel)?l.channel:'max');
+  const title=(l.company||l.name||'Группа').slice(0,100);
+  openModal(`<h2>Создать группу</h2>
+    <p class="small muted">Группа создаётся в Баобабе. Сотрудники — из раздела «Люди», клиенты — из базы CRM. Нужен телефон.</p>
+    <div class="fld"><label>Название</label><input id="grpTitle" value="${esc(title)}" maxlength="100"></div>
+    <div class="fld"><label>Мессенджер</label><select id="grpCh">${['max','tg','wa'].map(k=>`<option value="${k}" ${k===via?'selected':''}>${esc(CH[k].n)}</option>`).join('')}</select></div>
+    <div class="fld"><label>Сотрудники</label><div class="grp-pick" id="grpPeople">${people.map(m=>{
+      const phone=String(m.phone||'').trim();
+      return `<label class="grp-row"><input type="checkbox" data-grp-emp="${esc(m.id||'')}" ${phone?'':'disabled'}> <span>${esc(m.name||'')}${phone?' · '+esc(phone):' · нет телефона в «Людях»'}</span></label>`;
+    }).join('')||'<div class="small muted">В разделе «Люди» пока никого нет.</div>'}</div></div>
+    <div class="fld"><label>Клиенты</label><input id="grpClientQ" placeholder="Найти клиента по названию, ИНН или телефону"></div>
+    <div class="grp-pick" id="grpClients"></div>
+    <div class="mrow"><button class="btn" id="grpNo" type="button">Отмена</button><button class="btn pri" id="grpGo" type="button">Создать группу</button></div>`);
+  const box=$('#mbox'); if(box){ box.style.width='min(560px,96vw)'; box.style.maxWidth='560px'; }
+  const paintClients=()=>{
+    const q=fnorm($('#grpClientQ').value||'');
+    const digits=String($('#grpClientQ').value||'').replace(/\D/g,'');
+    const rows=[];
+    (LOCALDATA.clients||[]).forEach((c,i)=>{
+      if(!c) return;
+      const phones=groupPhones(c);
+      if(!phones.length) return;
+      const hay=fnorm((c.name||'')+' '+(c.inn||'')+' '+phones.join(' '));
+      if(q && !hay.includes(q) && !(digits.length>=4 && phones.join('').replace(/\D/g,'').includes(digits))) return;
+      rows.push({c,i,phones});
+    });
+    rows.sort((a,b)=> (a.i===linked?-1:0) - (b.i===linked?-1:0));
+    const show=rows.slice(0,40);
+    $('#grpClients').innerHTML=show.length?show.map(({c,i,phones})=>`<label class="grp-row"><input type="checkbox" data-grp-cli="${i}" ${i===linked?'checked':''}> <span>${esc(c.name||'Клиент')} · ${esc(phones[0])}</span></label>`).join(''):'<div class="small muted">Клиентов с телефоном не нашлось. Добавьте телефон в карточку клиента.</div>';
+  };
+  paintClients();
+  $('#grpClientQ').oninput=paintClients;
+  $('#grpNo').onclick=closeModal;
+  $('#grpGo').onclick=async()=>{
+    const employees=[...document.querySelectorAll('#grpPeople [data-grp-emp]:checked')].map(x=>x.getAttribute('data-grp-emp')).filter(Boolean);
+    const clients=[...document.querySelectorAll('#grpClients [data-grp-cli]:checked')].map(x=>{
+      const i=Number(x.getAttribute('data-grp-cli'));
+      const c=LOCALDATA.clients[i]||{};
+      const phones=groupPhones(c);
+      return {index:i, name:c.name||'', inn:c.inn||'', phone:phones[0]||''};
+    });
+    if(!employees.length && !clients.length){ toast('Выберите сотрудников или клиентов'); return; }
+    const btn=$('#grpGo'); btn.disabled=true; btn.textContent='Создаём…';
+    try{
+      if(!S.leads.find(x=>x.id===leadId)) return;
+      saveLeadData(l);
+      const saved=await afterLeadSaved(leadId);
+      if(saved===false){ toast('Сначала сохраните сделку'); btn.disabled=false; btn.textContent='Создать группу'; return; }
+      const auth=platformAuth();
+      if(!auth){ toast('Нет сессии CRM'); btn.disabled=false; btn.textContent='Создать группу'; return; }
+      const r=await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/group',{
+        method:'POST', headers:platformHeaders(auth),
+        body:JSON.stringify({title:$('#grpTitle').value.trim(), channel:$('#grpCh').value, employees, clients}),
+      });
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok){ toast(typeof data.detail==='string'&&data.detail?data.detail:'Не удалось создать группу'); btn.disabled=false; btn.textContent='Создать группу'; return; }
+      l.baobabGroup=data.group||null;
+      groupCache[leadId]={group:data.group||null, messages:data.messages||[]};
+      closeModal();
+      S.talk='group'; S.mtab='group';
+      toast(data.group && data.group.missing && data.group.missing.length ? 'Группа создана, не все участники добавились' : 'Группа создана');
+      const host=S.openId===leadId?$('#drawer'):$('#ipane');
+      mountWorkspace(leadId, host && host.id==='ipane'?host:null);
+    }catch(e){
+      toast('Не удалось создать группу');
+      btn.disabled=false; btn.textContent='Создать группу';
+    }
+  };
+}
 function mountWorkspace(id, container){
   const l=S.leads.find(x=>x.id===id); const host = container || $('#drawer');
   if(!l){ host.innerHTML='<div class="empty">Лид не найден</div>'; return; }
@@ -1955,6 +2109,7 @@ function mountWorkspace(id, container){
     if(l.clientIdx>=0 && !clientLinkOk(l, l.clientIdx)) attachClient(l,{force:true, quiet:true});
     else if(!(l.clientIdx>=0 && LOCALDATA.clients[l.clientIdx])) attachClient(l,{force:false, quiet:true});
   }
+  if(engJobsOf(l).length) refreshEngJobLive(l);
   let leadDirty=false;
   (l.tasks||[]).forEach(t=>{
     if(t.done) return;
@@ -1970,10 +2125,11 @@ function mountWorkspace(id, container){
   }
   if(leadDirty) saveLeadData(l);
   ensureParty(l);
-  const prevMsgs = host.querySelector('.msgs');
+  const prevMsgs = host.querySelector(S.talk==='group'?'.chat-group .msgs':'.chat-direct .msgs') || host.querySelector('.msgs');
   const prevScroll = prevMsgs ? prevMsgs.scrollTop : 0;
   const atBottom = !prevMsgs || (prevMsgs.scrollHeight-prevMsgs.scrollTop-prevMsgs.clientHeight<60);
   const ta = host.querySelector('#cmpText'); if(ta) draftsTyped[id]=ta.value;
+  const gta = host.querySelector('#grpText'); if(gta) draftsGroup[id]=gta.value;
   const focused = document.activeElement && host.contains(document.activeElement) ? document.activeElement.id : null;
   const sidePrev = host.querySelector('.side-pane'); const sideScroll = sidePrev?sidePrev.scrollTop:0;
   const busy = S.busy[id];
@@ -1983,13 +2139,14 @@ function mountWorkspace(id, container){
     ${busy?'<span class="tag busy">пишет…</span>':''}
       ${l.takenAt?`<span class="tag ok desk-hide-mob" title="${esc(l.takenBy||'Менеджер')}">В работе</span>`:`<button class="btn sm pri" id="takeBtn" type="button">Взять</button>`}
       <button class="btn sm mob-only" id="chatMenuBtn" type="button" aria-label="Меню">☰</button>
-      <div class="mtabs"><button class="btn sm ${S.mtab==='chat'?'on':''}" data-mtab="chat">Чат</button><button class="btn sm ${S.mtab==='card'?'on':''}" data-mtab="card">Карточка${(l.tasks||[]).some(t=>!t.done)?' · '+(l.tasks||[]).filter(t=>!t.done).length:''}</button></div>
+      <div class="mtabs"><button class="btn sm ${S.mtab==='chat'?'on':''}" data-mtab="chat">Чат</button><button class="btn sm ${S.mtab==='group'?'on':''}" data-mtab="group">Группа</button><button class="btn sm ${S.mtab==='card'?'on':''}" data-mtab="card">Карточка${(l.tasks||[]).some(t=>!t.done)?' · '+(l.tasks||[]).filter(t=>!t.done).length:''}</button></div>
     </div>
     <div class="dhead-tools">
       ${dirTag(l)}
       <label class="small" style="display:flex;align-items:center;gap:6px">Этап <select id="stageSel" class="btn sm" title="Передвинуть сделку по воронке">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.stage?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
     <label class="small" style="display:flex;align-items:center;gap:6px" title="Включён — ответ уходит клиенту сам. Выключен — готовится черновик.">Автоответ <span class="sw"><input type="checkbox" id="apTgl" ${l.autopilot?'checked':''}><span></span></span></label>
-    <button class="btn sm" id="callBtn">Позвонить</button>
+      <button class="btn sm" id="callBtn">Позвонить</button>
+      <button class="btn sm" id="groupCreateBtn" type="button">${l.baobabGroup&&l.baobabGroup.chatId?'Открыть группу':'Создать группу'}</button>
       <button class="btn sm desk-hide-mob" id="cardPaneBtn" type="button" title="Показать или скрыть правую карточку">${S.cardPane?'Скрыть карточку':'Карточка'}</button>
     ${container?'':'<button class="btn sm ghost" id="closeBtn" title="Свернуть окно, сделка останется на воронке">Свернуть</button>'}
     </div>
@@ -2005,13 +2162,24 @@ function mountWorkspace(id, container){
       ${WRITE_CHS.map(k=>`<button type="button" class="out-ch ${k} ${writeCh===k?'on':''}" data-out-ch="${k}" title="${esc(CH[k].n)}">${esc(CH[k].s)}</button>`).join('')}
       <span class="doc-acts"><button type="button" class="btn sm" id="makeInvoice">Сформировать счёт</button><button type="button" class="btn sm" id="makeProposal">Сформировать КП</button></span>
     </div>`;
-  const chat = `<div class="chat"><div class="msgs">${msgs}</div>
+  const groupState = groupCache[id] || {};
+  const groupInfo = groupState.group || l.baobabGroup || null;
+  const groupMsgs = (groupState.messages||[]).map(groupMsgHtml).join('') || (groupInfo?'<div class="empty">В группе пока нет сообщений</div>':'<div class="empty">Группы ещё нет.<br><span class="small">Создайте группу и добавьте сотрудников из «Людей» и клиентов из базы.</span></div>');
+  const groupWho = groupInfo && (groupInfo.members||[]).length ? (groupInfo.members||[]).map(m=>m.name).filter(Boolean).join(', ') : '';
+  const chat = `<div class="chat">
+    <div class="talk-tabs"><button type="button" class="btn sm ${S.talk!=='group'?'on':''}" data-talk="chat">Чат</button><button type="button" class="btn sm ${S.talk==='group'?'on':''}" data-talk="group">Группа</button><button type="button" class="btn sm" id="groupCreateBtnDesk">${groupInfo?'Открыть группу':'Создать группу'}</button></div>
+    <div class="chat-direct"><div class="msgs">${msgs}</div>
     <div class="composer">
       ${chPick}
       ${l.draft?`<div class="draft"><b>Черновик ИИ:</b>\n${esc(l.draft)}${l.pendingName?`\n${esc(l.pendingName)}`:''}<div class="row"><button class="btn sm pri" id="sendDraft">Отправить</button><button class="btn sm" id="editDraft">В редактор</button><button class="btn sm ghost" id="dropDraft">Удалить</button></div></div>`:''}
       <div class="composer-line"><textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':(writeCh?'Сообщение в '+outCh+'…':'Укажите телефон клиента в карточке')}" ${(!writeCh && S.role!=='client')?'disabled':''}></textarea><button class="btn sm pri" id="sendBtn" ${(!writeCh && S.role!=='client')?'disabled':''}>➤</button></div>
       <div class="row composer-tools">${roleSel}<button class="btn sm desk-hide-mob" id="aiDraftBtn" ${busy||(!writeCh && S.role!=='client')?'disabled':''}>Черновик</button>${bbSel}<span class="small muted desk-hide-mob">${writeCh?esc((CH[writeCh]||{}).n||''):'Нужен телефон'}</span></div>
-    </div></div>`;
+    </div></div>
+    <div class="chat-group"><div class="group-head small">${groupInfo?esc(groupInfo.title||'Группа')+(groupWho?' · '+esc(groupWho):''):'Группа'}</div><div class="msgs">${groupMsgs}</div>
+    <div class="composer">
+      <div class="composer-line"><textarea id="grpText" placeholder="${groupInfo?'Сообщение в группу…':'Сначала создайте группу'}" ${groupInfo?'':'disabled'}></textarea><button class="btn sm pri" id="grpSend" ${groupInfo?'':'disabled'}>➤</button></div>
+    </div></div>
+  </div>`;
   const fld = (k,full,ph)=>`<div class="fld ${full?'full':''}"><label>${FIELD_N[k]}</label><input data-f="${k}" value="${esc(k==='budget'?(l.budget||''):l[k])}" placeholder="${ph||''}"></div>`;
   const dirSel = `<div class="fld"><label>${FIELD_N.direction}</label><select data-f="direction"><option value="">— не выбрано —</option>${DIRS.map(d=>`<option ${l.direction===d?'selected':''}>${esc(d)}</option>`).join('')}</select></div>`;
   const tasks = (l.tasks||[]).slice().sort((a,b)=>(a.done-b.done)||(a.due-b.due));
@@ -2064,11 +2232,19 @@ function mountWorkspace(id, container){
   const prevDeals = cc ? previousDealsForClient(cc, cIdx).filter(x=>x.id!==l.id).slice(0,5) : [];
   const prevBox = prevDeals.length ? `<div class="box"><h3>Другие сделки клиента</h3><div class="small">${prevDeals.map(p=>`<div style="margin:4px 0;cursor:pointer" data-open="${p.id}">${esc(STAGE[p.stage]?STAGE[p.stage].name:p.stage)} · ${esc(p.topicLabel||p.task||'Сделка')} · ${fmtD(p.updatedAt||p.createdAt)}</div>`).join('')}</div></div>` : '';
   const engJobs = engJobsOf(l);
-  const engLinks = engJobs.map(j=>`<a class="btn sm" href="/tasks?department=engineering&job=${encodeURIComponent(j.id)}">${esc(j.title||'Задача инженера')}</a>`).join('');
+  const engLinks = engJobs.map(j=>{
+    const live=ENG_JOB_LIVE[j.id]||{};
+    const st=live.status?`<span class="tag">${esc(ENG_STATUS[live.status]||live.status)}</span>`:'';
+    const who=live.assignee?` · ${esc(live.assignee)}`:(live.status?' · не назначен':'');
+    return `<a class="btn sm" href="${esc(engJobHref(j.id))}">${esc(j.title||'Задача инженера')}</a>${st}<span class="small muted">${who}</span>`;
+  }).join('');
   const engBox = `<div class="box"><h3>Инженерный отдел</h3>
     <div class="small muted" style="margin-bottom:8px">${l.engTitle?esc(l.engTitle):'Задача инженеру создаётся из этой сделки'}${l.skipInvoice||l.onContract?' · без счёта (договор)':''}${l.equipmentLabel?' · '+esc(l.equipmentLabel):''}</div>
-    ${engLinks?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${engLinks}</div>`:''}
-    <button class="btn sm pri" type="button" id="engJobBtn">${engJobs.length?'Создать ещё задачу':'Создать задачу инженеру'}</button>
+    ${engLinks?`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">${engLinks}</div>`:''}
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button class="btn sm pri" type="button" id="engJobBtn">${engJobs.length?'Создать ещё задачу':'Создать задачу инженеру'}</button>
+      <a class="btn sm" href="${esc(engJobsListHref())}">Все задачи инженеров</a>
+    </div>
   </div>`;
   const sideTab = S.sideTab==='client' || S.sideTab==='more' ? S.sideTab : 'work';
   const side = `<div class="side-pane">
@@ -2129,9 +2305,9 @@ function mountWorkspace(id, container){
     <div><button class="btn sm ghost" id="delLead" style="color:var(--bad)">Удалить лида</button></div>
     </div>
   </div>`;
-  host.innerHTML = head + `<div class="ws mt-${S.mtab||'chat'}${S.cardPane?'':' card-off'}">${chat}${side}</div>`;
+  host.innerHTML = head + `<div class="ws mt-${S.mtab||'chat'}${S.talk==='group'?' talk-group':''}${S.cardPane?'':' card-off'}">${chat}${side}</div>`;
   if(container){ host.style.display='flex'; host.style.flexDirection='column'; }
-  const mEl = host.querySelector('.msgs');
+  const mEl = host.querySelector(S.talk==='group'?'.chat-group .msgs':'.chat-direct .msgs');
   const pinMsgs = () => {
     if(!mEl) return;
     if(atBottom) mEl.scrollTop = mEl.scrollHeight;
@@ -2140,6 +2316,7 @@ function mountWorkspace(id, container){
   pinMsgs();
   host.querySelector('.side-pane').scrollTop=sideScroll;
   const t2=host.querySelector('#cmpText'); if(draftsTyped[id]) t2.value=draftsTyped[id];
+  const g2=host.querySelector('#grpText'); if(g2 && draftsGroup[id]) g2.value=draftsGroup[id];
   if(focused){ const fe=host.querySelector('#'+focused); if(fe) fe.focus(); }
   bindWorkspace(host, id);
   fitInbox();
@@ -2287,6 +2464,31 @@ function bindWorkspace(host,id){
       afterLeadSaved(lid).then(ok=>{ if(ok) return sendLeadOutbound(lid, msg.id); }).finally(()=>{ sendLock[id]=false; });
     }};
   q('#sendBtn').addEventListener('click',send);
+  const openGroup=()=>openGroupModal(id);
+  q('#groupCreateBtn') && q('#groupCreateBtn').addEventListener('click',openGroup);
+  q('#groupCreateBtnDesk') && q('#groupCreateBtnDesk').addEventListener('click',openGroup);
+  const sendGroup=async()=>{
+    if(sendLock[id+'g']) return;
+    const ta=q('#grpText'); if(!ta || ta.disabled) return;
+    const txt=ta.value.trim(); if(!txt) return;
+    const auth=platformAuth();
+    if(!auth){ toast('Нет сессии CRM'); return; }
+    sendLock[id+'g']=true;
+    ta.value=''; draftsGroup[id]='';
+    try{
+      const r=await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(id)+'/group/messages',{
+        method:'POST', headers:platformHeaders(auth), body:JSON.stringify({text:txt}),
+      });
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok){ ta.value=txt; draftsGroup[id]=txt; toast(typeof data.detail==='string'&&data.detail?data.detail:'Не удалось отправить в группу'); return; }
+      groupCache[id]={group:data.group||null, messages:data.messages||[]};
+      const lead=S.leads.find(x=>x.id===id); if(lead) lead.baobabGroup=data.group||lead.baobabGroup;
+      mountWorkspace(id, host.id==='drawer'?null:host);
+    }catch(e){ ta.value=txt; draftsGroup[id]=txt; toast('Не удалось отправить в группу'); }
+    finally{ sendLock[id+'g']=false; }
+  };
+  q('#grpSend') && q('#grpSend').addEventListener('click',sendGroup);
+  q('#grpText') && q('#grpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();sendGroup();}});
   q('#cmpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send();}});
   q('#aiDraftBtn').addEventListener('click',()=>runAgent(id,'Менеджер просит подготовить ответ клиенту',{draftOnly:true}));
   q('#bbBtn') && q('#bbBtn').addEventListener('click',()=>assignBb(id));
@@ -2313,7 +2515,7 @@ function bindWorkspace(host,id){
   q('#editDraft') && q('#editDraft').addEventListener('click',()=>{const l=cur();draftsTyped[id]=l.draft;l.draft='';saveLead(l);});
   q('#dropDraft') && q('#dropDraft').addEventListener('click',()=>{const l=cur();l.draft='';l.pendingFile='';l.pendingName='';saveLead(l);});
   q('#takeBack') && q('#takeBack').addEventListener('click',()=>{const l=cur();l.handoff=false;l.autopilot=true;addLog(l,'Диалог возвращён ИИ','Менеджер');saveLead(l);});
-  host.querySelectorAll('[data-f]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const k=inp.dataset.f;l[k]=k==='budget'?parseBudget(inp.value):inp.value;if(k==='inn'){ applyInnKpp(l, inp.value); if(l.inn) inp.value=l.inn; } if(k==='direction'&&rule('r_route')&&!l.takenAt&&!authManagerName()){l.owner=pickMgr(l);} if(LOCAL&&(k==='phone'||k==='inn')) attachClient(l);addLog(l,`Поле «${FIELD_N[k]}» изменено`,'Менеджер');saveLead(l); if(k==='inn') lookupParty(l);}));
+  host.querySelectorAll('[data-f]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const k=inp.dataset.f;l[k]=k==='budget'?parseBudget(inp.value):inp.value;if(k==='inn'){ applyInnKpp(l, inp.value); if(l.inn) inp.value=l.inn; } if(k==='direction'&&rule('r_route')&&!l.takenAt&&!authManagerName()){l.owner=pickMgr(l);} if(LOCAL&&(k==='phone'||k==='inn'||k==='name'||k==='company')) attachClient(l);addLog(l,`Поле «${FIELD_N[k]}» изменено`,'Менеджер');saveLead(l); if(k==='inn') lookupParty(l);}));
   const ownerSel=host.querySelector('#dealOwnerSel');
   if(ownerSel) ownerSel.addEventListener('change',()=>{
     const l=cur();
@@ -2708,7 +2910,7 @@ document.addEventListener('click',e=>{
   const shot=e.target.closest&&e.target.closest('[data-photo]'); if(shot){ e.preventDefault(); openPhoto(shot.dataset.photo); return; }
   const df=e.target.closest('[data-df]'); if(df){S.dirFilter=df.dataset.df;render();return;}
   const t=e.target.closest('[data-if]'); if(t){S.inboxFilter=t.dataset.if;render();return;}
-  const ii=e.target.closest('[data-ii]'); if(ii){S.inboxId=ii.dataset.ii;S.mtab='chat';const l=S.leads.find(x=>x.id===S.inboxId);if(l&&l.unread){l.unread=false;} render();return;}
+  const ii=e.target.closest('[data-ii]'); if(ii){S.inboxId=ii.dataset.ii;S.mtab='chat';S.talk='chat';const l=S.leads.find(x=>x.id===S.inboxId);if(l&&l.unread){l.unread=false;} render();return;}
   const op=e.target.closest('[data-open]'); if(op && !e.target.matches('input')){ closeModal(); openLead(op.dataset.open); return; }
   const sim=e.target.closest('[data-sim]'); if(sim){simCall(sim.dataset.sim);return;}
   if(e.target.id==='runTimersBtn'){runTimers(true);return;}
@@ -2876,19 +3078,19 @@ function leadPhones(l){
   return out;
 }
 function leadSearchParts(l){
-  // Поиск ТОЛЬКО по имени из мессенджера + телефону.
-  // company/ИНН с прошлой ошибочной привязки (Аббасова) сюда НЕ берём.
+  // Имя сделки, ФИО и название организации. Чужой телефон сам по себе привязку не отменяет.
   const cleaned=String(l.name||'').replace(/[·|/,;]+/g,' ');
-  const parts=fnormClient(cleaned).split(' ').filter(t=>t && !STOP_ORG.has(t));
+  const company=String(l.company||'').replace(/[·|/,;]+/g,' ');
+  const parts=fnormClient(cleaned+' '+company).split(' ').filter(t=>t && !STOP_ORG.has(t));
   return {
     inn:innDigits(l.inn),
     phone:l.phone,
     handle:l.handle,
     name:l.name,
-    company:'',
+    company:l.company||'',
     tokens:parts,
     distinct:parts.filter(isDistinctToken),
-    blob:fnormClient(cleaned)
+    blob:fnormClient((cleaned+' '+company).trim())
   };
 }
 function clientPhonesSet(c){
@@ -2905,17 +3107,30 @@ function clientLinkOk(l, idx){
   const clientInn=innDigits(c.inn);
   if(leadInn && clientInn && leadInn!==clientInn) return false;
   if(leadInn && clientInn && leadInn===clientInn) return true;
-  if(leadInn && !clientInn) return false;
+  const nameDistinct=fnormClient(l.name||'').split(' ').filter(isDistinctToken);
+  const companyDistinct=fnormClient(l.company||'').split(' ').filter(isDistinctToken);
+  if(nameDistinct.length){
+    const nameSc=textMatchScore(c, {name:l.name, company:'', blob:fnormClient(l.name||''), distinct:nameDistinct});
+    if(nameSc>=70) return true;
+  }
+  if(companyDistinct.length){
+    const companySc=textMatchScore(c, {name:'', company:l.company, blob:fnormClient(l.company||''), distinct:companyDistinct});
+    if(companySc>=70) return true;
+    // В сделке указана организация, а эта карточка ей не соответствует.
+    if(!nameDistinct.length) return false;
+  }
   const q=leadSearchParts(l);
   const textSc=textMatchScore(c, q);
+  // Название, ФИО или организация держат привязку, даже если номер в сделке другой.
+  if(textSc>=70) return true;
   // В чате «Жолобова даляньавто», а телефон — у тонкой «Ольги»: телефон один не держит привязку.
-  if((q.distinct||[]).length) return textSc>=70;
+  if((q.distinct||[]).length) return false;
   const phones=leadPhones(l);
   if(phones.length){
     const set=clientPhonesSet(c);
     if(phones.some(p=>set.has(p))) return true;
   }
-  return textSc>=70;
+  return false;
 }
 let clientLinksRepairVer='';
 function repairPoisonedClientLinks(from, to){
@@ -2969,7 +3184,7 @@ function repairPoisonedClientLinks(from, to){
   return fixed;
 }
 function maybeRepairClientLinks(){
-  const ver='v5-prefer-company-over-phone-contact';
+  const ver='v6-name-company-other-phone';
   if(clientLinksRepairVer===ver) return;
   if(!LOCALDATA.clients.length || !(S.leads&&S.leads.length)) return;
   // Полный проход по базе блокировал вкладку на секунды, если воронка открыта первой.
@@ -3021,7 +3236,7 @@ function findClientIndex(q, opts){
   const fuzzy=!(opts&&opts.fast);
   const inn=innDigits(q.inn);
   if(inn && CLIENT_BY_INN.has(inn)) return CLIENT_BY_INN.get(inn);
-  if(inn) return -1;
+  // ИНН нет в базе — ищем по названию, ФИО и организации. Телефон может быть другим.
 
   const phoneHits=[];
   for(const p of leadPhones(q)){
@@ -3059,6 +3274,8 @@ function findClientIndex(q, opts){
       const sc=(textScores.get(i)||0)+clientRichness(LOCALDATA.clients[i]);
       if(sc>bestSc){ best=i; bestSc=sc; }
     }
+    const bestInn=innDigits(LOCALDATA.clients[best] && LOCALDATA.clients[best].inn);
+    if(inn && bestInn && inn!==bestInn) return -1;
     return best;
   }
 
@@ -4904,7 +5121,8 @@ function makePlatformDb(auth, initialLeads, initialSettings){
           const sig = (row && row.messages || []).map(m=>m && (m.id+':'+(m.from||'')+':'+(m.files?m.files.length:0))).join(',');
           const real = row && row.sabyRealization && row.sabyRealization.id || '';
           const paid = row && row.sabyInvoice && row.sabyInvoice.paid ? '1' : '0';
-          return sig+'|'+real+'|'+paid+'|'+(row&&row.stage||'');
+          const grp = row && row.baobabGroup && row.baobabGroup.chatId || '';
+          return sig+'|'+real+'|'+paid+'|'+(row&&row.stage||'')+'|'+grp;
         };
         if(prev && d && d.sabyRealization && d.sabyRealization.id && d.sabyRealization.id!==(prev.sabyRealization&&prev.sabyRealization.id||'')) deskNotifyRealization(d);
         if(!prev || mark(prev) !== mark(d)){ leads.set(id, d); changed = true; }

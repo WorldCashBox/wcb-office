@@ -699,3 +699,140 @@ async def send_message(
         if not route_missing(alt.status_code, alt_payload):
             resp = alt
     _raise_api(resp, "Не удалось отправить сообщение")
+
+
+_GROUP_ERRORS = {
+    "INVALID_GROUP": "Укажите название и от 1 до 50 участников",
+    "INVALID_GROUP_MEMBER": "Мессенджер не принял одного из участников",
+    "GROUP_LOOKUP_EXPIRED": "Поиск участника устарел. Создайте группу ещё раз",
+    "GROUP_REJECTED": "Мессенджер не создал группу. Проверьте участников",
+    "CONTACT_NOT_FOUND": "В этом мессенджере нет человека с таким номером",
+    "CONTACT_LOOKUP_FAILED": "Не удалось проверить номер в мессенджере",
+    "GROUP_UNKNOWN": "Создание группы ещё не подтверждено",
+    "CHANNEL_OFFLINE": "Канал не подключён в Баобабе",
+    "FORBIDDEN": "Ключу Баобаба не разрешено создавать группы",
+    "ACTION_UNSUPPORTED": "Этот канал не умеет создавать группы",
+    "IDEMPOTENCY_CONFLICT": "Такой запрос на группу уже был с другими данными",
+}
+
+
+def group_error(payload: Any, fallback: str) -> str:
+    if not isinstance(payload, dict):
+        return fallback
+    code = str(payload.get("error") or "")
+    return _GROUP_ERRORS.get(code) or outbound_error(payload, fallback)
+
+
+def member_phone(member: dict[str, Any]) -> str:
+    """Номер участника группы: поле phone или цифры WhatsApp-адреса."""
+    direct = phone_key(str(member.get("phone") or ""))
+    if direct:
+        return direct
+    peer = str(member.get("peer") or "")
+    if peer.endswith("@s.whatsapp.net"):
+        return phone_key(peer.split("@", 1)[0])
+    return phone_key(peer)
+
+
+def pick_group_member(members: list[dict[str, Any]], phone: str) -> dict[str, str] | None:
+    """Участник с тем же номером. peer нужен Баобабу при создании группы."""
+    needle = phone_key(phone)
+    if not needle:
+        return None
+    tail = needle[-10:]
+    for member in members:
+        if not isinstance(member, dict):
+            continue
+        peer = str(member.get("peer") or "").strip()
+        if not peer:
+            continue
+        found = member_phone(member)
+        blob = "".join(ch for ch in f"{member.get('phone') or ''} {peer}" if ch.isdigit())
+        if found == needle or (tail and tail in blob):
+            item = {"peer": peer[:180]}
+            member_id = str(member.get("id") or "").strip()
+            if member_id:
+                item["id"] = member_id[:80]
+            title = str(member.get("title") or member.get("name") or "").strip()
+            if title:
+                item["title"] = title[:120]
+            return item
+    return None
+
+
+def _raise_group(resp: httpx.Response, fallback: str) -> None:
+    status = resp.status_code if 400 <= resp.status_code < 500 else 502
+    raise BaobabError(status, group_error(_json_body(resp), fallback))
+
+
+async def _group_post(url: str, key: str, channel_id: str, suffix: str, payload: dict[str, Any]) -> httpx.Response:
+    encoded = quote(str(channel_id), safe="")
+    last: httpx.Response | None = None
+    for prefix in ("channels", "connections"):
+        resp = await _post_json(url, key, f"/{prefix}/{encoded}/groups{suffix}", payload)
+        last = resp
+        if not route_missing(resp.status_code, _json_body(resp)):
+            return resp
+    if last is None:
+        raise BaobabError(502, "Баобаб не ответил")
+    return last
+
+
+async def search_group_members(
+    url: str,
+    key: str,
+    channel_id: str,
+    query: str,
+    *,
+    remote: bool = True,
+) -> list[dict[str, Any]]:
+    """Найти человека в аккаунте мессенджера по имени или телефону."""
+    resp = await _group_post(url, key, channel_id, "/members", {"query": str(query or "")[:100], "remote": bool(remote)})
+    if resp.status_code >= 400:
+        _raise_group(resp, "Не удалось найти участника в мессенджере")
+    data = _json_body(resp)
+    rows = data.get("members") if isinstance(data, dict) else data
+    return [row for row in rows or [] if isinstance(row, dict)]
+
+
+async def create_group(
+    url: str,
+    key: str,
+    channel_id: str,
+    *,
+    title: str,
+    request_id: str,
+    members: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Создать группу. Тот же requestId проверяет уже начатое создание."""
+    body = {
+        "title": str(title or "").strip()[:100],
+        "requestId": request_token(request_id),
+        "members": [{"peer": item["peer"], **({"id": item["id"]} if item.get("id") else {})} for item in members],
+    }
+    resp = await _group_post(url, key, channel_id, "", body)
+    payload = _json_body(resp)
+    if resp.status_code < 400 and isinstance(payload, dict) and chat_id_from(payload):
+        return payload
+    code = str(payload.get("error") or "") if isinstance(payload, dict) else ""
+    if resp.status_code >= 400 and code != "GROUP_UNKNOWN" and not route_missing(resp.status_code, payload):
+        _raise_group(resp, "Не удалось создать группу")
+    checked = await _group_post(url, key, channel_id, "/status", {"requestId": request_token(request_id)})
+    checked_body = _json_body(checked)
+    if checked.status_code < 400 and isinstance(checked_body, dict) and chat_id_from(checked_body):
+        return checked_body
+    if resp.status_code >= 400:
+        _raise_group(resp, "Не удалось создать группу")
+    _raise_group(checked, "Баобаб не вернул созданную группу")
+    return {}
+
+
+def channel_can_group(item: dict[str, Any]) -> bool:
+    transport = str(item.get("transport") or "")
+    if transport not in {"whatsapp", "telegram", "max"}:
+        return False
+    if str(item.get("status") or "") != "connected":
+        return False
+    if item.get("canCreateGroups") is False:
+        return False
+    return True

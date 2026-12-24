@@ -207,6 +207,7 @@ async def _office_team(
                 "ext": str(ext or "").strip(),
                 "routing": routing,
                 "active": active,
+                "phone": str(getattr(user, "phone", "") or "").strip(),
             }
         )
     return out
@@ -972,6 +973,15 @@ async def snapshot(
     if not sees_all:
         out = {key: doc for key, doc in out.items() if may_see_deal(doc, names, False)}
     try:
+        from app.desk.services.baobab_groups import group_summaries
+
+        groups = await group_summaries(db, auth.org.id)
+        for lead_id, doc in out.items():
+            if lead_id in groups:
+                doc["baobabGroup"] = groups[lead_id]
+    except Exception:
+        log.exception("crm group snapshot")
+    try:
         bulk = await snapshot_bulk(db, auth.org.id) if _wcb_base(auth) else {
             "meta": {},
             "clients": [],
@@ -999,6 +1009,145 @@ async def team_roster(
     """Актуальный состав CRM из раздела «Люди» офиса."""
     settings = await _settings_with_office_team(db, auth.org.id, auth.org.slug)
     return {"team": settings.get("team") or []}
+
+
+def _group_http(exc: Exception) -> HTTPException:
+    from app.desk.services.baobab import BaobabError
+
+    if isinstance(exc, BaobabError):
+        detail = exc.detail if exc.detail and len(exc.detail) < 220 and not exc.detail.startswith(("{", "<", "HTTP")) else "Баобаб не выполнил действие с группой"
+        return HTTPException(exc.status if 400 <= exc.status < 500 else 502, detail)
+    return HTTPException(502, "Не удалось выполнить действие с группой")
+
+
+async def _lead_for_group(db: AsyncSession, auth: AuthContext, lead_id: str) -> Lead:
+    if len(lead_id) > 36:
+        raise HTTPException(400, "Слишком длинный id сделки")
+    lead = await db.get(Lead, lead_id)
+    if not lead or lead.org_id != auth.org.id:
+        raise HTTPException(404, "Сделка не найдена")
+    await _reject_foreign_deal(db, auth, lead)
+    return lead
+
+
+def _client_match(clients: list[Any], raw: dict[str, Any]) -> dict[str, Any] | None:
+    inn = "".join(ch for ch in str(raw.get("inn") or "") if ch.isdigit())
+    name = str(raw.get("name") or "").strip().lower()
+    phone = "".join(ch for ch in str(raw.get("phone") or "") if ch.isdigit())[-10:]
+    try:
+        index = int(raw.get("index"))
+    except (TypeError, ValueError):
+        index = -1
+    if 0 <= index < len(clients) and isinstance(clients[index], dict):
+        row = clients[index]
+        row_inn = "".join(ch for ch in str(row.get("inn") or "") if ch.isdigit())
+        row_name = str(row.get("name") or "").strip().lower()
+        if (inn and row_inn == inn) or (name and row_name == name) or not (inn or name):
+            return row
+    for row in clients:
+        if not isinstance(row, dict):
+            continue
+        row_inn = "".join(ch for ch in str(row.get("inn") or "") if ch.isdigit())
+        row_name = str(row.get("name") or "").strip().lower()
+        if inn and row_inn == inn:
+            return row
+        if name and row_name == name and not inn:
+            return row
+        if phone:
+            blob = "".join(ch for ch in str(row.get("phone") or "") if ch.isdigit())
+            if phone in blob:
+                return row
+    return None
+
+
+@router.get("/leads/{lead_id}/group")
+async def read_lead_group(
+    lead_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    lead = await _lead_for_group(db, auth, lead_id)
+    from app.desk.services.baobab_groups import read_group, summary
+
+    payload = await read_group(db, auth.org, lead.id)
+    if not payload:
+        return {"group": None, "messages": []}
+    return {"group": summary(payload), "messages": payload.get("messages") or []}
+
+
+@router.post("/leads/{lead_id}/group")
+async def create_lead_group(
+    lead_id: str,
+    body: dict[str, Any] = Body(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Создать группу Баобаба: сотрудники из «Людей» и клиенты из базы CRM."""
+    lead = await _lead_for_group(db, auth, lead_id)
+    from app.desk.services.baobab import BaobabError
+    from app.desk.services.baobab_groups import client_phones, create_for_lead, phones_of, summary
+
+    title = str(body.get("title") or "").strip()[:100]
+    if not title:
+        fields = lead.fields if isinstance(lead.fields, dict) else {}
+        title = str(fields.get("company") or fields.get("name") or lead.contact_name or "Группа")[:100]
+    employee_ids = [str(item).strip() for item in (body.get("employees") or []) if str(item).strip()]
+    client_refs = [item for item in (body.get("clients") or []) if isinstance(item, dict)]
+    if not employee_ids and not client_refs:
+        raise HTTPException(400, "Выберите сотрудников или клиентов")
+    settings = await _settings_with_office_team(db, auth.org.id, auth.org.slug)
+    team = {str(row.get("id") or ""): row for row in (settings.get("team") or []) if isinstance(row, dict)}
+    people: list[dict[str, str]] = []
+    for user_id in employee_ids[:50]:
+        row = team.get(user_id)
+        if not row:
+            raise HTTPException(400, "Сотрудник не найден в разделе «Люди»")
+        phones = phones_of(row.get("phone"))
+        if not phones:
+            raise HTTPException(400, f"У сотрудника {row.get('name') or ''} нет телефона в разделе «Люди»")
+        people.append({"kind": "employee", "name": str(row.get("name") or ""), "phone": phones[0]})
+    clients = await load_bulk_list(db, auth.org.id, "clients") if client_refs else []
+    for raw in client_refs[:50]:
+        client = _client_match(clients, raw)
+        if client is None:
+            raise HTTPException(400, "Клиент не найден в базе CRM")
+        phones = client_phones(client)
+        wanted = phones_of(raw.get("phone"))
+        phone = wanted[0] if wanted and wanted[0] in phones else (phones[0] if phones else "")
+        if not phone:
+            raise HTTPException(400, f"У клиента {client.get('name') or ''} нет телефона")
+        people.append({"kind": "client", "name": str(client.get("name") or ""), "phone": phone})
+    channel = str(body.get("channel") or "").strip()
+    try:
+        payload = await create_for_lead(db, auth.org, lead, title=title, channel=channel, people=people)
+    except BaobabError as exc:
+        raise _group_http(exc) from exc
+    except Exception as exc:
+        log.exception("baobab group create failed")
+        raise _group_http(exc) from exc
+    return {"group": summary(payload), "messages": payload.get("messages") or []}
+
+
+@router.post("/leads/{lead_id}/group/messages")
+async def send_lead_group_message(
+    lead_id: str,
+    body: dict[str, Any] = Body(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    lead = await _lead_for_group(db, auth, lead_id)
+    from app.desk.services.baobab import BaobabError
+    from app.desk.services.baobab_groups import send_group_message, summary
+
+    who = str(getattr(auth.user, "full_name", "") or getattr(auth.user, "name", "") or "")[:80]
+    try:
+        payload = await send_group_message(db, auth.org, lead.id, str(body.get("text") or ""), who)
+    except BaobabError as exc:
+        raise _group_http(exc) from exc
+    except Exception as exc:
+        log.exception("baobab group send failed")
+        raise _group_http(exc) from exc
+    return {"group": summary(payload), "messages": payload.get("messages") or []}
 
 
 @router.put("/leads/{lead_id}")
@@ -1045,6 +1194,8 @@ async def save_lead(
     # unread / repair снова уходит эхо («Файл», текст менеджера).
     body.pop("_outbound", None)
     body.pop("outbound", None)
+    body.pop("baobabGroup", None)
+    body.pop("groupMessages", None)
     prev_messages = (lead.fields or {}).get("messages") if isinstance(lead.fields, dict) else None
     prev_count = len(prev_messages) if isinstance(prev_messages, list) else 0
     _apply_doc(lead, body, None if keep_funnel else stage)
@@ -1197,6 +1348,9 @@ async def remove_lead(
     lead = await db.get(Lead, lead_id)
     if lead and lead.org_id == auth.org.id:
         await _reject_foreign_deal(db, auth, lead)
+        from app.desk.services.baobab_groups import drop_group
+
+        await drop_group(db, auth.org.id, lead.id)
         await db.delete(lead)
         await db.commit()
     return {"ok": True}
