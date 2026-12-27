@@ -83,6 +83,7 @@ function isDemoHost(): boolean {
 type NavIcon = (props?: { size?: number; className?: string }) => React.ReactElement;
 
 const MESSAGES_POLL_MS = 8_000;
+const HELP_URL = "https://help.worldcashbox.ru";
 /** Dispatched by the messages page after reading a thread so the badge updates at once. */
 export const MESSAGES_CHANGED_EVENT = "office:messages-changed";
 
@@ -620,7 +621,7 @@ function ShellRoot({
                 </span>
               ) : null
             }
-            extra={<>{globalSearch}{accountControls}</>}
+            extra={<><a href={HELP_URL} target="_blank" rel="noreferrer" aria-label="Открыть справку WCB Help" title="Открыть справку WCB Help" className="topbar-help-link">?</a>{globalSearch}{accountControls}</>}
           />
         }
       >
