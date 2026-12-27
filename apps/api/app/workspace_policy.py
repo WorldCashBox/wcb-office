@@ -127,9 +127,9 @@ def resolve_workspace_policy(
 def default_workspace_roles(organization: str) -> list[WorkspaceRole]:
     """Fresh, editable presets; WCB's internal roles never leak into other tenants."""
     def role(key: str, title: str, modules: tuple[str, ...], *, full: bool = False,
-             view: TaskView = "plan", chat_send: bool = False) -> WorkspaceRole:
+             view: TaskView = "plan", chat_send: bool = False, read_only: tuple[str, ...] = ()) -> WorkspaceRole:
         permissions: dict[str, frozenset[Action]] = {
-            module: frozenset({"read", "write"}) for module in modules
+            module: frozenset({"read"}) if module in read_only else frozenset({"read", "write"}) for module in modules
         }
         if "chat" in permissions:
             permissions["chat"] = frozenset({"read", "send"} if chat_send else {"read"})
@@ -149,15 +149,15 @@ def default_workspace_roles(organization: str) -> list[WorkspaceRole]:
         ]
     all_modules = ("board", "knowledge", "deals", "clients", "requests", "chat", "help", "sites", "content", "analytics", "mailings", "finance")
     common[0] = role("administrator", "Администратор", all_modules, full=True)
-    common[1] = role("manager", "Менеджер", ("board", "deals", "clients", "requests", "knowledge", "chat"), chat_send=True)
+    common[1] = role("manager", "Менеджер", ("board", "deals", "clients", "requests", "knowledge", "chat", "help"), chat_send=True)
     return common + [
         role("leader", "Руководитель", all_modules, full=True),
-        role("developer", "Разработчик", ("board", "knowledge", "deals", "chat"), view="board"),
-        role("engineer", "Инженер", ("board", "knowledge", "deals", "chat"), view="table"),
-        role("marketer", "Маркетолог", ("sites", "content", "analytics", "board")),
+        role("developer", "Разработчик", ("board", "knowledge", "deals", "chat", "help"), view="board"),
+        role("engineer", "Инженер", ("board", "knowledge", "deals", "chat", "help"), view="table"),
+        role("marketer", "Маркетолог", ("sites", "content", "analytics", "board", "help")),
         # Temporary staff: tasks only (Tasks puts unknown roles on the development board).
         # Internal messages need no module, so they stay available.
-        role("intern", "Практикант", ("board",), view="board"),
+        role("intern", "??????????", ("board", "help"), view="board", read_only=("help",)),
     ]
 
 
