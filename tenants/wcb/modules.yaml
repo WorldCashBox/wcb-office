@@ -11,6 +11,12 @@ modules:
     base_url: https://office.worldcashbox.ru/kb
     menu_path: /kb
     description: Техкарты — партнёры, ресурсы, доступы
+  - id: help
+    name: WCB Help
+    sku: internal_only
+    base_url: https://help.worldcashbox.ru
+    menu_path: /
+    description: WCB Help internal knowledge base
   - id: analytics
     name: Аналитика
     sku: internal_only

@@ -21,6 +21,7 @@ WCB_ONLY_MODULES: frozenset[str] = frozenset(
         "analytics",
         "mailings",
         "finance",
+        "help",
     }
 )
 

@@ -29,6 +29,7 @@ class SiteChatAuthContractTests(unittest.TestCase):
 
         aud = payload["aud"]
         self.assertIn("chat", aud)
+        self.assertIn("help", aud)
         self.assertIn("sites", aud)
         self.assertIn("office", aud)
         self.assertNotIn("site", aud)
@@ -79,6 +80,10 @@ class SiteChatAuthContractTests(unittest.TestCase):
     def test_chat_module_can_be_assigned_but_is_not_implicit(self) -> None:
         self.assertEqual(_validate_modules(["chat"], org_id="wcb"), ["chat"])
         self.assertNotIn("chat", _validate_modules([], org_id="wcb"))
+
+    def test_help_module_is_wcb_only(self) -> None:
+        self.assertEqual(_validate_modules(["help"], org_id="wcb"), ["help"])
+        self.assertEqual(_validate_modules(["help"], org_id="partner"), [])
 
     def test_legacy_site_module_is_rejected(self) -> None:
         self.assertEqual(_validate_modules(["site"], org_id="wcb"), [])

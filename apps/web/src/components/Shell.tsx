@@ -117,6 +117,14 @@ const NAV: NavItem[] = [
     match: (p) => p.startsWith("/kb"),
   },
   {
+    id: "help",
+    moduleId: "help",
+    href: "https://help.worldcashbox.ru",
+    label: "WCB Help",
+    icon: IconKnowledge,
+    external: true,
+  },
+  {
     id: "analytics",
     moduleId: "analytics",
     href: "/analytics",
