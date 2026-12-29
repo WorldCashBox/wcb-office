@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app import baobab_worker
 from app.desk import db as desk_db
 from app.desk.base import Base
-from app.desk.models import CrmRecord, Message, Organization
+from app.desk.models import Channel, Conversation, CrmRecord, Message, Organization
 from app.desk.routers import saby_history
 from app.desk.services import agent_runtime, baobab, baobab_sync as sync, saby_api
 from app.services.sync_http import sync_tls_context
@@ -71,7 +71,91 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
             org = await db.get(Organization, "org")
             if self.schema:
                 return await sync.sync_org(db, org)
-            return await sync._sync_locked(db, org, None)
+            async with httpx.AsyncClient(timeout=30.0, verify=sync_tls_context()) as client:
+                return await sync._sync_locked(db, org, client)
+
+    async def health(self):
+        async with self.sessions() as db:
+            return sync.delivery_status(await db.get(Organization, "org"))
+
+    async def test_quiet_dialog_rebind_requires_unique_matching_active_whatsapp(self):
+        self.chat["transport"] = "whatsapp"
+        await self.pull()
+        async with self.sessions() as db:
+            old = await db.scalar(select(Channel))
+            before = await db.scalar(select(Conversation))
+        self.chat.update(channelId="new", lastMessageAt=self.start)
+        remote = [{"id": "new", "transport": "whatsapp", "status": "connected"}]
+        with patch.object(baobab, "list_channels", return_value=remote):
+            await self.pull()
+            async with self.sessions() as db:
+                self.assertEqual((await db.get(Conversation, before.id)).channel_id, old.id)
+            remote.append({"id": "c", "transport": "whatsapp", "status": "error"})
+            self.chats.return_value = [self.chat, dict(self.chat, channelId="c")]
+            await self.pull()
+            async with self.sessions() as db:
+                self.assertEqual((await db.get(Conversation, before.id)).channel_id, old.id)
+            self.chats.return_value = [self.chat]
+            await self.pull()
+            await self.pull()
+        async with self.sessions() as db:
+            conv = await db.get(Conversation, before.id)
+            self.assertEqual((await db.get(Channel, conv.channel_id)).config["baobab_channel_id"], "new")
+            self.assertEqual(conv.updated_at, before.updated_at)
+        self.assertEqual(await self.state(), (self.now, 1, 1))
+        self.messages.assert_awaited_once()
+
+    async def test_repair_does_not_cross_organizations_or_touch_native_channels(self):
+        self.chat["transport"] = "whatsapp"
+        await self.pull()
+        async with self.sessions() as db:
+            target = await db.scalar(select(Channel))
+            db.add(Organization(id="other", name="Other", slug="other"))
+            await db.flush()
+            for org_id, source in [("other", "baobab"), ("org", "native")]:
+                db.add(Channel(id=source, org_id=org_id, name="Old", kind=target.kind, is_active=False,
+                               config={"source": source, "baobab_channel_id": "old"}))
+                await db.flush()
+                db.add(Conversation(org_id=org_id, channel_id=source, channel_kind="whatsapp",
+                                    external_thread_id="bb:quiet"))
+            await db.commit()
+        self.chats.return_value = [dict(self.chat, id="quiet", lastMessageAt=self.start)]
+        await self.pull()
+        async with self.sessions() as db:
+            ids = await db.scalars(select(Conversation.channel_id).where(Conversation.external_thread_id == "bb:quiet"))
+            self.assertEqual(set(ids), {"baobab", "native"})
+
+    async def test_delivery_matches_actual_message_and_detects_receipt_only(self):
+        self.item["createdAt"] = self.start
+        await self.pull()
+        status = await self.health()
+        self.assertFalse(status["stalled"])
+        self.assertEqual(status["delivery"]["checked"], 1)
+        self.assertEqual(status["delivery"]["missing"], 0)
+        self.assertGreaterEqual(status["lastIssue"]["maxLagSeconds"], 3600)
+        async with self.sessions() as db:
+            msg = await db.scalar(select(Message))
+            msg.meta = {"baobabMessageId": "different"}
+            await db.commit()
+        await self.pull()
+        issue = (await self.health())["lastIssue"]
+        self.assertEqual(issue["missing"], 1)
+        self.assertIsNone(issue["maxLagSeconds"])
+        self.assertEqual(set(issue), {"at", "missing", "checked", "maxLagSeconds", "skippedDialogs", "skippedMessages"})
+        self.agent.assert_called_once()
+
+    async def test_manual_pull_and_timeout_do_not_mask_stalled_worker(self):
+        async with self.sessions() as db:
+            org = await db.get(Organization, "org")
+            org.settings = {"baobab": {**org.settings["baobab"], "workerAt": self.start}}
+            await db.commit()
+            await sync._sync_locked(db, org, None, worker=False)
+        self.messages.side_effect = httpx.ReadTimeout("timeout")
+        with self.assertRaises(httpx.ReadTimeout):
+            await self.pull()
+        status = await self.health()
+        self.assertTrue(status["stalled"])
+        self.assertEqual(status["workerAt"].isoformat(), self.start)
 
     async def state(self):
         async with self.sessions() as db:
@@ -215,6 +299,7 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
         self.messages.return_value = []
         await self.pull()
         self.assertEqual(self.messages.await_count, 40)
+        self.assertEqual((await self.health())["lastIssue"]["skippedDialogs"], 5)
 
     async def test_saby_resume_and_batching(self):
         clients = [{"inn": str(1000000000 + i)} for i in range(5)]

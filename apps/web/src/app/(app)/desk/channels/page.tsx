@@ -15,6 +15,60 @@ type Channel = {
 type Agent = { id: string; name: string };
 type Org = { public_key: string };
 
+type Delivery = {
+  at: string; checked: number; missing: number; maxLagSeconds: number | null;
+  skippedDialogs: number; skippedMessages: number;
+};
+type Health = {
+  configured: boolean; workerAt: string | null; stalled: boolean;
+  delivery: Delivery | null; lastIssue: Delivery | null;
+};
+
+function DeliveryHealth() {
+  const [health, setHealth] = useState<Health | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      try {
+        const data = await api<Health>("/api/v1/desk/channels/baobab/delivery", {
+          cache: "no-store", signal: AbortSignal.timeout(10000),
+        });
+        if (active) { setHealth(data); setFailed(false); }
+      } catch {
+        if (active) setFailed(true);
+      }
+      if (active) timer = setTimeout(check, 30000);
+    }
+    void check();
+    return () => { active = false; clearTimeout(timer); };
+  }, []);
+  if (failed) return <p className="error">Не удалось проверить синхронизацию с Office</p>;
+  if (!health?.configured) return null;
+  const { workerAt, stalled, delivery, lastIssue } = health;
+  const time = (at: string) => new Date(at).toLocaleString("ru-RU");
+  return (
+    <div aria-live="polite">
+      <p className={stalled ? "error" : "hint"}>
+        {!workerAt ? "Фоновая синхронизация пока не подтверждена" :
+          (stalled ? "Больше двух минут без успешной синхронизации. Последняя " : "Последняя синхронизация ") + time(workerAt)}
+      </p>
+      {delivery && <p className="hint">
+        Сверка личных сообщений за один проход · {time(delivery.at)} · в Office {delivery.checked - delivery.missing} из {delivery.checked}
+        {delivery.maxLagSeconds != null && ` · максимальная задержка ${delivery.maxLagSeconds} с`}
+      </p>}
+      {lastIssue && <p className="error">
+        Последнее предупреждение · {time(lastIssue.at)}
+        {lastIssue.missing > 0 && ` · не найдено в Office: ${lastIssue.missing}`}
+        {(lastIssue.maxLagSeconds ?? 0) >= 60 && ` · задержка до ${lastIssue.maxLagSeconds} с`}
+        {lastIssue.skippedDialogs > 0 && ` · за пределами выборки диалогов: ${lastIssue.skippedDialogs}`}
+        {lastIssue.skippedMessages > 0 && ` · за пределами выборки сообщений: ${lastIssue.skippedMessages}`}
+      </p>}
+    </div>
+  );
+}
+
 function deliveryInfo(kind: string, cfg: Record<string, string>) {
   if (cfg.source === "baobab") {
     const name = kind === "max" ? "MAX" : kind === "telegram" ? "Telegram" : kind === "whatsapp" ? "WhatsApp" : kind;
@@ -168,6 +222,7 @@ export default function ChannelsPage() {
         <p style={{ color: "var(--muted)", fontSize: "0.9rem", margin: "0.4rem 0 0.8rem" }}>
           Telegram, MAX и WhatsApp из Baobab попадают в CRM. Новые сообщения подтягиваются сами.
         </p>
+        <DeliveryHealth />
         {baobab.error && <p className="error">{baobab.error}</p>}
         {baobab.configured && !baobab.error ? (
           <>

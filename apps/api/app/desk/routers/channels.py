@@ -13,7 +13,7 @@ from app.desk.models import Channel, ChannelKind, Organization
 from app.desk.schemas import ChannelIn, ChannelOut
 from app.desk.services import baobab
 from app.desk.services.baobab import BaobabError
-from app.desk.services.baobab_sync import sync_org
+from app.desk.services.baobab_sync import delivery_status, sync_org
 
 router = APIRouter(prefix="/desk/channels", tags=["channels"])
 
@@ -21,6 +21,11 @@ router = APIRouter(prefix="/desk/channels", tags=["channels"])
 class BaobabIn(BaseModel):
     url: str = ""
     api_key: str = ""
+
+
+@router.get("/baobab/delivery")
+async def baobab_delivery(auth: AuthContext = Depends(get_current_auth)) -> dict:
+    return delivery_status(auth.org)
 
 
 @router.get("/baobab")

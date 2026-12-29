@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import httpx
-from sqlalchemy import select, text as sql
+from sqlalchemy import select, text as sql, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -235,9 +235,78 @@ async def upsert_channels(db, org: Organization, remote: list[dict[str, Any]]) -
     return linked
 
 
+async def _repair_whatsapp(db, org_id, chats, channels):
+    # Include quiet dialogs older than the import cursor. Never infer identity from a name or phone.
+    targets = {}
+    for chat in chats:
+        if chat.get("kind") != "dialog" or not chat.get("id"):
+            continue
+        thread = f"bb:{chat['id']}"
+        remote = str(chat.get("channelId") or "")
+        channel = channels.get(remote)
+        if (not channel or not channel.is_active or channel.org_id != org_id
+                or channel.kind != ChannelKind.whatsapp or chat.get("transport") != "whatsapp"
+                or channel.config.get("source") != "baobab" or channel.config.get("baobab_channel_id") != remote):
+            targets[thread] = None
+        elif targets.setdefault(thread, channel.id) != channel.id:
+            targets[thread] = None
+    threads = [t for t, target in targets.items() if target]
+    repaired = 0
+    for offset in range(0, len(threads), 500):
+        rows = await db.execute(
+            select(Conversation.id, Conversation.external_thread_id, Conversation.channel_id)
+            .join(Channel, Channel.id == Conversation.channel_id)
+            .where(Conversation.org_id == org_id, Channel.org_id == org_id,
+                   Conversation.external_thread_id.in_(threads[offset:offset + 500]),
+                   Conversation.channel_kind == "whatsapp", Channel.kind == ChannelKind.whatsapp,
+                   Channel.is_active.is_(False), Channel.config["source"].as_string() == "baobab",
+                   Channel.config["baobab_channel_id"].as_string() != "")
+        )
+        for cid, thread, old_id in rows:
+            result = await db.execute(
+                update(Conversation).where(Conversation.org_id == org_id, Conversation.id == cid,
+                                           Conversation.channel_id == old_id, Conversation.external_thread_id == thread)
+                .values(channel_id=targets[thread], updated_at=Conversation.updated_at)
+            )
+            repaired += result.rowcount
+            if repaired >= 40:
+                return repaired
+    return repaired
+
+
+async def _delivery(db, org_id, expected):
+    # Receipts alone do not prove a user message exists in the right conversation.
+    lags = []
+    if expected:
+        mid = Message.meta["baobabMessageId"].as_string()
+        rows = await db.execute(
+            select(Conversation.external_thread_id, mid, Message.created_at)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(Conversation.org_id == org_id, Message.org_id == org_id, Message.role == MessageRole.user,
+                   Conversation.external_thread_id.in_({t for t, _ in expected}),
+                   mid.in_({m for _, m in expected}))
+        )
+        for thread, message_id, arrived in rows:
+            sent = expected.pop((thread, message_id), None)
+            if sent:
+                if arrived.tzinfo is None:
+                    arrived = arrived.replace(tzinfo=timezone.utc)
+                lags.append(max(0, (arrived - sent).total_seconds()))
+    return {"checked": len(lags) + len(expected), "missing": len(expected),
+            "maxLagSeconds": round(max(lags), 1) if lags else None}
+
+
+def delivery_status(org: Organization) -> dict:
+    stored = (org.settings or {}).get("baobab") or {}
+    at = _parse_dt(stored.get("workerAt"))
+    return {"configured": bool(baobab.credentials(org)[1]), "workerAt": at,
+            "stalled": not at or datetime.now(timezone.utc) - at > timedelta(minutes=2),
+            "delivery": stored.get("delivery"), "lastIssue": stored.get("lastIssue")}
+
+
 async def import_new_messages(
     db, org: Organization, url: str, key: str, channels: dict[str, Channel],
-    *, client: httpx.AsyncClient | None = None,
+    *, client: httpx.AsyncClient | None = None, worker: bool = True,
 ) -> int:
     settings = dict(org.settings or {})
     stored = dict(settings.get("baobab") or {})
@@ -246,6 +315,8 @@ async def import_new_messages(
     backfill = stored.get("mediaFix") != "4"
     floor = now - timedelta(days=7) if backfill else cursor
     chats = await baobab.list_chats(url, key, client=client)
+    expected = {}
+    skipped = 0
     dialogs = []
     for chat in chats:
         if chat.get("kind") != "dialog":
@@ -279,6 +350,7 @@ async def import_new_messages(
             if created is None or (not backfill and created < cursor):
                 continue
             fresh.append(item)
+        skipped += len(fresh[:-30])
         for item in fresh[-30:]:
             message_id = str(item.get("id") or "")
             files = _files(item, url)
@@ -290,6 +362,8 @@ async def import_new_messages(
             if created and created > newest:
                 newest = created
             thread = f"bb:{chat_id}"
+            if item.get("direction") == "in":
+                expected[thread, message_id] = created
             conv = (
                 await db.execute(
                     select(Conversation).where(
@@ -354,14 +428,29 @@ async def import_new_messages(
                     deliver_outbound=not backfill,
                 )
             imported += 1
+    report = await _delivery(db, org.id, expected)
+    report.update(skippedDialogs=max(0, len(dialogs) - 40), skippedMessages=skipped)
     # Merge with settings changed by other Office features during the remote calls.
     await db.refresh(org, ["settings"], with_for_update=True)
     if baobab.credentials(org) != (url, key):
         raise baobab.BaobabError(503, "Baobab settings changed during import")
     stored = dict((org.settings or {}).get("baobab") or {})
+    repaired = await _repair_whatsapp(db, org.id, chats, channels)
+    if repaired:
+        log.info("baobab whatsapp bindings repaired=%d", repaired)
     newest = max(newest, _parse_dt(stored.get("cursor")) or cursor)
     stored["cursor"] = newest.isoformat()
     stored["mediaAt"] = datetime.now(timezone.utc).isoformat()
+    if worker:
+        stored["workerAt"] = stored["mediaAt"]
+    if not backfill and (report["checked"] or skipped or report["skippedDialogs"]):
+        report["at"] = stored["mediaAt"]
+        stored["delivery"] = report
+        if report["missing"] or skipped or report["skippedDialogs"] or (report["maxLagSeconds"] or 0) >= 60:
+            previous = stored.get("lastIssue") or {}
+            if any(previous.get(k) != v for k, v in report.items() if k != "at") or newest > cursor:
+                stored["lastIssue"] = report
+                log.warning("baobab delivery %s", report)
     stored["mediaFix"] = "4"
     # Берём актуальные settings (могли обновиться dirty-флагом обучения).
     final_settings = dict(org.settings or {})
@@ -388,20 +477,20 @@ async def sync_org(db, org: Organization, *, wait: bool = False) -> dict[str, An
             ):
                 await db.refresh(org)
                 async with httpx.AsyncClient(timeout=30.0, verify=sync_tls_context()) as client:
-                    return await _sync_locked(db, org, client)
+                    return await _sync_locked(db, org, client, worker=not wait)
         if asyncio.get_running_loop().time() >= deadline:
             raise baobab.BaobabError(503, "Синхронизация уже выполняется")
         await asyncio.sleep(0.5)
 
 
-async def _sync_locked(db, org: Organization, client: httpx.AsyncClient) -> dict[str, Any]:
+async def _sync_locked(db, org: Organization, client: httpx.AsyncClient, *, worker: bool = True) -> dict[str, Any]:
     url, key = baobab.credentials(org)
     if not key:
         return {"configured": False, "channels": [], "linked": 0, "imported": 0}
     remote = await baobab.list_channels(url, key, client=client)
     linked = await upsert_channels(db, org, remote)
     await db.commit()
-    imported = await import_new_messages(db, org, url, key, linked, client=client)
+    imported = await import_new_messages(db, org, url, key, linked, client=client, worker=worker)
     try:
         from app.desk.services.baobab_groups import import_group_messages
 
