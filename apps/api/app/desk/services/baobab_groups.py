@@ -196,7 +196,10 @@ def _pick_channel(channels: list[dict[str, Any]], transport: str) -> dict[str, A
             if baobab.channel_can_group(item):
                 return item
     if chosen is None:
-        raise baobab.BaobabError(404, "Нет подключённого канала, где можно создать группу")
+        raise baobab.BaobabError(
+            404,
+            "Нет канала, где можно создать группу. В Баобабе у аккаунта должно быть право создавать группы",
+        )
     return chosen
 
 

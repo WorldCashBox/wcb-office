@@ -710,7 +710,7 @@ _GROUP_ERRORS = {
     "CONTACT_LOOKUP_FAILED": "Не удалось проверить номер в мессенджере",
     "GROUP_UNKNOWN": "Создание группы ещё не подтверждено",
     "CHANNEL_OFFLINE": "Канал не подключён в Баобабе",
-    "FORBIDDEN": "Ключу Баобаба не разрешено создавать группы",
+    "FORBIDDEN": "Баобаб не дал создать группу: у ключа CRM нет права на группы. Это право выдаёт администратор компании в Баобабе",
     "ACTION_UNSUPPORTED": "Этот канал не умеет создавать группы",
     "IDEMPOTENCY_CONFLICT": "Такой запрос на группу уже был с другими данными",
 }
@@ -720,7 +720,23 @@ def group_error(payload: Any, fallback: str) -> str:
     if not isinstance(payload, dict):
         return fallback
     code = str(payload.get("error") or "")
-    return _GROUP_ERRORS.get(code) or outbound_error(payload, fallback)
+    mapped = _GROUP_ERRORS.get(code) or outbound_error(payload, "")
+    if mapped:
+        return mapped
+    blob = " ".join(str(payload.get(key) or "") for key in ("message", "detail", "error")).lower()
+    if "прав" in blob or "forbidden" in blob or "permission" in blob:
+        return _GROUP_ERRORS["FORBIDDEN"]
+    return fallback
+
+
+def group_route_retry(status: int, payload: Any) -> bool:
+    """Канальный адрес групп иногда отвечает отказом, рабочий путь Баобаба — connections."""
+    if route_missing(status, payload):
+        return True
+    if status in {401, 403}:
+        return True
+    code = str(payload.get("error") or "") if isinstance(payload, dict) else ""
+    return code == "FORBIDDEN"
 
 
 def member_phone(member: dict[str, Any]) -> str:
@@ -771,7 +787,7 @@ async def _group_post(url: str, key: str, channel_id: str, suffix: str, payload:
     for prefix in ("channels", "connections"):
         resp = await _post_json(url, key, f"/{prefix}/{encoded}/groups{suffix}", payload)
         last = resp
-        if not route_missing(resp.status_code, _json_body(resp)):
+        if not group_route_retry(resp.status_code, _json_body(resp)):
             return resp
     if last is None:
         raise BaobabError(502, "Баобаб не ответил")
@@ -833,6 +849,10 @@ def channel_can_group(item: dict[str, Any]) -> bool:
         return False
     if str(item.get("status") or "") != "connected":
         return False
-    if item.get("canCreateGroups") is False:
+    flag = item.get("canCreateGroups")
+    perms = item.get("permissions") if isinstance(item.get("permissions"), dict) else {}
+    if flag is None:
+        flag = perms.get("canCreateGroups", perms.get("groups"))
+    if flag is False:
         return False
     return True

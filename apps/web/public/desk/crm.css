@@ -139,6 +139,8 @@ html[data-theme="dark"] #desk-crm-root textarea::placeholder{color:#fff;opacity:
 #desk-crm-root .composer textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;resize:none;min-height:48px;max-height:96px;overflow-y:auto}
 #desk-crm-root .composer .row{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
 #desk-crm-root .draft{background:var(--panel)bea;border:1px dashed #e5c55a;border-radius:8px;padding:8px;margin-bottom:8px;font-size:13px;white-space:pre-wrap}
+#desk-crm-root .draft textarea{width:100%;min-height:72px;margin-top:6px;border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical;white-space:pre-wrap}
+#desk-crm-root .ai-sum{font-size:13px;line-height:1.5}
 #desk-crm-root .side-pane{overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--surface);min-height:0}
 #desk-crm-root .side-tabs{display:flex;gap:6px;position:sticky;top:-14px;z-index:2;background:var(--surface);padding:0 0 8px;margin:-2px 0 0}
 #desk-crm-root .side-tabs .btn.on{background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-color:var(--btn-primary-bg)}

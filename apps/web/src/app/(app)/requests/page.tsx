@@ -646,6 +646,7 @@ function Inbox({
       setNotice(
         result.warning || (task ? "Задача создана" : "Заявка сохранена"),
       );
+      window.dispatchEvent(new Event("office:requests-changed"));
       setRefresh((n) => n + 1);
     } catch (e) {
       const message =

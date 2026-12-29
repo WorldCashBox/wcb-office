@@ -13,7 +13,7 @@ const STAGES = [
   {id:'lost',     name:'Отказ',                  auto:true},
 ];
 const STAGE = Object.fromEntries(STAGES.map((s,i)=>[s.id,{...s,i}]));
-const CH = {max:{n:'MAX',s:'MX'},tg:{n:'Telegram',s:'TG'},wa:{n:'WhatsApp',s:'WA'},site:{n:'Сайт',s:'WWW'},call:{n:'Телефон',s:'ТЛ'},base:{n:'База Saby',s:'DB'}};
+const CH = {max:{n:'MAX',s:'MX'},tg:{n:'Telegram',s:'TG'},wa:{n:'WhatsApp',s:'WA'},site:{n:'Сайт',s:'WWW'},call:{n:'Телефон',s:'ТЛ'},base:{n:'Постоянный клиент',s:'ПК'}};
 const DIRS = ['Кассы и оборудование','Эвотор','СБИС лицензии (Saby)','Digital: CRM, боты, ИИ','Сервис и техподдержка'];
 /** Темы сделки из клиента: чек-лист менеджеру + шаблон названия задачи инженерии. */
 const DEAL_TOPICS = [
@@ -40,6 +40,18 @@ const DEAL_TOPICS = [
   {id:'support', n:'Техподдержка / выезд', dir:'Сервис и техподдержка', engKind:'repair',
     titleTpl:'Сервис · {company}',
     ask:['Описание проблемы','Адрес','Контакт на месте','На договоре сопровождения?']},
+  {id:'site', n:'Сайт', dir:'Digital: CRM, боты, ИИ', dept:'development',
+    titleTpl:'Сайт · {company}',
+    ask:['Какой сайт нужен','Есть ли текущий сайт','Срок']},
+  {id:'crmapp', n:'CRM', dir:'Digital: CRM, боты, ИИ', dept:'development',
+    titleTpl:'CRM · {company}',
+    ask:['Какая CRM нужна','Сколько сотрудников','Что должно попадать в CRM']},
+  {id:'bot', n:'Чат-бот', dir:'Digital: CRM, боты, ИИ', dept:'development',
+    titleTpl:'Чат-бот · {company}',
+    ask:['Где бот: MAX, Telegram или сайт','Что бот должен делать','Срок']},
+  {id:'aiasst', n:'ИИ-ассистент', dir:'Digital: CRM, боты, ИИ', dept:'development',
+    titleTpl:'ИИ · {company}',
+    ask:['Какая задача у ассистента','Где он будет работать','Срок']},
   {id:'other', n:'Другое', dir:'', engKind:'repair',
     titleTpl:'Работы · {company}',
     ask:['Кратко суть задачи','Какие документы уже есть','Срок']},
@@ -170,6 +182,43 @@ function pipeColLimit(stageId){
 const DIR_SHORT = {'Кассы и оборудование':'Кассы','Эвотор':'Эвотор','СБИС лицензии (Saby)':'Saby','Digital: CRM, боты, ИИ':'Digital','Сервис и техподдержка':'Сервис'};
 const isKassa = l=>['Кассы и оборудование','Эвотор'].includes(l.direction);
 const isDigital = l=>l.direction==='Digital: CRM, боты, ИИ';
+function isDevLead(l){
+  if(!l) return false;
+  if(isDigital(l)) return true;
+  const t=TOPIC[l.topic];
+  return !!(t && t.dept==='development');
+}
+function topicFitsDirection(topicId, dir){
+  const t=TOPIC[topicId];
+  if(!t || !dir) return true;
+  if(dir==='Digital: CRM, боты, ИИ') return !t.dir || t.dir===dir || t.id==='other';
+  if(t.dept==='development') return false;
+  return !t.dir || t.dir===dir;
+}
+function topicForDirection(topicId, dir){
+  if(topicFitsDirection(topicId, dir)) return topicId || 'other';
+  if(dir==='Digital: CRM, боты, ИИ') return 'other';
+  return topicId || 'other';
+}
+function leadFiles(l){ return Array.isArray(l&&l.files)?l.files.filter(f=>f&&f.id&&f.name):[]; }
+function leadFilesNote(l){
+  const rows=leadFiles(l);
+  if(!rows.length) return '';
+  return 'Файлы сделки:\n'+rows.map(f=>'- '+f.name+': /api/v1/desk/crm/leads/'+l.id+'/files/'+f.id).join('\n');
+}
+function rememberAiCorrection(l, kind, original, corrected){
+  const from=String(original||'').trim(), to=String(corrected||'').trim();
+  if(!to || from===to) return;
+  l.aiCorrections=Array.isArray(l.aiCorrections)?l.aiCorrections:[];
+  l.aiCorrections.push({kind, original:from.slice(0,2000), corrected:to.slice(0,2000), ts:now()});
+  if(l.aiCorrections.length>20) l.aiCorrections=l.aiCorrections.slice(-20);
+  const auth=platformAuth();
+  if(!auth) return;
+  void deskFetch('/api/v1/desk/crm/ai-corrections',{
+    method:'POST', headers:platformHeaders(auth),
+    body:JSON.stringify({kind, original:from, corrected:to, leadId:l.id}),
+  }).catch(()=>{});
+}
 const isSaby = l=>l.direction==='СБИС лицензии (Saby)';
 
 const RULES = [
@@ -626,7 +675,7 @@ ${!S.agentsMessengerWrite ? 'Сейчас писать клиенту в мес�
 
 Стадия: ${STAGE[l.stage].name}
 Известно о клиенте (JSON): ${JSON.stringify(leadFacts(l))}
-Событие: ${trigger}
+${(l.aiCorrections||[]).length?'Правки менеджера по этой сделке — это верный вариант:\n'+(l.aiCorrections||[]).slice(-6).map(x=>(x.kind||'правка')+': '+(x.original?'было «'+x.original+'» → ':'')+'стало «'+x.corrected+'»').join('\n')+'\n':''}${l.aiSummaryLocked&&l.aiSummary?'Разбор, который утвердил менеджер: '+l.aiSummary+'\n':''}${l.nextActionState==='custom'&&l.nextAction?'Следующий шаг менеджера: '+l.nextAction+'\n':''}Событие: ${trigger}
 Переписка:
 ${convo(l)}
 
@@ -787,8 +836,9 @@ async function applyAgent(l, r, src, opts){
   if(r.intent==='support' && rule('r_support')) l.direction='Сервис и техподдержка';
   if(rule('r_qualify')){
     if(typeof r.score==='number') l.score=Math.max(0,Math.min(100,Math.round(r.score)));
-    if(r.summary) l.aiSummary=r.summary;
-    if(r.nextAction) l.nextAction=r.nextAction;
+    if(opts.reanalyze){ l.aiSummaryLocked=false; l.nextActionState='pending'; l.nextDisagree=false; }
+    if(r.summary && !l.aiSummaryLocked) l.aiSummary=r.summary;
+    if(r.nextAction && l.nextActionState!=='custom'){ l.nextAction=r.nextAction; l.nextActionAi=r.nextAction; l.nextActionState='pending'; l.nextDisagree=false; }
     if(changed.length) addLog(l, 'ИИ заполнил поля: '+changed.map(k=>FIELD_N[k]||k).join(', '), 'ai');
   }
   if(rule('r_route') && l.direction && !l.owner){ l.owner=pickMgr(l); addLog(l,`Направление «${l.direction}» → ответственный: ${l.owner}`); }
@@ -796,7 +846,7 @@ async function applyAgent(l, r, src, opts){
   const doc = r.document && r.document.url ? {file:r.document.url, fileName:r.document.name} : null;
   if(r.reply && String(r.reply).trim()){
     if(canSend){ addMsg(l,'ai',String(r.reply).trim(), Object.assign({src, who:r.agentName||''}, doc||{})); l.draft=''; l.pendingFile=''; l.pendingName=''; }
-    else { l.draft=String(r.reply).trim(); l.pendingFile=doc?doc.file:''; l.pendingName=doc?doc.fileName:''; }
+    else { l.draft=String(r.reply).trim(); l.draftAi=l.draft; l.pendingFile=doc?doc.file:''; l.pendingName=doc?doc.fileName:''; }
   }
   if(r.notTarget){ l.flags=l.flags||{}; l.flags.notTarget=true; addLog(l,'ИИ пометил обращение как нецелевое','ai'); }
   if(r.handoff && rule('r_handoff') && !l.handoff){
@@ -1734,7 +1784,17 @@ function dealCreateModal(){
     const t=topicById(topicId);
     if(t.dir && !$('#dDir').value) $('#dDir').value=t.dir;
   };
-  $('#dTopic').onchange=paintAsk; paintAsk();
+  $('#dTopic').onchange=()=>{
+    const t=topicById($('#dTopic').value);
+    if(t.dir) $('#dDir').value=t.dir;
+    paintAsk();
+  };
+  $('#dDir').onchange=()=>{
+    const next=topicForDirection($('#dTopic').value, $('#dDir').value);
+    if(next!==$('#dTopic').value) $('#dTopic').value=next;
+    paintAsk();
+  };
+  paintAsk();
   let eqClient=null;
   const paintEq=()=>{
     const inn=innDigits($('#dInn').value||'');
@@ -1750,8 +1810,10 @@ function dealCreateModal(){
     const name=$('#dName').value.trim(), company=$('#dCompany').value.trim(), phone=$('#dPhone').value.trim();
     const inn=innDigits($('#dInn').value);
     if(!name && !company && !phone && !inn){ toast('Укажите имя, компанию, телефон или ИНН'); return; }
-    const topicId=$('#dTopic').value;
+    const dirPick=$('#dDir').value;
+    const topicId=topicForDirection($('#dTopic').value, dirPick);
     if(!topicId){ toast('Выберите тему сделки'); return; }
+    if(topicId!==$('#dTopic').value){ $('#dTopic').value=topicId; $('#dAsk').innerHTML=clientAskFormHtml(topicId,{}); }
     if(!requireClientAnswers('#dAsk', topicId)) return;
     const ch=CH[$('#dCh').value] ? $('#dCh').value : 'site';
     const l=newLead(ch,{name:name||company||'Новая сделка', company, phone});
@@ -1759,7 +1821,7 @@ function dealCreateModal(){
     l.unread=false; l.autopilot=!!S.settings.autopilot;
     l.clientAnswers=readClientAnswers('#dAsk', topicId);
     const t=applyTopicToLead(l, topicId, company||name);
-    const dir=$('#dDir').value || t.dir; if(dir) l.direction=dir;
+    const dir=dirPick || t.dir; if(dir) l.direction=dir;
     const me=authManagerName();
     if(me) l.owner=me;
     else if(dir && rule('r_route')) l.owner=pickMgr(l);
@@ -2171,7 +2233,7 @@ function mountWorkspace(id, container){
     <div class="chat-direct"><div class="msgs">${msgs}</div>
     <div class="composer">
       ${chPick}
-      ${l.draft?`<div class="draft"><b>Черновик ИИ:</b>\n${esc(l.draft)}${l.pendingName?`\n${esc(l.pendingName)}`:''}<div class="row"><button class="btn sm pri" id="sendDraft">Отправить</button><button class="btn sm" id="editDraft">В редактор</button><button class="btn sm ghost" id="dropDraft">Удалить</button></div></div>`:''}
+      ${l.draft?`<div class="draft"><b>Черновик ИИ:</b> можно поправить текст до отправки${l.pendingName?`\n${esc(l.pendingName)}`:''}<textarea id="draftEdit">${esc(l.draft)}</textarea><div class="row"><button class="btn sm pri" id="sendDraft">Отправить</button><button class="btn sm" id="editDraft">В редактор</button><button class="btn sm ghost" id="dropDraft">Удалить</button></div></div>`:''}
       <div class="composer-line"><textarea id="cmpText" placeholder="${S.role==='client'?'Напишите как клиент…':(writeCh?'Сообщение в '+outCh+'…':'Укажите телефон клиента в карточке')}" ${(!writeCh && S.role!=='client')?'disabled':''}></textarea><button class="btn sm pri" id="sendBtn" ${(!writeCh && S.role!=='client')?'disabled':''}>➤</button></div>
       <div class="row composer-tools">${roleSel}<button class="btn sm desk-hide-mob" id="aiDraftBtn" ${busy||(!writeCh && S.role!=='client')?'disabled':''}>Черновик</button>${bbSel}<span class="small muted desk-hide-mob">${writeCh?esc((CH[writeCh]||{}).n||''):'Нужен телефон'}</span></div>
     </div></div>
@@ -2238,7 +2300,22 @@ function mountWorkspace(id, container){
     const who=live.assignee?` · ${esc(live.assignee)}`:(live.status?' · не назначен':'');
     return `<a class="btn sm" href="${esc(engJobHref(j.id))}">${esc(j.title||'Задача инженера')}</a>${st}<span class="small muted">${who}</span>`;
   }).join('');
-  const engBox = `<div class="box"><h3>Инженерный отдел</h3>
+  const devTasks = Array.isArray(l.devTasks)?l.devTasks.filter(j=>j&&j.id):[];
+  const devLinks = devTasks.map(j=>`<a class="btn sm" href="${esc(j.url||('/tasks?card='+encodeURIComponent(j.id)+'&department=development'))}">${esc(j.title||'Задача разработки')}</a>`).join('');
+  const files = leadFiles(l);
+  const filesBox = `<div class="box"><h3>Файлы сделки</h3>
+    <div class="small muted" style="margin-bottom:8px">Файлы видит менеджер в карточке и отдел, куда уходит задача.</div>
+    ${files.length?files.map(f=>`<div class="row" style="gap:6px;align-items:center;margin:4px 0"><a href="/api/v1/desk/crm/leads/${esc(l.id)}/files/${esc(f.id)}" target="_blank" rel="noreferrer">${esc(f.name)}</a><button class="btn sm ghost" type="button" data-lead-file-del="${esc(f.id)}">Убрать</button></div>`).join(''):'<div class="small muted">Файлов пока нет.</div>'}
+    <div class="row" style="margin-top:8px"><input type="file" id="leadFileInp" multiple></div>
+  </div>`;
+  const engBox = isDevLead(l) ? `<div class="box"><h3>Отдел разработки</h3>
+    <div class="small muted" style="margin-bottom:8px">${l.engTitle?esc(l.engTitle):'Задача в разработку создаётся из этой сделки'}</div>
+    ${devLinks?`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">${devLinks}</div>`:''}
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <button class="btn sm pri" type="button" id="engJobBtn">${devTasks.length?'Создать ещё задачу':'Создать задачу в разработку'}</button>
+      <a class="btn sm" href="/tasks?department=development">Все задачи разработки</a>
+    </div>
+  </div>` : `<div class="box"><h3>Инженерный отдел</h3>
     <div class="small muted" style="margin-bottom:8px">${l.engTitle?esc(l.engTitle):'Задача инженеру создаётся из этой сделки'}${l.skipInvoice||l.onContract?' · без счёта (договор)':''}${l.equipmentLabel?' · '+esc(l.equipmentLabel):''}</div>
     ${engLinks?`<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">${engLinks}</div>`:''}
     <div class="row" style="gap:6px;flex-wrap:wrap">
@@ -2269,6 +2346,7 @@ function mountWorkspace(id, container){
       ${l.lostReason?`<div class="small" style="margin-top:6px"><b>Причина отказа:</b> ${esc(l.lostReason)}</div>`:''}
     </div>
     ${sabyBox}
+    ${filesBox}
     ${engBox}
     <div class="box"><h3>Запланированные события <span class="act"><button class="btn sm" id="addTaskBtn">Запланировать</button></span></h3>
       ${tasks.length?tasks.map(t=>`<div class="task ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''} title="Сделано"><div style="flex:1"><div class="tt">${esc(t.title)}</div><div class="due ${!t.done&&t.due<now()?'late':''}">${fmtT(t.due)} · ${esc(t.who)}${t.auto?' · авто':''}</div></div></div>`).join(''):'<div class="small muted">Нет событий. Запланируйте звонок, встречу или напоминание — дата и время.</div>'}
@@ -2286,7 +2364,7 @@ function mountWorkspace(id, container){
       <div class="fld"><label>Канал связи</label><select id="chSel">${Object.keys(CH).map(k=>`<option value="${k}" ${k===l.channel?'selected':''}>${esc(CH[k].n)}</option>`).join('')}</select></div>
       <div class="fld"><label>Диалог</label><input id="handleInp" value="${esc(l.handle||'')}" placeholder="подставится после первого сообщения"></div>
       ${branchSel}
-      <div class="fld full"><label>Тема</label><input value="${esc(l.topicLabel||'')}" disabled></div>
+      <div class="fld full"><label>Тема</label><select id="topicSel">${DEAL_TOPICS.map(t=>`<option value="${t.id}" ${t.id===l.topic?'selected':''}>${esc(t.n)}</option>`).join('')}</select></div>
       <label class="fld full small checkline"><input type="checkbox" id="skipInv" ${l.skipInvoice||l.onContract?'checked':''}><span>На договоре — без счёта</span></label>
     </div></div>
     ${partyBox(l)}
@@ -2295,8 +2373,14 @@ function mountWorkspace(id, container){
     <div class="box"><h3>Разбор <span class="act"><button class="btn sm" id="reAnalyze" ${busy?'disabled':''}>Обновить</button></span></h3>
       <div style="display:flex;gap:14px;align-items:center"><div><div class="big-score">${l.score||0}</div><div class="small muted">скоринг</div></div>
       <div style="flex:1"><div class="score" style="height:8px"><i style="width:${l.score||0}%"></i></div><div class="small muted" style="margin-top:4px">Квалификация заполнена на ${Math.round(completeness(l)*100)}%${l.owner?' · ответственный: '+esc(l.owner):''}${l.stageDue?` · срок этапа: ${fmtT(l.stageDue)}`:''}</div></div></div>
-      <div class="ai-sum" style="margin-top:8px">${esc(l.aiSummary||'Разбора ещё нет.')}</div>
-      ${l.nextAction?`<div class="small" style="margin-top:6px"><b>Следующий шаг:</b> ${esc(l.nextAction)}</div>`:''}
+      <textarea id="aiSummaryEdit" class="ai-sum" rows="4" style="margin-top:8px;width:100%">${esc(l.aiSummary||'')}</textarea>
+      <div class="small muted" style="margin-top:4px">Разбор можно поправить — агент запомнит верный вариант.</div>
+      ${l.nextAction||l.nextDisagree?`<div class="small" style="margin-top:8px"><b>Следующий шаг:</b> ${esc(l.nextAction||'')}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">
+        <button class="btn sm ${l.nextActionState==='agreed'?'pri':''}" type="button" id="nextAgree">Согласен</button>
+        <button class="btn sm ${l.nextActionState==='custom'||l.nextDisagree?'pri':''}" type="button" id="nextDisagree">Не согласен</button>
+      </div>
+      ${l.nextDisagree||l.nextActionState==='custom'?`<div class="fld" style="margin-top:6px"><label>Свой следующий шаг</label><textarea id="nextCustom" rows="3">${esc(l.nextActionState==='custom'?l.nextAction:'')}</textarea><button class="btn sm pri" type="button" id="nextCustomSave">Сохранить шаг</button></div>`:''}`:''}
       ${l.handoff?`<div class="small" style="margin-top:6px;color:var(--bad)"><b>Передан руководителю.</b> <button class="btn sm" id="takeBack">Вернуть ИИ</button></div>`:''}
     </div>
     ${docs}${(!l.docs && LOCALDATA.catalog.length)?`<div><button class="btn sm" data-cat-pick="${l.id}">Смета из каталога</button></div>`:''}
@@ -2416,6 +2500,44 @@ function bindWorkspace(host,id){
     saveLead(l);
   });
   q('#engJobBtn') && q('#engJobBtn').addEventListener('click',()=>void createEngJobFromLead(id));
+  q('#leadFileInp') && q('#leadFileInp').addEventListener('change',e=>{ void uploadLeadFiles(id, e.target.files); e.target.value=''; });
+  host.querySelectorAll('[data-lead-file-del]').forEach(btn=>btn.addEventListener('click',()=>void deleteLeadFile(id, btn.getAttribute('data-lead-file-del'))));
+  q('#topicSel') && q('#topicSel').addEventListener('change',e=>{
+    const l=cur();
+    const next=topicForDirection(e.target.value, l.direction);
+    applyTopicToLead(l, next, l.company||l.name);
+    if(TOPIC[next] && TOPIC[next].dir) l.direction=TOPIC[next].dir;
+    addLog(l,'Тема сделки: '+(l.topicLabel||next),'Менеджер');
+    saveLead(l,{full:true});
+  });
+  q('#aiSummaryEdit') && q('#aiSummaryEdit').addEventListener('change',e=>{
+    const l=cur();
+    const next=(e.target.value||'').trim();
+    rememberAiCorrection(l,'summary', l.aiSummary||'', next);
+    l.aiSummary=next; l.aiSummaryLocked=true;
+    saveLead(l);
+  });
+  q('#nextAgree') && q('#nextAgree').addEventListener('click',()=>{
+    const l=cur();
+    l.nextActionState='agreed'; l.nextDisagree=false;
+    addLog(l,'Менеджер согласен со следующим шагом','Менеджер');
+    saveLead(l,{full:true});
+  });
+  q('#nextDisagree') && q('#nextDisagree').addEventListener('click',()=>{
+    const l=cur();
+    l.nextDisagree=true;
+    saveLead(l,{full:true});
+  });
+  q('#nextCustomSave') && q('#nextCustomSave').addEventListener('click',()=>{
+    const l=cur();
+    const next=((($('#nextCustom')||{}).value)||'').trim();
+    if(!next){ toast('Напишите свой следующий шаг'); return; }
+    rememberAiCorrection(l,'next', l.nextActionAi||l.nextAction||'', next);
+    l.nextAction=next; l.nextActionState='custom'; l.nextDisagree=false;
+    addLog(l,'Свой следующий шаг: '+next,'Менеджер');
+    saveLead(l,{full:true});
+  });
+  q('#draftEdit') && q('#draftEdit').addEventListener('input',e=>{ const l=cur(); l.draft=e.target.value; });
   q('#sabyInvBtn') && q('#sabyInvBtn').addEventListener('click',()=>openSabyInvoice(id));
   host.querySelectorAll('[data-mgr-check]').forEach(el=>el.addEventListener('change',e=>{
     const l=cur();
@@ -2492,14 +2614,17 @@ function bindWorkspace(host,id){
   q('#cmpText').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();send();}});
   q('#aiDraftBtn').addEventListener('click',()=>runAgent(id,'Менеджер просит подготовить ответ клиенту',{draftOnly:true}));
   q('#bbBtn') && q('#bbBtn').addEventListener('click',()=>assignBb(id));
-  q('#reAnalyze').addEventListener('click',()=>runAgent(id,'Повторный анализ диалога. Ответ клиенту не нужен — верни reply пустым.',{draftOnly:true}));
+  q('#reAnalyze').addEventListener('click',()=>runAgent(id,'Повторный анализ диалога. Ответ клиенту не нужен — верни reply пустым.',{draftOnly:true, reanalyze:true}));
   host.querySelectorAll('a.doc').forEach(a=>a.addEventListener('click', e=>{ if(a.dataset.mediaLink) return; e.preventDefault(); openDoc(a.dataset.doc, a.dataset.docname); }));
   hydrateMedia(host);
   q('#sendDraft') && q('#sendDraft').addEventListener('click',()=>{
     if(sendLock[id]) return;
     const l=cur();
+    const typed=((($('#draftEdit')||{}).value)||l.draft||'').trim();
+    if(typed) l.draft=typed;
     const txt=(l.draft||'').trim();
     if(!txt) return;
+    rememberAiCorrection(l,'draft', l.draftAi||'', txt);
     const via=outboundVia(l);
     if(!via){ toast('Укажите телефон клиента в карточке'); return; }
     sendLock[id]=true;
@@ -2513,9 +2638,9 @@ function bindWorkspace(host,id){
     afterLeadSaved(l.id).then(ok=>{ if(ok) return sendLeadOutbound(l.id, msg.id); }).finally(()=>{ sendLock[id]=false; });
   });
   q('#editDraft') && q('#editDraft').addEventListener('click',()=>{const l=cur();draftsTyped[id]=l.draft;l.draft='';saveLead(l);});
-  q('#dropDraft') && q('#dropDraft').addEventListener('click',()=>{const l=cur();l.draft='';l.pendingFile='';l.pendingName='';saveLead(l);});
+  q('#dropDraft') && q('#dropDraft').addEventListener('click',()=>{const l=cur();l.draft='';l.draftAi='';l.pendingFile='';l.pendingName='';saveLead(l);});
   q('#takeBack') && q('#takeBack').addEventListener('click',()=>{const l=cur();l.handoff=false;l.autopilot=true;addLog(l,'Диалог возвращён ИИ','Менеджер');saveLead(l);});
-  host.querySelectorAll('[data-f]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const k=inp.dataset.f;l[k]=k==='budget'?parseBudget(inp.value):inp.value;if(k==='inn'){ applyInnKpp(l, inp.value); if(l.inn) inp.value=l.inn; } if(k==='direction'&&rule('r_route')&&!l.takenAt&&!authManagerName()){l.owner=pickMgr(l);} if(LOCAL&&(k==='phone'||k==='inn'||k==='name'||k==='company')) attachClient(l);addLog(l,`Поле «${FIELD_N[k]}» изменено`,'Менеджер');saveLead(l); if(k==='inn') lookupParty(l);}));
+  host.querySelectorAll('[data-f]').forEach(inp=>inp.addEventListener('change',()=>{const l=cur();const k=inp.dataset.f;l[k]=k==='budget'?parseBudget(inp.value):inp.value;if(k==='inn'){ applyInnKpp(l, inp.value); if(l.inn) inp.value=l.inn; } if(k==='direction'){ const next=topicForDirection(l.topic, l.direction); if(next!==l.topic) applyTopicToLead(l, next, l.company||l.name); if(rule('r_route')&&!l.takenAt&&!authManagerName()) l.owner=pickMgr(l); } if(LOCAL&&(k==='phone'||k==='inn'||k==='name'||k==='company')) attachClient(l);addLog(l,`Поле «${FIELD_N[k]}» изменено`,'Менеджер');saveLead(l,{full:k==='direction'}); if(k==='inn') lookupParty(l);}));
   const ownerSel=host.querySelector('#dealOwnerSel');
   if(ownerSel) ownerSel.addEventListener('change',()=>{
     const l=cur();
@@ -4579,6 +4704,7 @@ async function postEngJobFromLead(l, opts){
   const description=[
     fromClient?('Уточнения от клиента:\n'+fromClient):'',
     extraNote,
+    leadFilesNote(l),
   ].filter(Boolean).join('\n\n---\n\n').slice(0,4000);
   if(description.length<8){
     if(!opts.silent) toast('Напишите описание или заполните ответы клиента');
@@ -4622,6 +4748,17 @@ async function postEngJobFromLead(l, opts){
       if(!has) addTask(l,'Клиент на договоре: счёт не выставлять',30,l.owner||pickMgr(l),true);
     }
     saveLead(l,{full:true});
+    if(data.id && leadFiles(l).length){
+      const auth=platformAuth();
+      if(auth){
+        try{
+          await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(l.id)+'/files/handoff',{
+            method:'POST', headers:platformHeaders(auth),
+            body:JSON.stringify({entity_type:'engineering_job', entity_id:data.id}),
+          });
+        }catch(e){}
+      }
+    }
     if(!opts.silent) toast(skip?'Задача в пуле · без счёта (договор)':'Задача ушла в пул инженерии');
     return data;
   }catch(e){
@@ -4630,6 +4767,13 @@ async function postEngJobFromLead(l, opts){
   }
 }
 async function maybeCreateEngJobFromLead(l){
+  if(isDevLead(l)){
+    if(!clientAnswersFilled(l)) return;
+    if(Array.isArray(l.devTasks) && l.devTasks.length) return;
+    const r=await postDevTaskFromLead(l,{silent:true});
+    if(r) toast('Задача разработки создана из ответов клиента');
+    return;
+  }
   const t=TOPIC[l.topic];
   if(!t||!t.engKind) return;
   if(!clientAnswersFilled(l)) return;
@@ -4637,8 +4781,107 @@ async function maybeCreateEngJobFromLead(l){
   const r=await postEngJobFromLead(l,{topicId:l.topic, manualDesc:'', silent:true});
   if(r) toast('Задача инженерии создана из ответов клиента');
 }
+async function postDevTaskFromLead(l, opts){
+  opts=opts||{};
+  const t=topicById(l.topic);
+  const title=fillTopicTitle(t.titleTpl||'{company}', {name:l.company||l.name, inn:l.inn}).slice(0,200);
+  const description=[opts.manualDesc, formatClientAnswersBlock(l), (l.requirements||'').trim(), (l.task||'').trim(), leadFilesNote(l)].filter(Boolean).join('\n\n').slice(0,18000);
+  if(description.length<8){
+    if(!opts.silent) toast('Заполните ответы клиента или суть задачи');
+    return null;
+  }
+  const auth=platformAuth();
+  if(!auth){ if(!opts.silent) toast('Войдите в офис'); return null; }
+  try{
+    saveLeadData(l);
+    const saved=await afterLeadSaved(l.id);
+    if(saved===false){ if(!opts.silent) toast('Сначала сохраните сделку'); return null; }
+    const r=await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(l.id)+'/dev-task',{
+      method:'POST', headers:platformHeaders(auth),
+      body:JSON.stringify({title, description}),
+    });
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){
+      if(!opts.silent) toast(typeof data.detail==='string'&&data.detail?data.detail:'Не удалось создать задачу разработки');
+      return null;
+    }
+    l.devTasks=Array.isArray(l.devTasks)?l.devTasks.filter(j=>j.id!==data.id):[];
+    l.devTasks.push({id:data.id, title:data.title||title, url:data.url||''});
+    l.engTitle=title;
+    addMsg(l,'system','Задача разработки: '+(data.title||title));
+    addLog(l,'Создана задача разработки: '+(data.title||title),'Менеджер');
+    saveLead(l,{full:true});
+    if(!opts.silent){ closeModal(); toast('Задача ушла в отдел разработки'); }
+    return data;
+  }catch(e){
+    if(!opts.silent) toast('Ошибка: '+(e.message||e));
+    return null;
+  }
+}
+async function uploadLeadFiles(leadId, fileList){
+  const l=S.leads.find(x=>x.id===leadId); if(!l || !fileList || !fileList.length) return;
+  const auth=platformAuth();
+  if(!auth){ toast('Войдите в офис'); return; }
+  saveLeadData(l);
+  const saved=await afterLeadSaved(leadId);
+  if(saved===false){ toast('Сначала сохраните сделку'); return; }
+  for(const file of [...fileList].slice(0,10)){
+    const form=new FormData();
+    form.append('file', file);
+    try{
+      const r=await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/files',{method:'POST', body:form});
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok){ toast(typeof data.detail==='string'&&data.detail?data.detail:'Не удалось загрузить файл'); break; }
+      l.files=data.files||l.files||[];
+    }catch(e){ toast('Не удалось загрузить файл'); break; }
+  }
+  const jobs=engJobsOf(l);
+  const cards=Array.isArray(l.devTasks)?l.devTasks:[];
+  for(const job of jobs){
+    try{
+      await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/files/handoff',{
+        method:'POST', headers:platformHeaders(auth),
+        body:JSON.stringify({entity_type:'engineering_job', entity_id:job.id}),
+      });
+    }catch(e){}
+  }
+  for(const card of cards){
+    try{
+      await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/files/handoff',{
+        method:'POST', headers:platformHeaders(auth),
+        body:JSON.stringify({entity_type:'task_card', entity_id:card.id}),
+      });
+    }catch(e){}
+  }
+  saveLead(l,{full:true});
+}
+async function deleteLeadFile(leadId, fileId){
+  const l=S.leads.find(x=>x.id===leadId); if(!l || !fileId) return;
+  const auth=platformAuth();
+  if(!auth){ toast('Войдите в офис'); return; }
+  try{
+    const r=await deskFetch('/api/v1/desk/crm/leads/'+encodeURIComponent(leadId)+'/files/'+encodeURIComponent(fileId),{method:'DELETE', headers:platformHeaders(auth)});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){ toast(typeof data.detail==='string'&&data.detail?data.detail:'Не удалось убрать файл'); return; }
+    l.files=data.files||[];
+    saveLead(l,{full:true});
+  }catch(e){ toast('Не удалось убрать файл'); }
+}
 function createEngJobFromLead(leadId){
   const l=S.leads.find(x=>x.id===leadId); if(!l) return;
+  if(isDevLead(l)){
+    const preset=[formatClientAnswersBlock(l), (l.requirements||'').trim(), leadFilesNote(l)].filter(Boolean).join('\n\n');
+    openModal(`<h2>Задача в разработку</h2>
+      <div class="fld"><label>Описание задачи</label><textarea id="devDesc" rows="6">${esc(preset)}</textarea></div>
+      <div class="mrow"><button class="btn" id="mNo" type="button">Отмена</button><button class="btn pri" id="devGo" type="button">В отдел разработки</button></div>`);
+    $('#mNo').onclick=closeModal;
+    $('#devGo').onclick=async()=>{
+      const text=((($('#devDesc')||{}).value)||'').trim();
+      if(text) l.requirements=l.requirements||text;
+      await postDevTaskFromLead(l,{silent:false, manualDesc:text});
+    };
+    return;
+  }
   const getEngClient=()=>clientForLeadEng(l).client;
   const cc=getEngClient();
   const meta=leadEngAddress(l);

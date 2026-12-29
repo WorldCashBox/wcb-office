@@ -10,6 +10,7 @@ from app.desk.services.baobab import (
     chat_id_from,
     files_url,
     group_error,
+    group_route_retry,
     messages_route_is_fallback,
     offer_pdf_name,
     outbound_error,
@@ -150,7 +151,11 @@ def test_group_member_matches_phone_and_whatsapp_peer():
 def test_group_channel_and_client_phones():
     assert channel_can_group({"transport": "max", "status": "connected"}) is True
     assert channel_can_group({"transport": "max", "status": "connected", "canCreateGroups": False}) is False
+    assert channel_can_group({"transport": "max", "status": "connected", "permissions": {"canCreateGroups": False}}) is False
     assert channel_can_group({"transport": "email", "status": "connected"}) is False
+    assert group_route_retry(403, {"error": "FORBIDDEN"}) is True
+    assert group_route_retry(404, {}) is True
+    assert group_route_retry(400, {"error": "INVALID_GROUP"}) is False
     assert phones_of("+7 924 310-44-18, 8 900 111-22-33") == ["79243104418", "79001112233"]
     assert client_phones({"phone": "89001112233", "contacts": [{"phone": "+7 924 310-44-18"}]}) == [
         "79001112233",

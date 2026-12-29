@@ -36,6 +36,10 @@ class InboxTests(ClientsCase):
             404,
         )
         self.assertEqual((await self.w.call("operator", "GET", "/requests/site-shop")).status_code, 200)
+        unread = await self.w.call("operator", "GET", "/requests/unread-count")
+        self.assertEqual(unread.status_code, 200, unread.text)
+        self.assertGreaterEqual(unread.json()["count"], 1)
+        self.assertEqual((await self.w.call("anna", "GET", "/requests/unread-count")).status_code, 403)
         self.assertEqual(
             (await self.w.call("other", "POST", self.path + "/task", json=self.transfer)).status_code, 403
         )

@@ -86,6 +86,8 @@ const MESSAGES_POLL_MS = 8_000;
 const HELP_URL = "https://help.worldcashbox.ru/";
 /** Dispatched by the messages page after reading a thread so the badge updates at once. */
 export const MESSAGES_CHANGED_EVENT = "office:messages-changed";
+/** Dispatched by the requests page after a request is taken or closed so the badge updates at once. */
+export const REQUESTS_CHANGED_EVENT = "office:requests-changed";
 
 type NavItem = {
   id: string;
@@ -393,6 +395,7 @@ function ShellRoot({
   const [authUnavailable, setAuthUnavailable] = useState(false);
   const [meRetryNonce, setMeRetryNonce] = useState(0);
   const [messagesUnread, setMessagesUnread] = useState(0);
+  const [requestsUnread, setRequestsUnread] = useState(0);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [workspaceError, setWorkspaceError] = useState("");
@@ -493,6 +496,30 @@ function ShellRoot({
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = () => {
+      if (document.hidden) return;
+      api<{ count: number }>("/api/v1/requests/unread-count", { skipAuthRedirect: true })
+        .then((r) => {
+          if (!cancelled) setRequestsUnread(r.count);
+        })
+        .catch(() => {
+          /* keep last count */
+        });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, MESSAGES_POLL_MS);
+    window.addEventListener(REQUESTS_CHANGED_EVENT, refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener(REQUESTS_CHANGED_EVENT, refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
   async function logout() {
     try {
       await api("/api/v1/auth/logout", { method: "POST" });
@@ -539,7 +566,16 @@ function ShellRoot({
       external: item.external,
       active: !item.external && item.match ? item.match(pathname) : false,
       icon: <Icon size={18} />,
-      badge: item.id === "messages" && messagesUnread > 0 ? (messagesUnread > 99 ? "99+" : messagesUnread) : undefined,
+      badge:
+        item.id === "messages" && messagesUnread > 0
+          ? messagesUnread > 99
+            ? "99+"
+            : messagesUnread
+          : item.id === "requests" && requestsUnread > 0
+            ? requestsUnread > 99
+              ? "99+"
+              : requestsUnread
+            : undefined,
       onSelect: () => {
         rememberRecent({
           id: item.id,

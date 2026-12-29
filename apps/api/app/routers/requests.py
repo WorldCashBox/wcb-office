@@ -6,7 +6,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 import secrets
 from fastapi import APIRouter, Header, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -165,6 +165,15 @@ async def register(body: Manual, user=Depends(actor), db=Depends(get_db)):
     db.add(Inquiry(org_id=user.org_id, id=key, source="manual", status="new", payload=body.model_dump()))
     await db.commit()
     return {"id": key}
+
+
+@router.get("/unread-count")
+async def unread_count(user=Depends(actor), db=Depends(get_db)):
+    """Новые заявки для красного числа в меню офиса, как непрочитанные сообщения."""
+    total = await db.scalar(
+        select(func.count()).select_from(Inquiry).where(Inquiry.org_id == user.org_id, Inquiry.status == "new")
+    )
+    return {"count": int(total or 0)}
 
 
 @router.get("/site-{site_key}/conversation-names")

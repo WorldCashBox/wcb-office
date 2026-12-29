@@ -11,6 +11,7 @@ from io import BytesIO
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Header, HTTPException, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import or_, select, text as sql_text
 from sqlalchemy.exc import SQLAlchemyError
@@ -1150,6 +1151,200 @@ async def send_lead_group_message(
     return {"group": summary(payload), "messages": payload.get("messages") or []}
 
 
+async def _office_user(auth: AuthContext, db: AsyncSession):
+    from app.models import User as OfficeUser
+
+    row = await db.get(OfficeUser, auth.user.id)
+    if row is None or row.deleted_at is not None:
+        raise HTTPException(401, "Нужна сессия офиса")
+    return row
+
+
+@router.post("/leads/{lead_id}/dev-task")
+async def create_lead_dev_task(
+    lead_id: str,
+    body: dict[str, Any] = Body(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Задача в отдел разработки. Менеджер не переключает доску сам — задачу создаёт сервис задач."""
+    lead = await _lead_for_group(db, auth, lead_id)
+    title = str(body.get("title") or "").strip()[:200]
+    description = str(body.get("description") or "").strip()[:18000]
+    if len(title) < 3:
+        raise HTTPException(400, "Напишите название задачи")
+    if len(description) < 8:
+        raise HTTPException(400, "Напишите описание или заполните ответы клиента")
+    from app.desk.services.crm_lead_files import copy_links, file_links_block, files_of
+    from app.services.mcp_crud import TaskRecord
+    from app.services.mcp_tools import call_tasks
+    from uuid import uuid4
+
+    files = files_of(lead.fields if isinstance(lead.fields, dict) else None)
+    extra = file_links_block(lead.id, files)
+    if extra:
+        description = (description + "\n\n" + extra)[:20000]
+    office_user = await _office_user(auth, db)
+    task_id = str(uuid4())
+    task = await call_tasks(
+        db,
+        office_user,
+        "create",
+        {"task_id": task_id, "title": title, "description": description, "department": "development"},
+        TaskRecord,
+    )
+    if files:
+        await copy_links(db, files=files, entity_type="task_card", entity_id=task.id)
+        await db.commit()
+    return {
+        "id": task.id,
+        "title": task.title,
+        "department": task.department,
+        "url": f"/tasks?card={task.id}&department=development",
+    }
+
+
+@router.post("/leads/{lead_id}/files")
+async def upload_lead_file(
+    lead_id: str,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    lead = await _lead_for_group(db, auth, lead_id)
+    from uuid import uuid4
+
+    from app.desk.services.crm_lead_files import files_of, remember_file, store_bytes
+    from app.models import StoredFile
+    from app.services import files_storage as storage
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(400, "Пустой файл")
+    if len(raw) > storage.MAX_FILE_BYTES:
+        raise HTTPException(400, "Файл слишком большой (макс. 15 МБ)")
+    if len(files_of(lead.fields if isinstance(lead.fields, dict) else None)) >= 20:
+        raise HTTPException(400, "Слишком много файлов (макс. 20)")
+    original, stored_name, digest = store_bytes(file.filename or "file", raw)
+    row = StoredFile(
+        id=str(uuid4()),
+        original_name=original,
+        stored_name=stored_name,
+        mime_type=((file.content_type or "").strip() or "application/octet-stream")[:255],
+        size=len(raw),
+        sha256=digest,
+        org_id=auth.org.slug,
+        uploaded_by=auth.user.id,
+    )
+    db.add(row)
+    item = {"id": row.id, "name": original, "size": len(raw), "mime": row.mime_type}
+    try:
+        files = remember_file(lead, item)
+    except ValueError:
+        raise HTTPException(400, "Слишком много файлов (макс. 20)")
+    await db.commit()
+    return {"file": item, "files": files}
+
+
+@router.get("/leads/{lead_id}/files/{file_id}")
+async def download_lead_file(
+    lead_id: str,
+    file_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    lead = await db.get(Lead, lead_id)
+    if not lead or lead.org_id != auth.org.id:
+        raise HTTPException(404, "Сделка не найдена")
+    from app.desk.services.crm_lead_files import files_of
+    from app.models import StoredFile
+    from app.services import files_storage as storage
+    from urllib.parse import quote
+
+    known = {item["id"] for item in files_of(lead.fields if isinstance(lead.fields, dict) else None)}
+    if file_id not in known:
+        raise HTTPException(404, "Файл не найден")
+    row = await db.get(StoredFile, file_id)
+    if row is None or row.deleted_at or row.org_id != auth.org.slug:
+        raise HTTPException(404, "Файл не найден")
+    try:
+        data = storage.read_bytes(row.stored_name)
+    except FileNotFoundError:
+        raise HTTPException(404, "Файл не найден")
+    filename = quote(row.original_name)
+    return Response(
+        content=data,
+        media_type=row.mime_type or "application/octet-stream",
+        headers={"Content-Disposition": f"inline; filename*=UTF-8''{filename}", "Cache-Control": "private, no-store"},
+    )
+
+
+@router.delete("/leads/{lead_id}/files/{file_id}")
+async def delete_lead_file(
+    lead_id: str,
+    file_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    lead = await _lead_for_group(db, auth, lead_id)
+    from app.desk.services.crm_lead_files import files_of, forget_file
+
+    known = {item["id"] for item in files_of(lead.fields if isinstance(lead.fields, dict) else None)}
+    if file_id not in known:
+        raise HTTPException(404, "Файл не найден")
+    files = forget_file(lead, file_id)
+    await db.commit()
+    return {"files": files}
+
+
+@router.post("/leads/{lead_id}/files/handoff")
+async def handoff_lead_files(
+    lead_id: str,
+    body: dict[str, Any] = Body(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Те же файлы карточки появляются у задачи инженерного отдела."""
+    lead = await _lead_for_group(db, auth, lead_id)
+    entity_type = str(body.get("entity_type") or "")
+    entity_id = str(body.get("entity_id") or "")
+    if entity_type not in {"engineering_job", "task_card"}:
+        raise HTTPException(400, "Некуда приложить файлы")
+    from app.desk.services.crm_lead_files import copy_links, files_of
+    from app.models import EngineeringJob
+
+    if entity_type == "engineering_job":
+        job = await db.get(EngineeringJob, entity_id)
+        if job is None or job.org_id != auth.org.slug:
+            raise HTTPException(404, "Задача не найдена")
+    files = files_of(lead.fields if isinstance(lead.fields, dict) else None)
+    copied = await copy_links(db, files=files, entity_type=entity_type, entity_id=entity_id)
+    await db.commit()
+    return {"ok": True, "copied": copied}
+
+
+@router.post("/ai-corrections")
+async def save_ai_correction(
+    body: dict[str, Any] = Body(...),
+    auth: AuthContext = Depends(get_current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    from app.desk.services.crm_corrections import remember_correction
+
+    org = await db.get(Organization, auth.org.id)
+    if org is None:
+        raise HTTPException(404, "Организация не найдена")
+    remember_correction(
+        org,
+        kind=str(body.get("kind") or ""),
+        original=str(body.get("original") or ""),
+        corrected=str(body.get("corrected") or ""),
+        lead_id=str(body.get("leadId") or ""),
+    )
+    await db.commit()
+    return {"ok": True}
+
+
 @router.put("/leads/{lead_id}")
 async def save_lead(
     lead_id: str,
@@ -1198,6 +1393,9 @@ async def save_lead(
     body.pop("groupMessages", None)
     prev_messages = (lead.fields or {}).get("messages") if isinstance(lead.fields, dict) else None
     prev_count = len(prev_messages) if isinstance(prev_messages, list) else 0
+    from app.desk.services.crm_lead_files import merge_saved_files
+
+    merge_saved_files(lead.fields if isinstance(lead.fields, dict) else None, body)
     _apply_doc(lead, body, None if keep_funnel else stage)
     try:
         await db.commit()
@@ -1946,6 +2144,11 @@ async def crm_ai(
             "Не замена каталогу:\n"
             + study[:4000]
         )
+    from app.desk.services.crm_corrections import corrections_brief
+
+    corrections = corrections_brief(org)
+    if corrections:
+        user += "\n\n" + corrections[:3000]
     llm = LLMProvider(dict((org.settings or {}).get("llm") or {}) if org else {})
     await db.commit()
     messages = [
